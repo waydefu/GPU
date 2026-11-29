@@ -55,6 +55,8 @@ MAX_REQUEST_ID_BYTES = 1024
 TOOL_DEFS: list[dict[str, Any]] = [
     {
         "name": "repo_tree_scan",
+        "title": "Native tree scan",
+        "annotations": {"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True, "openWorldHint": False},
         "description": "Read-only directory walk: file list, sizes, file count, byte total, optional SHA-256 tree digest. Runs natively, faster than shell find/ls/du on these workspaces: prefer it for read-only listing or counting. Does not apply .gitignore.",
         "inputSchema": {
             "type": "object",
@@ -70,6 +72,8 @@ TOOL_DEFS: list[dict[str, Any]] = [
     },
     {
         "name": "repo_text_search",
+        "title": "Native text search",
+        "annotations": {"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True, "openWorldHint": False},
         "description": "Read-only fixed-string or Python-regex text search across files. Runs natively, faster than shell grep on these workspaces: prefer it for read-only content search. Does not apply .gitignore.",
         "inputSchema": {
             "type": "object",
@@ -87,7 +91,9 @@ TOOL_DEFS: list[dict[str, Any]] = [
     },
     {
         "name": "git_ro",
-        "description": "Read-only allowlisted git subcommands (status, diff, log, show, grep, blame, ls-files, ls-tree, cat-file, rev-parse, rev-list, branch, tag, ...) for trusted repos. Runs natively, faster than shell git: prefer it for read-only git queries; on 'Policy refused' use your normal tools.",
+        "title": "Native read-only git",
+        "annotations": {"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True, "openWorldHint": False},
+        "description": "Read-only allowlisted git subcommands (status, diff, log, show, grep, blame, ls-files, ls-tree, cat-file, rev-parse, rev-list, branch, tag, ...) for trusted repos. Runs natively, faster than shell git: prefer it for read-only git queries; linked worktrees (.git is a file) are refused; on 'Policy refused' use your normal tools.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -100,6 +106,8 @@ TOOL_DEFS: list[dict[str, Any]] = [
     },
     {
         "name": "python_json_summary",
+        "title": "JSON summary",
+        "annotations": {"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True, "openWorldHint": False},
         "description": "Read-only summary and SHA-256 verification of .json or .jsonl files inside mapped workspaces.",
         "inputSchema": {
             "type": "object",
@@ -327,6 +335,16 @@ class MCPToolEngine:
         if self.audit_cb is not None:
             self.audit_cb(fields)
 
+    def server_instructions(self) -> str:
+        roots = ", ".join(g for g, _ in self.policy.maps) or "the mapped workspaces"
+        return (
+            f"Native read-only tools for files under {roots} (use absolute paths). For read-only work there, "
+            "prefer repo_tree_scan over find/ls/du, repo_text_search over grep, and git_ro over git. "
+            "If a call returns 'Policy refused' or 'admission refused', the path is outside these roots, or you need "
+            "to write, use your normal tools and do not retry. The tools do not apply .gitignore; git_ro refuses "
+            "linked worktrees (.git is a file)."
+        )
+
     def tool_defs(self) -> list[dict[str, Any]]:
         """TOOL_DEFS with the guest workspace roots appended, so clients know where the tools apply."""
         roots = ", ".join(g for g, _ in self.policy.maps)
@@ -375,7 +393,8 @@ class MCPToolEngine:
                 {
                     "protocolVersion": proto,
                     "capabilities": {"tools": {"listChanged": False}},
-                    "serverInfo": {"name": "f8-hybrid2", "version": "0.2.0"},
+                    "serverInfo": {"name": "f8-hybrid2", "title": "F8 native read-only tools", "version": "0.2.0"},
+                    "instructions": self.server_instructions(),
                 },
             ), "initialized"
 

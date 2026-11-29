@@ -898,6 +898,12 @@ class PolicyAndSecurityTests(unittest.TestCase):
             self.assertIn("prefer it", tools[name])
             self.assertTrue(tools[name].endswith("Workspace roots: /ws."), tools[name])
         self.assertNotIn("Workspace roots", TOOL_DEFS[0]["description"])  # shared defs stay unmodified
+        for t in resp["result"]["tools"]:
+            self.assertTrue(t["title"])
+            self.assertEqual((t["annotations"]["readOnlyHint"], t["annotations"]["openWorldHint"]), (True, False))
+        init, _ = eng.handle_sync_control({"jsonrpc": "2.0", "id": 2, "method": "initialize", "params": {}}, initialized=False)
+        self.assertIn("/ws", init["result"]["instructions"])
+        self.assertIn("prefer repo_tree_scan", init["result"]["instructions"])
 
     def test_jsonrpc_control_and_fuzz(self) -> None:
         eng = MCPToolEngine(self.pol, git_bin=SYSTEM_GIT)
