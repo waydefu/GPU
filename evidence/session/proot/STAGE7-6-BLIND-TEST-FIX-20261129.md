@@ -112,4 +112,4 @@ The same limits appear in `~/.codex/AGENTS.md`, `~/.gemini/GEMINI.md:9`, `~/.her
 | Client | Question | Answer | Tool | Native audit | Verdict |
 |---|---|---|---|---|---|
 | Claude Code on Haiku 5.5, cwd `/root/projects` (no project memory), hook active | file count in `src/syscall` | 27 (correct, matches `find`) | `ToolSearch` then `repo_tree_scan` | 13:13:05 `repo_tree_scan ok` 11.8 ms; hook context present in transcript (2 matches) | PASS |
-
+| Claude Desktop chat, no folder (scratch workspace session `b1505c43`, Haiku 5.5), hook active | file count in `src/tracee` | 13 (correct) | `ToolSearch` then `repo_tree_scan` | 13:14:40 `repo_tree_scan ok` 6.1 ms; hook context present (2 matches) | PASS |
