@@ -83,3 +83,14 @@ Not applied, with reasons:
 The Claude Code session prompt contains the new MCP server `instructions` (4 matches in its transcript).
 
 Pending after this: Their relays lost the daemon at 11:54 and need a restart to load the new descriptions. Antigravity is deferred (quota exhausted).
+
+## Correction: the "Claude Desktop chat" rows were Claude Code on Haiku
+
+The two tests the user ran as "Claude Desktop chat" (sessions `d93fbf30` at 11:41 and `0a83c2d5` at 12:49) are Claude Code sessions in the Code tab. Both transcripts are in the project's session directory, both ran on `claude-haiku-5-5`, and both used only `Bash`. They had both `CLAUDE.md` and the server `instructions` loaded (2 matches in `0a83c2d5`), and Haiku still chose Bash. Every session that passed ran on `claude-opus-5-5`. The real Claude Desktop chat (non-Code) has not been tested.
+
+On the user's request, the Haiku session saved a project feedback memory `hybrid2-readonly-first.md`. It says to load the three tools with ToolSearch first and gives the fallback conditions. It is indexed in `MEMORY.md`.
+
+| Client | Question | Answer | Tool | Native audit | Verdict |
+|---|---|---|---|---|---|
+| Claude Code on Haiku 5.5 (new session, with the feedback memory) | file count in `src/tracee` | 13 (correct, matches `find`) | `ToolSearch` then `repo_tree_scan`, nothing else | 13:04:33 `repo_tree_scan ok` 3.9 ms | PASS |
+
