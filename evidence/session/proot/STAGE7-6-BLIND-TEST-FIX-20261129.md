@@ -97,3 +97,19 @@ On the user's request, the Haiku session saved a project feedback memory `hybrid
 
 Haiku 5.5 is the deciding factor. Opus 5.5 follows the global rule. In the GPU加速 project, Haiku followed it once, with the project feedback memory loaded (n=1). In the Desktop chat scratch workspace, which has no project memory, Haiku used Bash.
 
+## Global hook for Haiku (2026-11-29 13:1x)
+
+Added a user-level `UserPromptSubmit` hook in `~/.claude/settings.json` (backup `.pre-hybrid2-hook-20261129`; the existing RTK `PreToolUse` hook is kept), running `~/.claude/hooks/hybrid2-prompt-hint.py`.
+- When the prompt contains `/root/projects`, the script adds `additionalContext`: load the three hybrid2 tools with ToolSearch, prefer them over Bash find/grep/git, and the fallback conditions.
+- It never blocks.
+- Pipe-tested on three inputs: a matching prompt gives the context, an unrelated prompt gives no output, and malformed input exits 0.
+- `jq -e` validated the settings file.
+
+Subagent rules in global stores: the folder-less Desktop chat transcript `18c21a74` contains the global `CLAUDE.md` 子代理派工 section, with the 4/2/1 limits, the 1500 MB gate, and the `dispatch-roster` and `hermes-luna-subagent-sop` pointers.
+
+The same limits appear in `~/.codex/AGENTS.md`, `~/.gemini/GEMINI.md:9`, `~/.hermes/SOUL.md` and the Serena `dispatch-roster` and `hermes-luna-subagent-sop`. The only outlier is `~/.gemini/config/GEMINI.md:68`, which says `Model="flash"` and has no limits; it is left alone until Antigravity can be verified.
+
+| Client | Question | Answer | Tool | Native audit | Verdict |
+|---|---|---|---|---|---|
+| Claude Code on Haiku 5.5, cwd `/root/projects` (no project memory), hook active | file count in `src/syscall` | 27 (correct, matches `find`) | `ToolSearch` then `repo_tree_scan` | 13:13:05 `repo_tree_scan ok` 11.8 ms; hook context present in transcript (2 matches) | PASS |
+
