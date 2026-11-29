@@ -139,3 +139,18 @@ The same limits appear in `~/.codex/AGENTS.md`, `~/.gemini/GEMINI.md:9`, `~/.her
   - Running daemons keep the old list until their next restart, which is harmless because the removed entries were refused anyway. No forced restart was done, so no client was disconnected.
 - **Cleanup**: removed the isolated native test copy `~/.f8h2-native-test-20261129`.
 
+## Codex standalone CLI retest (2026-11-29 21:04)
+
+| Client | Question | Answer | Tool | Native audit | Verdict |
+|---|---|---|---|---|---|
+| Codex CLI `exec` (0.171.0-alpha.13.2; shares `~/.codex` with the ChatGPT desktop Codex mode) | file count in `src/cli` | 6 (correct, matches `find`) | `repo_tree_scan` | 21:04:43 `repo_tree_scan ok` 18.5 ms | PASS |
+
+- The 11-28 failure (connections only, no tool event) did not reproduce: NON-REPRODUCED / ROOT CAUSE NOT PROVEN.
+- The first attempt hung on `Reading additional input from stdin` until `timeout` (rc 124). That was a harness mistake; the rerun used `< /dev/null`.
+- Model-list refresh logged 401 expired-token errors, but the turn still completed.
+- A transient `codex -c mcp_servers.hybrid2.enabled=false app-server` process was seen once, and its parent had exited.
+  - The flag is not in the Hermes sources or config, and not in the Codex config.
+  - A 30 s watch showed no recurrence, and ChatGPT desktop was not running.
+  - Origin unknown.
+- Shared-block begin markers now name the canonical file and `f8-rules sync`, so an agent editing a rule file sees where to change the text. Selftest OK; check 26/26 PASS.
+
