@@ -71,6 +71,15 @@ Not applied, with reasons:
 - Claude Desktop profile preferences: this is an account setting for the user. The new server `instructions` cover the same ground.
 - Tools and skills: nothing clearly better than hybrid2, rg and Serena was found, so nothing was installed. `ast-grep` was rated MAYBE, but Serena covers symbol search.
 
-## Retest
+## Retest (after Claude Desktop restart at 12:48:33)
 
-Pending: Claude Code, Claude Desktop chat and Hermes Desktop, after the user restarts Claude Desktop and Hermes Desktop. Their relays lost the daemon at 11:54 and need a restart to load the new descriptions. Antigravity is deferred (quota exhausted).
+| Client | Question | Answer | Tool | Native audit | Verdict |
+|---|---|---|---|---|---|
+| Claude Code (new session) | last 5 commits and authors of `termux-proot-upstream` | `edc3319` root plus 4 by Sylirre (correct) | `git_ro` `log -5 --format=…` (uses the new `-<n>` shorthand), with no duplicate shell query | 12:52:54 `git_ro ok` 39.4 ms | PASS |
+| Hermes Desktop | latest commit | `edc3319` (correct) via terminal `git` | chose `git_ro` by itself (`tool_search` for hybrid2) | none: Hermes reported `lost its stdio subprocess` | FAIL (stale relay). The Hermes gateway was not restarted. It still held the tool list and relay from before the 11:54 daemon swap (`tool_describe` showed the oldest description). By design it did not replay the call, and it respawned relay pid 19586 at 12:51:26. |
+| Hermes Desktop (new conversation, 2nd try) | latest commit | `edc3319` (correct) | `git_ro` `log -1 …` after one malformed call that Hermes rejected client-side (missing args, not invoked) | 12:55:24 `git_ro ok` 74 ms, 194 B | PASS |
+| Claude Desktop chat (new conversation) | file count in `src/extension` | 50 (correct) | shell-style listing ("includes hidden files, no symlinks"); also wrongly said the directory is not in a git repo | `mcp-server-hybrid2.log` has no `tools/call` after 12:48:33 | FAIL (not selected), 2nd time; server `instructions` and annotations did not change it |
+
+The Claude Code session prompt contains the new MCP server `instructions` (4 matches in its transcript).
+
+Pending after this: Their relays lost the daemon at 11:54 and need a restart to load the new descriptions. Antigravity is deferred (quota exhausted).
