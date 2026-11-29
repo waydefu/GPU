@@ -1,0 +1,104 @@
+From 83775590b22fece4a852e1a49e0f3b869f9a8dae Mon Sep 17 00:00:00 2001
+From: root <root@localhost.localdomain>
+Date: Sun, 29 Nov 2026 11:32:10 +0800
+Subject: [PATCH] feat(hybrid2): governed auto-start requests a resident daemon
+ (reference, not deployed)
+
+Governed relays pass idle_timeout=0 to ctl.ensure_running so the daemon brought
+back after a Termux restart stays resident like f8-hybrid2-pilot.sh. Ungoverned
+relays keep the 300 s idle exit.
+
+Not deployed: desktop clients hold relay connections, so idle exit only fires
+after all clients are closed for 5 min; the saving is one ~1.3 s auto-start.
+Measured idle cost of the daemon: PSS 3.9 MiB, ~0.13% of one core.
+
+Tests: 65/65 in PRoot; new test fails without the relay change.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ scripts/f8_hybrid2_relay.py |  9 +++++++--
+ scripts/test_f8_hybrid2.py  | 20 ++++++++++++++++++++
+ 2 files changed, 27 insertions(+), 2 deletions(-)
+
+diff --git a/scripts/f8_hybrid2_relay.py b/scripts/f8_hybrid2_relay.py
+index 3973a17..35bfa15 100755
+--- a/scripts/f8_hybrid2_relay.py
++++ b/scripts/f8_hybrid2_relay.py
+@@ -1127,6 +1127,7 @@ def _try_connect_with_optional_autostart(
+     timeout_s: float,
+     auto_start: bool,
+     daemon_maps: list[str] | None = None,
++    idle_timeout: float = 300.0,
+ ) -> socket.socket:
+     validate_unix_sock_path(sock_path)
+     try:
+@@ -1147,6 +1148,7 @@ def _try_connect_with_optional_autostart(
+             res = ctl.ensure_running(
+                 runtime_dir=sock_path.parent,
+                 maps=daemon_maps,
++                idle_timeout=idle_timeout,
+                 timeout_s=max(3.0, timeout_s),
+             )
+             if not res.get("ok"):
+@@ -1205,6 +1207,9 @@ def _main(argv: list[str] | None = None, governance: Governance | None = None) -
+         return run_local_fallback(local_maps, args.git_bin, args.default_timeout, max_inflight=args.max_local_inflight,
+                                   limits=limits, exec_pool=pool)
+ 
++    # Governed (daily pilot) daemons stay resident like f8-hybrid2-pilot.sh, so the first client
++    # after a Termux restart brings back a daemon that does not idle-exit again.
++    autostart_idle = 0.0 if governance is not None else 300.0
+     if disabled_flag.exists():
+         print("[f8-hybrid2-relay] fallback=proot reason=global-disabled", file=sys.stderr, flush=True)
+         if args.no_fallback:
+@@ -1213,7 +1218,7 @@ def _main(argv: list[str] | None = None, governance: Governance | None = None) -
+                                   limits=limits, exec_pool=pool)
+ 
+     try:
+-        s = _try_connect_with_optional_autostart(sock_path, args.connect_timeout, args.auto_start, autostart_maps)
++        s = _try_connect_with_optional_autostart(sock_path, args.connect_timeout, args.auto_start, autostart_maps, autostart_idle)
+     except (OSError, ValueError) as exc:
+         if args.no_fallback:
+             print(f"[f8-hybrid2-relay] daemon-unavailable reason={exc}", file=sys.stderr, flush=True)
+@@ -1250,7 +1255,7 @@ def _main(argv: list[str] | None = None, governance: Governance | None = None) -
+                     return 2
+         # Idle-exit or transient close before any reply arrived: retry connect once or fall back.
+         try:
+-            s_retry = _try_connect_with_optional_autostart(sock_path, args.connect_timeout, args.auto_start, autostart_maps)
++            s_retry = _try_connect_with_optional_autostart(sock_path, args.connect_timeout, args.auto_start, autostart_maps, autostart_idle)
+             rc2, early2, _ = bridge_stdio_to_uds(
+                 s_retry,
+                 native_tools=native_tools,
+diff --git a/scripts/test_f8_hybrid2.py b/scripts/test_f8_hybrid2.py
+index d78b6e8..b4ffe28 100755
+--- a/scripts/test_f8_hybrid2.py
++++ b/scripts/test_f8_hybrid2.py
+@@ -2361,6 +2361,26 @@ class Stage76OpsTests(unittest.TestCase):
+         self.assertIn(b"fallback=proot", proc.stderr)
+         self.assertEqual(json.loads(proc.stdout.splitlines()[0])["id"], 1)
+ 
++    def test_governed_auto_start_requests_resident_daemon(self) -> None:
++        import f8_hybrid2_relay as relay
++        bdir = self.tmp / "budget"
++        budget.init_budget_dir(str(bdir), 2)
++        seen: list[float] = []
++
++        def fake_ensure(**kw):
++            seen.append(kw["idle_timeout"])
++            return {"ok": False, "reason": "test"}
++
++        sock = self.tmp / "rt2/m.sock"
++        sock.parent.mkdir()
++        with mock.patch.object(ctl, "ensure_running", side_effect=fake_ensure):
++            with mock.patch.dict(os.environ, {budget.BUDGET_DIR_ENV: str(bdir)}):
++                rc = relay.main(["--socket", str(sock), "--auto-start", "--no-fallback"])
++            os.environ.pop(budget.BUDGET_DIR_ENV, None)
++            rc_legacy = relay.main(["--socket", str(sock), "--auto-start", "--no-fallback"])
++        self.assertEqual((rc, rc_legacy), (2, 2))
++        self.assertEqual(seen, [0.0, 300.0])  # governed stays resident; ungoverned keeps idle exit
++
+ 
+ class ClientLauncherTests(unittest.TestCase):
+     def test_launcher_fixes_governance_env_and_borrows_only_missing_android_vars(self) -> None:
+-- 
+2.43.0
+
