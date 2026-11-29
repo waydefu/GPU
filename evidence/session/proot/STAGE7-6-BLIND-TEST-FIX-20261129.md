@@ -93,4 +93,7 @@ On the user's request, the Haiku session saved a project feedback memory `hybrid
 | Client | Question | Answer | Tool | Native audit | Verdict |
 |---|---|---|---|---|---|
 | Claude Code on Haiku 5.5 (new session, with the feedback memory) | file count in `src/tracee` | 13 (correct, matches `find`) | `ToolSearch` then `repo_tree_scan`, nothing else | 13:04:33 `repo_tree_scan ok` 3.9 ms | PASS |
+| Claude Desktop chat (local agent mode: Claude Code in a scratch workspace under `~/.config/Claude/scratch-workspaces/…`, session `18c21a74`, Haiku 5.5) | file count in `src/extension` | 50 (correct) | `Bash` only, although hybrid2 tools were listed, the server `instructions` were present (2 matches) and the global `CLAUDE.md` rule was loaded (2 matches). The project feedback memory does not reach this workspace. | no `tools/call` | FAIL (not selected) |
+
+Haiku 5.5 is the deciding factor. Opus 5.5 follows the global rule. In the GPU加速 project, Haiku followed it once, with the project feedback memory loaded (n=1). In the Desktop chat scratch workspace, which has no project memory, Haiku used Bash.
 
