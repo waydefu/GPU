@@ -42,6 +42,35 @@ Causes:
 - Client relays that were connected to pid 24097 lost their daemon session. They come back on client restart, which is also needed to load the new tool descriptions.
 - Red lines: Stable X1 inode 2057003 is unchanged since the 11-28 20:40 Termux restart, which happened before this work. Fast9+09c `deployed.sha256` 3/3.
 
+## Round 2: governance audit and official-docs review (sonnet subagents, read-only)
+
+Audit result (verified by the parent before acting):
+- 12 of 20 `trusted-git-roots.json` entries are linked worktrees. `git_ro` refuses them by design (`gitfile-absolute`).
+- `~/.claude.json` has no user-scope hybrid2. This is by design: Claude Desktop runs 2 relays, and one is shared with every Code session, so the 4 leases are not used up.
+- `~/.codex/config.toml` held a hook trust entry for an empty `hooks.json`.
+- Three files were mode 644.
+- Concurrency limits, the memory gate, the model roster and the hybrid2 rule text are consistent across all clients.
+
+Applied:
+- Commit `838135b` (`f8_hybrid2_tools.py` only):
+  - The `initialize` result carries MCP `instructions` (prefer the native tools under the roots, fall back on refusal, no .gitignore, worktrees refused) and `serverInfo.title`.
+  - Every tool has a `title` and the annotations `readOnlyHint` true, `destructiveHint` false, `idempotentHint` true, `openWorldHint` false.
+  - The `git_ro` description says linked worktrees are refused.
+  - Tests: 65/65 in PRoot and 65/65 Termux native. The extended check errors without the change.
+  - Deployed with backup `tools/hybrid2.pre-s76c-20261129-120603`. `DEPLOYED.sha256` was regenerated.
+  - No daemon restart was needed, because the relay answers `initialize` and `tools/list` itself. Daemon 9025 had already idle-exited at 12:00:23, with no clients connected since the 11:54 swap.
+  - A launcher probe showed the new `instructions`, titles and annotations, and `repo_tree_scan` returned 50 files.
+- `~/.codex/config.toml`: removed the stale `[hooks.state...]` block (backup `.pre-hookstate-20261129`). TOML was re-parsed: no `hooks` key, and `node_repl`, `serena` and `hybrid2` are kept.
+- `chmod 600`: `~/.hermes/SOUL.md`, `~/.codex/AGENTS.md.bak-rtk-20261119`, `~/.codex/state_5.sqlite.before-gpu-root-20260908-175800.bak`.
+
+Not applied, with reasons:
+- Merging the two `GEMINI.md` files: Antigravity is out of quota, so a change cannot be verified.
+- Trimming duplicated rule text: the Claude Code blind test showed the inline rule is what changes behaviour.
+- Moving backups: HANDOFF and memories cite these rollback paths.
+- Pointing Hermes serena at `f8-serena-mcp`: Hermes starts MCP servers with cwd `/`, so the wrapper would fall back to the same `--project-from-cwd`.
+- Claude Desktop profile preferences: this is an account setting for the user. The new server `instructions` cover the same ground.
+- Tools and skills: nothing clearly better than hybrid2, rg and Serena was found, so nothing was installed. `ast-grep` was rated MAYBE, but Serena covers symbol search.
+
 ## Retest
 
-Pending: Claude Desktop chat and Hermes Desktop after restart. Antigravity is deferred (quota exhausted).
+Pending: Claude Code, Claude Desktop chat and Hermes Desktop, after the user restarts Claude Desktop and Hermes Desktop. Their relays lost the daemon at 11:54 and need a restart to load the new descriptions. Antigravity is deferred (quota exhausted).
