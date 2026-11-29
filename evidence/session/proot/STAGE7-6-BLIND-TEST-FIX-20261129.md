@@ -113,3 +113,29 @@ The same limits appear in `~/.codex/AGENTS.md`, `~/.gemini/GEMINI.md:9`, `~/.her
 |---|---|---|---|---|---|
 | Claude Code on Haiku 5.5, cwd `/root/projects` (no project memory), hook active | file count in `src/syscall` | 27 (correct, matches `find`) | `ToolSearch` then `repo_tree_scan` | 13:13:05 `repo_tree_scan ok` 11.8 ms; hook context present in transcript (2 matches) | PASS |
 | Claude Desktop chat, no folder (scratch workspace session `b1505c43`, Haiku 5.5), hook active | file count in `src/tracee` | 13 (correct) | `ToolSearch` then `repo_tree_scan` | 13:14:40 `repo_tree_scan ok` 6.1 ms; hook context present (2 matches) | PASS |
+
+## Governance pass (2026-11-29, after the completion-gate rule)
+
+- **Shared rule blocks, one source**:
+  - The completion-gate rule now lives once in `/root/.serena/memories/global/shared-rules/completion-gate.md`.
+  - It is copied between `<!-- f8-shared:completion-gate:begin/end -->` markers into five client rule files: `~/.claude/CLAUDE.md`, `~/.codex/AGENTS.md`, `~/.gemini/GEMINI.md`, `~/.gemini/config/GEMINI.md` and `~/.hermes/SOUL.md`.
+  - The Hermes paragraph was replaced by the same block.
+- **`/root/.local/bin/f8-rules`** has three subcommands:
+  - `check` exits 1 on drift. It checks:
+    - marker blocks against the canonical file
+    - the dispatch limits 4/2/1 and 1500 MB in every client file and in `dispatch-roster`
+    - the hybrid2 rule facts, and the Claude Code ToolSearch note
+    - that hybrid2 MCP wiring points to the launcher in all clients and is absent from `~/.claude.json` user scope
+    - that the Hermes hybrid2 server is enabled
+    - the Claude hint hook
+    - `DEPLOYED.sha256`
+    - that every trusted root is a standalone repo
+  - `sync` rewrites the marker blocks from the canonical file.
+  - `selftest` runs on temp copies only. Its red cases are a one-word edit inside a block, 1500→1200 MB, and a changed Codex launcher path; each turns exactly its own check red. It also confirms that `sync` repairs a broken block.
+  - Result: selftest OK; live `check` 26/26 PASS.
+- **`~/.gemini/config/GEMINI.md`** (backup `.pre-rules-sync-20261129`) gained the dispatch paragraph and the shared block it lacked. `Model="flash"` was left alone; it is an Antigravity `invoke_subagent` value that cannot be verified while out of quota.
+- **Trust list**: `trusted-git-roots.json` went from 20 to 8 entries (backup `.pre-prune-20261129`). The 12 removed entries were linked worktrees that `git_ro` always refused.
+  - Checked with the deployed policy module and the new list: `termux-proot-upstream` and `upstream` are allowed, and `f8-ahb` is still refused, now as `git-checkout-not-trusted` instead of `gitfile-absolute`. Both reasons are on the fallback list.
+  - Running daemons keep the old list until their next restart, which is harmless because the removed entries were refused anyway. No forced restart was done, so no client was disconnected.
+- **Cleanup**: removed the isolated native test copy `~/.f8h2-native-test-20261129`.
+
