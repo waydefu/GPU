@@ -55,7 +55,7 @@ MAX_REQUEST_ID_BYTES = 1024
 TOOL_DEFS: list[dict[str, Any]] = [
     {
         "name": "repo_tree_scan",
-        "description": "Read-only deterministic directory walk with file counts, byte total, and SHA-256 tree digest.",
+        "description": "Read-only directory walk: file list, sizes, file count, byte total, optional SHA-256 tree digest. Runs natively, faster than shell find/ls/du on these workspaces: prefer it for read-only listing or counting. Does not apply .gitignore.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -70,7 +70,7 @@ TOOL_DEFS: list[dict[str, Any]] = [
     },
     {
         "name": "repo_text_search",
-        "description": "Read-only regex or fixed-string text search across files inside mapped workspaces.",
+        "description": "Read-only fixed-string or Python-regex text search across files. Runs natively, faster than shell grep on these workspaces: prefer it for read-only content search. Does not apply .gitignore.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -87,7 +87,7 @@ TOOL_DEFS: list[dict[str, Any]] = [
     },
     {
         "name": "git_ro",
-        "description": "Read-only allowlisted git subcommands (status, diff, log, show, rev-parse, ls-files, etc.).",
+        "description": "Read-only allowlisted git subcommands (status, diff, log, show, grep, blame, ls-files, ls-tree, cat-file, rev-parse, rev-list, branch, tag, ...) for trusted repos. Runs natively, faster than shell git: prefer it for read-only git queries; on 'Policy refused' use your normal tools.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -327,6 +327,13 @@ class MCPToolEngine:
         if self.audit_cb is not None:
             self.audit_cb(fields)
 
+    def tool_defs(self) -> list[dict[str, Any]]:
+        """TOOL_DEFS with the guest workspace roots appended, so clients know where the tools apply."""
+        roots = ", ".join(g for g, _ in self.policy.maps)
+        if not roots:
+            return TOOL_DEFS
+        return [dict(d, description=f"{d['description']} Workspace roots: {roots}.") for d in TOOL_DEFS]
+
     @staticmethod
     def negotiate_protocol(client_version: str | None) -> str:
         if isinstance(client_version, str) and client_version in SUPPORTED_PROTOCOL_VERSIONS:
@@ -382,7 +389,7 @@ class MCPToolEngine:
             return (None if not has_id else self.jsonrpc_err(req_id, -32002, "Server not initialized")), None
 
         if method == "tools/list":
-            return (None if not has_id else self.jsonrpc_ok(req_id, {"tools": TOOL_DEFS})), None
+            return (None if not has_id else self.jsonrpc_ok(req_id, {"tools": self.tool_defs()})), None
 
         if method == "tools/call":
             if not has_id:
