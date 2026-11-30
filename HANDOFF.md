@@ -60,6 +60,15 @@
 - 16:15:50–16:17:35 Claude 桌面 `main.log` 的 `[event-loop-stall]`（主程序卡 0.6／2.5／0.5 s）與 `git status`、`/proc/meminfo` 逾時，正好落在另一個 Claude Code 會話跑 `find / -xdev`（2 分 5 秒）期間；之後的 gcloud 解壓與 `pnpm install` 沒有卡頓紀錄。Claude 桌面、所有 Claude Code 會話與子代理共用同一條 tracer。
 - 探針（同 tracer 每 20 ms `os.stat`）：暖快取的解壓 17k 檔與 `find /` 不卡（tracer 59–73%，p99 ≤ 3.2 ms）；冷目錄掃描 tracer 只用 22% CPU，p99 從 2.8 ms 升到 22 ms（max 68 ms），同目錄變暖後 p99 0.6 ms。機制判讀：單執行緒 tracer 在路徑轉換時自己等快閃記憶體 I/O，其他 tracee 排隊。「改在另一條 tracer 跑冷掃描就不卡」尚未直接證明。
 - **已上線（2026-11-30 17:50）**：`~/.claude/settings.json` 的 `env.CLAUDE_CODE_SHELL_PREFIX=/root/.local/bin/f8-offload`，每條 Claude Code Bash 指令（含子代理）經 `f8-shard` 在獨立 tracer 執行，並傳回 stdout／stderr／exit code。來源 `src/f8-proot-fast` 分支 `feat/f8-offload-20261130`（`fb99133`，worktree `src/f8-proot-fast-offload`），部署 SHA256 `962cb7e1…`。離線測試 17/17（輸出、exit code、引號、cwd、TERM、SIGKILL 不留孤兒、退回原地、清理工作目錄）；改壞 exit code 的版本 14/17 變紅。同一個 20 s `find / -xdev`：原地跑 Claude tracer 80.9% CPU、改走分流 2.5%（閒置 3–5%）。每條指令多約 0.19 s。本會話即時套用、背景工作輸出正常。回退：`cp ~/.claude/settings.json.pre-f8-offload-20261130 ~/.claude/settings.json`，單次略過設 `F8_NO_OFFLOAD=1`。未涵蓋：Claude Code 內建 Grep／Glob／Read 與 MCP 伺服器仍在介面 tracer；上線後持續對照 `[event-loop-stall]`。
+- **f8-offload 修補（19:10，`e68f15c`，SHA256 `c5759581…`）**：`shard` 事件改走已開的 fd，避免刪暫存目錄時被重建（曾留下 `/tmp/f8-offload.*/ev` 與一行 rm 錯誤）；測試改為只計自己新增的項目，在 SHELL_PREFIX 下也 17/17，rc 突變版 14/17。
+- 上線後仍有 3 次 1.1–1.5 s 卡頓（18:08、18:48、18:56），不屬冷掃描型：疑似記憶體壓力與桌面版自己的 `memory:snapshot` 工作（單次 1.2 s）。
+
+### 日用程式減重（2026-11-30，非凍結量測）
+
+- **Chromium（`chromium-f8`，Playwright chromium-1228，`--disable-gpu`）**：不支援 H.264（無專利編碼），YouTube 只給 VP9／AV1。合成片 1080p60 VP9 掉 3/900、AV1 1/900（約 1.2 核）；背景放音樂整組 0.12 核。結論：不需改動；Linux 端無 Adreno VA-API，GPU 只能接合成，歷史實測無淨收益。
+- **Hermes**：每個 profile（default／luna／muse）各起一組 MCP。firebase（48 個工具、232 MB，只 clinic 用）三個 profile 都關，luna／muse 的 serena 也關（使用者只用 default）；備份 `*.pre-firebase-off-20261130`。Hermes 全部程序 1.7 GB → 約 0.7 GB，工具 79 → 31。gateway 的 change watcher 穩態只讓 tracer 用 0.05 核（先前 0.45 為啟動期誤讀），不改。
+- **Claude 的 Serena 延遲啟動**：`~/.local/bin/f8-serena-mcp` 改經 `~/.local/bin/f8-mcp-lazy`（stdio MCP 代理，快取 `initialize`／`*/list`，第一次 `tools/call` 才啟動 Serena）。GPU加速：直接啟動 5.65 s／520 MB（serena＋clangd）→ 延遲 0.21 s／13 MB，首次工具呼叫 5.2 s；測試 12/12（含 `F8_MCP_EAGER` 應紅對照）。只影響新會話；回退 `f8-serena-mcp.pre-lazy-20261130` 或 `F8_MCP_EAGER=1`。
+- **Android 背景 app**：Messenger、Instagram 等關閉後可用記憶體 2.8 → 3.0 GB；微信、Facebook 會被推播叫醒，但 OOM 等級低於 Termux（Perceptible），不再處理。
 
 ## 2026-11-29｜上游候選與 Hybrid 2.0 獨立工程
 
