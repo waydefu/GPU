@@ -1,0 +1,236 @@
+{
+  "platform": {
+    "arch": "aarch64",
+    "Android": "16",
+    "kernel": "6.12.23-android16-5-g5a0e85dd9db0-ab14499855-4k",
+    "native_tracer_pid": 0,
+    "clang": "21.1.8",
+    "make": "4.4.1",
+    "talloc": "2.4.3"
+  },
+  "proot_baseline": "c0b2d098469a64a88c0a7e240b1a1dc252988cdb",
+  "proot_binary_sha256": "5ea437e9d22afa93fdc7825e65ec080332894d796f7f1fc8a68c8f9edf75817e",
+  "proot_archive_sha256": "192da4ee65a8ee73768069ba232c706f97a2002864e6d29ea35024075529abfd",
+  "proot_cases": {
+    "base-find": {
+      "exit_code": 0,
+      "counts": {
+        "sysenter start fstatat64": 79,
+        "AT_FDCWD flags=0 upper bound": 66
+      }
+    },
+    "base-tar": {
+      "exit_code": 0,
+      "counts": {
+        "sysenter start fstatat64": 239,
+        "AT_FDCWD flags=0 upper bound": 82
+      }
+    },
+    "base-git": {
+      "exit_code": 0,
+      "counts": {
+        "sysenter start fstatat64": 282,
+        "AT_FDCWD flags=0 upper bound": 96
+      }
+    },
+    "base-stat": {
+      "exit_code": 0,
+      "counts": {
+        "sysenter start fstatat64": 87,
+        "AT_FDCWD flags=0 upper bound": 86
+      }
+    },
+    "extensions-find": {
+      "exit_code": 0,
+      "counts": {
+        "sysenter start fstatat64": 79,
+        "AT_FDCWD flags=0 upper bound": 66,
+        "sysexit start fstatat64": 79,
+        "sysexit end fstatat64": 79
+      }
+    },
+    "extensions-tar": {
+      "exit_code": 0,
+      "counts": {
+        "sysenter start fstatat64": 239,
+        "AT_FDCWD flags=0 upper bound": 82,
+        "sysexit start fstatat64": 239,
+        "sysexit end fstatat64": 239
+      }
+    },
+    "extensions-git": {
+      "exit_code": 0,
+      "counts": {
+        "sysenter start fstatat64": 282,
+        "AT_FDCWD flags=0 upper bound": 96,
+        "sysexit start fstatat64": 280,
+        "sysexit end fstatat64": 282
+      }
+    },
+    "extensions-stat": {
+      "exit_code": 0,
+      "counts": {
+        "sysenter start fstatat64": 87,
+        "AT_FDCWD flags=0 upper bound": 86,
+        "sysexit start fstatat64": 87,
+        "sysexit end fstatat64": 87
+      }
+    }
+  },
+  "proot_owner_effect": {
+    "base": {
+      "uid_is_zero": false,
+      "gid_is_zero": false,
+      "bytes": 19
+    },
+    "extensions": {
+      "uid_is_zero": true,
+      "gid_is_zero": true,
+      "bytes": 19
+    }
+  },
+  "hybrid_source_commit": "a4ab55bb0aa9b268d37d904e788903dd668144e4",
+  "runtime_sha256": "7583d4093fcd86a873263d17fe90fa1815ec3aaa1754ece72c9a315474845862",
+  "archive_sha256": "c9b0b7b5080e5942ff30f2b41d9958b196f72219f6e34fd74bf99b09dea1d403",
+  "archive_native_tests_passed": 12,
+  "sdk": {
+    "client": "mcp 2.3.0",
+    "protocol": "2025-11-25",
+    "path": "PRoot stdio relay → Termux native",
+    "same_run_audit": [
+      "repo_tree_scan ok",
+      "repo_text_search ok"
+    ],
+    "automatic_ai_selection": "NOT_RUN"
+  },
+  "load": [
+    {
+      "clients": 2,
+      "elapsed_s": 10.082,
+      "samples": 10,
+      "pss_kib_threads_fds": [
+        76433,
+        9,
+        44
+      ],
+      "first": [
+        43052,
+        7,
+        44
+      ],
+      "last": [
+        75273,
+        9,
+        32
+      ],
+      "calls": [
+        98,
+        98
+      ]
+    },
+    {
+      "clients": 4,
+      "elapsed_s": 600.324,
+      "samples": 595,
+      "pss_kib_threads_fds": [
+        109552,
+        14,
+        52
+      ],
+      "first": [
+        46038,
+        11,
+        47
+      ],
+      "last": [
+        55254,
+        14,
+        51
+      ],
+      "calls": [
+        6100,
+        6108,
+        6102,
+        6110
+      ]
+    }
+  ],
+  "earlier_abba_small_nonrepresentative": {
+    "diagnostic": "tiny two-file PRoot guest vs native relay mixed warm serialized ABBA",
+    "mcp": "2.3.0",
+    "raw_ns": [
+      [
+        1906771,
+        7871302,
+        1850885,
+        1525937
+      ],
+      [
+        1185312,
+        2223906,
+        2752708,
+        1631458
+      ],
+      [
+        1532031,
+        2276406,
+        2114896,
+        1742136
+      ],
+      [
+        1886927,
+        2403490,
+        2101406,
+        2122552
+      ],
+      [
+        1588333,
+        2819688,
+        2216459,
+        1486406
+      ],
+      [
+        1638802,
+        2284010,
+        1821823,
+        1609635
+      ],
+      [
+        1667448,
+        2239218,
+        2106042,
+        1856771
+      ],
+      [
+        838646,
+        2416407,
+        1860364,
+        1091823
+      ],
+      [
+        900625,
+        1758385,
+        1729896,
+        913750
+      ],
+      [
+        812604,
+        1980312,
+        1992500,
+        1840625
+      ]
+    ],
+    "median_speedup": 0.6391903044119898,
+    "bootstrap_ci_95": [
+      0.5201344157767106,
+      0.791176114566764
+    ],
+    "representative_release_gate": false
+  },
+  "governance_local_tests": {
+    "test-zlogs-safe.py": 6,
+    "test-governance.py": 9,
+    "test_f8_hybrid2.py": 64
+  },
+  "required_remote_ci": "NOT_RUN"
+}
