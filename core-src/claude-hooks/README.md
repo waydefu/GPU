@@ -33,7 +33,13 @@ Add this entry to `~/.claude/settings.json` → `hooks.PreToolUse`, alongside th
  "hooks": [{"type": "command", "command": "python3 -I /root/.claude/hooks/f8-redline.py", "timeout": 5}]}
 ```
 
-Hooks load when a session starts. A session that is already open, and the subagents it spawns, keep the old set.
+**Requires the `f8-offload` fix in this same PR** (`core-src/f8-proot-fast/shard/f8-offload`). `CLAUDE_CODE_SHELL_PREFIX=f8-offload` wraps hook commands too, and before the fix it gave every hook `/dev/null` as stdin. The hook then saw no input and allowed everything; `rtk hook` and the hybrid2 prompt hint have also been silently inert since 2026-11-30. With the fix, a command that has `CLAUDE_PROJECT_DIR` set runs in place and keeps its stdin. Claude Code sets that variable for hooks and never for Bash-tool commands.
+
+A settings change reached the already-open session without a restart. The earlier "not blocked" probes were the empty stdin, not missing hook loading.
+
+Live check (2026-12-01, after the fix):
+- `killall f8_redline_probe_nonexistent_xyz` → blocked: `PreToolUse:Bash hook error: F8 redline: no broad kill …`.
+- `echo redline_allow_ok` → ran.
 
 ## Tests
 

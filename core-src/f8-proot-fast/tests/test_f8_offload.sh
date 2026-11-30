@@ -99,6 +99,10 @@ kill_sl 33.71
 check T13.tmp_clean "$(newtmp)" 0
 check T13.jobs_clean "$(ls -1d "$JOBS"/2* 2>/dev/null | wc -l)" "$jobs_before"
 
+# 17 hooks keep their stdin JSON (CLAUDE_PROJECT_DIR set => in place); R17 red control: a Bash-tool command still gets /dev/null
+check T17.hook_stdin "$(echo '{"k":1}' | CLAUDE_PROJECT_DIR=/x "$O" 'cat')" '{"k":1}'
+check R17.bash_tool_stdin "$(echo '{"k":1}' | env -u CLAUDE_PROJECT_DIR "$O" 'cat')" ''
+
 # 14 overhead, informational
 for i in 1 2 3 4 5; do s=$(date +%s%N); "$O" true; e=$(date +%s%N); echo $(( (e - s) / 1000000 )); done | sort -n | tr '\n' ' ' | sed 's/^/INFO T14.overhead_ms /;s/$/\n/'
 for i in 1 2 3; do s=$(date +%s%N); F8_NO_OFFLOAD=1 "$O" true; e=$(date +%s%N); echo $(( (e - s) / 1000000 )); done | sort -n | tr '\n' ' ' | sed 's/^/INFO R14.in_place_ms /;s/$/\n/'
