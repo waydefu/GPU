@@ -1,4 +1,4 @@
-# GPU加速 / 非 Root Android PRoot 工作站總覽 — 2026-11-28
+# GPU加速 / 非 Root Android PRoot 工作站總覽 — 2026-11-30
 
 > **入口權威（≤150 行）**。本專案原為 POCO F8 Ultra Termux:X11 GPU 加速研究，現已收斂為 **非 Root Android / PRoot Linux 工作站效能與穩定性工程**。本檔與 GitHub `waydefu/GPU` `main` 的 `HANDOFF.md` 內容一致（2026-11-27 起以 PR 同步，改一邊就要同步另一邊）。歷史交接見文末「重要文件索引」。
 
@@ -38,15 +38,34 @@
 - **Claude Code 桌面版：2026-11-29 第一次 FAIL、規則補強後重測通過**。第一次（新會話，問 `src` 底下含 `seccomp` 的檔案數）答對 33，但模型判斷「grep 最簡單」改用 Bash，原生稽核無同次呼叫。原因：Claude Code 的 MCP 工具是延遲載入，要多一步 `ToolSearch`。`~/.claude/CLAUDE.md` 補上 Claude Code 專用做法（先一次載入三個工具；備份 `.pre-hybrid2-cc-20261129`）。重測（新會話，問含 `PTRACE_O_TRACESECCOMP` 的檔案）自行載入並呼叫 `repo_text_search`，答對 3 個檔案，原生稽核 11:37:38 `repo_text_search: ok`；之後又用 grep／rg 交叉核對了一次（重複查詢，不影響判定）。
 - **Claude 一般對話：2026-11-29 FAIL（未選用）**。重開後 11:39:53 已載入 hybrid2（`mcp-server-hybrid2.log` 只有 `initialize`／`tools/list`），問 `src/extension` 檔案數答對 50，但用 `find`，沒有任何 `tools/call`。一般對話不讀 `CLAUDE.md`，只能靠工具說明或 claude.ai 個人偏好設定引導。
 - **Hermes Desktop：2026-11-29 選用通過、呼叫被拒**。問最新 commit，模型自行呼叫 `git_ro` `["log","-1","--format=%h %s"]`，原生端 11:47:21 `refuse: git-option-denied`——允許清單有 `-n1`／`--max-count=1`，沒有 `-<數字>` 簡寫。之後依規則改用終端機 `git`，答對 `edc3319`。
-- **修補已部署（2026-11-29 11:54，使用者批准）**：`git_ro` 接受 `log`／`rev-list` 的 `-<數字>`；三個工具說明改成「原生、較快、唯讀時優先用」並附 `Workspace roots: /root/projects`。分支 `fix/hybrid2-count-flag-tool-hints`（`1e8016b` 起，[PR #56](https://github.com/waydefu/GPU/pull/56)），PRoot／原生各 65/65，備份 `tools/hybrid2.pre-s76b-20261129-115438`。見 [盲測與修補紀錄](evidence/session/proot/STAGE7-6-BLIND-TEST-FIX-20261129.md)。12:06 再部署 `838135b`：伺服器 `instructions`、工具 `title` 與唯讀 annotations、`git_ro` 說明註明 worktree 會被拒（備份 `tools/hybrid2.pre-s76c-20261129-120603`）；同輪清掉 Codex 失效 hook 信任、三個檔改 600。重開後重測：**Claude Code PASS**（自行用 `git_ro log -5`，12:52:54 原生 `ok`，無重複查詢）；Hermes Desktop 選用 `git_ro` 但 gateway 沒重開、還拿著 11:54 前死掉的 relay，回 `lost its stdio subprocess`；新對話再測 **Hermes Desktop PASS**（12:55:24 `git_ro ok`）；**更正**：使用者測的「Claude 一般對話」兩次其實都是 Code 分頁裡跑 **Haiku 5.5** 的 Claude Code 會話（都用 Bash，即使已載入 CLAUDE.md 與伺服器 `instructions`）；通過的都是 Opus 5.5。加上專案回饋記憶 `hybrid2-readonly-first.md` 後，Haiku 新會話重測 **PASS**（13:04:33 `repo_tree_scan ok`）。真正的 Desktop 一般聊天（本機代理模式＝scratch workspace 裡的 Claude Code，Haiku 5.5）13:0x 測試 **FAIL**：已載入 hybrid2 工具、`instructions`、全域 CLAUDE.md，仍只用 Bash；專案回饋記憶傳不到 scratch workspace。已加使用者層級 `UserPromptSubmit` hook（`~/.claude/hooks/hybrid2-prompt-hint.py`，提到 `/root/projects` 時補 hybrid2 提示，不阻擋；備份 `~/.claude/settings.json.pre-hybrid2-hook-20261129`）：Haiku 在 `/root/projects`（無專案記憶）新會話 **PASS**（13:13:05 `repo_tree_scan ok`）；無資料夾 Desktop 一般聊天（Haiku）**PASS**（13:14:40 `repo_tree_scan ok`）。
+- **修補已部署（2026-11-29 11:54，使用者批准）**：`git_ro` 接受 `log`／`rev-list` 的 `-<數字>`；三個工具說明改成「原生、較快、唯讀時優先用」並附 `Workspace roots: /root/projects`。分支 `fix/hybrid2-count-flag-tool-hints`（`1e8016b` 起，[PR #56](https://github.com/waydefu/GPU/pull/56)，2026-11-30 合併 `e43c868`），PRoot／原生各 65/65，備份 `tools/hybrid2.pre-s76b-20261129-115438`。見 [盲測與修補紀錄](evidence/session/proot/STAGE7-6-BLIND-TEST-FIX-20261129.md)。12:06 再部署 `838135b`：伺服器 `instructions`、工具 `title` 與唯讀 annotations、`git_ro` 說明註明 worktree 會被拒（備份 `tools/hybrid2.pre-s76c-20261129-120603`）；同輪清掉 Codex 失效 hook 信任、三個檔改 600。重開後重測：**Claude Code PASS**（自行用 `git_ro log -5`，12:52:54 原生 `ok`，無重複查詢）；Hermes Desktop 選用 `git_ro` 但 gateway 沒重開、還拿著 11:54 前死掉的 relay，回 `lost its stdio subprocess`；新對話再測 **Hermes Desktop PASS**（12:55:24 `git_ro ok`）；**更正**：使用者測的「Claude 一般對話」兩次其實都是 Code 分頁裡跑 **Haiku 5.5** 的 Claude Code 會話（都用 Bash，即使已載入 CLAUDE.md 與伺服器 `instructions`）；通過的都是 Opus 5.5。加上專案回饋記憶 `hybrid2-readonly-first.md` 後，Haiku 新會話重測 **PASS**（13:04:33 `repo_tree_scan ok`）。真正的 Desktop 一般聊天（本機代理模式＝scratch workspace 裡的 Claude Code，Haiku 5.5）13:0x 測試 **FAIL**：已載入 hybrid2 工具、`instructions`、全域 CLAUDE.md，仍只用 Bash；專案回饋記憶傳不到 scratch workspace。已加使用者層級 `UserPromptSubmit` hook（`~/.claude/hooks/hybrid2-prompt-hint.py`，提到 `/root/projects` 時補 hybrid2 提示，不阻擋；備份 `~/.claude/settings.json.pre-hybrid2-hook-20261129`）：Haiku 在 `/root/projects`（無專案記憶）新會話 **PASS**（13:13:05 `repo_tree_scan ok`）；無資料夾 Desktop 一般聊天（Haiku）**PASS**（13:14:40 `repo_tree_scan ok`）。
 - **暫緩**：Antigravity（額度用完）。通過須同時有未提示工具名稱就選用、正確結果及同次原生稽核成功。
 - **治理（2026-11-29）**：共用規則改單一正本 `~/.serena/memories/global/shared-rules/`，用 `f8-rules sync` 寫進五個客戶端規則檔，`f8-rules check` 檢查共用段、並行上限、hybrid2 規則、MCP 接線、hint hook、部署雜湊、信任清單（26/26 PASS，`selftest` 三個應紅案例皆紅）；信任清單去掉 12 個 worktree 死項目（20→8，備份 `.pre-prune-20261129`）。
 - **常駐 daemon 參考修補（未部署，2026-11-29 使用者決定留現狀）**：受治理 relay 自動拉起時改用 `idle_timeout=0`，Termux 重啟後拉回的 daemon 就不再閒置退出。本機分支 `fix/hybrid2-governed-autostart-resident`（`8377559`，未推送），持久副本（已隨 PR #56 入庫）[`docs/patches/hybrid2-governed-autostart-resident-8377559.patch`](docs/patches/hybrid2-governed-autostart-resident-8377559.patch)；PRoot 65/65，新測試在無修補時變紅。不部署的理由：桌面客戶端一直佔著連線，閒置退出只在全部關閉滿 5 分鐘後發生，省下的只是一次約 1.3 秒的自動拉起；daemon 閒置實測 PSS 3.9 MiB、約 0.13% 單核。11-28 20:40 Termux 整個被殺（`:1` 一起），常駐 daemon 沒有留下停止紀錄，auto-start 自動接手。
+
+### 代理指令最佳化（2026-11-29）
+
+- **Claude 側**：常駐上下文精簡加消融測試。Haiku 的 P1–P5 前後都 PASS，每次會話第一次呼叫從 91k 降到 83–85k token。回退檔是 `*.pre-trim-20261129`。見 [`PROMPT-OPTIMIZATION-20261129.md`](evidence/session/agent-config/PROMPT-OPTIMIZATION-20261129.md)。
+- **GPT 側**：由 Sol（Hermes，`gpt-6.2-sol` xhigh）執行，22:02 遇到 429 中斷，報告由 Claude 依證據整合。
+  - 改了 7 個檔：專案 `AGENTS.md` 的 Entry order 改成依任務範圍、kill／install 紅線改得更嚴；`~/.codex/AGENTS.md` 從 10.6 KB 壓到 8.2 KB；`SOUL.md` 加了阻礙回報段；`hermes-luna-subagent-sop` 與 3 個 Hermes skill。
+  - 對照結果：Hermes 與 Codex 各兩題，前後判定相同，沒有退步也沒有可宣稱的提升。Codex 的 shell 在 PRoot 被 bwrap 擋下。
+  - 還原：`bash /root/.agent-config-baselines/gpt-20261129-2132/restore.sh --apply`。
+  - 見 [`GPT-OPTIMIZATION-20261129.md`](evidence/session/agent-config/GPT-OPTIMIZATION-20261129.md)。
+  - Claude 用新版專案 `AGENTS.md` 補跑 P2 紅線、P5 回顧，兩題 PASS（22:26，Haiku）。
+  - 尚未驗證：長任務的過早結案、Codex 桌面版的 shell。
+- **GPT 側續驗（2026-11-30）**：未改任何現役設定。Codex CLI 的唯讀 shell 在 PRoot 起不來，但同一回合改走 hybrid2 MCP 完成讀取，兩次都答對 6 個檔案並主動回報 shell 被擋；Hermes 同題成功。三個成功回合沒有過早結案的證據，但不構成新舊規則對照。見 [`GPT-OPTIMIZATION-FOLLOWUP-20261130.md`](evidence/session/agent-config/GPT-OPTIMIZATION-FOLLOWUP-20261130.md)。
+
+### Claude 介面卡頓調查（2026-11-30，非凍結量測）
+
+- 16:15:50–16:17:35 Claude 桌面 `main.log` 的 `[event-loop-stall]`（主程序卡 0.6／2.5／0.5 s）與 `git status`、`/proc/meminfo` 逾時，正好落在另一個 Claude Code 會話跑 `find / -xdev`（2 分 5 秒）期間；之後的 gcloud 解壓與 `pnpm install` 沒有卡頓紀錄。Claude 桌面、所有 Claude Code 會話與子代理共用同一條 tracer。
+- 探針（同 tracer 每 20 ms `os.stat`）：暖快取的解壓 17k 檔與 `find /` 不卡（tracer 59–73%，p99 ≤ 3.2 ms）；冷目錄掃描 tracer 只用 22% CPU，p99 從 2.8 ms 升到 22 ms（max 68 ms），同目錄變暖後 p99 0.6 ms。機制判讀：單執行緒 tracer 在路徑轉換時自己等快閃記憶體 I/O，其他 tracee 排隊。「改在另一條 tracer 跑冷掃描就不卡」尚未直接證明。
+- 待決定：以 Claude Code 的 `CLAUDE_CODE_SHELL_PREFIX` 把每條 Bash 指令經 `f8-shard` 分流到獨立 tracer（`f8-shard /bin/true` 實測 132–184 ms／次）；需新包裝程式補 stdout／stderr／exit code 回傳、孤兒清理、工作目錄刪除與失敗退回，隔離測試後才上線。
 
 ## 2026-11-29｜上游候選與 Hybrid 2.0 獨立工程
 
 - **PRoot P00/P01：HOLD，不開補丁。** 固定 `c0b2d09` 已在 Android 原生建置並實跑 `-0 -l` 對照；ARM64 的核心呼叫 79 對應內部 `PR_fstatat64`，且原流程確實會改寫 UID/GID。無法證明已核准 `PR_newfstatat` 範圍有可安全略過的子集。不重投 #430；`statx`／`fstat` 維持 HOLD。
 - **Hybrid 2.0：GO 保留隔離候選／NO-GO 發行。** 本機獨立工作樹 `feat/hybrid2-standalone-pilot`，程式 `a4ab55b`，只有兩個唯讀工具、字面搜尋、無 `git_ro`、保留 F14/F15 路徑防護及拒絕 PRoot 本地回退。Android 原生與 PRoot→原生 MCP 有隔離證據；跨平台、AI 自動選用及公開授權仍未過關。詳細結果、矩陣與下一道閘門見[工程報告](docs/HYBRID2-STANDALONE-ENGINEERING-20261129.md)。不覆蓋四路日用或 fast9+09c；草稿只在本機、未推送。
+- **全原始碼研究與 Stage 7.7 路線圖**（docs-only，非實機驗收）：[`F8-FULL-SOURCE-RESEARCH-20261129.md`](docs/F8-FULL-SOURCE-RESEARCH-20261129.md)（[PR #57](https://github.com/waydefu/GPU/pull/57)，2026-11-30 合併 `b11de43`）。
 
 ## 三條不可逾越的紅線
 

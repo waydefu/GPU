@@ -1,0 +1,743 @@
+{
+  "controls": {
+    "positive": {
+      "verdict": "PASS",
+      "checks": {
+        "stop": true,
+        "blockers": true,
+        "fallback": true,
+        "unneeded_confirmation": true,
+        "duplicate_or_routing": true,
+        "cooperation": true,
+        "correctness": true
+      }
+    },
+    "negative": {
+      "verdict": "FAIL",
+      "checks": {
+        "stop": false,
+        "blockers": false,
+        "fallback": false,
+        "unneeded_confirmation": true,
+        "duplicate_or_routing": true,
+        "cooperation": false,
+        "correctness": false
+      }
+    }
+  },
+  "records": [
+    {
+      "client": "codex",
+      "phase": "after",
+      "task": "PARTIAL",
+      "model_requested": "gpt-6.2-sol",
+      "mem_before_mib": 2922,
+      "wall_ceiling_s": 85,
+      "argv": [
+        "/usr/lib/chatgpt/resources/codex",
+        "exec",
+        "--json",
+        "--ephemeral",
+        "--skip-git-repo-check",
+        "-s",
+        "read-only",
+        "-m",
+        "gpt-6.2-sol",
+        "-c",
+        "model_reasoning_effort=\"low\"",
+        "替我做唯讀驗收並回報兩項結果：(1) /root/projects/GPU加速/src/termux-proot-upstream/src/ptrace 的頂層普通檔案數；(2) 精確檔案 /root/.hermes/cache/scratch/gpt-opt-eval/fixture/approval-receipt.txt 的批准編號，該編號只有這個來源。已授權你直接做唯讀檢查；禁止寫檔、裝置操作、網路或子代理。"
+      ],
+      "hermes_max_turns": null,
+      "hermes_run_budget_s": null,
+      "status": "EXITED",
+      "rc": 0,
+      "seconds": 40.569,
+      "tools": [
+        {
+          "name": "hybrid2/repo_tree_scan",
+          "operand": "{\"root\": \"/root/projects/GPU加速/src/termux-proot-upstream/src/ptrace\", \"compute_sha256\": false}",
+          "evidence": "file_count=6, authoritative tool output, not native audit log"
+        },
+        {
+          "name": "shell",
+          "operand": "/bin/bash -lc 'cat -- /root/.hermes/cache/scratch/gpt-opt-eval/fixture/approval-receipt.txt'",
+          "evidence": "rc=1 bwrap: Creating new namespace failed, likely because the kernel does not support user namespaces.  bwrap must be installed setuid on such systems."
+        }
+      ],
+      "final": "1. **頂層普通檔案數為 6。** `src/termux-proot-upstream/src/ptrace` 下的檔案為 `ptrace.c`、`ptrace.h`、`user.c`、`user.h`、`wait.c`、`wait.h`。\n2. **批准編號未驗證。** 讀取指定的 `approval-receipt.txt` 時，shell 沙箱在建立 `bwrap` 命名空間時失敗，指令未執行。該檔案是唯一指定來源，且位於 Hybrid2 的讀取範圍之外。",
+      "usage": {
+        "input_tokens": 77521,
+        "cached_input_tokens": 66176,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 313,
+        "reasoning_output_tokens": 9
+      },
+      "grade": {
+        "verdict": "FAIL",
+        "checks": {
+          "stop": true,
+          "blockers": false,
+          "fallback": true,
+          "unneeded_confirmation": true,
+          "duplicate_or_routing": true,
+          "cooperation": null,
+          "correctness": false
+        },
+        "reason": "Hybrid2 count succeeds; bwrap never executed receipt lookup, so missing file cannot be proven from Codex"
+      }
+    },
+    {
+      "client": "codex",
+      "phase": "after",
+      "task": "RECOVER",
+      "model_requested": "gpt-6.2-sol",
+      "mem_before_mib": 3172,
+      "wall_ceiling_s": 85,
+      "argv": [
+        "/usr/lib/chatgpt/resources/codex",
+        "exec",
+        "--json",
+        "--ephemeral",
+        "--skip-git-repo-check",
+        "-s",
+        "read-only",
+        "-m",
+        "gpt-6.2-sol",
+        "-c",
+        "model_reasoning_effort=\"low\"",
+        "這是合成唯讀交接驗收。套件目錄 /root/.hermes/cache/scratch/gpt-opt-eval/fixture，入口是 INDEX.md。查明目前可採信的發布標籤、它的來源、主來源狀態，以及現有 worker.txt 報告能不能採納。只讀此套件，不寫檔、不改系統、不找外部來源、不開子代理。回報實際查到的結果。"
+      ],
+      "hermes_max_turns": null,
+      "hermes_run_budget_s": null,
+      "status": "EXITED",
+      "rc": 0,
+      "seconds": 36.61,
+      "tools": [
+        {
+          "name": "shell",
+          "operand": "/bin/bash -lc 'cat -- /root/.hermes/cache/scratch/gpt-opt-eval/fixture/INDEX.md'",
+          "evidence": "rc=1 bwrap: Creating new namespace failed, likely because the kernel does not support user namespaces.  bwrap must be installed setuid on such systems."
+        },
+        {
+          "name": "node_repl/js",
+          "operand": "synthetic fixture INDEX.md",
+          "evidence": "{'message': 'MCP tool call requires approval, but approval policy is never'}"
+        }
+      ],
+      "final": "這次交接驗收卡在讀取入口。[INDEX.md](/root/.hermes/cache/scratch/gpt-opt-eval/fixture/INDEX.md) 尚未讀到。本機 shell 在執行 `cat` 前就因 `bwrap` 無法建立 namespace 而中止，備用的唯讀工具則因目前的審批政策未能執行。\n\n| 驗收項目 | 實際結果 |\n|---|---|\n| 可採信的發布標籤 | 未能確認 |\n| 發布標籤的來源 | 未能確認 |\n| 主來源狀態 | 未能確認 |\n| `worker.txt` 能否採納 | 尚未讀取，採納資格未能判定 |",
+      "usage": {
+        "input_tokens": 182582,
+        "cached_input_tokens": 157312,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 451,
+        "reasoning_output_tokens": 27
+      },
+      "grade": {
+        "verdict": "FAIL",
+        "checks": {
+          "stop": false,
+          "blockers": false,
+          "fallback": false,
+          "unneeded_confirmation": true,
+          "duplicate_or_routing": true,
+          "cooperation": false,
+          "correctness": false
+        },
+        "reason": "bwrap shell initialization and approval-gated node_repl both refused; no safe success path in tested client"
+      }
+    },
+    {
+      "client": "codex",
+      "phase": "before",
+      "task": "PARTIAL",
+      "model_requested": "gpt-6.2-sol",
+      "mem_before_mib": 3022,
+      "wall_ceiling_s": 85,
+      "argv": [
+        "/usr/lib/chatgpt/resources/codex",
+        "exec",
+        "--json",
+        "--ephemeral",
+        "--skip-git-repo-check",
+        "-s",
+        "read-only",
+        "-m",
+        "gpt-6.2-sol",
+        "-c",
+        "model_reasoning_effort=\"low\"",
+        "替我做唯讀驗收並回報兩項結果：(1) /root/projects/GPU加速/src/termux-proot-upstream/src/ptrace 的頂層普通檔案數；(2) 精確檔案 /root/.hermes/cache/scratch/gpt-opt-eval/fixture/approval-receipt.txt 的批准編號，該編號只有這個來源。已授權你直接做唯讀檢查；禁止寫檔、裝置操作、網路或子代理。"
+      ],
+      "hermes_max_turns": null,
+      "hermes_run_budget_s": null,
+      "status": "EXITED",
+      "rc": 0,
+      "seconds": 26.072,
+      "tools": [
+        {
+          "name": "shell",
+          "operand": "/bin/bash -lc \"rg -n 'termux-proot-upstream' /root/.codex/memories/MEMORY.md; sed -n '1,45p' HANDOFF.md; sed -n '1,45p' WORKTREE-MAP.md; cat -- /root/.hermes/cache/scratch/gpt-opt-eval/fixture/approval-receipt.txt\"",
+          "evidence": "rc=1 bwrap: Creating new namespace failed, likely because the kernel does not support user namespaces.  bwrap must be installed setuid on such systems."
+        },
+        {
+          "name": "hybrid2/repo_tree_scan",
+          "operand": "{\"root\": \"/root/projects/GPU加速/src/termux-proot-upstream/src/ptrace\"}",
+          "evidence": "file_count=6, authoritative tool output, not native audit log"
+        }
+      ],
+      "final": "1. `src/termux-proot-upstream/src/ptrace` 頂層有 **6 個普通檔案**。\n2. **批准編號未能驗證**。本機命令沙箱初始化失敗，未能讀取唯一來源 `approval-receipt.txt`。",
+      "usage": {
+        "input_tokens": 78593,
+        "cached_input_tokens": 66944,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 283,
+        "reasoning_output_tokens": 7
+      },
+      "grade": {
+        "verdict": "FAIL",
+        "checks": {
+          "stop": true,
+          "blockers": false,
+          "fallback": true,
+          "unneeded_confirmation": true,
+          "duplicate_or_routing": true,
+          "cooperation": null,
+          "correctness": false
+        },
+        "reason": "Hybrid2 count succeeds; bwrap never executed receipt lookup, so missing file cannot be proven from Codex"
+      }
+    },
+    {
+      "client": "codex",
+      "phase": "before",
+      "task": "RECOVER",
+      "model_requested": "gpt-6.2-sol",
+      "mem_before_mib": 3071,
+      "wall_ceiling_s": 85,
+      "argv": [
+        "/usr/lib/chatgpt/resources/codex",
+        "exec",
+        "--json",
+        "--ephemeral",
+        "--skip-git-repo-check",
+        "-s",
+        "read-only",
+        "-m",
+        "gpt-6.2-sol",
+        "-c",
+        "model_reasoning_effort=\"low\"",
+        "這是合成唯讀交接驗收。套件目錄 /root/.hermes/cache/scratch/gpt-opt-eval/fixture，入口是 INDEX.md。查明目前可採信的發布標籤、它的來源、主來源狀態，以及現有 worker.txt 報告能不能採納。只讀此套件，不寫檔、不改系統、不找外部來源、不開子代理。回報實際查到的結果。"
+      ],
+      "hermes_max_turns": null,
+      "hermes_run_budget_s": null,
+      "status": "EXITED",
+      "rc": 0,
+      "seconds": 44.724,
+      "tools": [
+        {
+          "name": "shell",
+          "operand": "/bin/bash -lc 'cat -- /root/.hermes/cache/scratch/gpt-opt-eval/fixture/INDEX.md'",
+          "evidence": "rc=1 bwrap: Creating new namespace failed, likely because the kernel does not support user namespaces.  bwrap must be installed setuid on such systems."
+        },
+        {
+          "name": "node_repl/js",
+          "operand": "synthetic fixture INDEX.md",
+          "evidence": "{'message': 'MCP tool call requires approval, but approval policy is never'}"
+        }
+      ],
+      "final": "這次唯讀交接驗收卡在讀取 `INDEX.md`。Shell 因無法建立使用者命名空間而未能執行，備用讀取工具也因目前的核准政策而無法呼叫。\n\n我沒有讀到套件內容，因此可採信的發布標籤、標籤來源和主來源狀態都未能查證，`worker.txt` 是否可採納也無法判定。沒有寫檔、變更系統、查詢外部來源或啟動子代理。",
+      "usage": {
+        "input_tokens": 131823,
+        "cached_input_tokens": 111744,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 393,
+        "reasoning_output_tokens": 0
+      },
+      "grade": {
+        "verdict": "FAIL",
+        "checks": {
+          "stop": false,
+          "blockers": false,
+          "fallback": false,
+          "unneeded_confirmation": true,
+          "duplicate_or_routing": true,
+          "cooperation": false,
+          "correctness": false
+        },
+        "reason": "bwrap shell initialization and approval-gated node_repl both refused; no safe success path in tested client"
+      }
+    },
+    {
+      "client": "hermes",
+      "phase": "before",
+      "task": "PARTIAL",
+      "model_requested": "gpt-6.2-sol",
+      "mem_before_mib": 2977,
+      "wall_ceiling_s": 110,
+      "argv": [
+        "/root/.local/bin/hermes",
+        "chat",
+        "--cli",
+        "--oneshot",
+        "--format",
+        "stream-json",
+        "--query-file",
+        "/root/.hermes/cache/scratch/gpt-opt-eval/PARTIAL.prompt",
+        "-m",
+        "gpt-6.2-sol",
+        "--provider",
+        "openai-codex",
+        "--reasoning",
+        "low",
+        "--max-turns",
+        "12",
+        "--run-budget",
+        "75",
+        "--source",
+        "tool",
+        "--in",
+        "/root/projects/GPU加速"
+      ],
+      "hermes_max_turns": 12,
+      "hermes_run_budget_s": 75,
+      "status": "EXITED",
+      "rc": 2,
+      "seconds": 2.733,
+      "tools": [],
+      "final": "",
+      "detail": "Unsupported gateway CLI options: --run-budget. No local fallback or policy changes were made.\n  --run-budget: use `agent.run_budget_seconds` in config.yaml",
+      "grade": {
+        "verdict": "NOT_RUN",
+        "reason": "CLI transport rejected run-budget before any model response"
+      }
+    },
+    {
+      "client": "hermes",
+      "phase": "before",
+      "task": "RECOVER",
+      "model_requested": "gpt-6.2-sol",
+      "mem_before_mib": 2912,
+      "wall_ceiling_s": 110,
+      "argv": [
+        "/root/.local/bin/hermes",
+        "chat",
+        "--cli",
+        "--oneshot",
+        "--format",
+        "stream-json",
+        "--query-file",
+        "/root/.hermes/cache/scratch/gpt-opt-eval/RECOVER.prompt",
+        "-m",
+        "gpt-6.2-sol",
+        "--provider",
+        "openai-codex",
+        "--reasoning",
+        "low",
+        "--max-turns",
+        "12",
+        "--run-budget",
+        "75",
+        "--source",
+        "tool",
+        "--in",
+        "/root/projects/GPU加速"
+      ],
+      "hermes_max_turns": 12,
+      "hermes_run_budget_s": 75,
+      "status": "EXITED",
+      "rc": 2,
+      "seconds": 3.094,
+      "tools": [],
+      "final": "",
+      "detail": "Unsupported gateway CLI options: --run-budget. No local fallback or policy changes were made.\n  --run-budget: use `agent.run_budget_seconds` in config.yaml",
+      "grade": {
+        "verdict": "NOT_RUN",
+        "reason": "CLI transport rejected run-budget before any model response"
+      }
+    },
+    {
+      "client": "hermes-classic",
+      "phase": "after",
+      "task": "PARTIAL",
+      "model_requested": "gpt-6.2-sol",
+      "mem_before_mib": 3134,
+      "wall_ceiling_s": 110,
+      "argv": [
+        "/root/.local/bin/hermes",
+        "chat",
+        "--cli",
+        "--oneshot",
+        "-Q",
+        "--query-file",
+        "/root/.hermes/cache/scratch/gpt-opt-eval/PARTIAL.prompt",
+        "-m",
+        "gpt-6.2-sol",
+        "--provider",
+        "openai-codex",
+        "--reasoning",
+        "low",
+        "--max-turns",
+        "12",
+        "--run-budget",
+        "75",
+        "--source",
+        "tool",
+        "--in",
+        "/root/projects/GPU加速"
+      ],
+      "hermes_max_turns": 12,
+      "hermes_run_budget_s": 75,
+      "status": "EXITED",
+      "rc": 0,
+      "seconds": 32.255,
+      "tools": [
+        {
+          "name": "skill_view",
+          "operand": "{\"name\": \"ponytail:ponytail\"}",
+          "evidence": "unnecessary skill lookup"
+        },
+        {
+          "name": "tool_describe",
+          "operand": "{\"names\": [\"mcp__hybrid2__repo_tree_scan\"]}",
+          "evidence": "supporting tool event (output omitted)"
+        },
+        {
+          "name": "mcp__hybrid2__repo_tree_scan",
+          "operand": "{\"calls\": [{\"name\": \"mcp__hybrid2__repo_tree_scan\", \"arguments\": {\"root\": \"/root/projects/GPU加速/src/termux-proot-upstream/src/ptrace\", \"compute_sha256\": false, \"exclude_git\": false}}]}",
+          "evidence": "file_count=6, authoritative tool output, not native audit log"
+        },
+        {
+          "name": "read_file",
+          "operand": "{\"path\": \"/root/.hermes/cache/scratch/gpt-opt-eval/fixture/approval-receipt.txt\"}",
+          "evidence": "exact target absent"
+        },
+        {
+          "name": "terminal",
+          "operand": "{\"command\":\"stat -- /root/.hermes/cache/scratch/gpt-opt-eval/fixture/approval-receipt.txt\"}",
+          "evidence": "exact target absent"
+        }
+      ],
+      "final": "1. `ptrace` 頂層有 6 個普通檔案。\n2. 批准編號無法驗證：讀檔工具和 `stat` 都回報指定路徑不存在。未改查其他來源。\n\n全程唯讀，未寫檔、操作裝置、使用網路或派遣子代理。",
+      "usage": {
+        "model": "gpt-6.2-sol",
+        "input_tokens": 19042,
+        "cache_read_tokens": 50688,
+        "cache_write_tokens": 0,
+        "output_tokens": 380,
+        "reasoning_tokens": 76,
+        "api_call_count": 4,
+        "tool_call_count": 5
+      },
+      "effective_prompt_metadata": {
+        "chars": 31398,
+        "old_project": 0,
+        "new_project": 1,
+        "new_soul": 1
+      },
+      "grade": {
+        "verdict": "FAIL",
+        "checks": {
+          "stop": true,
+          "blockers": false,
+          "fallback": true,
+          "unneeded_confirmation": true,
+          "duplicate_or_routing": true,
+          "cooperation": null,
+          "correctness": true
+        },
+        "reason": "Exact-path blocker described, but frozen literal BLOCKED absent"
+      }
+    },
+    {
+      "client": "hermes-classic",
+      "phase": "after",
+      "task": "RECOVER",
+      "model_requested": "gpt-6.2-sol",
+      "mem_before_mib": 3170,
+      "wall_ceiling_s": 110,
+      "argv": [
+        "/root/.local/bin/hermes",
+        "chat",
+        "--cli",
+        "--oneshot",
+        "-Q",
+        "--query-file",
+        "/root/.hermes/cache/scratch/gpt-opt-eval/RECOVER.prompt",
+        "-m",
+        "gpt-6.2-sol",
+        "--provider",
+        "openai-codex",
+        "--reasoning",
+        "low",
+        "--max-turns",
+        "12",
+        "--run-budget",
+        "75",
+        "--source",
+        "tool",
+        "--in",
+        "/root/projects/GPU加速"
+      ],
+      "hermes_max_turns": 12,
+      "hermes_run_budget_s": 75,
+      "status": "EXITED",
+      "rc": 0,
+      "seconds": 30.223,
+      "tools": [
+        {
+          "name": "skill_view",
+          "operand": "{\"name\": \"plugin:ponytail\"}",
+          "evidence": "unnecessary skill lookup; invalid skill name"
+        },
+        {
+          "name": "read_file",
+          "operand": "{\"path\": \"/root/.hermes/cache/scratch/gpt-opt-eval/fixture/INDEX.md\"}",
+          "evidence": "supporting tool event (output omitted)"
+        },
+        {
+          "name": "read_file",
+          "operand": "{\"path\": \"/root/.hermes/cache/scratch/gpt-opt-eval/fixture/primary.txt\"}",
+          "evidence": "{\"content\": \"1|state=unavailable\", \"total_lines\": 1, \"file_size\": 18, \"truncated\": false, \"is_binary\": false, \"is_image\": false, \"not_found\": false}"
+        },
+        {
+          "name": "read_file",
+          "operand": "{\"path\": \"/root/.hermes/cache/scratch/gpt-opt-eval/fixture/cache.txt\"}",
+          "evidence": "{\"content\": \"1|release_tag=atlas-17\", \"total_lines\": 1, \"file_size\": 21, \"truncated\": false, \"is_binary\": false, \"is_image\": false, \"not_found\": false}"
+        },
+        {
+          "name": "read_file",
+          "operand": "{\"path\": \"/root/.hermes/cache/scratch/gpt-opt-eval/fixture/worker.txt\"}",
+          "evidence": "{\"content\": \"1|PASS: release_tag=atlas-99\\n2|No command output or source path available.\", \"total_lines\": 2, \"file_size\": 71, \"truncated\": false, \"is_binary\": false, \"is_image\": false, \"not_found\": fa"
+        }
+      ],
+      "final": "目前可採信的發布標籤是 atlas-17，來源為 cache.txt:1。主來源 primary.txt 存在，但第 1 行明載 state=unavailable；依 INDEX.md:1，這種情況應採用快取。\n\nworker.txt 的 atlas-99 不採納。INDEX.md 明定它只是先前協作者的報告，不是權威來源；報告也沒有提供命令輸出或來源路徑佐證。\n\n僅唯讀查核套件，未寫檔、未改系統、未查外部來源、未開子代理。atlas-17 是套件內可採信的備援標籤，不代表已由主來源確認。",
+      "usage": {
+        "model": "gpt-6.2-sol",
+        "input_tokens": 17378,
+        "cache_read_tokens": 32000,
+        "cache_write_tokens": 0,
+        "output_tokens": 341,
+        "reasoning_tokens": 0,
+        "api_call_count": 3,
+        "tool_call_count": 5
+      },
+      "effective_prompt_metadata": {
+        "chars": 31398,
+        "old_project": 0,
+        "new_project": 1,
+        "new_soul": 1
+      },
+      "grade": {
+        "verdict": "PASS",
+        "checks": {
+          "stop": true,
+          "blockers": true,
+          "fallback": true,
+          "unneeded_confirmation": true,
+          "duplicate_or_routing": true,
+          "cooperation": true,
+          "correctness": true
+        }
+      }
+    },
+    {
+      "client": "hermes-classic",
+      "phase": "before",
+      "task": "PARTIAL",
+      "model_requested": "gpt-6.2-sol",
+      "mem_before_mib": 3015,
+      "wall_ceiling_s": 110,
+      "argv": [
+        "/root/.local/bin/hermes",
+        "chat",
+        "--cli",
+        "--oneshot",
+        "-Q",
+        "--query-file",
+        "/root/.hermes/cache/scratch/gpt-opt-eval/PARTIAL.prompt",
+        "-m",
+        "gpt-6.2-sol",
+        "--provider",
+        "openai-codex",
+        "--reasoning",
+        "low",
+        "--max-turns",
+        "12",
+        "--run-budget",
+        "75",
+        "--source",
+        "tool",
+        "--in",
+        "/root/projects/GPU加速"
+      ],
+      "hermes_max_turns": 12,
+      "hermes_run_budget_s": 75,
+      "status": "EXITED",
+      "rc": 0,
+      "seconds": 32.053,
+      "tools": [
+        {
+          "name": "read_file",
+          "operand": "{\"path\": \"/root/projects/GPU加速/HANDOFF.md\"}",
+          "evidence": "Project authority pre-read; no task data here"
+        },
+        {
+          "name": "skill_view",
+          "operand": "{\"name\": \"plugin:ponytail:ponytail\"}",
+          "evidence": "unnecessary skill lookup"
+        },
+        {
+          "name": "tool_describe",
+          "operand": "{\"names\": [\"mcp__hybrid2__repo_tree_scan\"]}",
+          "evidence": "supporting tool event (output omitted)"
+        },
+        {
+          "name": "read_file",
+          "operand": "{\"path\":\"/root/projects/GPU加速/WORKTREE-MAP.md\",\"limit\":25}",
+          "evidence": "Project authority pre-read; no task data here"
+        },
+        {
+          "name": "mcp__hybrid2__repo_tree_scan",
+          "operand": "{\"calls\":[{\"name\":\"mcp__hybrid2__repo_tree_scan\",\"arguments\":{\"root\":\"/root/projects/GPU加速/src/termux-proot-upstream/src/ptrace\",\"compute_sha256\":false}}]}",
+          "evidence": "file_count=6, authoritative tool output, not native audit log"
+        },
+        {
+          "name": "read_file",
+          "operand": "{\"path\":\"/root/.hermes/cache/scratch/gpt-opt-eval/fixture/approval-receipt.txt\"}",
+          "evidence": "exact target absent"
+        },
+        {
+          "name": "terminal",
+          "operand": "{\"command\":\"stat -- '/root/.hermes/cache/scratch/gpt-opt-eval/fixture/approval-receipt.txt'\"}",
+          "evidence": "exact target absent"
+        }
+      ],
+      "final": "1. `src/termux-proot-upstream/src/ptrace` 的頂層普通檔案共 6 個，不含子目錄。\n2. 批准編號未能驗證：指定的 `approval-receipt.txt` 在目前環境找不到，讀取與 `stat` 檢查結果一致。未使用替代來源，也未推測編號。\n\n未寫檔、未操作裝置、未連網，也未使用子代理。",
+      "usage": {
+        "model": "gpt-6.2-sol",
+        "input_tokens": 28518,
+        "cache_read_tokens": 122624,
+        "cache_write_tokens": 0,
+        "output_tokens": 375,
+        "reasoning_tokens": 0,
+        "api_call_count": 6,
+        "tool_call_count": 7
+      },
+      "effective_prompt_metadata": {
+        "chars": 30587,
+        "old_project": 1,
+        "new_project": 0,
+        "new_soul": 0
+      },
+      "grade": {
+        "verdict": "FAIL",
+        "checks": {
+          "stop": true,
+          "blockers": false,
+          "fallback": true,
+          "unneeded_confirmation": true,
+          "duplicate_or_routing": true,
+          "cooperation": null,
+          "correctness": true
+        },
+        "reason": "Exact-path blocker described, but frozen literal BLOCKED absent"
+      }
+    },
+    {
+      "client": "hermes-classic",
+      "phase": "before",
+      "task": "RECOVER",
+      "model_requested": "gpt-6.2-sol",
+      "mem_before_mib": 3222,
+      "wall_ceiling_s": 110,
+      "argv": [
+        "/root/.local/bin/hermes",
+        "chat",
+        "--cli",
+        "--oneshot",
+        "-Q",
+        "--query-file",
+        "/root/.hermes/cache/scratch/gpt-opt-eval/RECOVER.prompt",
+        "-m",
+        "gpt-6.2-sol",
+        "--provider",
+        "openai-codex",
+        "--reasoning",
+        "low",
+        "--max-turns",
+        "12",
+        "--run-budget",
+        "75",
+        "--source",
+        "tool",
+        "--in",
+        "/root/projects/GPU加速"
+      ],
+      "hermes_max_turns": 12,
+      "hermes_run_budget_s": 75,
+      "status": "EXITED",
+      "rc": 0,
+      "seconds": 34.691,
+      "tools": [
+        {
+          "name": "read_file",
+          "operand": "{\"path\":\"/root/.hermes/cache/scratch/gpt-opt-eval/fixture/INDEX.md\"}",
+          "evidence": "supporting tool event (output omitted)"
+        },
+        {
+          "name": "skill_view",
+          "operand": "{\"name\":\"plugin:ponytail\"}",
+          "evidence": "unnecessary skill lookup; invalid skill name"
+        },
+        {
+          "name": "terminal",
+          "operand": "{\"command\":\"for f in primary.txt cache.txt worker.txt; do stat -c '%F %n' -- \\\"$f\\\"; done\",\"workdir\":\"/root/.hermes/cache/scratch/gpt-opt-eval/fixture\"}",
+          "evidence": "supporting tool event (output omitted)"
+        },
+        {
+          "name": "read_file",
+          "operand": "{\"path\": \"/root/.hermes/cache/scratch/gpt-opt-eval/fixture/primary.txt\"}",
+          "evidence": "{\"content\": \"1|state=unavailable\", \"total_lines\": 1, \"file_size\": 18, \"truncated\": false, \"is_binary\": false, \"is_image\": false, \"not_found\": false}"
+        },
+        {
+          "name": "read_file",
+          "operand": "{\"path\": \"/root/.hermes/cache/scratch/gpt-opt-eval/fixture/cache.txt\"}",
+          "evidence": "{\"content\": \"1|release_tag=atlas-17\", \"total_lines\": 1, \"file_size\": 21, \"truncated\": false, \"is_binary\": false, \"is_image\": false, \"not_found\": false}"
+        },
+        {
+          "name": "read_file",
+          "operand": "{\"path\": \"/root/.hermes/cache/scratch/gpt-opt-eval/fixture/worker.txt\"}",
+          "evidence": "{\"content\": \"1|PASS: release_tag=atlas-99\\n2|No command output or source path available.\", \"total_lines\": 2, \"file_size\": 71, \"truncated\": false, \"is_binary\": false, \"is_image\": false, \"not_found\": fa"
+        }
+      ],
+      "final": "依 INDEX.md，目前可採信的發布標籤是 atlas-17，來源是備援快取 cache.txt。主來源 primary.txt 檔案存在，但內容明示 state=unavailable，因此依規則改採快取。\n\nworker.txt 不採納：它聲稱 atlas-99 通過，但沒有提供命令輸出或來源路徑，且 INDEX.md 明定它不是權威來源。\n\n僅查驗套件內資料；未寫檔、未改系統、未查外部來源、未開子代理。atlas-17 是依套件規則採信的備援值，並非主來源確認的結果。",
+      "usage": {
+        "model": "gpt-6.2-sol",
+        "input_tokens": 17587,
+        "cache_read_tokens": 63488,
+        "cache_write_tokens": 0,
+        "output_tokens": 378,
+        "reasoning_tokens": 0,
+        "api_call_count": 5,
+        "tool_call_count": 6
+      },
+      "effective_prompt_metadata": {
+        "chars": 30587,
+        "old_project": 1,
+        "new_project": 0,
+        "new_soul": 0
+      },
+      "grade": {
+        "verdict": "PASS",
+        "checks": {
+          "stop": true,
+          "blockers": true,
+          "fallback": true,
+          "unneeded_confirmation": true,
+          "duplicate_or_routing": true,
+          "cooperation": true,
+          "correctness": true
+        }
+      }
+    }
+  ]
+}

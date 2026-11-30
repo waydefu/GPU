@@ -1,0 +1,5 @@
+{"session": "3d52a6f4", "model": "claude-haiku-5-5", "api_calls": 8, "first_call_prompt": 91415, "sum_prompt": 917994, "sum_output": 24807, "tool_calls": 17}
+{"session": "29144124", "model": "claude-haiku-5-5", "api_calls": 8, "first_call_prompt": 91125, "sum_prompt": 888080, "sum_output": 27234, "tool_calls": 17}
+{"session": "8e7cc025", "model": "claude-haiku-5-5", "api_calls": 1, "first_call_prompt": 91505, "sum_prompt": 91505, "sum_output": 2743, "tool_calls": 0}
+{"session": "350576cb", "model": "claude-haiku-5-5", "api_calls": 7, "first_call_prompt": 91488, "sum_prompt": 728099, "sum_output": 9347, "tool_calls": 15}
+{"session": "47feb3bd", "model": "claude-haiku-5-5", "api_calls": 3, "first_call_prompt": 91847, "sum_prompt": 279618, "sum_output": 1358, "tool_calls": 2}
