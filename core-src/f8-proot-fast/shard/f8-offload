@@ -15,8 +15,10 @@ set -u
 S=$1
 SHARD=${F8_OFFLOAD_SHARD:-/usr/local/bin/f8-shard}
 here() { exec /bin/bash -c "$S"; }
-# Hooks (and the status line) get their JSON input on stdin and must keep it: Claude Code sets
-# CLAUDE_PROJECT_DIR for them, never for Bash-tool commands (2026-12-01: every hook had read /dev/null).
+# Hooks and CLI-started stdio MCP servers also run through this prefix and need their stdin: Claude Code
+# sets CLAUDE_PROJECT_DIR for them, never for Bash-tool commands (2.1.330). Before 2026-12-01 every hook
+# read /dev/null and stdio MCP (serena) could not connect. A CLI started from a hook/MCP child would
+# inherit the variable; its Bash commands then just run in place.
 [ -n "${CLAUDE_PROJECT_DIR:-}" ] && here
 [ -z "${F8_NO_OFFLOAD:-}" ] && [ -x "$SHARD" ] || here
 T=0; while read -r k v _; do [ "$k" = TracerPid: ] && { T=$v; break; }; done < /proc/self/status
