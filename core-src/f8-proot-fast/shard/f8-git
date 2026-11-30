@@ -1,0 +1,33 @@
+#!/bin/bash
+# f8-git — installed as ~/.local/bin/git (first on PATH), in front of /usr/bin/git (2026-12-01).
+# Why: Claude Desktop and Claude Code run git for their own bookkeeping (status every few seconds while a session is
+# active, working-tree diffs, file lists). Those git processes run under the ONE proot tracer the Claude UI uses, and
+# in an 8.7k-file repo one `git status` costs that tracer 0.65-2 s of path syscalls (main.log 2026-11-30: 115 of 366
+# working-tree diffs over 1 s; an [event-loop-stall] at 18:56 fell inside one).
+# Only for git started directly by Claude Desktop or the Claude Code CLI (judged by the parent's argv[0]):
+#  1. git messages in English: both apps match "not a git repository"; this box's zh_TW messages made them miss
+#     it, so a non-git folder was re-probed on every call instead of being cached as non-git.
+#  2. read-only subcommands that walk the work tree or history run through f8-offload, under a tracer of their own.
+# Every other caller, and anything that may read stdin, runs /usr/bin/git in place, unchanged.
+# F8_GIT_REAL replaces /usr/bin/git (tests only); F8_NO_OFFLOAD=1 keeps everything in place.
+REAL=${F8_GIT_REAL:-/usr/bin/git}
+a0=; read -r -d '' a0 < "/proc/$PPID/cmdline"
+case $a0 in
+  /usr/lib/claude-desktop/*|/root/.config/Claude/claude-code/*) ;;
+  *) exec "$REAL" "$@" ;;
+esac
+unset LC_ALL LANGUAGE; export LC_MESSAGES=C
+# the subcommand is the first argument after git's global options (-c/-C and friends take a value)
+sub=; i=1
+while [ "$i" -le $# ]; do
+  case ${!i} in
+    -c|-C|--git-dir|--work-tree|--namespace|--config-env|--super-prefix) i=$((i + 2)) ;;
+    -*) i=$((i + 1)) ;;
+    *) sub=${!i}; break ;;
+  esac
+done
+case $sub in status|diff|ls-files|log|grep|blame|ls-tree|rev-list|show) ;; *) exec "$REAL" "$@" ;; esac
+for a in "$@"; do case $a in --stdin*|--batch*|-) exec "$REAL" "$@" ;; esac; done   # f8-offload gives /dev/null as stdin
+OFF=${F8_GIT_OFFLOAD:-/root/.local/bin/f8-offload}
+[ -z "${F8_NO_OFFLOAD:-}" ] && [ -x "$OFF" ] || exec "$REAL" "$@"
+exec "$OFF" "$(printf '%q ' "$REAL" "$@")"
