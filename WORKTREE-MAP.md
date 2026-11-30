@@ -44,3 +44,11 @@ git -C ./src/upstream worktree add ./src/f8-ahb-gatea-r6-retire 0f1e546
 ## Serena
 
 既有專案名：`gpu-f8-ahb`（綁定 `./src/f8-ahb`）。不要為交接新建專案，不要殺別人的 clangd/Serena。
+
+## waydefu/GPU 本機 clone（2026-11-30）
+
+| 路徑 | 分支 / HEAD | 角色 |
+|---|---|---|
+| `/root/projects/waydefu-GPU` | `main` | 常駐 clone，推 PR 的固定出口：保持乾淨的 `main`，`git pull` 後開分支、複製檔案、開 PR。加進 Claude 會話資料夾後，App 的 PR 列才認得 PR |
+| `/root/projects/gpu-governance-followup-20261126` | `fix/governance-followup-20261126` `c8bb6f0`（已在 main 歷史內） | linked worktree；2026-11-30 從 Antigravity 暫存 repo 改掛到常駐 clone |
+| `/root/projects/gpu-hybrid2-standalone-pilot` | `feat/hybrid2-standalone-pilot` `3266da6`（比 main 多 2 個本機提交，未推送） | linked worktree；同上改掛，提交已保存在常駐 clone |
