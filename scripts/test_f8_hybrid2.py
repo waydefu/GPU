@@ -44,7 +44,7 @@ if str(HERE) not in sys.path:
 import f8_hybrid2_budget as budget
 import f8_hybrid2_ctl as ctl
 from f8_hybrid2_policy import Policy, Refuse, read_tracer_pid
-from f8_hybrid2_tools import MAX_JSONL_LINE_BYTES, MCPToolEngine, RequestContext, _fit_json_payload
+from f8_hybrid2_tools import MAX_JSONL_LINE_BYTES, MCPToolEngine, RequestContext, _fit_json_payload, TOOL_DEFS
 
 DAEMON_PY = HERE / "f8_hybrid2_daemon.py"
 RELAY_PY = HERE / "f8_hybrid2_relay.py"
@@ -673,6 +673,8 @@ class PolicyAndSecurityTests(unittest.TestCase):
         ok_cmds = (
             ["status", "--short"],
             ["log", "-n", "1"],
+            ["log", "-1", "--format=%h %s"],
+            ["rev-list", "-3", "HEAD"],
             ["rev-parse", "HEAD"],
             ["rev-parse", "--abbrev-ref", "HEAD"],
             ["ls-files"],
@@ -712,6 +714,13 @@ class PolicyAndSecurityTests(unittest.TestCase):
             # Strict write/create prevention on branch, tag, symbolic-ref, for-each-ref, etc.
             ("git-write-arg-denied", ["branch", "evil"]),
             ("git-option-denied", ["branch", "-l", "evil"]),
+            # `-<number>` count shorthand only for log/rev-list, digits only
+            ("git-option-denied", ["log", "-1x"]),
+            ("git-option-denied", ["log", "-1", "-0x"]),
+            ("git-option-denied", ["show", "-1"]),
+            ("git-option-denied", ["shortlog", "-1"]),
+            ("git-option-denied", ["tag", "-1"]),
+            ("git-option-denied", ["status", "-1"]),
             ("git-option-denied", ["branch", "-D", "main"]),
             ("git-option-denied", ["branch", "-f", "main"]),
             ("git-option-denied", ["branch", "-m", "old", "new"]),
@@ -880,6 +889,21 @@ class PolicyAndSecurityTests(unittest.TestCase):
         for k in ("claude-desktop", "antigravity", "opencode"):
             obj = json.loads(snips[k])
             self.assertIsInstance(obj, dict)
+
+    def test_tools_list_names_workspace_roots_and_prefers_native(self) -> None:
+        eng = MCPToolEngine(self.pol, git_bin=SYSTEM_GIT)
+        resp, _ = eng.handle_sync_control({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
+        tools = {t["name"]: t["description"] for t in resp["result"]["tools"]}
+        for name in ("repo_tree_scan", "repo_text_search", "git_ro"):
+            self.assertIn("prefer it", tools[name])
+            self.assertTrue(tools[name].endswith("Workspace roots: /ws."), tools[name])
+        self.assertNotIn("Workspace roots", TOOL_DEFS[0]["description"])  # shared defs stay unmodified
+        for t in resp["result"]["tools"]:
+            self.assertTrue(t["title"])
+            self.assertEqual((t["annotations"]["readOnlyHint"], t["annotations"]["openWorldHint"]), (True, False))
+        init, _ = eng.handle_sync_control({"jsonrpc": "2.0", "id": 2, "method": "initialize", "params": {}}, initialized=False)
+        self.assertIn("/ws", init["result"]["instructions"])
+        self.assertIn("prefer repo_tree_scan", init["result"]["instructions"])
 
     def test_jsonrpc_control_and_fuzz(self) -> None:
         eng = MCPToolEngine(self.pol, git_bin=SYSTEM_GIT)

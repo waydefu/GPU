@@ -98,6 +98,8 @@ GIT_NOEXT_DIFF_SUBS: frozenset[str] = frozenset({"diff", "log", "show", "blame"}
 GIT_NOTEXTCONV_SUBS: frozenset[str] = frozenset({"diff", "log", "show", "grep", "blame"})
 
 _COMMON_COLOR_FLAGS = frozenset({"--color", "--no-color"})
+# `-<number>` is git's shorthand for `-n <number>` in these subcommands only (shortlog/tag use -n otherwise).
+_GIT_COUNT_SHORTHAND_SUBS = frozenset({"log", "rev-list"})
 _COMMON_DIFF_FLAGS = frozenset(
     {
         "--stat", "--numstat", "--shortstat", "--summary", "--name-only", "--name-status",
@@ -992,6 +994,12 @@ class Policy:
                         attached_matched = True
                         break
                 if attached_matched:
+                    j += 1
+                    continue
+
+                if sub in _GIT_COUNT_SHORTHAND_SUBS and a[1:].isdigit():
+                    mapped_sub_args.append(a)
+                    seen_flags.add("-n")
                     j += 1
                     continue
 
