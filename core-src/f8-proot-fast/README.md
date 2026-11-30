@@ -42,6 +42,7 @@
 | `shard/shard-daemon.sh` | `~/build/proot-fast/shard2/shard-daemon.sh` | `8becae04d2d1e58b544727741f87b6af8fd7d72a230d56dd138ab63af9bd2c87` |
 | `shard/shard-run.sh` | `~/build/proot-fast/shard2/shard-run.sh` | `03a249873b4e29a04546d78ab96fbb1a4b4f04330f104c168dcbc9d490a35955` |
 | `shard/apply-v8-*.sh` | `~/build/proot-fast/shard2/` | 部署與 fix1/fix2 套用腳本 |
+| `shard/f8-offload` | `/root/.local/bin/f8-offload`（PRoot 內；`~/.claude/settings.json` `env.CLAUDE_CODE_SHELL_PREFIX`） | `c5759581639c23c03e402bc1e9ec9f4971047ca35a9982ac4b1d68d33d65fe55`；每條 Claude Code Bash 指令經 `f8-shard` 在獨立 tracer 執行，傳回 stdout／stderr／exit code，f8-shard 拒絕時原地執行；`F8_NO_OFFLOAD=1` 單次略過。測試 `tests/test_f8_offload.sh`（17 項，rc 突變版 14/17 FAIL）。本地來源 `src/f8-proot-fast` 分支 `feat/f8-offload-20261130`（`e68f15c`） |
 | `deploy/` | — | `deploy-proot-candidate.sh`（含 `09b`、`shared-memory-region` 檢查、fail-closed `fast9_regress` 與 `claude-desktop` non-SIGTRAP 閘門）與 `rollback-to-fast8.sh` |
 | `scripts/` | — | `android-host-audit-readonly.sh`（唯讀 Android 主機稽核腳本） |
 | `scripts/termux-bg-run` | `/usr/local/bin/termux-bg-run`（PRoot 內） | `738226b3d5022f2811322ba28849773cf61906c8848a884dbeb61c7066a71595`；缺 `ANDROID_ART_ROOT`／`BOOTCLASSPATH` 等 7 個變數時 exit `4`（Termux `am` 會靜默 exit 0 不送 intent） |
