@@ -1,0 +1,66 @@
+#!/bin/bash
+# f8-offload '<script>' — the CLAUDE_CODE_SHELL_PREFIX target (2026-11-30).
+# Why: Claude Desktop, every Claude Code session and every Bash command they run share ONE single-threaded proot
+# tracer. A command that makes that tracer wait on flash I/O (a cold `find /`, a big scan) stalls the Claude UI
+# (main.log [event-loop-stall], 0.5-2.5 s on 2026-11-30). This runs each Bash-tool command under a tracer of its
+# own (f8-shard) and hands back its stdout, stderr and exit code, so the Claude tracer keeps only the UI and the CLI.
+# Claude Code 2.1.330 runs `<prefix> '<whole script>'`: the script is the single argument.
+# Whatever keeps the shard from starting runs the script in place, exactly as without the prefix.
+# F8_NO_OFFLOAD=1 forces in-place; F8_OFFLOAD_SHARD replaces f8-shard (tests only).
+# Costs on this tracer are kept to a few execs (mkdir, mkfifo, f8-shard, 2 tail, rm): the rest is bash builtins.
+set -u
+[ $# -eq 1 ] || { echo "f8-offload: expects exactly one script argument, got $#" >&2; exit 2; }
+S=$1
+SHARD=${F8_OFFLOAD_SHARD:-/usr/local/bin/f8-shard}
+here() { exec /bin/bash -c "$S"; }
+[ -z "${F8_NO_OFFLOAD:-}" ] && [ -x "$SHARD" ] || here
+T=0; while read -r k v _; do [ "$k" = TracerPid: ] && { T=$v; break; }; done < /proc/self/status
+[ "$T" != 0 ] || here
+D=/tmp/f8-offload.$$.$RANDOM
+mkdir -m 700 "$D" 2>/dev/null || here
+: > "$D/out" && : > "$D/err" && mkfifo "$D/ev" "$D/hold" && exec 8<> "$D/ev" || { rm -rf -- "$D"; here; }
+
+# Runs under the NEW tracer. Reports "pid", then "rc" on the event FIFO. The script is its own process group so
+# it can be stopped as a whole: on TERM/INT/HUP, and when this wrapper is gone (SIGKILL cannot be forwarded).
+# It also deletes its f8-shard job dir, which holds a copy of the caller's environment and argv.
+INNER='W=$1 D=$2 S=$3 E=$2/ev
+exec </dev/null >/dev/null 2>&1
+echo "pid $$" > "$E"
+set -m; /bin/bash -c "$S" >>"$D/out" 2>>"$D/err" & c=$!; set +m
+( while kill -0 "$W" && kill -0 "$c"; do sleep 0.5; done; kill -0 "$c" && kill -TERM -- -"$c" ) & w=$!
+trap '\''kill -TERM -- -"$c"'\'' TERM INT HUP
+while :; do wait "$c"; rc=$?; kill -0 "$c" || break; done
+kill "$w"
+for j in /data/data/com.termux/files/usr/tmp/f8-shard/2*/app.pid; do
+  read -r p < "$j" && [ "$p" = "$$" ] && { rm -rf -- "${j%/app.pid}"; break; }
+done
+if kill -0 "$W"; then echo "rc $rc" > "$E"; else rm -rf -- "$D"; fi'
+
+# background helpers never keep the caller's stdout/stderr: the caller may wait for those to close
+{ "$SHARD" /bin/bash -c "$INNER" f8-offload "$$" "$D" "$S" > "$D/shard.out" 2> "$D/shard.err" 8>&-
+  echo "shard $?" >&8; } > /dev/null 2>&1 &   # via the open fd: a path write could recreate ev in a dir being removed
+# tails stream the output and, once the holder process is gone, read what is left and exit (tail --pid);
+# the holder waits on a FIFO it holds open itself (no exec) and also ends once this wrapper is gone (SIGKILL)
+( exec 8>&- 9<> "$D/hold"; while kill -0 $$; do read -r -t 1 -u 9 _; done ) > /dev/null 2>&1 &
+hold=$!
+tail -q -n +1 -s 0.05 --pid="$hold" -f "$D/out" 8>&- & t1=$!
+tail -q -n +1 -s 0.05 --pid="$hold" -f "$D/err" 8>&- >&2 & t2=$!
+
+pid="" rc="" sh="" term=""
+trap 'term=1; [ -n "$pid" ] && kill -TERM "$pid" 2>/dev/null' TERM INT HUP
+while [ -z "$rc" ]; do
+  read -r k v <&8 || continue                 # a trapped signal interrupts read: just read again
+  case $k in
+    pid) pid=$v; [ -n "$term" ] && kill -TERM "$pid" 2>/dev/null ;;
+    rc) rc=$v ;;
+    shard) sh=$v; break ;;                    # f8-shard ends only after the program: no rc means none came
+  esac
+done
+kill "$hold" 2>/dev/null; wait "$t1" "$t2" 2>/dev/null
+if [ -n "$rc" ]; then rm -rf -- "$D"; exit "$rc"; fi
+if [ -z "$pid" ] && [ "$sh" = 3 ]; then       # refused before anything started: run in place
+  rm -rf -- "$D"; here
+fi
+e=""; [ -r "$D/shard.err" ] && read -r -d '' e < "$D/shard.err"
+echo "f8-offload: the shard ended without an exit code (f8-shard rc=$sh): ${e: -300}" >&2
+rm -rf -- "$D"; exit 125
