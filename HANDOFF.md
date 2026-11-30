@@ -59,7 +59,7 @@
 
 - 16:15:50–16:17:35 Claude 桌面 `main.log` 的 `[event-loop-stall]`（主程序卡 0.6／2.5／0.5 s）與 `git status`、`/proc/meminfo` 逾時，正好落在另一個 Claude Code 會話跑 `find / -xdev`（2 分 5 秒）期間；之後的 gcloud 解壓與 `pnpm install` 沒有卡頓紀錄。Claude 桌面、所有 Claude Code 會話與子代理共用同一條 tracer。
 - 探針（同 tracer 每 20 ms `os.stat`）：暖快取的解壓 17k 檔與 `find /` 不卡（tracer 59–73%，p99 ≤ 3.2 ms）；冷目錄掃描 tracer 只用 22% CPU，p99 從 2.8 ms 升到 22 ms（max 68 ms），同目錄變暖後 p99 0.6 ms。機制判讀：單執行緒 tracer 在路徑轉換時自己等快閃記憶體 I/O，其他 tracee 排隊。「改在另一條 tracer 跑冷掃描就不卡」尚未直接證明。
-- 待決定：以 Claude Code 的 `CLAUDE_CODE_SHELL_PREFIX` 把每條 Bash 指令經 `f8-shard` 分流到獨立 tracer（`f8-shard /bin/true` 實測 132–184 ms／次）；需新包裝程式補 stdout／stderr／exit code 回傳、孤兒清理、工作目錄刪除與失敗退回，隔離測試後才上線。
+- **已上線（2026-11-30 17:50）**：`~/.claude/settings.json` 的 `env.CLAUDE_CODE_SHELL_PREFIX=/root/.local/bin/f8-offload`，每條 Claude Code Bash 指令（含子代理）經 `f8-shard` 在獨立 tracer 執行，並傳回 stdout／stderr／exit code。來源 `src/f8-proot-fast` 分支 `feat/f8-offload-20261130`（`fb99133`，worktree `src/f8-proot-fast-offload`），部署 SHA256 `962cb7e1…`。離線測試 17/17（輸出、exit code、引號、cwd、TERM、SIGKILL 不留孤兒、退回原地、清理工作目錄）；改壞 exit code 的版本 14/17 變紅。同一個 20 s `find / -xdev`：原地跑 Claude tracer 80.9% CPU、改走分流 2.5%（閒置 3–5%）。每條指令多約 0.19 s。本會話即時套用、背景工作輸出正常。回退：`cp ~/.claude/settings.json.pre-f8-offload-20261130 ~/.claude/settings.json`，單次略過設 `F8_NO_OFFLOAD=1`。未涵蓋：Claude Code 內建 Grep／Glob／Read 與 MCP 伺服器仍在介面 tracer；上線後持續對照 `[event-loop-stall]`。
 
 ## 2026-11-29｜上游候選與 Hybrid 2.0 獨立工程
 
