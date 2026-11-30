@@ -86,6 +86,15 @@ sl 7.31 && alive=1 || alive=0
 check T12.daemon_survives "$alive" 1
 kill_sl 7.31
 
+# 15 stdout and stderr to one file (the Bash tool's case) keep their interleaved order
+"$O" 'for i in 1 2 3 4 5; do echo o$i; echo e$i >&2; done' > "$W/o15" 2>&1
+check T15.same_file_order "$(tr '\n' ' ' < "$W/o15")" "o1 e1 o2 e2 o3 e3 o4 e4 o5 e5 "
+
+# 16 SIGINT works inside the script (the shard daemon starts jobs with INT/QUIT/HUP ignored)
+s=$(date +%s); r=$("$O" 'sleep 33.71 & kill -INT $!; wait $!; echo $?'); e=$(( $(date +%s) - s ))
+check T16.sigint_default "$r fast=$([ "$e" -lt 10 ] && echo 1 || echo 0)" "130 fast=1"
+kill_sl 33.71
+
 # 13 cleanup: no wrapper temp dirs, no job dirs (they hold a copy of the environment)
 check T13.tmp_clean "$(newtmp)" 0
 check T13.jobs_clean "$(ls -1d "$JOBS"/2* 2>/dev/null | wc -l)" "$jobs_before"

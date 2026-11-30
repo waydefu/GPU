@@ -7,6 +7,8 @@
 # Claude Code 2.1.330 runs `<prefix> '<whole script>'`: the script is the single argument.
 # Whatever keeps the shard from starting runs the script in place, exactly as without the prefix.
 # F8_NO_OFFLOAD=1 forces in-place; F8_OFFLOAD_SHARD replaces f8-shard (tests only).
+# Known differences from in place: stdin is /dev/null; death by a signal is reported as exit 128+n; output a
+# background job writes after the script has ended is lost (redirect it to a file).
 # Costs on this tracer are kept to a few execs (mkdir, mkfifo, f8-shard, 2 tail, rm): the rest is bash builtins.
 set -u
 [ $# -eq 1 ] || { echo "f8-offload: expects exactly one script argument, got $#" >&2; exit 2; }
@@ -23,28 +25,35 @@ mkdir -m 700 "$D" 2>/dev/null || here
 # Runs under the NEW tracer. Reports "pid", then "rc" on the event FIFO. The script is its own process group so
 # it can be stopped as a whole: on TERM/INT/HUP, and when this wrapper is gone (SIGKILL cannot be forwarded).
 # It also deletes its f8-shard job dir, which holds a copy of the caller's environment and argv.
-INNER='W=$1 D=$2 S=$3 E=$2/ev
+# The trap is set before "pid" is sent (the wrapper forwards TERM as soon as it knows the pid). "started" is an
+# atomic claim shared with the wrapper's in-place fallback, so the script never runs twice. The shard daemon
+# starts this with INT/QUIT/HUP ignored, which bash cannot undo: env resets them for the script.
+INNER='W=$1 D=$2 S=$3 F=$4 E=$2/ev c= term=
 exec </dev/null >/dev/null 2>&1
+trap '\''term=1; [ -n "$c" ] && kill -TERM -- -"$c"'\'' TERM INT HUP
+mkdir "$D/started" || exit 0
 echo "pid $$" > "$E"
-set -m; /bin/bash -c "$S" >>"$D/out" 2>>"$D/err" & c=$!; set +m
+set -m; env --default-signal=HUP,INT,QUIT /bin/bash -c "$S" >>"$D/out" 2>>"$F" & c=$!; set +m
+[ -n "$term" ] && kill -TERM -- -"$c"
 ( while kill -0 "$W" && kill -0 "$c"; do sleep 0.5; done; kill -0 "$c" && kill -TERM -- -"$c" ) & w=$!
-trap '\''kill -TERM -- -"$c"'\'' TERM INT HUP
 while :; do wait "$c"; rc=$?; kill -0 "$c" || break; done
 kill "$w"
 for j in /data/data/com.termux/files/usr/tmp/f8-shard/2*/app.pid; do
-  read -r p < "$j" && [ "$p" = "$$" ] && { rm -rf -- "${j%/app.pid}"; break; }
+  read -r p < "$j" && [ "$p" = "$$" ] && grep -qaF "$D" "${j%/app.pid}/guest.argv" && { rm -rf -- "${j%/app.pid}"; break; }
 done
 if kill -0 "$W"; then echo "rc $rc" > "$E"; else rm -rf -- "$D"; fi'
 
 # background helpers never keep the caller's stdout/stderr: the caller may wait for those to close
-{ "$SHARD" /bin/bash -c "$INNER" f8-offload "$$" "$D" "$S" > "$D/shard.out" 2> "$D/shard.err" 8>&-
+# stdout and stderr going to the same file (the Bash tool's case) share one file here too, keeping their order
+F=$D/err; [ /dev/fd/1 -ef /dev/fd/2 ] && F=$D/out
+{ "$SHARD" /bin/bash -c "$INNER" f8-offload "$$" "$D" "$S" "$F" > "$D/shard.out" 2> "$D/shard.err" 8>&-
   echo "shard $?" >&8; } > /dev/null 2>&1 &   # via the open fd: a path write could recreate ev in a dir being removed
 # tails stream the output and, once the holder process is gone, read what is left and exit (tail --pid);
 # the holder waits on a FIFO it holds open itself (no exec) and also ends once this wrapper is gone (SIGKILL)
 ( exec 8>&- 9<> "$D/hold"; while kill -0 $$; do read -r -t 1 -u 9 _; done ) > /dev/null 2>&1 &
 hold=$!
 tail -q -n +1 -s 0.05 --pid="$hold" -f "$D/out" 8>&- & t1=$!
-tail -q -n +1 -s 0.05 --pid="$hold" -f "$D/err" 8>&- >&2 & t2=$!
+t2=""; [ "$F" = "$D/err" ] && { tail -q -n +1 -s 0.05 --pid="$hold" -f "$D/err" 8>&- >&2 & t2=$!; }
 
 pid="" rc="" sh="" term=""
 trap 'term=1; [ -n "$pid" ] && kill -TERM "$pid" 2>/dev/null' TERM INT HUP
@@ -56,10 +65,12 @@ while [ -z "$rc" ]; do
     shard) sh=$v; break ;;                    # f8-shard ends only after the program: no rc means none came
   esac
 done
-kill "$hold" 2>/dev/null; wait "$t1" "$t2" 2>/dev/null
+kill "$hold" 2>/dev/null; wait "$t1" $t2 2>/dev/null
 if [ -n "$rc" ]; then rm -rf -- "$D"; exit "$rc"; fi
 if [ -z "$pid" ] && [ "$sh" = 3 ]; then       # refused before anything started: run in place
-  rm -rf -- "$D"; here
+  mkdir "$D/started" 2>/dev/null || { echo "f8-offload: the shard started the script late; not running it twice" >&2; rm -rf -- "$D"; exit 125; }
+  rm -rf -- "$D"; [ -n "$term" ] && exit 143   # cancelled while waiting: do not start it now
+  here
 fi
 e=""; [ -r "$D/shard.err" ] && read -r -d '' e < "$D/shard.err"
 echo "f8-offload: the shard ended without an exit code (f8-shard rc=$sh): ${e: -300}" >&2
