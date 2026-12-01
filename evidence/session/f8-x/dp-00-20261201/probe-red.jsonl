@@ -1,0 +1,1 @@
+{"ctx":"unknown","probe":"red_seccomp_kill_selftest","status":"killed","rc":-1,"errno":0,"errname":"","signal":31,"detail":""}

@@ -1,0 +1,24 @@
+{"ctx":"termux-native","probe":"red_seccomp_kill_selftest","status":"killed","rc":-1,"errno":0,"errname":"","signal":31,"detail":""}
+{"ctx":"termux-native","probe":"seccomp_ret_trap_sigsys","status":"ok","rc":0,"errno":0,"errname":"","signal":0,"detail":"handler_ran=1"}
+{"ctx":"termux-native","probe":"seccomp_ret_errno","status":"ok","rc":0,"errno":0,"errname":"","signal":0,"detail":"getppid=-1 errno=77"}
+{"ctx":"termux-native","probe":"seccomp_user_notif_listener","status":"ok","rc":0,"errno":0,"errname":"","signal":0,"detail":"listener_fd=3"}
+{"ctx":"termux-native","probe":"syscall_user_dispatch","status":"errno","rc":-1,"errno":22,"errname":"Invalid argument","signal":0,"detail":"prctl(SYSCALL_USER_DISPATCH)"}
+{"ctx":"termux-native","probe":"io_uring_setup","status":"killed","rc":-1,"errno":0,"errname":"","signal":31,"detail":""}
+{"ctx":"termux-native","probe":"userfaultfd_user_mode","status":"ok","rc":0,"errno":0,"errname":"","signal":0,"detail":"fd=3"}
+{"ctx":"termux-native","probe":"inotify","status":"ok","rc":0,"errno":0,"errname":"","signal":0,"detail":"wd=1 max_user_watches=null"}
+{"ctx":"termux-native","probe":"fanotify_init","status":"killed","rc":-1,"errno":0,"errname":"","signal":31,"detail":""}
+{"ctx":"termux-native","probe":"sched_setaffinity_each_cpu","status":"ok","rc":0,"errno":0,"errname":"","signal":0,"detail":"0:0 1:1 2:2 3:3 4:4 5:5 6:6 7:7 | pinned_ok=8/8"}
+{"ctx":"termux-native","probe":"perf_event_open","status":"errno","rc":-1,"errno":13,"errname":"Permission denied","signal":0,"detail":"sw_task_clock=-1(err 13) hw_cycles=-1(err 13) paranoid=-1"}
+{"ctx":"termux-native","probe":"memfd_future_write_seal","status":"ok","rc":0,"errno":0,"errname":"","signal":0,"detail":"fd=3 future_write_seal=0"}
+{"ctx":"termux-native","probe":"mprotect_rx_rwx","status":"ok","rc":0,"errno":0,"errname":"","signal":0,"detail":"rw->rx=0(err 0) rwx=0(err 0)"}
+{"ctx":"termux-native","probe":"map_fixed_noreplace","status":"ok","rc":0,"errno":0,"errname":"","signal":0,"detail":"got=0x28f8f00000"}
+{"ctx":"termux-native","probe":"pidfd_getfd","status":"ok","rc":0,"errno":0,"errname":"","signal":0,"detail":"pidfd=3 dup_of_stdout=5"}
+{"ctx":"termux-native","probe":"process_vm_readv_self","status":"ok","rc":0,"errno":0,"errname":"","signal":0,"detail":"bytes=16"}
+{"ctx":"termux-native","probe":"clone3","status":"ok","rc":0,"errno":0,"errname":"","signal":0,"detail":"pid=11674"}
+{"ctx":"termux-native","probe":"landlock_abi","status":"errno","rc":-1,"errno":38,"errname":"Function not implemented","signal":0,"detail":"abi=-1"}
+{"ctx":"termux-native","probe":"rseq","status":"killed","rc":-1,"errno":0,"errname":"","signal":31,"detail":""}
+{"ctx":"termux-native","probe":"faccessat2","status":"killed","rc":-1,"errno":0,"errname":"","signal":31,"detail":""}
+{"ctx":"termux-native","probe":"openat2","status":"killed","rc":-1,"errno":0,"errname":"","signal":31,"detail":""}
+{"ctx":"termux-native","probe":"cpufreq_cpuidle_sysfs","status":"ok","rc":0,"errno":0,"errname":"","signal":0,"detail":"cpu0_cur=2496000 cpu6_cur=2880000 cpu0_idle1=medium-cluster0 idle1_latency_us=222"}
+{"ctx":"termux-native","probe":"clock_resolution","status":"ok","rc":0,"errno":0,"errname":"","signal":0,"detail":"res_ns=1 min_back_to_back_ns=0"}
+{"ctx":"termux-native","probe":"hypervisor_nodes","status":"ok","rc":0,"errno":0,"errname":"","signal":0,"detail":"/dev/gunyah=present /dev/kvm=absent /sys/hypervisor/type=present /dev/vhost-vsock=present "}

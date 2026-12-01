@@ -1,0 +1,1 @@
+{"git_calls": 8, "claude_calls": 0, "claude_calls_nosystem": 0, "subcommands_nosystem": []}

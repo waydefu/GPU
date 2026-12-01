@@ -1,0 +1,24 @@
+{"ctx":"proot-guest","probe":"red_seccomp_kill_selftest","status":"killed","rc":-1,"errno":0,"errname":"","signal":31,"detail":""}
+{"ctx":"proot-guest","probe":"seccomp_ret_trap_sigsys","status":"errno","rc":-1,"errno":38,"errname":"Function not implemented","signal":0,"detail":"handler_ran=0"}
+{"ctx":"proot-guest","probe":"seccomp_ret_errno","status":"ok","rc":0,"errno":0,"errname":"","signal":0,"detail":"getppid=-1 errno=77"}
+{"ctx":"proot-guest","probe":"seccomp_user_notif_listener","status":"ok","rc":0,"errno":0,"errname":"","signal":0,"detail":"listener_fd=3"}
+{"ctx":"proot-guest","probe":"syscall_user_dispatch","status":"errno","rc":-1,"errno":22,"errname":"Invalid argument","signal":0,"detail":"prctl(SYSCALL_USER_DISPATCH)"}
+{"ctx":"proot-guest","probe":"io_uring_setup","status":"errno","rc":-1,"errno":38,"errname":"Function not implemented","signal":0,"detail":"fd=-1"}
+{"ctx":"proot-guest","probe":"userfaultfd_user_mode","status":"ok","rc":0,"errno":0,"errname":"","signal":0,"detail":"fd=3"}
+{"ctx":"proot-guest","probe":"inotify","status":"ok","rc":0,"errno":0,"errname":"","signal":0,"detail":"wd=1 max_user_watches=4096"}
+{"ctx":"proot-guest","probe":"fanotify_init","status":"errno","rc":-1,"errno":38,"errname":"Function not implemented","signal":0,"detail":"fd=-1 (needs CAP_SYS_ADMIN unless FAN_REPORT_FID unpriv mode)"}
+{"ctx":"proot-guest","probe":"sched_setaffinity_each_cpu","status":"ok","rc":0,"errno":0,"errname":"","signal":0,"detail":"0:0 1:1 2:2 3:3 4:4 5:5 6:6 7:7 | pinned_ok=8/8"}
+{"ctx":"proot-guest","probe":"perf_event_open","status":"errno","rc":-1,"errno":13,"errname":"Permission denied","signal":0,"detail":"sw_task_clock=-1(err 13) hw_cycles=-1(err 13) paranoid=-1"}
+{"ctx":"proot-guest","probe":"memfd_future_write_seal","status":"ok","rc":0,"errno":0,"errname":"","signal":0,"detail":"fd=3 future_write_seal=0"}
+{"ctx":"proot-guest","probe":"mprotect_rx_rwx","status":"ok","rc":0,"errno":0,"errname":"","signal":0,"detail":"rw->rx=0(err 0) rwx=0(err 0)"}
+{"ctx":"proot-guest","probe":"map_fixed_noreplace","status":"ok","rc":0,"errno":0,"errname":"","signal":0,"detail":"got=0x28f8f00000"}
+{"ctx":"proot-guest","probe":"pidfd_getfd","status":"ok","rc":0,"errno":0,"errname":"","signal":0,"detail":"pidfd=3 dup_of_stdout=5"}
+{"ctx":"proot-guest","probe":"process_vm_readv_self","status":"ok","rc":0,"errno":0,"errname":"","signal":0,"detail":"bytes=16"}
+{"ctx":"proot-guest","probe":"clone3","status":"ok","rc":0,"errno":0,"errname":"","signal":0,"detail":"pid=12131"}
+{"ctx":"proot-guest","probe":"landlock_abi","status":"errno","rc":-1,"errno":38,"errname":"Function not implemented","signal":0,"detail":"abi=-1"}
+{"ctx":"proot-guest","probe":"rseq","status":"errno","rc":-1,"errno":38,"errname":"Function not implemented","signal":0,"detail":"rc=-1 (EBUSY means libc already registered)"}
+{"ctx":"proot-guest","probe":"faccessat2","status":"errno","rc":-1,"errno":38,"errname":"Function not implemented","signal":0,"detail":"rc=-1"}
+{"ctx":"proot-guest","probe":"openat2","status":"ok","rc":0,"errno":0,"errname":"","signal":0,"detail":"fd=3"}
+{"ctx":"proot-guest","probe":"cpufreq_cpuidle_sysfs","status":"ok","rc":0,"errno":0,"errname":"","signal":0,"detail":"cpu0_cur=1113600 cpu6_cur=883200 cpu0_idle1=medium-cluster0 idle1_latency_us=222"}
+{"ctx":"proot-guest","probe":"clock_resolution","status":"ok","rc":0,"errno":0,"errname":"","signal":0,"detail":"res_ns=1 min_back_to_back_ns=52"}
+{"ctx":"proot-guest","probe":"hypervisor_nodes","status":"ok","rc":0,"errno":0,"errname":"","signal":0,"detail":"/dev/gunyah=present /dev/kvm=absent /sys/hypervisor/type=present /dev/vhost-vsock=present "}

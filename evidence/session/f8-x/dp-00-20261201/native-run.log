@@ -1,0 +1,8 @@
+uname: Linux localhost 6.12.23-android16-5-g5a0e85dd9db0-ab14499855-4k #1 SMP PREEMPT Wed Nov 26 11:16:14 UTC 2025 aarch64 Android
+id: uid=10365(u0_a365) gid=10365(u0_a365) groups=10365(u0_a365),3003(inet),9997(everybody),20365(u0_a365_cache),50365(all_a365) context=u:r:untrusted_app_27:s0:c109,c257,c512,c768
+clang version 21.1.8
+build_rc=0
+red_rc=0
+native_rc=0
+bat_ps_temp: cat: /sys/class/power_supply/battery/temp: Permission denied
+bat_tz: /sys/class/thermal/thermal_zone69 32900

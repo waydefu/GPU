@@ -1,0 +1,11 @@
+excluded thermal_zone67 cpu-hw-trip-0
+excluded thermal_zone68 cpu-hw-trip-1
+thermal mirror zones: 21
+sidecar pid=20763 zone=/sys/class/thermal/thermal_zone69 bat_dC=283
+21:48:21 guard ok: FREEZE 5546a3e6b0faa791501684e7cd91880e2af6d797cccbd84374b0f26115277713, pinned 15
+21:48:28 WATCH cpu 90300mC >= 85000: signalling own pids
+21:48:28 signalled QUIT pid=21015 (cell: env CPPFLAGS=-DARG_MAX=131072 -DVERSION=\"5.1.107.92-fast9\" make -C /data/data/com.termux/files/home/f8x-dp-exitkill-20261201-A2/build-base/src proot CC=clang OBJCOPY=llvm-objcopy PROOT_WITH_LIBANDROID_SHMEM=true PROOT_UNBUNDLE_LOADER=/data/data/com.termux/files/home/f8x-dp-exitkill-20261201-A2/build-base/out/libexec -j2)
+21:48:28 built base (patch15=0)
+21:48:28 ABORT stop file: watcher: cpu 90300mC >= 85000
+21:48:28 exit rc=10
+runner rc=10; sidecar 20763 stopped

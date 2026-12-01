@@ -1,0 +1,234 @@
+make: Entering directory '/data/data/com.termux/files/home/f8x-dp-exitkill-20261201-A3/build-base/src'
+21:49:28 own pid=26848 start=253113452 sig=QUIT desc=cell: env CPPFLAGS=-DARG_MAX=131072 -DVERSION=\"5.1.107.92-fast9\" make -C /data/data/com.termux/files/home/f8x-dp-exitkill-20261201-A3/build-base/src proot CC=clang OBJCOPY=llvm-objcopy PROOT_WITH_LIBANDROID_SHMEM=true PROOT_UNBUNDLE_LOADER=/data/data/com.termux/files/home/f8x-dp-exitkill-20261201-A3/build-base/out/libexec -j2 cmdline=timeout -s QUIT -k 10 900 env CPPFLAGS=-DARG_MAX=131072 -DVERSION=\"5.1.107.92-fast9\" make -C /data/data/com.termux/files/home/f8x-dp-exitkill-20261201-A3/build-base/src proot CC=clang OBJCOPY=llvm-objcopy PROOT_WITH_LIBANDROID_SHMEM=true PROOT_UNBUNDLE_LOADER=/data/data/com.termux/files/home/f8x-d
+egrep: warning: egrep is obsolescent; using grep -E
+  CC	cli/note.o
+  CC	execve/enter.o
+  CC	execve/exit.o
+  CC	execve/shebang.o
+  CC	execve/elf.o
+  CC	execve/ldso.o
+  CC	execve/auxv.o
+./execve/ldso.c:108:8: warning: variable 'is_known' set but not used [-Wunused-but-set-variable]
+  108 |                 bool is_known = false;
+      |                      ^
+1 warning generated.
+  CC	path/binding.o
+  CC	path/glue.o
+./path/glue.c:76:14: warning: 'talloc_autofree_context' is deprecated [-Wdeprecated-declarations]
+   76 |         autofreed = talloc_autofree_context();
+      |                     ^
+/data/data/com.termux/files/usr/bin/../../usr/include/talloc.h:1084:46: note: 'talloc_autofree_context' has been explicitly marked deprecated here
+ 1084 | _PUBLIC_ void *talloc_autofree_context(void) _DEPRECATED_;
+      |                                              ^
+/data/data/com.termux/files/usr/bin/../../usr/include/talloc.h:119:38: note: expanded from macro '_DEPRECATED_'
+  119 | #define _DEPRECATED_ __attribute__ ((deprecated))
+      |                                      ^
+1 warning generated.
+  CC	path/canon.o
+  CC	path/f2fs-bug.o
+  CC	path/proc.o
+  CC	path/temp.o
+./path/temp.c:37:33: warning: 'talloc_autofree_context' is deprecated [-Wdeprecated-declarations]
+   37 |         temp_directory = talloc_strdup(talloc_autofree_context(), tmp);
+      |                                        ^
+/data/data/com.termux/files/usr/bin/../../usr/include/talloc.h:1084:46: note: 'talloc_autofree_context' has been explicitly marked deprecated here
+ 1084 | _PUBLIC_ void *talloc_autofree_context(void) _DEPRECATED_;
+      |                                              ^
+/data/data/com.termux/files/usr/bin/../../usr/include/talloc.h:119:38: note: expanded from macro '_DEPRECATED_'
+  119 | #define _DEPRECATED_ __attribute__ ((deprecated))
+      |                                      ^
+./path/temp.c:273:13: warning: 'talloc_autofree_context' is deprecated [-Wdeprecated-declarations]
+  273 |                 context = talloc_autofree_context();
+      |                           ^
+/data/data/com.termux/files/usr/bin/../../usr/include/talloc.h:1084:46: note: 'talloc_autofree_context' has been explicitly marked deprecated here
+ 1084 | _PUBLIC_ void *talloc_autofree_context(void) _DEPRECATED_;
+      |                                              ^
+/data/data/com.termux/files/usr/bin/../../usr/include/talloc.h:119:38: note: expanded from macro '_DEPRECATED_'
+  119 | #define _DEPRECATED_ __attribute__ ((deprecated))
+      |                                      ^
+2 warnings generated.
+  CC	syscall/syscall.o
+  CC	syscall/chain.o
+  CC	syscall/enter.o
+  CC	syscall/exit.o
+  CC	syscall/sysnum.o
+  CC	syscall/socket.o
+  CC	syscall/heap.o
+./syscall/socket.c:123:10: warning: 'mktemp' is deprecated: mktemp is unsafe, use mkstemp or tmpfile instead [-Wdeprecated-declarations]
+  123 |                 (void) mktemp(shorter_host_path);
+      |                        ^
+/data/data/com.termux/files/usr/bin/../../usr/include/stdlib.h:64:66: note: 'mktemp' has been explicitly marked deprecated here
+   64 | char* _Nullable mktemp(char* _Nonnull __template) __attribute__((__deprecated__("mktemp is unsafe, use mkstemp or tmpfile instead")));
+      |                                                                  ^
+1 warning generated.
+  CC	syscall/rlimit.o
+  CC	syscall/pipe_shadow.o
+  CC	tracee/tracee.o
+  CC	tracee/reg.o
+  CC	tracee/event.o
+  CC	tracee/seccomp.o
+./tracee/seccomp.c:311:7: warning: variable 'status' set but not used [-Wunused-but-set-variable]
+  311 |                 int status;
+      |                     ^
+./tracee/seccomp.c:619:29: warning: comparison of integers of different signs: 'gid_t' (aka 'unsigned int') and 'int' [-Wsign-compare]
+  619 |                 if (rxid != rxid_ && rxid != -1)
+      |                                      ~~~~ ^  ~~
+./tracee/seccomp.c:621:29: warning: comparison of integers of different signs: 'gid_t' (aka 'unsigned int') and 'int' [-Wsign-compare]
+  621 |                 if (exid != exid_ && exid != -1)
+      |                                      ~~~~ ^  ~~
+./tracee/seccomp.c:623:29: warning: comparison of integers of different signs: 'gid_t' (aka 'unsigned int') and 'int' [-Wsign-compare]
+  623 |                 if (sxid != sxid_ && sxid != -1)
+      |                                      ~~~~ ^  ~~
+./tracee/seccomp.c:612:12: warning: variable 'ret' is used uninitialized whenever 'if' condition is false [-Wsometimes-uninitialized]
+  612 |                 else if (sysnum == PR_setresgid)
+      |                          ^~~~~~~~~~~~~~~~~~~~~~
+./tracee/seccomp.c:614:7: note: uninitialized use occurs here
+  614 |                 if (ret) {  // EFAULT = address outside address space
+      |                     ^~~
+./tracee/seccomp.c:612:8: note: remove the 'if' if its condition is always true
+  612 |                 else if (sysnum == PR_setresgid)
+      |                      ^~~~~~~~~~~~~~~~~~~~~~~~~~~
+  613 |                         ret = getresgid(&rxid_, &exid_, &sxid_);
+./tracee/seccomp.c:135:9: note: initialize the variable 'ret' to silence this warning
+  135 |         int ret;
+      |                ^
+      |                 = 0
+5 warnings generated.
+  CC	tracee/statx.o
+  CC	ptrace/ptrace.o
+  CC	ptrace/user.o
+  CC	ptrace/wait.o
+  CC	extension/ashmem_memfd/ashmem_memfd.o
+  CC	extension/kompat/kompat.o
+./extension/ashmem_memfd/ashmem_memfd.c:172:96: warning: unused parameter 'data2' [-Wunused-parameter]
+  172 | int ashmem_memfd_callback(Extension *extension, ExtensionEvent event, intptr_t data1, intptr_t data2)
+      |                                                                                                ^
+1 warning generated.
+  CC	extension/fake_id0/chown.o
+  CC	extension/fake_id0/chroot.o
+  CC	extension/fake_id0/getsockopt.o
+./extension/fake_id0/chroot.c:54:2: warning: ignoring return value of function declared with 'warn_unused_result' attribute [-Wunused-result]
+   54 |         realpath(path, path_host_absolute);
+      |         ^~~~~~~~ ~~~~~~~~~~~~~~~~~~~~~~~~
+1 warning generated.
+  CC	extension/fake_id0/sendmsg.o
+  CC	extension/fake_id0/socket.o
+  CC	extension/fake_id0/open.o
+  CC	extension/fake_id0/unlink.o
+  CC	extension/fake_id0/chmod.o
+  CC	extension/fake_id0/rename.o
+  CC	extension/fake_id0/utimensat.o
+  CC	extension/fake_id0/access.o
+  CC	extension/fake_id0/exec.o
+  CC	extension/fake_id0/link.o
+  CC	extension/fake_id0/symlink.o
+  CC	extension/fake_id0/mk.o
+  CC	extension/fake_id0/helper_functions.o
+  CC	extension/fake_id0/stat.o
+./extension/fake_id0/helper_functions.c:185:3: warning: misleading indentation; statement is not part of the previous 'else' [-Wmisleading-indentation]
+  185 |                 emulated_gid = config->egid;
+      |                 ^
+./extension/fake_id0/helper_functions.c:183:2: note: previous statement is here
+  183 |         else
+      |         ^
+1 warning generated.
+  CC	extension/fake_id0/fake_id0.o
+  CC	extension/hidden_files/hidden_files.o
+  CC	extension/mountinfo/mountinfo.o
+  CC	extension/port_switch/port_switch.o
+./extension/port_switch/port_switch.c:174:100: warning: sizeof on array function parameter will return size of 'long *' instead of 'long[]' [-Wsizeof-array-argument]
+  174 |                     write_data(tracee, peek_reg(tracee, CURRENT, SYSARG_2), socketcall_arg2, sizeof(socketcall_arg2));
+      |                                                                                                    ^
+./extension/port_switch/port_switch.c:145:121: note: declared here
+  145 | void mod_port(Tracee *tracee, bool is_socketcall, bool is_bind, bool is_udp, struct sockaddr_storage *my_sockaddr, long socketcall_arg2[]) {   
+      |                                                                                                                         ^
+./extension/port_switch/port_switch.c:182:100: warning: sizeof on array function parameter will return size of 'long *' instead of 'long[]' [-Wsizeof-array-argument]
+  182 |                     write_data(tracee, peek_reg(tracee, CURRENT, SYSARG_2), socketcall_arg2, sizeof(socketcall_arg2));
+      |                                                                                                    ^
+./extension/port_switch/port_switch.c:145:121: note: declared here
+  145 | void mod_port(Tracee *tracee, bool is_socketcall, bool is_bind, bool is_udp, struct sockaddr_storage *my_sockaddr, long socketcall_arg2[]) {   
+      |                                                                                                                         ^
+./extension/port_switch/port_switch.c:204:100: warning: sizeof on array function parameter will return size of 'long *' instead of 'long[]' [-Wsizeof-array-argument]
+  204 |                     write_data(tracee, peek_reg(tracee, CURRENT, SYSARG_2), socketcall_arg2, sizeof(socketcall_arg2));
+      |                                                                                                    ^
+./extension/port_switch/port_switch.c:145:121: note: declared here
+  145 | void mod_port(Tracee *tracee, bool is_socketcall, bool is_bind, bool is_udp, struct sockaddr_storage *my_sockaddr, long socketcall_arg2[]) {   
+      |                                                                                                                         ^
+./extension/port_switch/port_switch.c:212:100: warning: sizeof on array function parameter will return size of 'long *' instead of 'long[]' [-Wsizeof-array-argument]
+  212 |                     write_data(tracee, peek_reg(tracee, CURRENT, SYSARG_2), socketcall_arg2, sizeof(socketcall_arg2));
+      |                                                                                                    ^
+./extension/port_switch/port_switch.c:145:121: note: declared here
+  145 | void mod_port(Tracee *tracee, bool is_socketcall, bool is_bind, bool is_udp, struct sockaddr_storage *my_sockaddr, long socketcall_arg2[]) {   
+      |                                                                                                                         ^
+  CC	extension/sysvipc/sysvipc.o
+4 warnings generated.
+  CC	extension/sysvipc/sysvipc_msg.o
+  CC	extension/sysvipc/sysvipc_sem.o
+  CC	extension/sysvipc/sysvipc_shm.o
+./extension/sysvipc/sysvipc_shm.c:814:10: warning: 'mktemp' is deprecated: mktemp is unsafe, use mkstemp or tmpfile instead [-Wdeprecated-declarations]
+  814 |                 (void) mktemp(path);
+      |                        ^
+/data/data/com.termux/files/usr/bin/../../usr/include/stdlib.h:64:66: note: 'mktemp' has been explicitly marked deprecated here
+   64 | char* _Nullable mktemp(char* _Nonnull __template) __attribute__((__deprecated__("mktemp is unsafe, use mkstemp or tmpfile instead")));
+      |                                                                  ^
+  CC	extension/link2symlink/link2symlink.o
+1 warning generated.
+  CC	extension/fix_symlink_size/fix_symlink_size.o
+./extension/link2symlink/link2symlink.c:857:15: warning: unused variable 'statl' [-Wunused-variable]
+  857 |                 struct stat statl = {};
+      |                             ^~~~~
+./extension/link2symlink/link2symlink.c:860:8: warning: unused variable 'intermediate' [-Wunused-variable]
+  860 |                 char intermediate[PATH_MAX];
+      |                      ^~~~~~~~~~~~
+./extension/link2symlink/link2symlink.c:861:8: warning: unused variable 'final' [-Wunused-variable]
+  861 |                 char final[PATH_MAX];
+      |                      ^~~~~
+./extension/link2symlink/link2symlink.c:862:10: warning: unused variable 'name' [-Wunused-variable]
+  862 |                 char * name;
+      |                        ^~~~
+  CC	loader/loader.o
+4 warnings generated.
+  CC	loader/assembly.o
+./loader/loader.c:253:5: warning: inline asm clobber list contains reserved registers: SP [-Winline-asm]
+  253 |                                 BRANCH(stmt->start.stack_pointer, stmt->start.entry_point);
+      |                                 ^
+./loader/assembly-arm64.h:32:3: note: expanded from macro 'BRANCH'
+   32 |                 "// Restore initial stack pointer.      \n\t"   \
+      |                 ^
+./loader/loader.c:253:5: note: Reserved registers on the clobber list may not be preserved across the asm statement, and clobbering them may lead to undefined behaviour.
+./loader/assembly-arm64.h:32:3: note: expanded from macro 'BRANCH'
+   32 |                 "// Restore initial stack pointer.      \n\t"   \
+      |                 ^
+1 warning generated.
+  CC	loader/loader-m32.o
+./loader/loader.c:253:5: warning: inline asm clobber list contains reserved registers: SP, PC [-Winline-asm]
+  253 |                                 BRANCH(stmt->start.stack_pointer, stmt->start.entry_point);
+      |                                 ^
+./loader/assembly-arm.h:32:3: note: expanded from macro 'BRANCH'
+   32 |                 "// Restore initial stack pointer.      \n\t"   \
+      |                 ^
+./loader/loader.c:253:5: note: Reserved registers on the clobber list may not be preserved across the asm statement, and clobbering them may lead to undefined behaviour.
+./loader/assembly-arm.h:32:3: note: expanded from macro 'BRANCH'
+   32 |                 "// Restore initial stack pointer.      \n\t"   \
+      |                 ^
+1 warning generated.
+  CC	loader/assembly-m32.o
+  LD	loader/loader
+  LD	loader/loader-m32
+readelf -s loader/loader | awk -f loader/loader-info.awk > loader/loader-info.c
+  GEN	build.h
+  CC	loader/loader-info.o
+  CC	cli/cli.o
+  CC	cli/proot.o
+./cli/cli.c:572:14: warning: unused variable 'pointers' [-Wunused-variable]
+  572 |         void *const pointers[] = { this_function, call_site };
+      |                     ^~~~~~~~
+1 warning generated.
+  CC	execve/aoxp.o
+  CC	path/path.o
+  CC	syscall/seccomp.o
+  CC	tracee/mem.o
+  CC	extension/extension.o
+  LD	proot
+rm .check_seccomp_filter.o .check_process_vm.o .check_seccomp_filter .check_process_vm
+make: Leaving directory '/data/data/com.termux/files/home/f8x-dp-exitkill-20261201-A3/build-base/src'

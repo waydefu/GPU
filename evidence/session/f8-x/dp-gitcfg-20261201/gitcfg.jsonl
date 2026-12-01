@@ -1,0 +1,9 @@
+{"static": {"claude": null}, "system_layer": {"rc": 128, "keys": []}}
+{"subcommand": "worktree", "ppid": 13881, "ancestry": ["rtk", "bash", "bash", "proot-fast8", "shard-daemon.sh"], "env": {"GIT_EDITOR": "set"}, "claude_ancestor": false, "t": 1796129608.622}
+{"subcommand": "branch", "ppid": 13886, "ancestry": ["git", "rtk", "bash", "bash", "proot-fast8", "shard-daemon.sh"], "env": {"GIT_EDITOR": "set"}, "claude_ancestor": false, "t": 1796129608.671}
+{"subcommand": "reset", "ppid": 13886, "ancestry": ["git", "rtk", "bash", "bash", "proot-fast8", "shard-daemon.sh"], "env": {"GIT_DIR": "set", "GIT_EDITOR": "set", "GIT_WORK_TREE": "set"}, "claude_ancestor": false, "t": 1796129608.718}
+{"subcommand": "add", "ppid": 15036, "ancestry": ["bash", "bash", "proot-fast8", "shard-daemon.sh"], "env": {"GIT_EDITOR": "set"}, "claude_ancestor": false, "t": 1796129650.003}
+{"subcommand": "commit", "ppid": 15036, "ancestry": ["bash", "bash", "proot-fast8", "shard-daemon.sh"], "env": {"GIT_EDITOR": "set"}, "claude_ancestor": false, "t": 1796129650.324}
+{"subcommand": "log", "ppid": 15036, "ancestry": ["bash", "bash", "proot-fast8", "shard-daemon.sh"], "env": {"GIT_EDITOR": "set"}, "claude_ancestor": false, "t": 1796129650.888}
+{"subcommand": "add", "ppid": 19273, "ancestry": ["bash", "bash", "proot-fast8", "shard-daemon.sh"], "env": {"GIT_EDITOR": "set"}, "claude_ancestor": false, "t": 1796129785.921}
+{"subcommand": "commit", "ppid": 19273, "ancestry": ["bash", "bash", "proot-fast8", "shard-daemon.sh"], "env": {"GIT_EDITOR": "set"}, "claude_ancestor": false, "t": 1796129785.971}

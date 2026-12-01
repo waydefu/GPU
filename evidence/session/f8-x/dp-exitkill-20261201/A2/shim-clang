@@ -1,0 +1,11 @@
+#!/data/data/com.termux/files/usr/bin/bash
+# DP-EXITKILL A2 harness correction (FREEZE §E): the frozen runner compiles fast9_regress with Termux clang, which
+# yields a Bionic binary (interpreter /system/bin/linker64) that the guest cannot exec (A1: rc=127). For that one
+# call only, install the glibc build compiled in the guest beforehand (hash-checked). Every other call is plain clang.
+o=; src=0; prev=
+for a in "$@"; do [ "$prev" = -o ] && o=$a; [ "$a" = fast9_regress.c ] && src=1; prev=$a; done
+if [ "$src" = 1 ] && [ -n "$o" ]; then
+  [ "$(sha256sum /data/data/com.termux/files/home/f8x-dp-exitkill-20261201-A2/prebuilt/fast9_regress | cut -d' ' -f1)" = ab83b83788399a5055608404a18a6ac9c1b82e4b3bbfc597bbec3d2e34dd9cb4 ] || { echo "shim: prebuilt hash mismatch" >&2; exit 4; }
+  cp /data/data/com.termux/files/home/f8x-dp-exitkill-20261201-A2/prebuilt/fast9_regress "$o" && echo "shim: installed glibc fast9_regress ab83b83788399a5055608404a18a6ac9c1b82e4b3bbfc597bbec3d2e34dd9cb4 -> $o" >&2; exit $?
+fi
+exec /data/data/com.termux/files/usr/bin/clang "$@"

@@ -1,0 +1,1 @@
+2026-12-01 21:12:50 user: skip thermal settle ('太久'), cooler attached; settle stopped before passing

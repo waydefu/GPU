@@ -1,0 +1,5 @@
+complete proot pairs: 8 of 8
+link/rename git_ms ratios: 0.623, 1.202, 1.126, 1.153, 1.273, 1.304, 1.402, 1.122; median 1.178
+rename l2s_delta: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]; rename fsck_rc: ['0', '0', '0', '0', '0', '0', '0', '0']; link fsck_rc (finding only): ['0', '0', '0', '0', '0', '0', '0', '0']
+native control median link/rename 1.202: OUTSIDE +-0.1 (diagnostic only)
+VERDICT: D2 INCONCLUSIVE (1.1 <= median 1.178 < 1.2): not adopted now, not eliminated

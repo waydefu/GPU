@@ -1,0 +1,17 @@
+sidecar pid=14099 zone=/sys/class/thermal/thermal_zone69 bat_dC=276
+21:12:59 guard ok: FREEZE 146cf76c2f19ba0e8550abdb291b62ecefe429d95e4c46b5dce5e39b5596c918, pinned 14
+21:12:59 proot copy sha256=4a6bc67723d9517771ea602e61caa98a4ac7cb7cf75f932d85fa1a5038ae7660 (pinned in FREEZE)
+generated v1 instrument  -> ca1/v1i/bin
+generated v1 plain  -> ca1/v1p/bin
+generated v1 instrument drop=S3 -> ca1/v1x/bin
+21:13:00 own pid=14482 start=252894677 sig=TERM desc=shard-daemon v1i cmdline=/data/data/com.termux/files/usr/bin/bash /data/data/com.termux/files/home/f8x-dp-ca1a-20261201-A1/ca1/v1i/bin/shard-daemon.sh 
+21:13:00 own pid=14520 start=252894692 sig=TERM desc=shard-daemon v1p cmdline=/data/data/com.termux/files/usr/bin/bash /data/data/com.termux/files/home/f8x-dp-ca1a-20261201-A1/ca1/v1p/bin/shard-daemon.sh 
+21:13:00 own pid=14546 start=252894706 sig=TERM desc=shard-daemon v1x cmdline=/data/data/com.termux/files/usr/bin/bash /data/data/com.termux/files/home/f8x-dp-ca1a-20261201-A1/ca1/v1x/bin/shard-daemon.sh 
+21:13:01 ET-07 start: rounds=30 per-cell=5 cells=6
+21:13:01 WATCH cpu 95000mC >= 85000: signalling own pids
+21:13:01 signalled TERM pid=14482 (shard-daemon v1i)
+21:13:01 ABORT cpu 95000mC >= 85000
+21:13:01 signalled TERM pid=14520 (shard-daemon v1p)
+21:13:01 signalled TERM pid=14546 (shard-daemon v1x)
+21:13:01 exit rc=10
+runner rc=10; sidecar 14099 stopped
