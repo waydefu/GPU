@@ -1,0 +1,4 @@
+regress: {'regress-base': 'ok', 'regress-ek': 'ok'}
+survivors per trial: {'base': [3, 3, 3, 3, 3], 'ek': [0, 0, 0, 0, 0]}
+source already resets SIGPIPE (recorded, not judged): ['base\t1', 'ek\t1']
+VERDICT D4: D4 PASS (regress ok; 0 survivors in every EXITKILL trial; red control survived)

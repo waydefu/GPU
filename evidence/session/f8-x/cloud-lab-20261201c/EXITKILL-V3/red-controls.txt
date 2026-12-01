@@ -1,0 +1,3 @@
+# S16 red controls (cloud, synthetic edits of the real dry-run tsv)
+j1 base sigpipe forced 0/0 -> VERDICT S16: S16 INVALID (red control: the baseline guest did not inherit the ignored SIGPIPE, so this source is not the live one)
+j2 ek16 sigpipe forced 1/1 -> VERDICT S16: S16 ELIMINATED (guest still inherits the ignored SIGPIPE or still prints Broken pipe)

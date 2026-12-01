@@ -1,0 +1,20 @@
+tag v5.1.107.92 src/tracee/event.c sha256: f7632cc726fe7a0f2c55f7c4938e89e6d96c69835953708435c08cb2f9d9ec8a
+lines containing the reset:
+111:		signal(SIGPIPE, SIG_DFL);
+is 6c8b9ad an ancestor of v5.1.107.92: yes
+== 16 on tag+01..09c, --batch (as deploy-proot-candidate.sh:117 and dp-exitkill v3):
+checking file src/tracee/event.c
+Reversed (or previously applied) patch detected!  Assuming -R.
+Hunk #2 succeeded at 101 (offset 4 lines).
+rc=0
+== same with --forward (dp-exitkill v4):
+checking file src/tracee/event.c
+Reversed (or previously applied) patch detected!  Skipping patch.
+2 out of 2 hunks ignored
+rc=1
+15 applied (forward) rc=0
+== 16 on tag+01..09c+15, --batch:
+checking file src/tracee/event.c
+Reversed (or previously applied) patch detected!  Assuming -R.
+Hunk #2 succeeded at 105 (offset 8 lines).
+rc=0

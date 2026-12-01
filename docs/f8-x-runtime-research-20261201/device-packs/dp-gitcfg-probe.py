@@ -3,7 +3,7 @@
 
 Read-only. Run INSIDE the PRoot guest while the user does ordinary Claude Code work, or with
 --selftest in any Linux shell. It polls /proc for short-lived `git` processes and records, per
-call: the git subcommand, the ancestry (comm names only), and for an ALLOWLIST of GIT_* variables
+call: the git subcommand, the ancestry (comm names only), whether CLAUDECODE is set (v2), and for an ALLOWLIST of GIT_* variables
 either the value (only for the boolean/enum ones below) or just "set". It never stores other
 environment values, paths, tokens or arguments beyond the subcommand.
 
@@ -76,6 +76,11 @@ def snapshot(pid):
         elif k in SET_KEYS or k.startswith("GIT_CONFIG_KEY_"):
             rec["env"][k] = "set"
     rec["claude_ancestor"] = any("claude" in (c or "").lower() for c in rec["ancestry"])
+    # v2 (device 2026-12-01): since Bash goes through f8-offload -> shard-daemon, the ancestry no longer shows
+    # claude. Claude Code's Bash tool exports CLAUDECODE=1 and f8-offload forwards the environment, so its
+    # presence attributes the call. Only presence is recorded, never a value.
+    rec["claude_env"] = any(kv.split(b"=", 1)[0] == b"CLAUDECODE" for kv in env.split(b"\0"))
+    rec["claude"] = rec["claude_ancestor"] or rec["claude_env"]
     return rec
 
 
@@ -121,8 +126,10 @@ def selftest():
         for nosys in ("1", None):
             e = dict(env)
             e.pop("GIT_CONFIG_NOSYSTEM", None)
+            e.pop("CLAUDECODE", None)
             if nosys:
                 e["GIT_CONFIG_NOSYSTEM"] = nosys
+                e["CLAUDECODE"] = "1"      # attributed by environment (v2), not by ancestry
             # `git -C d cat-file --batch` waits on stdin, so it lives long enough to be seen.
             procs.append(subprocess.Popen(["git", "-C", d, "cat-file", "--batch"], env=e,
                                           stdin=subprocess.PIPE, stdout=subprocess.DEVNULL))
@@ -132,9 +139,11 @@ def selftest():
             p.wait()
     with_ns = [r for r in recs if r["env"].get("GIT_CONFIG_NOSYSTEM") == "1"]
     without = [r for r in recs if "GIT_CONFIG_NOSYSTEM" not in r["env"]]
-    ok = len(with_ns) >= 1 and len(without) >= 1 and all(r["subcommand"] == "cat-file" for r in recs)
-    print(json.dumps({"selftest": "PASS" if ok else "FAIL", "seen": len(recs),
-                      "with_nosystem": len(with_ns), "without": len(without)}))
+    # red control: the call without CLAUDECODE must NOT be attributed to Claude, the other one must
+    attrib_ok = all(r["claude_env"] for r in with_ns) and not any(r["claude_env"] for r in without)
+    ok = len(with_ns) >= 1 and len(without) >= 1 and attrib_ok and all(r["subcommand"] == "cat-file" for r in recs)
+    print(json.dumps({"selftest": "PASS" if ok else "FAIL", "seen": len(recs), "with_nosystem": len(with_ns),
+                      "without": len(without), "env_attribution": "ok" if attrib_ok else "FAIL"}))
     return 0 if ok else 1
 
 
@@ -152,7 +161,7 @@ def main():
         f.write(json.dumps({"static": static_strings(), "system_layer": system_layer()}) + "\n")
         for r in recs:
             f.write(json.dumps(r) + "\n")
-    claude = [r for r in recs if r["claude_ancestor"]]
+    claude = [r for r in recs if r["claude"]]
     ns = [r for r in claude if r["env"].get("GIT_CONFIG_NOSYSTEM") == "1"]
     print(json.dumps({"git_calls": len(recs), "claude_calls": len(claude), "claude_calls_nosystem": len(ns),
                       "subcommands_nosystem": sorted({r["subcommand"] or "?" for r in ns})}))

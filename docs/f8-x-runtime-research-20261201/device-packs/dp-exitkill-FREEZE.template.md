@@ -1,4 +1,4 @@
-# DP-EXITKILL FREEZE（範本；ADR-F8X-001 V6、D4）
+# DP-EXITKILL FREEZE（範本 v4；ADR-F8X-001 V6、D4）
 # 在看到任何資料之前填好；sha256 記在 job 目錄之外，再以 F8X_FREEZE_SHA256 執行。判決只由 runner 內的規則依本檔計算。
 
 日期：
@@ -24,6 +24,7 @@ CELL_TIMEOUT_S=900        # 單格逾時（含建置）；逾時先送 SIGQUIT
 INPUT_SHA256=<填入>  dp-exitkill-run.sh
 INPUT_SHA256=<填入>  f8x-guard.sh
 INPUT_SHA256=<填入>  fast9_regress.c
+INPUT_SHA256=<填入>  proot-5.1.107.92.zip
 INPUT_SHA256=<填入>  patches/01-proot-fast-bwrap-compat.patch
 INPUT_SHA256=<填入>  patches/02-proot-fast2-kompat-lean.patch
 INPUT_SHA256=<填入>  patches/03-proot-fast5-stat-at-enter.patch
@@ -38,6 +39,8 @@ INPUT_SHA256=<填入>  patches/09c-netlink-socket-identity.patch
 INPUT_SHA256=bdaff1c922183ff7a04397d6c9c5fd609021cc2b72e7cd283c93cfd9deba3483  patches/15-f8x-exitkill.patch
 
 ## D. 已知限制
-- 實驗副本是在 job 內由原始碼重建，不是現役 `out8/` 的位元組副本；兩者的差異由「基準版也重建」抵銷，比較只在同一次建置的兩版之間。
+- 實驗副本在 job 內由**現役部署所用的同一份 zip**（`deploy-proot-candidate.sh` 的 `BASE_ZIP`）重建，不是現役 `out8/` 的位元組副本；比較只在同一次建置的兩版之間。v1／v2 由 git 標籤 `v5.1.107.92` 重建；手機已確認 zip 的 `src/tracee/event.c` 與標籤逐位元相同（都含上游 `6c8b9ad`），其餘檔案未比對。
+- v3 的補丁 16 與 `S16` 已撤回：zip 本來就有 `6c8b9ad`，`patch --batch` 會把 16 **反向**套用（`rounds/OPUS-POST-VERDICT.md` P10）。v4 每個補丁都加 `--forward`，已套用過的補丁會直接失敗。
+- `source-sigpipe-reset.tsv` 只記錄來源是否已含 SIGPIPE 重設，不參與判決。
 - 只測 tracer 被 SIGKILL；lmkd 殺整個 Termux 的情境不在本包（那時 tracee 也會被殺）。
 - 回歸只用既有的 `fast9_regress`；`claude-desktop` 非 SIGTRAP 冒煙測試不在本包。

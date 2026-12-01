@@ -1,0 +1,1 @@
+zip: git archive of termux/proot v5.1.107.92 (7266fb3e) with upstream 6c8b9ad reverted, sha256 660c2143f1762f7ddf831582cf8fb86cf6ccf6e7d853c7328da0b5e94d60fd3f, 480558 bytes; stands in for the device's proot-5.1.107.92.zip in the cloud only (not published: public upstream source)

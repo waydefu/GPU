@@ -1,0 +1,21 @@
+== 1) new launcher under emulated termux-bg-run mask:
+exit=0
+launcher signal state (inherited): SigBlk=0000000000001206 SigIgn=0000000000000000 
+runner signal state: SigBlk=0000000000000000 SigIgn=0000000000000000
+probe: SigBlk=0000000000000000 SigIgn=0000000000000000 
+1
+PIPESTATUS=141 0
+runner rc=0
+== 2) red control: old launcher (v2) under the same mask:
+exit=0
+probe: SigBlk=0000000000001206 SigIgn=0000000000000000 
+1
+seq: write error: Broken pipe
+PIPESTATUS=1 0
+runner rc=0
+== 3) red control: new launcher's refusal check with SIGPIPE ignored by the launcher's parent (python3 without reset):
+exit=2
+launcher signal state (inherited): SigBlk=0000000000000000 SigIgn=0000000000000000 
+runner signal state: SigBlk=0000000000000000 SigIgn=0000000001001000
+SIGPIPE still blocked or ignored: refusing to start
+runner rc=2

@@ -1,0 +1,44 @@
+launcher signal state (inherited): SigBlk=0000000000001206 SigIgn=0000000000000000 
+runner signal state: SigBlk=0000000000000000 SigIgn=0000000000000000
+14:49:29 guard ok: FREEZE 2d2f47ece86134e16167ee1d7055052008e8d87ab45a14605be6764e5bbb1a57, pinned 16
+14:49:34 built base (patch15=0)
+14:49:38 built ek (patch15=1)
+14:49:38 own pid=2202 start=37100 sig=KILL desc=trial tracer base/1 cmdline=/tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/f8x/work/OPUS/ek-dryrun4/job/build-base/out/bin/proot-fast8 -0 -l -r / -w / -b /proc -b /dev /usr/bin/env -i PATH=/usr/bin:/bin /bin/sh -c sleep 4075651 & sleep 4123701 & wait 
+14:49:39 construction: SIGKILL tracer pid=2202 (base trial 1)
+14:49:40 construction: SIGKILL surviving tracee pid=2208 cmdline=/bin/sh -c sleep 4075651 & sleep 4123701 & wait 
+14:49:40 construction: SIGKILL surviving tracee pid=2213 cmdline=sleep 4075651 
+14:49:40 construction: SIGKILL surviving tracee pid=2214 cmdline=sleep 4123701 
+14:49:40 own pid=2261 start=37306 sig=KILL desc=trial tracer base/2 cmdline=/tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/f8x/work/OPUS/ek-dryrun4/job/build-base/out/bin/proot-fast8 -0 -l -r / -w / -b /proc -b /dev /usr/bin/env -i PATH=/usr/bin:/bin /bin/sh -c sleep 40221842 & sleep 41179972 & wait 
+14:49:41 construction: SIGKILL tracer pid=2261 (base trial 2)
+14:49:42 construction: SIGKILL surviving tracee pid=2269 cmdline=/bin/sh -c sleep 40221842 & sleep 41179972 & wait 
+14:49:42 construction: SIGKILL surviving tracee pid=2272 cmdline=sleep 40221842 
+14:49:42 construction: SIGKILL surviving tracee pid=2273 cmdline=sleep 41179972 
+14:49:42 own pid=2321 start=37511 sig=KILL desc=trial tracer base/3 cmdline=/tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/f8x/work/OPUS/ek-dryrun4/job/build-base/out/bin/proot-fast8 -0 -l -r / -w / -b /proc -b /dev /usr/bin/env -i PATH=/usr/bin:/bin /bin/sh -c sleep 4057243 & sleep 41190883 & wait 
+14:49:43 construction: SIGKILL tracer pid=2321 (base trial 3)
+14:49:44 construction: SIGKILL surviving tracee pid=2327 cmdline=/bin/sh -c sleep 4057243 & sleep 41190883 & wait 
+14:49:44 construction: SIGKILL surviving tracee pid=2331 cmdline=sleep 4057243 
+14:49:44 construction: SIGKILL surviving tracee pid=2332 cmdline=sleep 41190883 
+14:49:45 own pid=2380 start=37717 sig=KILL desc=trial tracer base/4 cmdline=/tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/f8x/work/OPUS/ek-dryrun4/job/build-base/out/bin/proot-fast8 -0 -l -r / -w / -b /proc -b /dev /usr/bin/env -i PATH=/usr/bin:/bin /bin/sh -c sleep 40244714 & sleep 41122444 & wait 
+14:49:46 construction: SIGKILL tracer pid=2380 (base trial 4)
+14:49:47 construction: SIGKILL surviving tracee pid=2386 cmdline=/bin/sh -c sleep 40244714 & sleep 41122444 & wait 
+14:49:47 construction: SIGKILL surviving tracee pid=2391 cmdline=sleep 40244714 
+14:49:47 construction: SIGKILL surviving tracee pid=2392 cmdline=sleep 41122444 
+14:49:47 own pid=2439 start=37923 sig=KILL desc=trial tracer base/5 cmdline=/tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/f8x/work/OPUS/ek-dryrun4/job/build-base/out/bin/proot-fast8 -0 -l -r / -w / -b /proc -b /dev /usr/bin/env -i PATH=/usr/bin:/bin /bin/sh -c sleep 40181915 & sleep 41126095 & wait 
+14:49:48 construction: SIGKILL tracer pid=2439 (base trial 5)
+14:49:49 construction: SIGKILL surviving tracee pid=2445 cmdline=/bin/sh -c sleep 40181915 & sleep 41126095 & wait 
+14:49:49 construction: SIGKILL surviving tracee pid=2450 cmdline=sleep 40181915 
+14:49:49 construction: SIGKILL surviving tracee pid=2451 cmdline=sleep 41126095 
+14:49:49 own pid=2499 start=38128 sig=KILL desc=trial tracer ek/1 cmdline=/tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/f8x/work/OPUS/ek-dryrun4/job/build-ek/out/bin/proot-fast8 -0 -l -r / -w / -b /proc -b /dev /usr/bin/env -i PATH=/usr/bin:/bin /bin/sh -c sleep 4074621 & sleep 41285631 & wait 
+14:49:50 construction: SIGKILL tracer pid=2499 (ek trial 1)
+14:49:51 own pid=2534 start=38332 sig=KILL desc=trial tracer ek/2 cmdline=/tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/f8x/work/OPUS/ek-dryrun4/job/build-ek/out/bin/proot-fast8 -0 -l -r / -w / -b /proc -b /dev /usr/bin/env -i PATH=/usr/bin:/bin /bin/sh -c sleep 402842 & sleep 41234622 & wait 
+14:49:52 construction: SIGKILL tracer pid=2534 (ek trial 2)
+14:49:53 own pid=2572 start=38535 sig=KILL desc=trial tracer ek/3 cmdline=/tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/f8x/work/OPUS/ek-dryrun4/job/build-ek/out/bin/proot-fast8 -0 -l -r / -w / -b /proc -b /dev /usr/bin/env -i PATH=/usr/bin:/bin /bin/sh -c sleep 40244753 & sleep 4163663 & wait 
+14:49:54 construction: SIGKILL tracer pid=2572 (ek trial 3)
+14:49:55 own pid=2607 start=38738 sig=KILL desc=trial tracer ek/4 cmdline=/tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/f8x/work/OPUS/ek-dryrun4/job/build-ek/out/bin/proot-fast8 -0 -l -r / -w / -b /proc -b /dev /usr/bin/env -i PATH=/usr/bin:/bin /bin/sh -c sleep 4074864 & sleep 41245274 & wait 
+14:49:56 construction: SIGKILL tracer pid=2607 (ek trial 4)
+14:49:57 own pid=2642 start=38942 sig=KILL desc=trial tracer ek/5 cmdline=/tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/f8x/work/OPUS/ek-dryrun4/job/build-ek/out/bin/proot-fast8 -0 -l -r / -w / -b /proc -b /dev /usr/bin/env -i PATH=/usr/bin:/bin /bin/sh -c sleep 4048325 & sleep 41237025 & wait 
+14:49:58 construction: SIGKILL tracer pid=2642 (ek trial 5)
+14:50:00 VERDICT D4: D4 PASS (regress ok; 0 survivors in every EXITKILL trial; red control survived) 
+14:50:00 done
+14:50:00 exit rc=0
+runner rc=0

@@ -1,0 +1,30 @@
+== daemon=f8d4 caller=DFL
+caller TracerPid=3315
+guest TracerPid=3315
+caller SigIgn bit13=0
+guest-via-v2 SigIgn bit13=0
+PASS  seq 1 1000000 | head -1
+PASS  yes | head -1
+== daemon=f8d4 caller=IGN
+caller TracerPid=3347
+guest TracerPid=3347
+caller SigIgn bit13=1
+guest-via-v2 SigIgn bit13=1
+PASS  seq 1 1000000 | head -1
+PASS  yes | head -1
+daemon f8d4 stopped (pid 3311)
+== daemon=f8d5 caller=DFL
+caller TracerPid=3381
+guest TracerPid=3381
+caller SigIgn bit13=0
+guest-via-v2 SigIgn bit13=0
+PASS  seq 1 1000000 | head -1
+PASS  yes | head -1
+== daemon=f8d5 caller=IGN
+caller TracerPid=3413
+guest TracerPid=3413
+caller SigIgn bit13=1
+guest-via-v2 SigIgn bit13=1
+PASS  seq 1 1000000 | head -1
+PASS  yes | head -1
+daemon f8d5 stopped (pid 3377)
