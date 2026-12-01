@@ -38,7 +38,7 @@
 
 ## Haiku 第一輪處置摘要
 
-完整逐條處置將收錄於 `04-HAIKU-COUNTER-EVIDENCE.md`（撰寫中）；H3 原文見 [`HAIKU-H3-round1.md`](HAIKU-H3-round1.md)。Opus 部分反駁的兩條：
+完整逐條處置見 [`../04-HAIKU-COUNTER-EVIDENCE.md`](../04-HAIKU-COUNTER-EVIDENCE.md)；H3 原文見 [`HAIKU-H3-round1.md`](HAIKU-H3-round1.md)。Opus 部分反駁的兩條：
 
 - **H2-02（「2.1× 誤歸因到 createObject」）**：部分反駁。2.1× 的來源是 Opus O1（`o1-placement.json`：未綁 643.0 ÷ 全在 cpu0 303.5 = 2.12×；`t1.json`：610.4 ÷ 286.4 = 2.13×），Haiku H1 第 13 項已核對這組數字屬實；不是 createObject 實驗。但接受「兩個來源（R03 1.58–1.70×、Opus 2.12×）必須分開列」，已修正盲點表。
 - **H4-07（「PRoot 吞 SIGSYS」稱根因超出證據）**：部分反駁。Opus 讀過 `src/tracee/event.c:832-870`（`case SIGSYS` 對所有 `si_code == SYS_SECCOMP` 呼叫 `handle_seccomp_event()`），並在雲端以 DP-00 探針重現（PRoot 內 `handler_ran=0`、原生 `=1`）。接受把措辭改為「原始碼定位的機制＋雲端重現；裝置未驗」。

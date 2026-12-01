@@ -19,6 +19,7 @@
 - [`00-CHARTER.md`](00-CHARTER.md)：研究章程、角色、十項候選必備內容、紅線
 - [`01-FACT-SHEET.md`](01-FACT-SHEET.md)：既有證據濃縮（所有研究員的共同起點）
 - [`02-BLIND-SPOTS.md`](02-BLIND-SPOTS.md)：技術盲點總表（v1，第一輪後）
+- [`04-HAIKU-COUNTER-EVIDENCE.md`](04-HAIKU-COUNTER-EVIDENCE.md)：Haiku 反證第一輪（逐條反證與 Opus 處置）
 - [`05-HYPOTHESIS-DB.md`](05-HYPOTHESIS-DB.md)：原創假說資料庫（性質標記與狀態）
 - [`06-COST-MODEL.md`](06-COST-MODEL.md)：理論效能成本模型（含第三輪與 Haiku 後的修正）
 - [`07-CANDIDATE-MATRIX.md`](07-CANDIDATE-MATRIX.md)：候選架構比較矩陣（六位研究員評分彙整、Borda 排序、關鍵量測）
