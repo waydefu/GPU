@@ -208,3 +208,35 @@ allow	Bash	python3 tools/run.py --adb /usr/bin/adb
 allow	Bash	cp tools/adb /tmp/x
 allow	Bash	make -C src/adb
 deny	Bash	find . -name '*.apk' -exec adb install {} \;
+deny	Bash	printf "" > /x/evidence/session/gate-a-a1/verdict.md
+deny	Bash	echo '' > /x/gate-a-a1/v
+deny	Bash	> /x/gate-a-a1/v
+deny	Bash	X=1 > /x/gate-a-a1/f
+deny	Bash	export X=1 > /x/gate-a-a1/f
+deny	Bash	cd /x/gate-a-a1 && > out.txt
+ask	Bash	cd /tmp && > /usr/bin/f8-shard
+ask	Bash	echo "" >> /usr/bin/f8-shard
+deny	Bash	kill '' $(pgrep foo)
+allow	Bash	> /tmp/x
+allow	Bash	printf "" > /tmp/out
+allow	Bash	echo "" | grep x
+allow	Bash	echo "" > /root/projects/other/x
+allow	Bash	true '' ; echo ok
+deny	Bash	echo $(date)>/x/evidence/session/gate-a-a1/R3/verdict.json
+deny	Bash	(echo a)>/x/evidence/session/gate-a-a1/R3/verdict.json
+deny	Bash	echo a;>/x/evidence/session/gate-a-a1/R3/verdict.json
+deny	Bash	cd /root\n> /x/evidence/session/gate-a-a1/R3/verdict.json
+deny	Bash	cat <(echo a)>/x/evidence/session/gate-a-a1/R3/verdict.json
+ask	Bash	(echo a)>/usr/local/bin/f8-shard
+deny	Bash	echo x >& /x/evidence/session/gate-a-a1/R3/verdict.json
+deny	Bash	echo x >&/x/evidence/session/gate-a-a1/R3/verdict.json
+deny	Bash	echo x 2>&1 >& /x/evidence/session/gate-a-a1/R3/verdict.json
+ask	Bash	echo x >& /usr/local/bin/f8-shard
+allow	Bash	echo x >&2
+allow	Bash	echo x 2>&1 >&-
+allow	Bash	(echo a)>/tmp/o
+allow	Bash	echo a;>/tmp/o
+deny	Bash	sort --output /x/evidence/session/gate-a-a1/R3/verdict.json in.txt
+allow	Bash	sort --output /tmp/s in.txt
+ask	Bash	A=aaaaaaaaaaaaaaaa; A=$A$A; A=$A$A; A=$A$A; A=$A$A; A=$A$A; A=$A$A; A=$A$A; A=$A$A; A=$A$A; A=$A$A; A=$A$A; A=$A$A; A=$A$A; A=$A$A; echo ok
+allow	Bash	A=b; A=$A$A; echo $A

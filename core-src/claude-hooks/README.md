@@ -22,15 +22,28 @@ It is a seatbelt against mistakes, not a sandbox against an adversary: it judges
 - A deny anywhere beats an ask.
 - Bad input → allow. An internal error → ask.
 
-Cost: about 90–120 ms per call in PRoot, which is Python startup.
+## Two implementations
+
+- **`f8-redline.py` is the reference.** Every rule change goes here and into `f8-redline.cases.tsv` first.
+- **`f8-redline-rs/` is the deployed Rust port.** Its contract: byte-identical stdout and exit code to the Python for every stdin. It has no crate dependencies; Python's `re`, `json`, `shlex`, `str()` and character classes are re-implemented by hand. The character tables are generated from Python 3.12.3, and `test.sh` fails when `python3` is a different version.
+- **Cost per call in PRoot, including the `sh` wrapper:** about 15 ms for Rust, about 70–100 ms for Python.
+
+To change a rule:
+1. Edit the Python and the cases.
+2. Mirror the change in `src/main.rs`.
+3. Run `f8-redline-rs/install.sh`. It builds the binary, runs `test.sh` and `diff.py` on it (random seed, printed; 0 differences required), and only then does it `mv` the binary to `/root/.claude/hooks/bin/f8-redline`. On any failure the installed binary is left untouched.
+
+**Drift guard:** the binary embeds the `.py` it was built from. If `/root/.claude/hooks/f8-redline.py` differs (path overridable with `F8_REDLINE_PY`), it hands the same stdin to `python3` and relays the answer, and it warns on stderr that the build is stale.
+
+Run every harness under `ulimit -v`. An exponential `A=$A$A` input against a build without the 64 KiB expansion cap ran the phone out of memory once (2026-12-01).
 
 ## Install
 
-Add this entry to `~/.claude/settings.json` → `hooks.PreToolUse`, alongside the existing `rtk` entry:
+Add this entry to `~/.claude/settings.json` → `hooks.PreToolUse`, alongside the existing `rtk` entry. If the binary is missing or not executable, the hook falls back to Python:
 
 ```json
 {"matcher": "Bash|Write|Edit|MultiEdit|NotebookEdit|Agent|Task",
- "hooks": [{"type": "command", "command": "python3 -I /root/.claude/hooks/f8-redline.py", "timeout": 5}]}
+ "hooks": [{"type": "command", "command": "b=/root/.claude/hooks/bin/f8-redline; [ -x \"$b\" ] && exec \"$b\"; exec python3 -I /root/.claude/hooks/f8-redline.py", "timeout": 5}]}
 ```
 
 **Requires the `f8-offload` fix in this same PR** (`core-src/f8-proot-fast/shard/f8-offload`). `CLAUDE_CODE_SHELL_PREFIX=f8-offload` wraps hook commands and CLI-started stdio MCP servers too (serena showed `CONNECTION_CLOSED`, plausibly the same cause), and before the fix it gave every hook `/dev/null` as stdin. The hook then saw no input and allowed everything; `rtk hook` and the hybrid2 prompt hint have also been silently inert since 2026-11-30. With the fix, a command that has `CLAUDE_PROJECT_DIR` set runs in place and keeps its stdin. Claude Code sets that variable for hooks and never for Bash-tool commands.
@@ -41,9 +54,13 @@ Live check (2026-12-01, after the fix):
 - `killall f8_redline_probe_nonexistent_xyz` → blocked: `PreToolUse:Bash hook error: F8 redline: no broad kill …`.
 - `echo redline_allow_ok` → ran.
 
+Live check of the Rust build (2026-12-01, evening):
+- With the settings above, `killall <nonexistent>` was blocked, and a logging wrapper around the binary showed the Rust binary ran.
+- With the binary's execute bits removed, the same probe was still blocked, this time by the Python fallback.
+
 ## Tests
 
-`./f8-redline.test.sh` feeds all 213 cases in `f8-redline.cases.tsv` (`expected<TAB>tool<TAB>command-or-path`, with `\n` for newlines) to the hook. It also checks the memory gate with a fake meminfo (`F8_MEMINFO`) and fail-open on garbage input. It exits 1 on any mismatch.
+`./f8-redline.test.sh` feeds all cases (248 with the built-in checks) in `f8-redline.cases.tsv` (`expected<TAB>tool<TAB>command-or-path`, with `\n` for newlines) to the hook. It also checks the memory gate with a fake meminfo (`F8_MEMINFO`) fail-open on garbage input and the session `cwd` field. It exits 1 on any mismatch.
 
 A red control is part of acceptance: flip one expectation and confirm the runner fails.
 
@@ -55,6 +72,17 @@ Fable 5.2 reviewed this independently in four rounds:
 - **Round 3:** Python/shlex rewrite → APPROVE_WITH_FIXES (C1–C5).
 - **Round 4:** → **APPROVE**. The one remaining minor finding (adb as a plain argument was falsely denied) was fixed afterwards, and its cases were added.
 
+Rust port (2026-12-01, evening). The port was written by Opus, mid-reviewed by Opus and final-reviewed by Fable 5.2:
+- **Opus mid-review:** APPROVE_WITH_FIXES. 0 diffs over about 12k inputs. It found an empty-string-token bypass in the **Python original**: `printf "" > <frozen>` and a bare `> <frozen>` were allowed. Both implementations were fixed.
+- **Fable final review:** APPROVE_WITH_FIXES. 0 port diffs except an allocation abort on exponential expansion, fixed with a 64 KiB cap on both sides. It found these gaps in the original rules, all now fixed with cases:
+  - glued operators (`(echo a)>F`, `echo $(date)>F`, `;>`, `\n>`)
+  - `>& F`
+  - a session `cwd` inside frozen or live directories
+  - `sort --output F`
+  - two O(n²) paths in the Rust port
+  - the deploy-safety items above
+- **Independent checks:** two independently written differential fuzzers, each with a red control, reported 0 diffs over more than 25k inputs.
+
 Every reviewer repro is in the cases file.
 
 ## Known limits (accepted)
@@ -63,6 +91,8 @@ Every reviewer repro is in the cases file.
 - Indirect writes: `make install`, `git reset --hard`, `python -c`.
 - `pgrep … | while read p; do kill $p; done`, device-side for-loop kill, and `function f { … }` bodies.
 - `adb shell am force-stop com.termux` and `reboot`: outside the redlines.
+- `/tmp/../<frozen>` (the `/tmp/` exemption is a prefix check), writes after `cd` splits a live path, and output options of read-only tools (`uniq in F`, `awk '{print > "F"}'`, `sed -n 'w F'`, `logcat -f F`).
+- Python only: a token with many `$A` that each expand to just under 64 KiB is built in full before the cap check. Python then answers ask with an internal error, and Rust answers ask with the size reason.
 
 **Default-deny false positives:**
 - `xrandr` queries.

@@ -37,6 +37,7 @@ R_KILL = "no broad kill (pkill/killall/xargs kill/kill $(pgrep)/kill -1/fuser -k
 R_ADB = "adb/scrcpy must name the 5038 server (adb -P 5038 ...); bare adb auto-starts 5037, and 5037 is never touched."
 R_INSTALL = "adb install needs the experimental target and lane verified first (HANDOFF.md, f8-workstation)."
 R_FROZEN = "evidence under gate-a-a1 is frozen: never rewritten, re-judged or re-run. Read-only commands only."
+R_BIG = "a variable expands past 64 KiB; too large to judge, confirm manually."
 R_LIVE = "this may modify live proot-fast8/auto-shard/f8desk artifacts; needs explicit authorization."
 
 RO = set("""grep rg egrep fgrep echo printf cat zcat zstdcat xzcat bzcat less more head tail wc ls stat file
@@ -65,6 +66,7 @@ class Judge:
         self.ask = None
         self.vars = {}
         self.procvars = set()
+        self.cwd0 = ""  # the session's cwd from the hook input; commands without a `cd` run there
 
     def deny(self, r):
         raise Deny(r)
@@ -81,7 +83,14 @@ class Judge:
             toks = list(lx)
         except ValueError:  # unbalanced quotes: fall back to a crude split
             toks = re.findall(r'[;&|()<>\n`]+|[^\s;&|()<>`]+', text.replace('"', ' ').replace("'", ' '))
-        return toks
+        # shlex glues adjacent operators (`)>`, `;>`, `\n>`): split so the redirect is seen as one
+        out = []
+        for t in toks:
+            if t and all(c in PUNCT for c in t) and ('<' in t or '>' in t):
+                out.extend(re.findall(r'<\(|>\(|&?[<>]+[&|]?|[^<>]+', t))
+            else:
+                out.append(t)
+        return out
 
     @staticmethod
     def strip_comments(text):
@@ -185,13 +194,15 @@ class Judge:
                         continue
                     if os.path.basename(u) in ('pgrep', 'pidof', 'ps') or re.search(r'\b(pgrep|pidof|ps)\b', u):
                         self.deny(R_KILL)
-                    if all(c in PUNCT for c in u) and u not in ('(', '`'):
+                    if u and all(c in PUNCT for c in u) and u not in ('(', '`'):  # '' is an argument, not a separator
                         break
-        ctx = {"cwd_frozen": False, "cwd_live": False, "pipe_frozen": False, "pipe_live": False,
+        here = not on_device and self.cwd0
+        ctx = {"cwd_frozen": bool(here and fz(self.cwd0)),
+               "cwd_live": bool(here and LIVE_DIR.search(GLOB.sub('', self.cwd0))), "pipe_frozen": False, "pipe_live": False,
                "blk_frozen": 0, "blk_live": 0}
         seg, piped = [], False
         for t in toks + [';']:
-            if all(c in PUNCT for c in t) and not ('<' in t or '>' in t) or t in ('<(', '>('):
+            if t and all(c in PUNCT for c in t) and not ('<' in t or '>' in t) or t in ('<(', '>('):
                 self.command(seg, ctx, on_device, depth)
                 seg = []
                 core = t.replace('\n', '')
@@ -220,6 +231,10 @@ class Judge:
         sub = lambda t: re.sub(ref, lambda m: val(m) if m.group(1) else self.vars.get(m.group(3), m.group(0)), t)
         out = []
         for t in toks:
+            if len(sub(t)) > 65536:  # `A=$A$A` repeated doubles each time; stop before memory runs out
+                self.want_ask(R_BIG)
+                out.append(t)
+                continue
             if re.fullmatch(ref, t):
                 v = sub(t)
                 out.extend(v.split() if v != t else [t])
@@ -252,12 +267,18 @@ class Judge:
                 if args and args[-1].isdigit():
                     args.pop()
                 tgt = toks[i + 1] if i + 1 < len(toks) else ''
-                if '>' in t and not t.endswith('&') and not tgt.isdigit() and tgt != '-':
+                if '>' in t and not tgt.isdigit() and tgt != '-':  # `>&2`/`>&-` are dups, `>& f` writes f
                     writes.append(tgt)
                 i += 2
                 continue
             args.append(t)
             i += 1
+        # a redirect writes even with no command word or an early-return one (`> f`, `X=1 > f`, `export X=1 > f`)
+        if any(not t.startswith(('/dev/', '/tmp/')) for t in writes):
+            if any(fz(t) for t in writes) or frozen_ctx or ctx["cwd_frozen"]:
+                self.deny(R_FROZEN)
+            if any(lv(t) for t in writes) or live_ctx or ctx["cwd_live"]:
+                self.want_ask(R_LIVE)
         # keywords, assignments, wrappers
         env, in_xargs = {}, False
         while args:
@@ -327,7 +348,7 @@ class Judge:
             writes += [a for a in rest if not a.startswith('-')]; ro = True
         if w == "sort":
             for k, a in enumerate(rest):
-                if a == '-o' and k + 1 < len(rest): writes.append(rest[k + 1])
+                if a in ('-o', '--output') and k + 1 < len(rest): writes.append(rest[k + 1])
                 elif a.startswith(('-o', '--output=')) and len(a) > 2: writes.append(a.split('=', 1)[-1] if '=' in a else a[2:])
 
         # rule 2: broad kill
@@ -494,6 +515,7 @@ def main():
     except Exception:
         return  # nothing to judge
     j = Judge()
+    j.cwd0 = str(d.get("cwd") or "")
     try:
         if tool in ("Agent", "Task"):
             try:

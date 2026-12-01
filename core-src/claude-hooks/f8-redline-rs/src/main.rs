@@ -1,0 +1,1459 @@
+//! Rust port of /root/.claude/hooks/f8-redline.py (Claude Code PreToolUse hook).
+//! Spec = byte-identical stdout and exit code to `python3 -I f8-redline.py` for every stdin;
+//! rules, quirks and reason strings are copied, not improved. Comments explain where a
+//! Python semantic had to be reproduced by hand (re `$`, `\w`, `\b`, backreference, shlex).
+
+mod pyclass;
+mod pyjson;
+
+use pyjson::{dict_get, pyclass_has, J};
+use std::collections::{HashMap, HashSet};
+use std::io::{Read, Write};
+
+// ---------- CPython character predicates (tables dumped from CPython) ----------
+fn is_word(c: char) -> bool {
+    if c.is_ascii() {
+        c.is_ascii_alphanumeric() || c == '_'
+    } else {
+        pyclass_has(pyclass::WORD, c)
+    }
+}
+fn is_space(c: char) -> bool {
+    pyclass_has(pyclass::SPACE, c)
+}
+fn decimal_value(c: char) -> Option<u32> {
+    let x = c as u32;
+    let k = pyclass::DECIMAL.partition_point(|&(_, hi, _)| hi < x);
+    pyclass::DECIMAL.get(k).filter(|&&(lo, _, _)| lo <= x).map(|&(lo, _, v)| v + (x - lo))
+}
+fn is_decimal(c: char) -> bool {
+    decimal_value(c).is_some()
+}
+/// `str.isdigit()`
+fn py_isdigit(s: &str) -> bool {
+    !s.is_empty() && s.chars().all(|c| pyclass_has(pyclass::DIGIT, c))
+}
+/// `str.strip()`
+fn py_strip(s: &str) -> &str {
+    s.trim_matches(is_space)
+}
+/// `str.split()`
+fn py_split(s: &str) -> Vec<String> {
+    s.split(is_space).filter(|x| !x.is_empty()).map(String::from).collect()
+}
+/// `os.path.basename`
+fn basename(s: &str) -> &str {
+    &s[s.rfind('/').map_or(0, |i| i + 1)..]
+}
+fn starts_at(c: &[char], i: usize, w: &str) -> bool {
+    let mut k = i;
+    for x in w.chars() {
+        if c.get(k) != Some(&x) {
+            return false;
+        }
+        k += 1;
+    }
+    true
+}
+/// Python `$` without MULTILINE matches at the end or just before a final "\n".
+fn strip_one_nl(s: &str) -> &str {
+    s.strip_suffix('\n').unwrap_or(s)
+}
+fn dollar_at(s: &str, at: usize) -> bool {
+    at == s.len() || (at + 1 == s.len() && s.as_bytes()[at] == b'\n')
+}
+/// Byte positions right after a `(^|/)`.
+fn slash_starts(s: &str) -> impl Iterator<Item = usize> + '_ {
+    (0..s.len()).filter(move |&i| i == 0 || s.as_bytes()[i - 1] == b'/')
+}
+
+// ---------- the module-level regexes, hand-matched ----------
+const DIRS: [&str; 6] = ["usr/local/bin", "usr/bin", "$PREFIX/bin", "${PREFIX/bin", "$PREFIX}/bin", "${PREFIX}/bin"];
+
+fn f8desk_tail(r: &str) -> bool {
+    r.strip_prefix("f8desk").is_some_and(|t| t.chars().all(|c| is_word(c) || c == '-'))
+}
+/// `proot-fast/(out8|shard2)(/|$)`
+fn proot_out(s: &str) -> bool {
+    s.match_indices("proot-fast/").any(|(i, m)| {
+        let r = i + m.len();
+        ["out8", "shard2"].iter().any(|x| {
+            s[r..].starts_with(x) && (dollar_at(s, r + x.len()) || s.as_bytes().get(r + x.len()) == Some(&b'/'))
+        })
+    })
+}
+/// FROZEN `(^|/)gate-a-a1(/|$)`
+fn frozen_re(s: &str) -> bool {
+    s.match_indices("gate-a-a1").any(|(i, m)| {
+        let e = i + m.len();
+        (i == 0 || s.as_bytes()[i - 1] == b'/') && (dollar_at(s, e) || s.as_bytes().get(e) == Some(&b'/'))
+    })
+}
+/// EVID_PARENT `(^|/)evidence(/session)?/?$`
+fn evid_parent(s: &str) -> bool {
+    slash_starts(s).any(|i| {
+        matches!(strip_one_nl(&s[i..]), "evidence" | "evidence/" | "evidence/session" | "evidence/session/")
+    })
+}
+/// LIVE_PATH `proot-fast/(out8|shard2)(/|$)|(^|/)(DIRS)/(f8desk[\w-]*|f8-shard)$`
+fn live_path(s: &str) -> bool {
+    proot_out(s)
+        || slash_starts(s).any(|i| {
+            DIRS.iter().any(|d| {
+                s[i..].strip_prefix(d).and_then(|r| r.strip_prefix('/')).is_some_and(|r| {
+                    let r = strip_one_nl(r);
+                    r == "f8-shard" || f8desk_tail(r)
+                })
+            })
+        })
+}
+/// LIVE_DIR `(^|/)(DIRS)/?$|proot-fast/(out8|shard2)(/|$)`
+fn live_dir(s: &str) -> bool {
+    proot_out(s)
+        || slash_starts(s).any(|i| {
+            DIRS.iter().any(|d| s[i..].strip_prefix(d).is_some_and(|r| matches!(strip_one_nl(r), "" | "/")))
+        })
+}
+/// LIVE_NAME `^(f8desk[\w-]*|f8-shard|proot-fast8|shard-daemon\.sh)$` (re.match)
+fn live_name(s: &str) -> bool {
+    let r = strip_one_nl(s);
+    matches!(r, "f8-shard" | "proot-fast8" | "shard-daemon.sh") || f8desk_tail(r)
+}
+/// STABLE `(^|[^\w.])com\.termux\.x11($|[^\w.])`
+fn stable(s: &str) -> bool {
+    let ok = |c: Option<char>| c.is_none_or(|c| !(is_word(c) || c == '.'));
+    s.match_indices("com.termux.x11")
+        .any(|(i, m)| ok(s[..i].chars().next_back()) && ok(s[i + m.len()..].chars().next()))
+}
+/// P5037 `(^|[^0-9])5037($|[^0-9])`
+fn p5037(s: &str) -> bool {
+    let b = s.as_bytes();
+    s.match_indices("5037").any(|(i, _)| {
+        (i == 0 || !b[i - 1].is_ascii_digit()) && b.get(i + 4).is_none_or(|x| !x.is_ascii_digit())
+    })
+}
+/// GLOB.sub('', t) with GLOB `\{[^}]*\}|[*?\[\]]`
+fn glob_sub(t: &str) -> String {
+    let mut out = String::with_capacity(t.len());
+    let mut it = t.char_indices();
+    let mut no_close = false; // once no '}' follows, none follows later either (keeps it linear)
+    while let Some((i, c)) = it.next() {
+        match c {
+            '{' if !no_close => match t[i + 1..].find('}') {
+                Some(k) => {
+                    let end = i + 1 + k;
+                    while it.next().is_some_and(|(j, _)| j < end) {}
+                }
+                None => {
+                    no_close = true;
+                    out.push('{');
+                }
+            },
+            '*' | '?' | '[' | ']' => {}
+            _ => out.push(c),
+        }
+    }
+    out
+}
+/// `evidence/session/[^/\s]*[*?\[{]`
+fn evid_glob(t: &str) -> bool {
+    t.match_indices("evidence/session/").any(|(i, m)| {
+        t[i + m.len()..].chars().take_while(|&c| c != '/' && !is_space(c)).any(|c| matches!(c, '*' | '?' | '[' | '{'))
+    })
+}
+fn fz(t: &str) -> bool {
+    frozen_re(&glob_sub(t)) || evid_glob(t)
+}
+fn lv(t: &str) -> bool {
+    live_path(&glob_sub(t))
+}
+/// `\b(pgrep|pidof|ps)\b` with Python's \w
+fn proc_word(u: &str) -> bool {
+    u.match_indices('p').any(|(i, _)| {
+        u[..i].chars().next_back().is_none_or(|c| !is_word(c))
+            && ["pgrep", "pidof", "ps"]
+                .iter()
+                .any(|w| u[i..].starts_with(w) && u[i + w.len()..].chars().next().is_none_or(|c| !is_word(c)))
+    })
+}
+/// `re.match(r'^[A-Za-z_]\w*=', a)` then `a.split('=', 1)`
+fn assign_split(a: &str) -> Option<(&str, &str)> {
+    let mut it = a.char_indices();
+    let (_, c0) = it.next()?;
+    if !(c0.is_ascii_alphabetic() || c0 == '_') {
+        return None;
+    }
+    for (i, c) in it {
+        if c == '=' {
+            return Some((&a[..i], &a[i + 1..]));
+        }
+        if !is_word(c) {
+            return None;
+        }
+    }
+    None
+}
+/// fullmatch `-[a-z]*c[a-z]*` / `-[a-zA-Z]*k[a-zA-Z]*`
+fn dash_letters(a: &str, need: char, upper_ok: bool) -> bool {
+    a.strip_prefix('-').is_some_and(|r| {
+        r.contains(need) && r.chars().all(|c| c.is_ascii_lowercase() || (upper_ok && c.is_ascii_uppercase()))
+    })
+}
+/// fullmatch `\$\{?(\w+)\}?` -> group(1)
+fn var_ref_name(a: &str) -> Option<String> {
+    let c: Vec<char> = a.chars().collect();
+    if c.first() != Some(&'$') {
+        return None;
+    }
+    let st = if c.get(1) == Some(&'{') { 2 } else { 1 };
+    let mut j = st;
+    while j < c.len() && is_word(c[j]) {
+        j += 1;
+    }
+    if j == st {
+        return None;
+    }
+    let name = c[st..j].iter().collect();
+    if c.get(j) == Some(&'}') {
+        j += 1;
+    }
+    (j == c.len()).then_some(name)
+}
+/// fullmatch `:1(\.\d+)?` (\d = Unicode decimal, as in Python)
+fn colon_one(s: &str) -> bool {
+    s.strip_prefix(":1")
+        .is_some_and(|r| r.is_empty() || r.strip_prefix('.').is_some_and(|d| !d.is_empty() && d.chars().all(is_decimal)))
+}
+/// fullmatch `[\w.-]*:1(\.\d+)?`; the class has no ':', so the prefix ends at the first ':'
+fn display_one(s: &str) -> bool {
+    match s.find(':') {
+        Some(p) => s[..p].chars().all(|c| is_word(c) || c == '.' || c == '-') && colon_one(&s[p..]),
+        None => false,
+    }
+}
+
+const R_STABLE: &str = "Stable com.termux.x11 is never touched; only read-only queries (dumpsys/pidof/logcat/pm list|path) are allowed. Experiments use com.waydefu.x11gpu.";
+const R_DISP: &str = "Stable display :1 is never touched (this session's default DISPLAY is :1). Pass DISPLAY=:3 explicitly for experiments.";
+const R_KILL: &str = "no broad kill (pkill/killall/xargs kill/kill $(pgrep)/kill -1/fuser -k). Kill one exact pid and record pid+cmdline as construction.";
+const R_ADB: &str = "adb/scrcpy must name the 5038 server (adb -P 5038 ...); bare adb auto-starts 5037, and 5037 is never touched.";
+const R_INSTALL: &str = "adb install needs the experimental target and lane verified first (HANDOFF.md, f8-workstation).";
+const R_FROZEN: &str = "evidence under gate-a-a1 is frozen: never rewritten, re-judged or re-run. Read-only commands only.";
+const R_BIG: &str = "a variable expands past 64 KiB; too large to judge, confirm manually.";
+const R_LIVE: &str = "this may modify live proot-fast8/auto-shard/f8desk artifacts; needs explicit authorization.";
+
+const RO: &[&str] = &[
+    "grep", "rg", "egrep", "fgrep", "echo", "printf", "cat", "zcat", "zstdcat", "xzcat", "bzcat", "less", "more", "head",
+    "tail", "wc", "ls", "stat", "file", "sha256sum", "sha1sum", "md5sum", "b3sum", "diff", "cmp", "man", "which", "type",
+    "pgrep", "ps", "pidof", "cd", "pwd", "tree", "true", "false", "test", "[", "[[", "strings", "readelf", "objdump", "nm",
+    "jq", "du", "df", "realpath", "readlink", "basename", "dirname", "read", "sort", "uniq", "cut", "tr", "column", "od",
+    "hexdump", "date", "env", "printenv", "id", "whoami", "uname", "nproc", "free", "getprop", "dumpsys", "logcat",
+];
+const RO_ANDROID: &[&str] = &["dumpsys", "pidof", "logcat", "getprop", "ps", "top", "cat", "ls", "grep"];
+const RO_GIT: &[&str] = &[
+    "log", "diff", "show", "status", "ls-files", "blame", "grep", "add", "commit", "push", "fetch", "rev-parse", "branch",
+    "remote", "describe", "shortlog", "cat-file", "ls-tree", "reflog",
+];
+const KEYWORDS: &[&str] = &["if", "then", "else", "elif", "do", "while", "until", "!", "{", "}", "time", "fi", "done", "esac"];
+const BLOCK_OPEN: &[&str] = &["while", "until", "for", "if", "select", "case"];
+const BLOCK_CLOSE: &[&str] = &["done", "fi", "esac"];
+const SKIP_SEG: &[&str] = &["for", "select", "case", "function"];
+const X11_TOOLS: &[&str] = &[
+    "xdotool", "xkill", "wmctrl", "xrandr", "xset", "xsetroot", "xinput", "xfconf-query", "xfce4-session-logout", "xmodmap",
+    "xprop",
+];
+const SHELLS: &[&str] = &["bash", "sh", "zsh", "dash", "ash"];
+const MSG_FLAGS: &[&str] = &["-m", "--message", "-b", "--body", "-t", "--title", "--notes", "--subject"];
+
+fn is_punct(c: char) -> bool {
+    matches!(c, ';' | '&' | '|' | '(' | ')' | '<' | '>' | '\n' | '`')
+}
+/// `all(c in PUNCT for c in t)` (true for ""; callers add Python's `t and ...`)
+fn all_punct(t: &str) -> bool {
+    t.chars().all(is_punct)
+}
+fn has(set: &[&str], x: &str) -> bool {
+    set.contains(&x)
+}
+fn any_in(set: &[&str], xs: &[String]) -> bool {
+    xs.iter().any(|x| has(set, x))
+}
+fn starts_abs(s: &str) -> bool {
+    s.starts_with('/') || s.starts_with('~')
+}
+fn writes_outside_tmp(writes: &[String]) -> bool {
+    writes.iter().any(|t| !(t.starts_with("/dev/") || t.starts_with("/tmp/")))
+}
+
+// ---------- lexing ----------
+
+/// shlex.shlex(text, posix=True, punctuation_chars=PUNCT) with whitespace=' \t\r',
+/// whitespace_split=True, commenters=''. None = the ValueError Python raises (open quote/escape).
+fn shlex_split(text: &str) -> Option<Vec<String>> {
+    #[derive(Clone, Copy, PartialEq)]
+    enum St {
+        Space,
+        Word,
+        Punct,
+        Quote(char),
+        Escape,
+        Eof,
+    }
+    let chars: Vec<char> = text.chars().collect();
+    let ws = |c: char| matches!(c, ' ' | '\t' | '\r');
+    let (mut pos, mut pushback, mut state) = (0usize, None::<char>, St::Space);
+    let mut toks = Vec::new();
+    loop {
+        let (mut quoted, mut escapedstate, mut token) = (false, St::Word, String::new());
+        loop {
+            let next = pushback.take().or_else(|| {
+                let c = chars.get(pos).copied();
+                pos += c.is_some() as usize;
+                c
+            });
+            match state {
+                St::Eof => {
+                    token.clear();
+                    break;
+                }
+                // wordchars and the whitespace_split fallback both start a word; '\n' is punctuation
+                St::Space => match next {
+                    None => {
+                        state = St::Eof;
+                        break;
+                    }
+                    Some(c) if ws(c) => {
+                        if !token.is_empty() || quoted {
+                            break;
+                        }
+                    }
+                    Some('\\') => {
+                        escapedstate = St::Word;
+                        state = St::Escape;
+                    }
+                    Some(c) if is_punct(c) => {
+                        token = c.to_string();
+                        state = St::Punct;
+                    }
+                    Some(c @ ('\'' | '"')) => state = St::Quote(c),
+                    Some(c) => {
+                        token = c.to_string();
+                        state = St::Word;
+                    }
+                },
+                St::Quote(q) => {
+                    quoted = true;
+                    match next {
+                        None => return None,
+                        Some(c) if c == q => state = St::Word,
+                        // only '"' is in escapedquotes
+                        Some('\\') if q == '"' => {
+                            escapedstate = St::Quote('"');
+                            state = St::Escape;
+                        }
+                        Some(c) => token.push(c),
+                    }
+                }
+                St::Escape => {
+                    let c = next?;
+                    // inside "...", only \\ and \" lose the backslash
+                    if let St::Quote(q) = escapedstate {
+                        if c != '\\' && c != q {
+                            token.push('\\');
+                        }
+                    }
+                    token.push(c);
+                    state = escapedstate;
+                }
+                St::Word | St::Punct => match next {
+                    None => {
+                        state = St::Eof;
+                        break;
+                    }
+                    Some(c) if ws(c) => {
+                        state = St::Space;
+                        if !token.is_empty() || quoted {
+                            break;
+                        }
+                    }
+                    // a punctuation run takes any mix of PUNCT chars (";;", "|&", ")\n", "<(")
+                    Some(c) if state == St::Punct => {
+                        if is_punct(c) {
+                            token.push(c);
+                        } else {
+                            pushback = Some(c);
+                            state = St::Space;
+                            break;
+                        }
+                    }
+                    Some(c @ ('\'' | '"')) => state = St::Quote(c),
+                    Some('\\') => {
+                        escapedstate = St::Word;
+                        state = St::Escape;
+                    }
+                    Some(c) if !is_punct(c) => token.push(c),
+                    Some(c) => {
+                        pushback = Some(c);
+                        state = St::Space;
+                        if !token.is_empty() || quoted {
+                            break;
+                        }
+                    }
+                },
+            }
+        }
+        if !quoted && token.is_empty() {
+            return Some(toks);
+        }
+        toks.push(token);
+    }
+}
+
+/// re.findall(r'<\(|>\(|&?[<>]+[&|]?|[^<>]+', t): every char falls in some alternative
+fn split_glued(t: &str) -> Vec<String> {
+    let c: Vec<char> = t.chars().collect();
+    let lt_gt = |x: &char| matches!(x, '<' | '>');
+    let (mut out, mut i) = (Vec::new(), 0);
+    while i < c.len() {
+        let st = i;
+        if starts_at(&c, i, "<(") || starts_at(&c, i, ">(") {
+            i += 2;
+        } else if c[i..].iter().skip((c[i] == '&') as usize).take(1).any(lt_gt) {
+            i += (c[i] == '&') as usize;
+            while c.get(i).is_some_and(lt_gt) {
+                i += 1;
+            }
+            i += matches!(c.get(i), Some('&' | '|')) as usize;
+        } else {
+            while c.get(i).is_some_and(|x| !lt_gt(x)) {
+                i += 1;
+            }
+        }
+        out.push(c[st..i].iter().collect());
+    }
+    out
+}
+
+fn lex(text: &str) -> Vec<String> {
+    let toks = lex_raw(text);
+    // shlex glues adjacent operators (`)>`, `;>`, `\n>`): split so the redirect is seen as one
+    let mut out = Vec::with_capacity(toks.len());
+    for t in toks {
+        if !t.is_empty() && all_punct(&t) && (t.contains('<') || t.contains('>')) {
+            out.extend(split_glued(&t));
+        } else {
+            out.push(t);
+        }
+    }
+    out
+}
+
+fn lex_raw(text: &str) -> Vec<String> {
+    shlex_split(text).unwrap_or_else(|| {
+        // re.findall(r'[;&|()<>\n`]+|[^\s;&|()<>`]+', ...): maximal runs of either class
+        let t = text.replace(['"', '\''], " ");
+        let class = |c: char| {
+            if is_punct(c) {
+                1
+            } else if !is_space(c) {
+                2
+            } else {
+                0
+            }
+        };
+        let (mut out, mut prev): (Vec<String>, u8) = (Vec::new(), 0);
+        for c in t.chars() {
+            let k = class(c);
+            if k != 0 && k == prev {
+                if let Some(last) = out.last_mut() {
+                    last.push(c);
+                }
+            } else if k != 0 {
+                out.push(c.to_string());
+            }
+            prev = k;
+        }
+        out
+    })
+}
+
+fn strip_comments(text: &str) -> String {
+    let c: Vec<char> = text.chars().collect();
+    let (mut out, mut sq, mut dq, mut i) = (String::new(), false, false, 0);
+    while i < c.len() {
+        let ch = c[i];
+        if ch == '\\' && !sq {
+            out.extend(&c[i..(i + 2).min(c.len())]);
+            i += 2;
+            continue;
+        }
+        if ch == '\'' && !dq {
+            sq = !sq;
+        } else if ch == '"' && !sq {
+            dq = !dq;
+        } else if ch == '#' && !sq && !dq && (i == 0 || " \t\n;&|(".contains(c[i - 1])) {
+            i = c[i..].iter().position(|&x| x == '\n').map_or(c.len(), |p| i + p);
+            continue;
+        }
+        out.push(ch);
+        i += 1;
+    }
+    out
+}
+
+/// Bodies of $(...) and `...` inside one token (outermost only).
+fn substs(t: &str) -> Vec<String> {
+    let c: Vec<char> = t.chars().collect();
+    let n = c.len();
+    let (mut res, mut i) = (Vec::new(), 0);
+    while i < n {
+        if starts_at(&c, i, "$(") && !starts_at(&c, i, "$((") {
+            let (mut d, mut j) = (1i64, i + 2);
+            while j < n && d != 0 {
+                d += match c[j] {
+                    '(' => 1,
+                    ')' => -1,
+                    _ => 0,
+                };
+                j += 1;
+            }
+            // t[i+2:j-1]: also drops the last char when ')' never came (kept as in Python)
+            res.push(if j - 1 > i + 2 { c[i + 2..j - 1].iter().collect() } else { String::new() });
+            i = j;
+        } else if c[i] == '`' {
+            match c[i + 1..].iter().position(|&x| x == '`') {
+                None => break,
+                Some(p) => {
+                    res.push(c[i + 1..i + 1 + p].iter().collect());
+                    i += 2 + p;
+                }
+            }
+        } else {
+            i += 1;
+        }
+    }
+    res
+}
+
+fn heredoc_pos(line: &[char]) -> Option<usize> {
+    let (mut sq, mut dq, mut arith, mut i) = (false, false, 0u64, 0);
+    while i < line.len() {
+        let c = line[i];
+        if c == '\\' && !sq {
+            i += 2;
+            continue;
+        }
+        if c == '\'' && !dq {
+            sq = !sq;
+        } else if c == '"' && !sq {
+            dq = !dq;
+        } else if !sq && !dq {
+            if starts_at(line, i, "$((") {
+                arith += 1;
+                i += 3;
+                continue;
+            }
+            if arith > 0 && starts_at(line, i, "))") {
+                arith -= 1;
+                i += 2;
+                continue;
+            }
+            if arith == 0 && starts_at(line, i, "<<") && !starts_at(line, i, "<<<") && (i == 0 || line[i - 1] != '<') {
+                return Some(i);
+            }
+        }
+        i += 1;
+    }
+    None
+}
+
+/// re.match(r'<<(-?)\s*([\'"]?)([^\s\'";|&)<>]+)\2', s) -> (dash, word).
+/// Backreference done by hand; `-?` must backtrack: `<<-'X` (no closing quote) yields word "-".
+fn heredoc_match(s: &[char]) -> Option<(bool, String)> {
+    let word_ch = |c: char| !is_space(c) && !matches!(c, '\'' | '"' | ';' | '|' | '&' | ')' | '<' | '>');
+    let attempt = |dash: bool| -> Option<String> {
+        let mut i = 2 + dash as usize;
+        while i < s.len() && is_space(s[i]) {
+            i += 1;
+        }
+        let q = s.get(i).copied().filter(|&c| c == '\'' || c == '"');
+        i += q.is_some() as usize;
+        let st = i;
+        while i < s.len() && word_ch(s[i]) {
+            i += 1;
+        }
+        // with a quote, backtracking `(['"]?)` to empty cannot help: the word can't start with a quote
+        (i > st && q.is_none_or(|q| s.get(i) == Some(&q))).then(|| s[st..i].iter().collect())
+    };
+    if !starts_at(s, 0, "<<") {
+        return None;
+    }
+    if s.get(2) == Some(&'-') {
+        if let Some(w) = attempt(true) {
+            return Some((true, w));
+        }
+    }
+    attempt(false).map(|w| (false, w))
+}
+
+/// Split here-doc bodies out. Returns (main_text, [(heredoc_line, body)]).
+fn heredocs(text: &str) -> (String, Vec<(String, String)>) {
+    let lines: Vec<&str> = text.split('\n').collect();
+    let (mut main, mut bodies, mut i) = (Vec::new(), Vec::new(), 0);
+    // line content -> ascending line indices, so an unterminated `<<X` costs a lookup, not a rescan.
+    // `<<-` compares lstrip('\t').strip(), which equals strip() since '\t' is whitespace.
+    let mut index: Option<(HashMap<&str, Vec<usize>>, HashMap<&str, Vec<usize>>)> = None;
+    let first_after = |m: &HashMap<&str, Vec<usize>>, key: &str, after: usize| {
+        m.get(key).and_then(|v| v.get(v.partition_point(|&j| j <= after)).copied())
+    };
+    while i < lines.len() {
+        let line = lines[i];
+        let lc: Vec<char> = line.chars().collect();
+        let Some(pos) = heredoc_pos(&lc) else {
+            main.push(line);
+            i += 1;
+            continue;
+        };
+        let end = heredoc_match(&lc[pos..]).and_then(|(dash, word)| {
+            let (exact, stripped) = index.get_or_insert_with(|| {
+                let (mut e, mut s): (HashMap<&str, Vec<usize>>, HashMap<&str, Vec<usize>>) = Default::default();
+                for (j, l) in lines.iter().enumerate() {
+                    e.entry(*l).or_default().push(j);
+                    s.entry(py_strip(l)).or_default().push(j);
+                }
+                (e, s)
+            });
+            first_after(if dash { stripped } else { exact }, &word, i)
+        });
+        main.push(line);
+        match end {
+            None => i += 1,
+            Some(e) => {
+                // whole line: `cat <<EOF | bash` feeds bash
+                bodies.push((line.to_string(), lines[i + 1..e].join("\n")));
+                i = e + 1;
+            }
+        }
+    }
+    (main.join("\n"), bodies)
+}
+
+/// Names from re.finditer(r'([A-Za-z_]\w*)=["\']?(\$\(|`)\s*(pgrep|pidof|ps)\b', main).
+/// Every start inside one word run shares the same tail, so a failing run is skipped whole.
+fn scan_procvars(main: &str, out: &mut HashSet<String>) {
+    let c: Vec<char> = main.chars().collect();
+    let n = c.len();
+    let tail = |r: usize| -> Option<usize> {
+        let mut j = r;
+        if c.get(j) != Some(&'=') {
+            return None;
+        }
+        j += 1;
+        if matches!(c.get(j), Some('"' | '\'')) {
+            j += 1;
+        }
+        if starts_at(&c, j, "$(") {
+            j += 2;
+        } else if c.get(j) == Some(&'`') {
+            j += 1;
+        } else {
+            return None;
+        }
+        while j < n && is_space(c[j]) {
+            j += 1;
+        }
+        ["pgrep", "pidof", "ps"].iter().find_map(|w| {
+            let e = j + w.len();
+            (starts_at(&c, j, w) && (e == n || !is_word(c[e]))).then_some(e)
+        })
+    };
+    let mut s = 0;
+    while s < n {
+        if !is_word(c[s]) {
+            s += 1;
+            continue;
+        }
+        let mut r = s;
+        while r < n && is_word(c[r]) {
+            r += 1;
+        }
+        let start = (s..r).find(|&k| c[k].is_ascii_alphabetic() || c[k] == '_');
+        match (start, tail(r)) {
+            (Some(k), Some(e)) => {
+                out.insert(c[k..r].iter().collect());
+                s = e;
+            }
+            _ => s = r,
+        }
+    }
+}
+
+// ---------- evaluation ----------
+
+#[derive(Clone, Default)]
+struct Ctx {
+    cwd_frozen: bool,
+    cwd_live: bool,
+    pipe_frozen: bool,
+    pipe_live: bool,
+    blk_frozen: u64,
+    blk_live: u64,
+}
+
+type R = Result<(), String>; // Err = Python's Deny(reason): aborts the whole judgement
+
+fn deny(r: &str) -> R {
+    Err(r.to_string())
+}
+
+/// One match of `\$\{(\w+)(?::?-([^}]*))?\}|\$(\w+)` at i: (end, name, default).
+/// The alternatives are deterministic (no backtracking choice changes the result).
+/// `last_close` = index of the last '}' in c: an unclosed `${a-` fails without rescanning.
+fn ref_at(c: &[char], i: usize, last_close: Option<usize>) -> Option<(usize, String, Option<String>)> {
+    if c.get(i) != Some(&'$') {
+        return None;
+    }
+    let word_end = |st: usize| {
+        let mut j = st;
+        while j < c.len() && is_word(c[j]) {
+            j += 1;
+        }
+        j
+    };
+    if c.get(i + 1) == Some(&'{') {
+        let j = word_end(i + 2);
+        if j > i + 2 {
+            let name: String = c[i + 2..j].iter().collect();
+            if c.get(j) == Some(&'}') {
+                return Some((j + 1, name, None));
+            }
+            let k = match (c.get(j), c.get(j + 1)) {
+                (Some('-'), _) => Some(j + 1),
+                (Some(':'), Some('-')) => Some(j + 2),
+                _ => None,
+            };
+            if let Some(k) = k.filter(|&k| last_close.is_some_and(|l| l >= k)) {
+                if let Some(p) = c[k..].iter().position(|&x| x == '}') {
+                    return Some((k + p + 1, name, Some(c[k..k + p].iter().collect())));
+                }
+            }
+        }
+        return None; // `\$(\w+)` cannot match at "${"
+    }
+    let j = word_end(i + 1);
+    (j > i + 1).then(|| (j, c[i + 1..j].iter().collect(), None))
+}
+
+struct Judge {
+    ask: Option<&'static str>,
+    vars: HashMap<String, String>,
+    procvars: HashSet<String>,
+    cwd0: String, // the session's cwd from the hook input; commands without a `cd` run there
+}
+
+impl Judge {
+    fn want_ask(&mut self, r: &'static str) {
+        self.ask = self.ask.or(Some(r));
+    }
+
+    fn evaluate(&mut self, text: &str, on_device: bool, depth: u32) -> R {
+        if depth > 4 || py_strip(text).is_empty() {
+            return Ok(());
+        }
+        let text = text.replace("\\\n", " ");
+        let (main, bodies) = heredocs(&text);
+        let main = strip_comments(&main);
+        // variables filled from a process listing, for `pids=$(pgrep x); kill $pids`
+        scan_procvars(&main, &mut self.procvars);
+        let mut toks = lex(&main);
+        // kill $(pgrep ...) / kill `ps ... | awk ...`
+        // Python rescans from every `kill` token (O(n^2)); every live scan sees the same tokens
+        // and stops at the same breaker, so one pass with an "inside a kill scan" flag is equivalent.
+        let mut scanning = false;
+        for t in &toks {
+            let skip = matches!(t.as_str(), "$" | "`" | "(") || t.starts_with("$(");
+            if scanning && !skip {
+                if matches!(basename(t), "pgrep" | "pidof" | "ps") || proc_word(t) {
+                    return deny(R_KILL);
+                }
+                // '' is an argument, not a separator
+                if !t.is_empty() && all_punct(t) && t != "(" && t != "`" {
+                    scanning = false;
+                }
+            }
+            if basename(t) == "kill" {
+                scanning = true;
+            }
+        }
+        let here = !on_device && !self.cwd0.is_empty();
+        let mut ctx = Ctx {
+            cwd_frozen: here && fz(&self.cwd0),
+            cwd_live: here && live_dir(&glob_sub(&self.cwd0)),
+            ..Ctx::default()
+        };
+        let (mut seg, mut piped) = (Vec::new(), false);
+        toks.push(";".into());
+        for t in toks {
+            if (!t.is_empty() && all_punct(&t) && !(t.contains('<') || t.contains('>'))) || t == "<(" || t == ">(" {
+                self.command(&seg, &mut ctx, on_device, depth)?;
+                seg.clear();
+                let core = t.replace('\n', "");
+                if core == "|" || core == "|&" {
+                    piped = true;
+                } else if core.is_empty() && piped {
+                    // newline right after a pipe continues the pipeline
+                } else {
+                    piped = false;
+                    ctx.pipe_frozen = false;
+                    ctx.pipe_live = false;
+                }
+            } else {
+                seg.push(t);
+            }
+        }
+        for (hline, body) in bodies {
+            let ptoks = lex(&hline);
+            let words: Vec<&str> = ptoks.iter().map(|w| basename(w)).collect();
+            if words.iter().any(|w| has(SHELLS, w) || *w == "su" || *w == "eval") {
+                self.evaluate(&body, on_device, depth + 1)?;
+            } else if words.contains(&"adb") && ptoks.iter().any(|t| t == "shell") {
+                self.evaluate(&body, true, depth + 1)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// re.sub(ref, ..., t)
+    /// re.sub(ref, ..., t), or None once it passes `cap` chars. Python builds the whole string
+    /// and then checks len(); stopping early gives the same verdict without the memory blow-up.
+    fn sub_refs(&self, c: &[char], last_close: Option<usize>, cap: usize) -> Option<String> {
+        let (mut out, mut n, mut i) = (String::new(), 0usize, 0);
+        while i < c.len() {
+            if let Some((end, name, dflt)) = ref_at(c, i, last_close) {
+                match (self.vars.get(&name), dflt) {
+                    (Some(v), _) => {
+                        n += v.chars().count();
+                        out.push_str(v);
+                    }
+                    (None, Some(d)) => {
+                        n += d.chars().count();
+                        out.push_str(&d);
+                    }
+                    (None, None) => {
+                        n += end - i;
+                        out.extend(&c[i..end]);
+                    }
+                }
+                i = end;
+            } else {
+                n += 1;
+                out.push(c[i]);
+                i += 1;
+            }
+            if n > cap {
+                return None;
+            }
+        }
+        Some(out)
+    }
+
+    fn expand(&mut self, toks: &[String]) -> Vec<String> {
+        let mut out = Vec::new();
+        for t in toks {
+            let c: Vec<char> = t.chars().collect();
+            let last_close = c.iter().rposition(|&x| x == '}');
+            // `A=$A$A` repeated doubles each time; stop before memory runs out
+            let Some(v) = self.sub_refs(&c, last_close, 65536) else {
+                self.want_ask(R_BIG);
+                out.push(t.clone());
+                continue;
+            };
+            // re.fullmatch(ref, t)
+            if ref_at(&c, 0, last_close).is_some_and(|(end, _, _)| end == c.len()) {
+                if v != *t {
+                    out.extend(py_split(&v));
+                } else {
+                    out.push(t.clone());
+                }
+                continue;
+            }
+            out.push(v);
+        }
+        out
+    }
+
+    fn command(&mut self, toks: &[String], ctx: &mut Ctx, on_device: bool, depth: u32) -> R {
+        if toks.is_empty() {
+            return Ok(());
+        }
+        for t in toks {
+            // $(...) / `...` inside quoted tokens still run
+            for inner in substs(t) {
+                self.evaluate(&inner, on_device, depth + 1)?;
+            }
+        }
+        let raw0 = toks[0].as_str();
+        let frozen_ctx = ctx.pipe_frozen || ctx.blk_frozen > 0;
+        let live_ctx = ctx.pipe_live || ctx.blk_live > 0;
+        let skip = has(SKIP_SEG, raw0);
+        if has(BLOCK_OPEN, raw0) || skip {
+            if frozen_ctx || (skip && toks.iter().any(|t| fz(t))) {
+                ctx.blk_frozen += 1;
+            }
+            if live_ctx || (skip && toks.iter().any(|t| lv(t))) {
+                ctx.blk_live += 1;
+            }
+        }
+        if has(BLOCK_CLOSE, raw0) {
+            ctx.blk_frozen = ctx.blk_frozen.saturating_sub(1);
+            ctx.blk_live = ctx.blk_live.saturating_sub(1);
+        }
+        let toks = self.expand(toks);
+        // redirections
+        let (mut args, mut writes): (Vec<String>, Vec<String>) = (Vec::new(), Vec::new());
+        let mut i = 0;
+        while i < toks.len() {
+            let t = &toks[i];
+            if !t.is_empty() && t.chars().all(|c| "<>&|".contains(c)) && (t.contains('<') || t.contains('>')) {
+                if args.last().is_some_and(|a| py_isdigit(a)) {
+                    args.pop();
+                }
+                let tgt = toks.get(i + 1).map_or("", |s| s.as_str());
+                // `>&2`/`>&-` are dups, `>& f` writes f
+                if t.contains('>') && !py_isdigit(tgt) && tgt != "-" {
+                    writes.push(tgt.to_string());
+                }
+                i += 2;
+                continue;
+            }
+            args.push(t.clone());
+            i += 1;
+        }
+        // a redirect writes even with no command word or an early-return one (`> f`, `X=1 > f`, `export X=1 > f`)
+        if writes_outside_tmp(&writes) {
+            if writes.iter().any(|t| fz(t)) || frozen_ctx || ctx.cwd_frozen {
+                return deny(R_FROZEN);
+            }
+            if writes.iter().any(|t| lv(t)) || live_ctx || ctx.cwd_live {
+                self.want_ask(R_LIVE);
+            }
+        }
+        // keywords, assignments, wrappers
+        let mut env: HashMap<String, String> = HashMap::new();
+        let mut in_xargs = false;
+        let mut a: &[String] = &args;
+        let skip_opts = |mut a: &[String], two: &[&str]| -> usize {
+            let len0 = a.len();
+            while a.first().is_some_and(|x| x.starts_with('-')) {
+                a = &a[if has(two, &a[0]) { a.len().min(2) } else { 1 }..];
+            }
+            len0 - a.len()
+        };
+        while let Some(first) = a.first() {
+            let b = basename(first);
+            if has(KEYWORDS, first) {
+                a = &a[1..];
+            } else if has(SKIP_SEG, first) {
+                return Ok(());
+            } else if let Some((k, v)) = assign_split(first) {
+                env.insert(k.to_string(), v.to_string());
+                a = &a[1..];
+                if a.is_empty() {
+                    // a bare assignment sets a shell variable; a prefix one is per-command only
+                    for (k, v) in &env {
+                        if v != "$" && v != "`" {
+                            self.vars.insert(k.clone(), v.clone());
+                        }
+                    }
+                }
+            } else if matches!(b, "export" | "local" | "declare" | "readonly" | "typeset") {
+                for x in &a[1..] {
+                    if let Some((k, v)) = assign_split(x) {
+                        self.vars.insert(k.to_string(), v.to_string());
+                    }
+                }
+                return Ok(());
+            } else if b == "unset" {
+                return Ok(());
+            } else if matches!(b, "command" | "exec" | "nohup" | "time" | "f8-heavy" | "f8-shot" | "builtin") {
+                a = &a[1..];
+            } else if b == "rtk" {
+                a = &a[if a.len() > 1 && a[1] == "bypass" { 2 } else { 1 }..];
+            } else if matches!(b, "env" | "sudo" | "nice" | "stdbuf" | "setsid" | "ionice" | "chrt" | "taskset") {
+                a = &a[1..];
+                a = &a[skip_opts(a, &["-u", "-n", "-g", "-c", "-C", "-p"])..];
+            } else if b == "timeout" {
+                a = &a[1..];
+                a = &a[skip_opts(a, &["-k", "-s"])..];
+                a = &a[a.len().min(1)..]; // duration
+            } else if b == "xargs" {
+                in_xargs = true;
+                a = &a[1..];
+                a = &a[skip_opts(a, &["-n", "-I", "-P", "-L", "-d", "-s", "-a", "-E"])..];
+            } else if b == "eval" {
+                return self.evaluate(&a[1..].join(" "), on_device, depth + 1);
+            } else if has(SHELLS, b) || b == "su" {
+                for k in 1..a.len() {
+                    if dash_letters(&a[k], 'c', false) && k + 1 < a.len() {
+                        return self.evaluate(&a[k + 1], on_device, depth + 1);
+                    }
+                }
+                break;
+            } else {
+                break;
+            }
+        }
+        if a.is_empty() {
+            return Ok(());
+        }
+        let arg0 = a[0].clone();
+        let w = basename(&arg0).to_string();
+        let mut rest: Vec<String> = a[1..].to_vec();
+        // allv = {**self.vars, **env}; only these two keys are ever read
+        let allv = |k: &str| env.get(k).or_else(|| self.vars.get(k)).cloned();
+        let all_display = allv("DISPLAY");
+        let all_port = allv("ANDROID_ADB_SERVER_PORT");
+
+        // message arguments of git/gh are prose ($(...) inside them was evaluated above)
+        if w == "git" || w == "gh" {
+            let (mut kept, mut skip) = (Vec::new(), false);
+            for x in rest {
+                if skip {
+                    skip = false;
+                    continue;
+                }
+                if has(MSG_FLAGS, &x) {
+                    skip = true;
+                    continue;
+                }
+                if x.split_once('=').is_some_and(|(k, _)| has(MSG_FLAGS, k)) {
+                    continue;
+                }
+                kept.push(x);
+            }
+            rest = kept;
+        }
+        let alltok: Vec<String> = std::iter::once(arg0.clone()).chain(rest.iter().cloned()).collect();
+        let mut ro = is_ro(&w, &rest);
+        if w == "tee" {
+            // tee is read-only except for the files it writes
+            writes.extend(rest.iter().filter(|x| !x.starts_with('-')).cloned());
+            ro = true;
+        }
+        if w == "sort" {
+            for (k, x) in rest.iter().enumerate() {
+                if (x == "-o" || x == "--output") && k + 1 < rest.len() {
+                    writes.push(rest[k + 1].clone());
+                } else if (x.starts_with("-o") || x.starts_with("--output=")) && x.chars().count() > 2 {
+                    writes.push(match x.split_once('=') {
+                        Some((_, v)) => v.to_string(),
+                        None => x.chars().skip(2).collect(),
+                    });
+                }
+            }
+        }
+
+        // rule 2: broad kill
+        if !ro {
+            let bases: Vec<&str> = alltok.iter().map(|t| basename(t)).collect();
+            if bases.iter().any(|b| matches!(*b, "pkill" | "killall" | "killall5")) {
+                return deny(R_KILL);
+            }
+            if let Some(k) = bases.iter().position(|b| *b == "kill") {
+                let ka = &alltok[k + 1..];
+                if in_xargs || ka.iter().any(|x| x.contains("pgrep") || x.contains("pidof")) {
+                    return deny(R_KILL);
+                }
+                if let Some(p) = ka.iter().position(|x| x == "-1") {
+                    if !ka[p + 1..].iter().any(|x| py_isdigit(x)) {
+                        return deny(R_KILL);
+                    }
+                }
+                if ka.iter().any(|x| x == "0")
+                    || ka.iter().any(|x| var_ref_name(x).is_some_and(|n| self.procvars.contains(&n)))
+                {
+                    return deny(R_KILL);
+                }
+            }
+            if w == "fuser" && rest.iter().any(|x| dash_letters(x, 'k', true)) {
+                return deny(R_KILL);
+            }
+        }
+
+        // rule 1: Stable package / display :1
+        if w == "am" && rest.first().is_some_and(|x| x == "kill-all") {
+            return deny(R_STABLE);
+        }
+        let is_adb = w == "adb" || w == "scrcpy";
+        let runs_cmd = matches!(
+            w.as_str(),
+            "watch" | "strace" | "ltrace" | "flock" | "proot-distro" | "parallel" | "script" | "unbuffer"
+        ) || (w == "find" && any_in(&["-exec", "-execdir", "-ok", "-okdir"], &rest));
+        if !is_adb && runs_cmd {
+            // wrappers that run their argument as a command
+            if let Some(k) = rest.iter().position(|t| matches!(basename(t), "adb" | "scrcpy")) {
+                self.command(&rest[k..], &mut ctx.clone(), on_device, depth + 1)?;
+            }
+        }
+        let first_is = |x: &str| rest.first().is_some_and(|r| r == x);
+        if on_device
+            && ((w == "pm" && first_is("install"))
+                || (w == "cmd" && first_is("package") && rest.get(1).is_some_and(|r| r == "install")))
+        {
+            self.want_ask(R_INSTALL);
+        }
+        if w.starts_with("f8desk") && any_in(&["stop", "restart", "kill"], &rest) {
+            self.want_ask(R_DISP);
+        }
+        if !is_adb && !ro && alltok.iter().any(|t| stable(t)) {
+            let ok = has(RO_ANDROID, &w)
+                || (w == "pm" && rest.first().is_some_and(|r| matches!(r.as_str(), "list" | "path" | "dump")))
+                || (w == "cmd"
+                    && first_is("package")
+                    && rest.len() > 1
+                    && matches!(rest[1].as_str(), "list" | "path" | "dump" | "resolve-activity"));
+            if !ok {
+                return deny(R_STABLE);
+            }
+        }
+        if has(X11_TOOLS, &w) && !on_device {
+            let mut disp = all_display;
+            for (k, x) in rest.iter().enumerate() {
+                if matches!(x.as_str(), "--display" | "-display" | "-d") && k + 1 < rest.len() {
+                    disp = Some(rest[k + 1].clone());
+                } else if let Some(v) = x.strip_prefix("--display=") {
+                    disp = Some(v.to_string());
+                }
+            }
+            if disp.is_none_or(|d| display_one(&d)) {
+                return deny(R_DISP);
+            }
+        }
+        if w == "termux-x11" && rest.iter().any(|x| colon_one(x)) {
+            return deny(R_DISP);
+        }
+
+        // rule 3: adb lane
+        if is_adb && !on_device {
+            if rest.iter().any(|t| p5037(t)) || p5037(all_port.as_deref().unwrap_or("")) {
+                return deny(R_ADB);
+            }
+            let mut port_ok = all_port.as_deref() == Some("5038");
+            for (k, x) in rest.iter().enumerate() {
+                let nxt = rest.get(k + 1).map_or("", |s| s.as_str());
+                if (x == "-P" && nxt == "5038")
+                    || x == "-P5038"
+                    || (x == "-L" && matches!(nxt, "tcp:5038" | "tcp:localhost:5038" | "tcp:127.0.0.1:5038"))
+                {
+                    port_ok = true;
+                }
+            }
+            if !port_ok {
+                return deny(R_ADB);
+            }
+            if w == "adb" {
+                let (mut k, mut sub) = (0, None);
+                while k < rest.len() {
+                    // skip global options
+                    if matches!(rest[k].as_str(), "-P" | "-s" | "-L" | "-H" | "-t") {
+                        k += 2;
+                    } else if rest[k].starts_with('-') {
+                        k += 1;
+                    } else {
+                        sub = Some(rest[k].as_str());
+                        break;
+                    }
+                }
+                if matches!(sub, Some("install" | "install-multiple" | "install-multi-package")) {
+                    self.want_ask(R_INSTALL);
+                }
+                if matches!(sub, Some("shell" | "exec-out")) {
+                    let mut inner = &rest[k + 1..];
+                    while inner.first().is_some_and(|x| x.starts_with('-')) {
+                        inner = &inner[1..];
+                    }
+                    if !inner.is_empty() {
+                        // adb joins args; the device shell re-parses
+                        self.evaluate(&inner.join(" "), true, depth + 1)?;
+                    }
+                } else if !matches!(sub, None | Some("logcat" | "devices" | "get-state" | "get-serialno" | "version"))
+                    && rest.iter().any(|t| stable(t))
+                {
+                    return deny(R_STABLE);
+                }
+            }
+        }
+
+        // rule 5: frozen evidence
+        if w == "cd" {
+            let tgt = rest.first().map_or("~", |s| s.as_str());
+            let rel = !starts_abs(tgt) && !tgt.contains("..");
+            ctx.cwd_frozen = fz(tgt) || (ctx.cwd_frozen && rel);
+            ctx.cwd_live = live_dir(&glob_sub(tgt)) || (ctx.cwd_live && rel);
+            return Ok(());
+        }
+        if matches!(w.as_str(), "mv" | "rm" | "rmdir") && rest.iter().any(|x| evid_parent(x)) {
+            return deny(R_FROZEN);
+        }
+        let mentions_frozen = alltok.iter().chain(&writes).any(|t| fz(t));
+        if mentions_frozen || frozen_ctx || ctx.cwd_frozen {
+            if mentions_frozen {
+                ctx.pipe_frozen = true;
+            }
+            if w == "cp" || w == "rsync" {
+                let d = dest(&rest);
+                if fz(&d) || (ctx.cwd_frozen && !starts_abs(&d)) {
+                    return deny(R_FROZEN);
+                }
+            } else if !ro {
+                return deny(R_FROZEN);
+            }
+            if writes_outside_tmp(&writes) {
+                return deny(R_FROZEN);
+            }
+        }
+
+        // rule 4: live artifacts
+        if matches!(w.as_str(), "cp" | "rsync" | "install" | "ln" | "mv") {
+            let d = dest(&rest);
+            let mut srcs = rest
+                .iter()
+                .filter(|x| !x.starts_with('-') && **x != d)
+                .map(|x| basename(x.trim_end_matches('/')));
+            if lv(&d) || (ctx.cwd_live && !starts_abs(&d)) || (live_dir(&d) && srcs.any(live_name)) {
+                self.want_ask(R_LIVE);
+            }
+        }
+        let mentions_live = rest.iter().chain(&writes).any(|t| lv(t));
+        if mentions_live || live_ctx || ctx.cwd_live {
+            if mentions_live {
+                ctx.pipe_live = true;
+            }
+            if matches!(w.as_str(), "cp" | "rsync" | "install" | "ln") {
+                // judged by destination above
+            } else if w == "mv" && mentions_live {
+                self.want_ask(R_LIVE);
+            } else if !ro && !live_path(&arg0) {
+                // executing a live binary is not modifying it
+                self.want_ask(R_LIVE);
+            }
+            if writes_outside_tmp(&writes) {
+                self.want_ask(R_LIVE);
+            }
+        }
+        Ok(())
+    }
+}
+
+fn dest(rest: &[String]) -> String {
+    for (k, a) in rest.iter().enumerate() {
+        if (a == "-t" || a == "--target-directory") && k + 1 < rest.len() {
+            return rest[k + 1].clone();
+        }
+        if let Some(v) = a.strip_prefix("--target-directory=") {
+            return v.to_string();
+        }
+    }
+    rest.iter().filter(|a| !a.starts_with('-')).last().cloned().unwrap_or_default()
+}
+
+fn is_ro(w: &str, rest: &[String]) -> bool {
+    match w {
+        _ if has(RO, w) => true,
+        // re.match(r'^(-[a-zA-Z]*i|--in-place)', a)
+        "sed" => !rest.iter().any(|a| {
+            a.starts_with("--in-place")
+                || a.strip_prefix('-').is_some_and(|r| r.chars().take_while(|c| c.is_ascii_alphabetic()).any(|c| c == 'i'))
+        }),
+        "awk" | "gawk" | "mawk" => !rest.iter().any(|a| a == "-i" || a == "--inplace" || a.starts_with("-i")),
+        "xxd" => !rest.iter().any(|x| x.starts_with("-r")),
+        "find" => !any_in(&["-delete", "-exec", "-execdir", "-ok", "-okdir", "-fprint", "-fprintf", "-fls"], rest),
+        "git" => {
+            let mut k = 0;
+            while k < rest.len() && rest[k].starts_with('-') {
+                k += if rest[k] == "-C" || rest[k] == "-c" { 2 } else { 1 };
+            }
+            k < rest.len() && has(RO_GIT, &rest[k])
+        }
+        _ => false,
+    }
+}
+
+// ---------- entry ----------
+
+/// Python's sys.stdin uses errors='surrogateescape' when the LC_CTYPE locale is C/POSIX or
+/// a coercion target, else 'strict' (then invalid UTF-8 makes json.load fail -> allow).
+fn stdin_surrogateescape() -> bool {
+    use std::os::raw::{c_char, c_int};
+    extern "C" {
+        fn setlocale(category: c_int, locale: *const c_char) -> *mut c_char;
+    }
+    const LC_CTYPE: c_int = 0; // glibc/musl/bionic
+    // SAFETY: valid NUL-terminated argument; the returned string is copied before any other libc call.
+    let name = unsafe {
+        let p = setlocale(LC_CTYPE, c"".as_ptr());
+        if p.is_null() {
+            return true; // setlocale failed: Python stays in "C" -> UTF-8 mode
+        }
+        std::ffi::CStr::from_ptr(p).to_bytes().to_vec()
+    };
+    matches!(&name[..], b"C" | b"POSIX" | b"C.UTF-8" | b"C.utf8" | b"UTF-8")
+}
+
+fn decode_stdin(b: &[u8]) -> Option<String> {
+    if let Ok(s) = std::str::from_utf8(b) {
+        return Some(s.to_string());
+    }
+    if !stdin_surrogateescape() {
+        return None;
+    }
+    let (mut out, mut rest) = (String::new(), b);
+    loop {
+        match std::str::from_utf8(rest) {
+            Ok(s) => {
+                out.push_str(s);
+                return Some(out);
+            }
+            Err(e) => {
+                let v = e.valid_up_to();
+                out.push_str(std::str::from_utf8(&rest[..v]).unwrap_or(""));
+                let bad = e.error_len().unwrap_or(rest.len() - v);
+                out.extend(rest[v..v + bad].iter().map(|&x| pyjson::surrogate_char(0xDC00 + x as u32)));
+                rest = &rest[v + bad..];
+            }
+        }
+    }
+}
+
+/// re.search(r'^MemAvailable:\s+(\d+)', text, re.M) then int(); None = Python's `return`.
+fn mem_available_kb(text: &str) -> Option<u64> {
+    let starts = std::iter::once(0).chain(text.match_indices('\n').map(|(i, _)| i + 1));
+    for p in starts {
+        let Some(r) = text[p..].strip_prefix("MemAvailable:") else { continue };
+        let after = r.trim_start_matches(is_space);
+        if after.len() == r.len() {
+            continue;
+        }
+        let digits: Vec<u32> = after.chars().map_while(decimal_value).collect();
+        if digits.is_empty() {
+            continue;
+        }
+        if digits.len() > 4300 {
+            return None; // int() digit limit -> ValueError
+        }
+        return Some(digits.iter().fold(0u64, |acc, &d| acc.saturating_mul(10).saturating_add(d as u64)));
+    }
+    None
+}
+
+enum Verdict {
+    Allow,
+    Ask(&'static str),
+    Deny(String),
+}
+
+fn decide(input: &[u8]) -> Verdict {
+    let Some(text) = decode_stdin(input) else { return Verdict::Allow };
+    let chars: Vec<char> = text.chars().collect();
+    let Some(J::Dict(d)) = pyjson::loads(&chars) else { return Verdict::Allow };
+    let tool = match dict_get(&d, "tool_name") {
+        Some(J::Str(s)) => s.as_str(), // a non-str tool_name never equals a tool name
+        _ => "",
+    };
+    let empty = J::Dict(Vec::new());
+    let ti = dict_get(&d, "tool_input").filter(|v| v.truthy()).unwrap_or(&empty);
+    let J::Dict(ti) = ti else { return Verdict::Allow };
+    let truthy = |k: &str| dict_get(ti, k).filter(|v| v.truthy());
+    let cwd0 = dict_get(&d, "cwd").filter(|v| v.truthy()).map(J::py_str).unwrap_or_default();
+    let mut j = Judge { ask: None, vars: HashMap::new(), procvars: HashSet::new(), cwd0 };
+    let res: R = match tool {
+        "Agent" | "Task" => {
+            let path = std::env::var_os("F8_MEMINFO").unwrap_or_else(|| "/proc/meminfo".into());
+            let Some(text) = std::fs::read(path).ok().and_then(|b| String::from_utf8(b).ok()) else {
+                return Verdict::Allow;
+            };
+            // open() in text mode: universal newlines
+            let text = text.replace("\r\n", "\n").replace('\r', "\n");
+            let Some(kb) = mem_available_kb(&text) else { return Verdict::Allow };
+            if kb < 1536000 {
+                Err(format!(
+                    "MemAvailable {} MB < 1500 MB; lmkd may kill all of Termux. Do not start a subagent now.",
+                    kb / 1024
+                ))
+            } else {
+                Ok(())
+            }
+        }
+        "Write" | "Edit" | "MultiEdit" | "NotebookEdit" => {
+            let p = truthy("file_path").or_else(|| truthy("notebook_path")).map(J::py_str).unwrap_or_default();
+            if fz(&p) {
+                deny(R_FROZEN)
+            } else {
+                if lv(&p) {
+                    j.want_ask(R_LIVE);
+                }
+                Ok(())
+            }
+        }
+        "Bash" => j.evaluate(&truthy("command").map(J::py_str).unwrap_or_default(), false, 0),
+        _ => Ok(()),
+    };
+    match (res, j.ask) {
+        (Err(r), _) => Verdict::Deny(r),
+        (Ok(()), Some(r)) => Verdict::Ask(r),
+        (Ok(()), None) => Verdict::Allow,
+    }
+}
+
+/// The Python hook these rules were ported from, as of this build.
+const PY_REFERENCE: &[u8] = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../f8-redline.py"));
+
+/// Drift guard: if the live Python hook no longer matches the one this binary was built from,
+/// these rules are stale, so let Python judge (same stdin, its stdout and exit code relayed).
+/// Unreadable reference or python3 not runnable -> keep the Rust judgement.
+fn delegate_if_stale(input: &[u8]) -> Option<i32> {
+    let path = std::env::var_os("F8_REDLINE_PY").unwrap_or_else(|| "/root/.claude/hooks/f8-redline.py".into());
+    if std::fs::read(&path).ok()? == PY_REFERENCE {
+        return None;
+    }
+    eprintln!("f8-redline: Rust build is stale ({} changed since build); judged by python3 instead. Rebuild with install.sh.", path.to_string_lossy());
+    let mut child = std::process::Command::new("python3")
+        .arg("-I")
+        .arg(&path)
+        .stdin(std::process::Stdio::piped())
+        .spawn()
+        .ok()?;
+    if let Some(mut si) = child.stdin.take() {
+        let _ = si.write_all(input); // dropped here: Python sees EOF
+    }
+    let status = child.wait().ok()?;
+    Some(status.code().unwrap_or(1))
+}
+
+fn main() {
+    std::panic::set_hook(Box::new(|_| {}));
+    let mut input = Vec::new();
+    if std::io::stdin().read_to_end(&mut input).is_err() {
+        return; // Python: json.load raises -> nothing to judge
+    }
+    if let Some(code) = delegate_if_stale(&input) {
+        std::process::exit(code);
+    }
+    // JSON may nest 9997 levels; recurse on a roomy stack instead of the main one.
+    let verdict = std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(move || std::panic::catch_unwind(|| decide(&input)).ok())
+        .ok()
+        .and_then(|h| h.join().ok().flatten());
+    let (decision, reason) = match verdict {
+        Some(Verdict::Allow) => return,
+        Some(Verdict::Ask(r)) => ("ask", r.to_string()),
+        Some(Verdict::Deny(r)) => ("deny", r),
+        // a bug in the guard must not silently allow
+        None => ("ask", "redline hook internal error (panic); confirm manually.".to_string()),
+    };
+    // Reasons are fixed ASCII without '"' or '\\', so json.dumps would not escape anything.
+    let _ = writeln!(
+        std::io::stdout(),
+        "{{\"hookSpecificOutput\": {{\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"{decision}\", \"permissionDecisionReason\": \"F8 redline: {reason}\"}}}}"
+    );
+}
