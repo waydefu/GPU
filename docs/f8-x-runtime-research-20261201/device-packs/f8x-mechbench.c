@@ -14,6 +14,8 @@
 //   ptrace-secc   seccomp RET_TRACE + PTRACE_O_TRACESECCOMP: 1 stop
 //   ptrace-secc2  seccomp RET_TRACE then PTRACE_SYSCALL to also stop at exit
 //                 (what a translator needs to restore rewritten registers)
+//   pipepp        (control, no interception) one-way pipe wake latency
+//                 between the two pinned processes: the bare "W" term
 //   ptrace-xlat   ptrace-secc2 + tracer reads regs, process_vm_readv's the
 //                 path, lstat()s every component (PRoot-style canonicalise),
 //                 writes the "translated" path back and restores at exit
@@ -439,6 +441,49 @@ static int run_ptrace(int kind, struct result *r, long *stops) {
   return k == sizeof *r ? 0 : -1;
 }
 
+
+// ------------------------------------------------------------ pipe ping-pong
+// One-way wake latency between two processes pinned to tracer_cpu/tracee_cpu:
+// the closest non-ptrace analogue of the PRoot rendezvous (H-O8 / R03 W term).
+static int run_pipepp(struct result *r) {
+  int a[2], b[2], res[2];
+  if (pipe(a) || pipe(b) || pipe(res)) return -1;
+  pid_t pid = fork();
+  if (pid == 0) {
+    pin(g_cpu_tracee);
+    char c;
+    for (long i = 0; i < g_ops + 2000; i++) {
+      if (read(a[0], &c, 1) != 1) _exit(1);
+      if (write(b[1], &c, 1) != 1) _exit(1);
+    }
+    _exit(0);
+  }
+  pin(g_cpu_tracer);
+  long n = g_ops;
+  uint64_t *lat = malloc(sizeof(uint64_t) * n);
+  char c = 'x';
+  for (int i = 0; i < 2000; i++) { if (write(a[1], &c, 1) != 1 || read(b[0], &c, 1) != 1) return -1; }
+  uint64_t t0 = now_ns();
+  for (long i = 0; i < n; i++) {
+    uint64_t s0 = now_ns();
+    if (write(a[1], &c, 1) != 1 || read(b[0], &c, 1) != 1) return -1;
+    lat[i] = (now_ns() - s0) / 2;  // one-way = round trip / 2
+  }
+  uint64_t t1 = now_ns();
+  waitpid(pid, NULL, 0);
+  qsort(lat, n, sizeof *lat, cmp_u64);
+  memset(r, 0, sizeof *r);
+  r->mean_ns = (double)(t1 - t0) / n / 2;
+  r->p50 = lat[n / 2];
+  r->p95 = lat[(long)(n * 0.95)];
+  r->p99 = lat[(long)(n * 0.99)];
+  r->max = lat[n - 1];
+  r->ops = n;
+  free(lat);
+  close(a[0]); close(a[1]); close(b[0]); close(b[1]); close(res[0]); close(res[1]);
+  return 0;
+}
+
 // ------------------------------------------------------------------ main
 static void print_row(const char *mode, struct result *r, const char *note) {
   printf("%-13s mean=%9.1f ns  p50=%8.0f  p95=%8.0f  p99=%8.0f  max=%9.0f  ops=%ld err=%ld mism=%ld %s\n",
@@ -455,6 +500,8 @@ static int run_mode(const char *m, int check) {
   if (!strcmp(m, "native")) {
     pin(g_cpu_tracee);
     measure(&r);
+  } else if (!strcmp(m, "pipepp")) {
+    rc = run_pipepp(&r);
   } else if (!strcmp(m, "sigsys")) {
     rc = run_sigsys(&r);
   } else if (!strcmp(m, "unotify-cont")) {
@@ -514,7 +561,7 @@ int main(int argc, char **argv) {
   if (fd >= 0) { write(fd, "x", 1); close(fd); }
   printf("# f8x-mechbench path=%s depth=%d ops=%ld tracer_cpu=%d tracee_cpu=%d\n", g_path, g_depth, g_ops,
          g_cpu_tracer, g_cpu_tracee);
-  const char *all[] = {"native", "sigsys", "unotify-cont", "unotify-emul", "ptrace-sys", "ptrace-secc",
+  const char *all[] = {"native", "pipepp", "sigsys", "unotify-cont", "unotify-emul", "ptrace-sys", "ptrace-secc",
                        "ptrace-secc2", "ptrace-xlat"};
   int nall = sizeof all / sizeof all[0];
   int fails = 0;

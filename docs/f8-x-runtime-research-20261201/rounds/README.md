@@ -7,5 +7,6 @@
 - [`OPUS-ROUND1.md`](OPUS-ROUND1.md)：首席研究員第一輪發現（第二輪交給所有研究員攻擊）
 - `R01-round1.md`～`R06-round1.md`：六位 Sonnet 研究員第一輪原文（[R01](R01-round1.md)、[R02](R02-round1.md)、[R03](R03-round1.md)、[R04](R04-round1.md)、[R05](R05-round1.md)、[R06](R06-round1.md)）
 - [`ROUND2-BRIEF.md`](ROUND2-BRIEF.md)：第二輪（交叉辯論）共用簡報與攻擊分派原文
+- [`OPUS-ROUND2.md`](OPUS-ROUND2.md)：Opus 對攻擊的回應、O7（Claude Code git 環境）與 O8（Gunyah／EL2 IPI 假說）
 
 已知的獨立性限制：Opus 在第一輪開始前做的 t1–t3 雲端實驗檔放在共用 `lab/` 目錄，研究員可以看到（R05 報告明確引用 `lab/t2`）。因此第一輪中與 Opus 結果相同的發現，只能算「可能的獨立重現」，不能算完全獨立。

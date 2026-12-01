@@ -18,7 +18,9 @@ F8X_CTX=termux-native ./f8x-probe > probe-native.jsonl
 F8X_CTX=proot-guest ./f8x-probe > probe-guest.jsonl
 ```
 
-探針逐項在子程序執行（被 SIGSYS 殺也只記一列）：seccomp TRAP／ERRNO／USER_NOTIF、Syscall User Dispatch、io_uring、userfaultfd、inotify（含 `max_user_watches`）、fanotify、逐核 `sched_setaffinity`＋`sched_getcpu`、`perf_event_open`（軟體與硬體計數器、`perf_event_paranoid`）、memfd seal、RW→RX／RWX、`MAP_FIXED_NOREPLACE`、`pidfd_getfd`、`process_vm_readv`、clone3、Landlock ABI、rseq、faccessat2、openat2、cpufreq／cpuidle sysfs 可讀性、時鐘解析度。不改變程序樹以外的任何狀態。
+探針逐項在子程序執行（被 SIGSYS 殺也只記一列）：seccomp TRAP／ERRNO／USER_NOTIF、Syscall User Dispatch、io_uring、userfaultfd、inotify（含 `max_user_watches`）、fanotify、逐核 `sched_setaffinity`＋`sched_getcpu`、`perf_event_open`（軟體與硬體計數器、`perf_event_paranoid`）、memfd seal、RW→RX／RWX、`MAP_FIXED_NOREPLACE`、`pidfd_getfd`、`process_vm_readv`、clone3、Landlock ABI、rseq、faccessat2、openat2、cpufreq／cpuidle sysfs 可讀性、時鐘解析度、hypervisor 節點（`/dev/gunyah`、`/dev/kvm`、`/sys/hypervisor/type`、`/dev/vhost-vsock` 是否存在；供 H-O8 參考）。不改變程序樹以外的任何狀態。
+
+注意：`/dev/gunyah` 不存在**不能**推翻 H-O8（primary VM 未必看得到管理節點）；H-O8 的決定性證據是 DP-01 的 `pipepp` 同核／跨核差。另以 ADB lane 5038 唯讀查 `getprop | grep -i -E 'hypervisor|gunyah|virt'`（與 R06 的 AVF 查詢合併；測完 `adb -P 5038 kill-server`）。
 
 雲端試跑（`CLOUD-x86_64-VM`，僅證明探針本身可用）：原生全部 ok；PRoot 內 `seccomp_ret_trap_sigsys` 的 handler 不執行（與裝置 Step 1 觀察一致，根因見 Opus 報告 O4）。aarch64 交叉編譯通過（glibc 標頭；Bionic 需在手機上編）。
 
@@ -37,6 +39,6 @@ F8X_CTX=proot-guest ./f8x-probe > probe-guest.jsonl
 
 執行（Termux 原生，非 PRoot 內）：`termux-bg-run bash <job>/dp01-run.sh <job>`。
 
-配置矩陣：mechbench `tracer,tracee` ∈ {未綁, 2,2, 2,3, 2,6, 6,6}；工作負載 ∈ {U 未綁, S2 全在 cpu2, S6 全在 cpu6, C23 全在 cpu2–3, X26 tracer 在 2／tracee 在 6（應紅：預期不快於 U）}；ABAB 兩輪；另有「不應變」對照：原生 `git status` 綁核與否應在 ±10% 內。
+配置矩陣：mechbench（含 `pipepp` 純喚醒對照）`tracer,tracee` ∈ {未綁, 2,2, 2,3, 2,6, 6,6}；工作負載 ∈ {U 未綁, S2 全在 cpu2, S6 全在 cpu6, C23 全在 cpu2–3, X26 tracer 在 2／tracee 在 6（應紅：預期不快於 U）}；ABAB 兩輪；另有「不應變」對照：原生 `git status` 綁核與否應在 ±10% 內。
 
 回退：無部署；刪除 job 目錄即可。中止：MemAvailable < 1500 MB、溫度門檻、紅色對照未紅、雜湊不符。

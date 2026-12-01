@@ -387,6 +387,23 @@ static long p_cpufreq_cpuidle(char *d, size_t n) {
   return 0;
 }
 
+
+static long p_hypervisor_nodes(char *d, size_t n) {
+  // H-O8: is Android itself running under a hypervisor (Gunyah / pKVM)?
+  // Existence/type only; nothing is opened for writing.
+  const char *paths[] = {"/dev/gunyah", "/dev/kvm", "/sys/hypervisor/type", "/dev/vhost-vsock", NULL};
+  char *p = d;
+  size_t left = n;
+  for (int i = 0; paths[i]; i++) {
+    int r = access(paths[i], F_OK);
+    int w = snprintf(p, left, "%s=%s ", paths[i], r == 0 ? "present" : (errno == ENOENT ? "absent" : strerror(errno)));
+    if (w > 0 && (size_t)w < left) { p += w; left -= w; }
+  }
+  char t[64];
+  if (read_first_line("/sys/hypervisor/type", t, sizeof t) == 0) snprintf(p, left, "type=%s", t);
+  return 0;
+}
+
 static long p_clock_res(char *d, size_t n) {
   struct timespec r;
   clock_getres(CLOCK_MONOTONIC, &r);
@@ -432,5 +449,6 @@ int main(int argc, char **argv) {
   run("openat2", p_openat2);
   run("cpufreq_cpuidle_sysfs", p_cpufreq_cpuidle);
   run("clock_resolution", p_clock_res);
+  run("hypervisor_nodes", p_hypervisor_nodes);
   return 0;
 }
