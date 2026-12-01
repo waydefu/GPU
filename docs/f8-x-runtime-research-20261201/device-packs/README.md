@@ -1,7 +1,7 @@
 # F8-X 實機任務包
 
-> 這些任務包**尚未執行**。本研究在雲端完成，沒有碰手機。每個任務包須在使用者授權後，由手機上的代理依 [`AGENTS.md`](../../../AGENTS.md)、`HANDOFF.md` 與 `mem:global/f8-workstation` 執行；結果另存 append-only 的 `evidence/session/f8-x/<pack>-YYYYMMDD/`（含 `sha256sums.txt`，不含 raw logcat）。
-> 共通紅線：不碰 Stable `com.termux.x11`／`:1`；不殺任何非本任務建立的程序；不改現役 `out8/`、`shard2/`、`f8desk*`、`f8-shard`、`f8-offload`、`f8-git`、Hybrid 2.0；MemAvailable < 1500 MB 即停；CPU > 85 °C 或電池 > 42 °C 即停（計時包開跑前先確認手機「效能模式」已關閉，並用 `burst-probe.py` 預檢，見手冊 §1 第 3 項）；門檻先寫進 `FREEZE.md` 並雜湊後才跑。
+> 首輪（2026-12-01）與第二輪（2026-12-01～02）已由手機本機會話執行，結果見 `evidence/session/f8-x/DEVICE-RUN-20261201.md` 與 `DEVICE-RUN-R2-20261202.md`。任務包本身在雲端撰寫與乾跑。每個任務包須在使用者授權後，由手機上的代理依 [`AGENTS.md`](../../../AGENTS.md)、`HANDOFF.md` 與 `mem:global/f8-workstation` 執行；結果另存 append-only 的 `evidence/session/f8-x/<pack>-YYYYMMDD/`（含 `sha256sums.txt`，不含 raw logcat）。
+> 共通紅線：不碰 Stable `com.termux.x11`／`:1`；不殺任何非本任務建立的程序；不改現役 `out8/`、`shard2/`、`f8desk*`、`f8-shard`、`f8-offload`、`f8-git`、Hybrid 2.0；MemAvailable < 1500 MB 即停；CPU > 85 °C 或電池 > 42 °C 即停（計時包開跑前先確認手機「效能模式」已關閉，並用本目錄的 [`burst-probe.py`](burst-probe.py) 預檢，見手冊 §1 第 3 項；它與 `evidence/session/f8-x/dp-ca1b-r2-20261201/burst-probe.py` 逐位元相同，不屬於任何包的判決）；門檻先寫進 `FREEZE.md` 並雜湊後才跑。
 
 各包的優先順序與裁決依 Fable 裁決後的 [`10-MVP-AND-EXPERIMENTS.md`](../10-MVP-AND-EXPERIMENTS.md)；尚待撰寫的任務包（P-CA1(a)／(b)、CA-3 link vs rename、git 設定來源核對、EXITKILL 回歸）見 [`11-ENGINEERING-TASKS.md`](../11-ENGINEERING-TASKS.md)；凍結門檻寫在各包的 FREEZE 範本。本頁只列操作。
 
