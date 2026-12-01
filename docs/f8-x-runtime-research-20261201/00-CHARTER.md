@@ -20,6 +20,7 @@
 | R04 GPU 與即時圖形 | Sonnet 5.5 | Adreno、Mesa、提交／合成／同步、幀時間與輸入延遲 |
 | R05 AI Agent 與異質運算 | Sonnet 5.5 | 多 Agent 工作負載、重複 I/O、共享索引、記憶體、CPU/GPU/NPU 調度 |
 | R06 替代架構與第一性原理 | Sonnet 5.5 | 不預設其他五人的架構成立；glibc 原生化、替代 Runtime、混合架構 |
+| R07 Rust 適用性（使用者 12-01 追加） | Sonnet 5.5 | Rust／C／C++／Python／Shell 在 Runtime、原生 daemon、事件驅動 IPC、記憶體管理、共享索引、多 Agent 調度、GPU 資源管理、Android ARM64 原生化的效能上限、相容性與維護成本；不得預設 Rust 優於 C |
 | 反證團隊 | Haiku 5.5 | 驗引用與數據、找邊界條件、統計與基準缺陷、原創性主張查核（≤5 輪） |
 | 最終裁決 | Fable 5.2 | 獨立第一性原理裁決：`RESEARCH-REQUIRED` 或 `ARCHITECTURE-DECISION` |
 

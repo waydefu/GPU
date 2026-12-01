@@ -66,3 +66,15 @@ R07 USER_NOTIF 全面取代 ptrace：NO-GO；R14 原生 glibc、R15 原生 Node/
 
 - 雲端容器的全域 `/root/.gitconfig` 由映像預設 `core.checkStat=minimal`、`core.trustctime=false`（檔案時間戳 1980-01-02，非研究員寫入）。未自行隔離全域設定的雲端 git 計時都在此條件下（兩組條件一致，比較仍有效）；裝置 Step 0 也使用 `core.checkStat=minimal`。
 - E 節的「GPU 單次 2D op 0.9–1.5 ms vs CPU 69 µs」「89% pixmap ≤64×64」「固定往返 2.7–5 ms」「rAF 16.7 ms」「點擊 RTT p95 68–95 ms」由前一輪事實整理引用，Haiku H1 本輪未定位到原檔行號，視為**未驗證**引用，使用前須回原檔核對（Haiku H1-8）。
+
+## I. 本機限制總表（PR #73，2026-12-01 由使用者上傳）重點
+
+來源：[`docs/F8-MACHINE-LIMITS.md`](../F8-MACHINE-LIMITS.md)、[`docs/PITFALLS-LOG.md`](../PITFALLS-LOG.md)。與本研究直接相關者：
+
+- **AVF／VM 不可行（2026-11-30 實查）**：Gunyah 只開受保護 VM（`ro.boot.hypervisor.vm.supported` 空白）；系統有 AVF 元件，但 Linux Terminal 需要的非受保護 VM 開不起來，屬廠商韌體決定。→ CA-6 的 AVF 分支應關閉；同時證實裝置在 **Gunyah** 之下（H-O8 的前提成立，但 IPI 是否被 trap 仍未知）。
+- **lmkd 殺的是整個 Termux**（PRoot、Stable 桌面、Claude、adb 全在其下）；**phantom process killer 已由使用者關閉**（`persist.sys.fflag.override.settings_enable_monitor_phantom_procs=false`）。→ O10「tracer 單獨被 SIGKILL」的觸發情境比先前估計少，主要剩手動 `kill -9` 與未來設定被重置。
+- PRoot 實測（10-27）：`stat` 46 µs、`getppid` 0.32 µs；PRoot 內 `/proc/stat` 與 `ps` %CPU 不可信；`/proc/vmstat` 只有 adb shell 讀到的是真的。
+- 磁碟常在 89–95%：任何會複製 repo、建索引或保留快取的候選，必須把磁碟占用列入成本。
+- Termux procps 的 `pgrep`／`ps` 把程序名截成 7 字；部分程序 cmdline 是整串帶空格。→ 實機任務包的程序比對要用 `/proc/*/comm`。
+- `CLAUDE_CODE_SHELL_PREFIX` 也包 hook 與 MCP；分流時 stdin 變 `/dev/null` 會讓 hook 靜默放行（f8-offload 遇 `CLAUDE_PROJECT_DIR` 原地執行）。→ CA-1 v2 必須保留這條規則。
+- 網路慢（GitHub 單次請求 5–7 s、git 傳輸 50–300 KB/s）。→ 遠端卸載（H-REMOTE）的 `D/B` 項不利。
