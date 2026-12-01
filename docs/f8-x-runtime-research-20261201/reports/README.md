@@ -10,5 +10,6 @@
 | R04 GPU 與即時圖形 | CA-7 顯示 | [R04-FINAL.md](R04-FINAL.md) | [R04-matrix.json](R04-matrix.json) |
 | R05 AI Agent 與異質運算 | CA-3 源頭消除、CA-8 Agent 層資源治理 | [R05-FINAL.md](R05-FINAL.md) | [R05-matrix.json](R05-matrix.json) |
 | R06 替代架構與第一性原理 | CA-5 攔截覆蓋演進、CA-6 逃生口 | [R06-FINAL.md](R06-FINAL.md) | [R06-matrix.json](R06-matrix.json) |
+| R07 Rust 適用性（使用者追加） | 語言政策 LP-1～LP-3（不提獨立 Rust 候選） | [R07-FINAL.md](R07-FINAL.md) | [R07-matrix.json](R07-matrix.json) |
 
 另見：[`OPUS-CHIEF-REPORT.md`](OPUS-CHIEF-REPORT.md)（首席研究員報告）、[`aggregate_matrix.py`](aggregate_matrix.py)（評分彙整，輸出見 [`../07-CANDIDATE-MATRIX.md`](../07-CANDIDATE-MATRIX.md)）。
