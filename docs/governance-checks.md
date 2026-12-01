@@ -1,14 +1,56 @@
 # 治理檢查與證據保護
 
-這份文件補充 2026-11-26 的[稽核紀錄](../evidence/session/proot/GOVERNANCE-AUDIT-FIX-20261126.md)。
+這份文件說明現行的 CI 閘門與 GitHub 規則。稽核紀錄：[2026-11-26](../evidence/session/proot/GOVERNANCE-AUDIT-FIX-20261126.md)、[2026-12-01](../evidence/session/governance/GOVERNANCE-AUDIT-20261201.md)。
 
-## CI 與凍結證據
+## 本機先跑
+
+推送前在 PR 分支跑（`syntax` 在改到腳本時一起跑）：
+
+```bash
+python3 scripts/check-governance.py scan
+GITHUB_EVENT_NAME=push GITHUB_SHA=$(git rev-parse HEAD) COMPARE_BASE=$(git rev-parse origin/main) python3 scripts/check-governance.py freeze
+python3 scripts/test-governance.py
+python3 scripts/check-governance.py syntax
+```
+
+分支要先包含最新的 `origin/main`。本機用 `push` 模式，比對範圍與 CI 相同；CI 的 `pull_request` 模式另外要求 checkout 是以 base 為第一父提交的合併結果。
+
+## CI 閘門
+
+單一 job `governance`（required status check 名稱，改名前要先改 ruleset）：
+
+| 步驟 | 擋什麼 |
+|---|---|
+| base 版 `freeze` | 用 base 提交上的檢查程式跑，只改檢查程式的 PR 無法拿自己放寬過的規則放行（改 workflow 的 PR 可以，見最後一段） |
+| `HANDOFF.md` 行數 | 超過 150 行 |
+| `syntax` | `evidence/` 以外任何 Python 或 shell（含無副檔名、有 shebang）原始碼解析失敗 |
+| 回歸測試 | 治理、`zlogs-safe`、Hybrid 2.0、Stage 6 判定器與 ADB 選擇、auto-shard 判定器、部署腳本 |
+| `scan` | 現役檔案的敏感內容、`evidence/` 與 `docs/archive/` 以外 Markdown 的失效相對連結、未釘完整 commit SHA 的 Action |
+| `freeze` | 見下節 |
+
+2026-11-26 稽核提到的「新腳本硬編 `/root/projects/` 警示」沒有實作；`core-src` 本來就記錄手機路徑，不補做。
+
+CI 只回報路徑與類別，不印出命中的值。`pull_request` 事件包含 `edited`，改目標分支會重跑。
+
+## `freeze`：這次變更帶進什麼
 
 - PR 使用事件的 base SHA 和 checkout 的合併結果。推送到 `main` 時，使用事件的前一個 SHA 和實際 checkout 的提交。資料缺失或歷史無法比對時，檢查失敗。
-- 已發布的 `evidence/` 檔案採僅新增原則，禁止修改、刪除或改名。已關閉的 Gate A、GL/VK、P2 與其他登記目錄也拒絕新增檔案。凍結根目錄和掃描範圍由 [治理程式](../scripts/check-governance.py) 定義。舊紀錄的後續說明寫在 `docs/`。
-- Push 檢查在 GitHub 接受更新後執行。倉庫規則需要另行設定，才能在提交進入 `main` 前強制執行。
-- 現役入口、腳本、工作流及本文件會檢查含 port 的 RFC 1918 私有端點、IPv4 link-local、共享位址、IPv6 ULA 或 link-local 位址，以及常見憑證與私鑰格式。CI 只回報命中位置與類別。掃描此範圍可發現已知格式，仍有格式與範圍限制。
-- Workflow 的 checkout 固定至上游 v4.4.0 的完整 commit SHA。 [上游版本](https://github.com/actions/checkout/releases/tag/v4.4.0)
+- 已發布的 `evidence/`、`docs/archive/handoffs/`、`docs/r8-*` 與 `docs/r9-*` 檔案採僅新增原則，禁止修改、刪除或改名。已關閉的 Gate A、GL/VK、P2、R8／R9 紀錄與其他登記目錄也拒絕新增檔案。凍結根目錄由[治理程式](../scripts/check-governance.py)的 `CLOSED` 定義。舊紀錄的後續說明寫在 `docs/`。
+- 所有目錄的新增內容都會掃描：新檔與 gzip／zstd 內容（看檔頭，不看副檔名）掃全文，修改過的檔案只掃新增行。命中憑證（含 JWT 與 OAuth token 欄位）、私鑰、帶 port 的私有端點或本機 session 路徑就擋下。
+- 新增檔案依名稱拒收：`raw-logcat*`、`collect-input.txt`、`x3.maps`、`.env*`、金鑰與憑證檔名、`adbkey`、`hosts.yml`、APK 與壓縮包。依內容拒收（新增或修改）：zip／xz／7z／rar／bzip2、ELF、Git LFS 指標、超過 5 MiB 的檔案。
+- `LAN_FIXTURES` 列出的合成測試檔只略過私有端點檢查，憑證檢查照舊。新增豁免（或修正掃描誤判）要先單獨合併：base 版檢查還看不到同一個 PR 裡的新規則。
+- 掃描只辨識已知格式；裸 IP（沒有 port）、UTF-16、其他編碼與改寫過的秘密抓不到。GitHub secret scanning 與 push protection 另外開著。
+
+## GitHub 端規則
+
+`main` 由 ruleset `Protect main` 保護，沒有任何 bypass actor：
+
+- 禁止刪除與 force-push。
+- 必須經由 PR；不要求 approving review（單人倉庫）；未解決的 review thread 會擋合併。
+- required status check `governance`（GitHub Actions），而且分支必須包含最新的 `main`。落後時用 `gh pr update-branch <PR>`。
+- 只允許 merge commit。倉庫設定同樣關閉 squash、rebase 與 auto-merge；合併後自動刪除分支。
+
+套用前後的 `gh api` 回應與還原指令在 [2026-12-01 稽核](../evidence/session/governance/GOVERNANCE-AUDIT-20261201.md)。Push 觸發的 CI 在 GitHub 接受更新之後才執行，合併前的把關靠 ruleset。PR 仍然可以修改 workflow 本身；審查時要看 `.github/` 與 `scripts/check-governance.py` 的 diff。
 
 ## 日誌壓縮
 

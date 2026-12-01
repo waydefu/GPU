@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
-"""Fresh 3/3 tiny-pixmap ladder on experimental :3. Never starts xfwm. Never touches Stable."""
+"""Fresh 3/3 tiny-pixmap ladder on experimental :3. Never starts xfwm. Never touches Stable.
+
+P1 is closed: running this again needs a new explicit device authorization.
+"""
 import datetime
 import os
 import re

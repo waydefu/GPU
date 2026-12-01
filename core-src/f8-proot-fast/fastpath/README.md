@@ -48,9 +48,10 @@ Not deployed. Nothing here touches the live `out8/` tracer.
   `mk-open-fixtures.sh` (written from the spec alone by a separate agent: open/fopen/DIR/fstat semantics, fd numbers,
   F_GETFL/F_GETFD, listings, telldir/seekdir), `make-mutants-open.sh` (9 red controls), `probe-review2.c` (fork
   while opening, fdopendir on O_PATH, pending cancel), `tblock.c` + `tblockmain.c` (a dependency's constructor takes
-  or reprotects the trampoline page first, or changes ids), `reg-all.sh` / `reg-rest.sh` (whole regression; red
+  or reprotects the trampoline page first, or changes ids), `../fastpath/reg-all.sh` / `../fastpath/reg-rest.sh` (whole regression; red
   controls rebuilt from the current source every run; heavy steps each behind their own memory gate). Slice 3:
   `g-glue.sh` (an instance with extra binds under a missing `/fpglue` and a read-only `/fpro`: placeholder and
   temporary-glue ancestors), `perf3.py` (no preload / previous library / current one interleaved under one load).
 
-Results and verdict: `evidence/session/proot/PTRACE-HOTPATH-STEP1-20261201.md` in the GPU加速 project.
+Results and verdict: `evidence/session/proot/PTRACE-HOTPATH-STEP1-20261201.md` (slices 1–2) and
+`PTRACE-HOTPATH-STEP1C-20261201.md` (slice 3) in the GPU加速 project.

@@ -1,15 +1,14 @@
 ---
 name: gate-a-r6-design-review
-description: Review Gate A R6 ownership tests without false verdicts.
+description: HISTORICAL (R6 closed). Review Gate A R6 ownership tests without false verdicts.
 paths:
-  - "AGENTS.md"
-  - "HANDOFF.md"
-  - "TEST-MATRIX.md"
   - "evidence/session/gate-a-a1/**"
   - "src/f8-ahb-gatea-*/lorie/src/main/cpp/**"
 ---
 
 # Gate A R6 Design Review
+
+> **HISTORICAL — R6 已結案（`0f1e546`）。** 不得依本 skill 開新的 CI、安裝或裝置 cell；文中路徑多指手機本機樹，僅供查閱。現況與紅線見 `HANDOFF.md`、`AGENTS.md`。
 
 Use this skill to review Gate A R6 cross-operation ownership, Present requeue
 failure, completion telemetry, runtime judges, fixtures, and artifact binding.

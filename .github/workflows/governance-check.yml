@@ -4,6 +4,8 @@ on:
   push:
     branches: [main]
   pull_request:
+    # "edited" covers retargeting: the freeze check has to run again against the new base.
+    types: [opened, synchronize, reopened, edited]
 
 permissions:
   contents: read
@@ -11,11 +13,21 @@ permissions:
 jobs:
   governance:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
           persist-credentials: false
+
+      # Runs first, with the checker as it was on the base commit: a change to the checker alone
+      # cannot loosen the evidence rules for itself. A change to this file can; review it.
+      - name: Protect evidence with the base commit's rules
+        env:
+          COMPARE_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          git show "$COMPARE_BASE:scripts/check-governance.py" > "$RUNNER_TEMP/base-check-governance.py"
+          python3 -I "$RUNNER_TEMP/base-check-governance.py" freeze
 
       - name: Check HANDOFF.md line budget (<= 150 lines)
         run: |
@@ -23,10 +35,8 @@ jobs:
           echo "HANDOFF.md lines: $lines"
           test "$lines" -le 150
 
-      - name: Check active script syntax
-        run: |
-          bash -n scripts/zlogs-safe.sh
-          python3 -m py_compile patches/run_tiny_pixmap.py
+      - name: Check tracked script syntax
+        run: python3 scripts/check-governance.py syntax
 
       - name: Run governance and safety regression tests
         run: |
@@ -37,10 +47,18 @@ jobs:
         timeout-minutes: 3
         run: python3 -B scripts/test_f8_hybrid2.py
 
-      - name: Block sensitive content in active files
+      - name: Run offline judge and deployment tests
+        timeout-minutes: 3
+        run: |
+          python3 -B scripts/test_stage6_2_judge.py
+          python3 -B scripts/test_stage6_adb.py
+          python3 -B core-src/f8-proot-fast/tests/test_autoshard_judge.py
+          python3 -B core-src/f8-proot-fast/tests/test_deploy.py
+
+      - name: Block sensitive content, broken links and unpinned actions
         run: python3 scripts/check-governance.py scan
 
-      - name: Protect published and frozen evidence
+      - name: Protect published and frozen evidence, screen added content
         env:
           COMPARE_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: python3 scripts/check-governance.py freeze
