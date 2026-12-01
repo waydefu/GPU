@@ -35,5 +35,20 @@
 - 判讀（FREEZE §B，優先序 INVALID > ELIMINATED_NATIVE_DAEMON > V15_PREFERRED > GO > CONDITIONAL_V15 > NOT_GO）：照 `10-MVP-AND-EXPERIMENTS.md` V3。
 - 先決條件：guest 內要有 `gcc`（f8c3 以靜態 glibc 建置）；沒有 → `PREREQ` 失敗、整包 INVALID。
 
+## `f8d6`：ET-03 加固版（2026-12-02，雲端；**未在手機建置或執行**）
+
+DP-CA1B 第二輪判 `GO` 的是 `f8d4`。部署前要先補完 ET-03 的剩餘硬化，所以有 `f8d6`（`f8d5` 已撤回，故跳號）。與 `f8d4` 的差異見 `f8d4-to-f8d6.diff`：
+1. **tracer 允許清單**：通過 `TracerPid` 身分閘之後，還要確認 `readlink /proc/<T>/exe` 等於編譯期 `F8D_TRACER_EXE`（冒號分隔的絕對路徑）中的一項，否則回 `rc 125`，client 改在原地執行。沒給這個值就編不過。
+2. **防 pid 重用**：讀完 T 的 cmdline／environ 後，再確認一次 peer 仍由 T 追蹤。
+3. **記憶體閘**：MemAvailable < 1500 MiB 或讀不到時，在 fork 前回 `rc 125`。
+4. **恢復 `buf[n]=0`**：`f8d4` 這一句被誤併進註解。現行解析都有長度界限，沒有造成越界，但仍恢復這個不變式。
+5. **發行建置**：[`build-f8d6.sh`](build-f8d6.sh) 用 `-fstack-protector-strong -D_FORTIFY_SOURCE=2 -fPIE -pie -Wl,-z,relro,-z,now` 編譯，再用 `readelf` 驗 6 項（PIE、RELRO、BIND_NOW、stack protector、FORTIFY、不可執行堆疊），把結果寫成 `<out>.hardening.txt`。任一項不過就以非 0 結束。
+
+手機上的用法（建置與檢查本身不改現役；**安裝或啟動屬部署，需另行授權**）：
+- 允許清單的值要用**實際的** tracer 路徑：從一個 Bash 呼叫讀 `readlink /proc/<TracerPid>/exe`，不要手寫。腳本會確認每一項是絕對路徑、可執行，而且等於 `readlink -f` 的結果。
+- `CC=clang bash build-f8d6.sh <out> <allowlist> /data/data/com.termux/files/usr/bin/env`
+
+雲端證據：`evidence/session/f8-x/cloud-lab-20261202-hardening/`。
+
 ## 雲端乾跑（CLOUD-x86_64-VM；已完成，見 `../packs-report.md`）
 `cloud-dryrun.sh <ca1a|ca1b> <job>` 以上游 PRoot 代替 fast9+09c 建 job；`cloud-run.sh` 持量測鎖執行。與裝置包的**全部差異**：`cloud.env`（路徑）、雲端版 `run-copy-l2s.sh`、FREEZE 的 N 縮小與 `out8` 雜湊、`F8X_ALLOW_NO_THERMAL`／假感測器；差異以 `dry-overrides.txt` 與 `ca1/*.diff` 留存。

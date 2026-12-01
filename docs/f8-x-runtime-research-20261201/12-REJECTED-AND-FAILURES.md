@@ -86,6 +86,7 @@
 | Opus | 任務包 v1 在手機上的工具缺陷 1–5（溫度 trip 點、電池路徑、DP-GITCFG 以祖先行程辨識 Claude、`read` 錯誤訊息、`termux-bg-run` 只收一個路徑；見 `evidence/session/f8-x/DEVICE-RUN-20261201.md`），雲端乾跑都沒抓到 | 首輪判決不改；修進任務包 v2（[`device-packs/README.md`](device-packs/README.md) 修訂紀錄），各附離線測試 |
 | Opus | `f8d5` 雲端驗證前三輪其實都在原地執行（`CLAUDE_PROJECT_DIR`、PRoot 內相對 `AF_UNIX` 路徑、tracer 缺 `PROOT_L2S_DIR` 被 daemon 依規格拒絕） | 以「guest 的 TracerPid 不等於呼叫端」判定；三份結果標 `INVALID` 保留（`cloud-lab-20261201c/F8D5/`），修正環境後重做 |
 | Opus | 以 `setsid` 啟動 daemon 時 `$!` 指到已結束的父行程，`kill $!` 沒結束 daemon；模擬來源樹上誤用 `git stash`，讓補丁 15＋16 的第一次套用測試對到乾淨來源 | daemon 以 pid 結束（留下一個不吃 CPU 的殭屍）；來源樹還原後重測（P9） |
+| R01／Opus | `f8d4` 的 `recvmsg` 之後少了 `buf[n]=0`：R01 寫 CA1 任務包時（雲端乾跑 B6，加 `MSG_CMSG_CLOEXEC` 那次），這句被併進行尾註解。Opus 收錄與審閱時都沒有發現；而 S3 fuzz 測的是更早的 `f8d-fixed`，`f8d4` 從未被 fuzz 過 | 2026-12-02 寫 `f8d6` 時發現。逐行檢查後確認：現行解析的每一步都有長度界限（4 個 NUL 必須落在 n 之內、`elen` 不得超過剩餘長度、`split0` 以長度切），所以沒有越界讀取，手機的 DP-CA1B 結果不受影響。`f8d6` 已恢復；ET-04 也對 `f8d4` 補跑 fuzz（`cloud-lab-20261202-hardening/ET04-FUZZ/`），但 ASan 本來就偵測不到這類棧內未初始化讀取 |
 
 ## 4. 流程失誤與限制
 

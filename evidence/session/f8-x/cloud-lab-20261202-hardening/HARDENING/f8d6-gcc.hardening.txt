@@ -1,0 +1,13 @@
+f8d6 hardening check: /tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/harden/f8d6-gcc
+cc: gcc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0
+flags: -O2 -Wall -Wextra -fstack-protector-strong -D_FORTIFY_SOURCE=2 -fPIE -pie -Wl,-z,relro,-z,now
+allowlist: /tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/f8x/work/OPUS/ek-dryrun4/job/build-base/out/bin/proot-fast8
+sha256: b1c58552da4c16611544ef8727aaa577e836131d79430042947157067febe244
+warnings: 0
+PASS  PIE (ELF type DYN)
+PASS  RELRO (GNU_RELRO segment)
+PASS  BIND_NOW (full RELRO)
+PASS  stack protector (__stack_chk_fail)
+PASS  FORTIFY (__*_chk other than stack)
+PASS  non-executable stack (GNU_STACK RW)
+fortified symbols: __dprintf_chk __fprintf_chk __snprintf_chk 

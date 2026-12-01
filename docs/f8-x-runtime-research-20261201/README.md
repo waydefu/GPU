@@ -19,6 +19,7 @@
 | 交付文件 03、10、11、12 | 完成 |
 | 實機任務（手機首輪） | **完成**（使用者授權「全部依序跑」，手機本機會話執行；`evidence/session/f8-x/DEVICE-RUN-20261201.md`、ADR §7.1） |
 | 首輪後的決定與修正 | 使用者同意（ADR §7.2）：D3 不追；D1 以新 attempt 重跑 DP-CA1B；任務包 v2 已雲端驗證（`cloud-lab-20261201c/`）；部署提案 A、B 待授權。**PR #77 手機審閱更正**：SIGPIPE 差異來自測試環境阻擋，`f8d5` 與補丁 16 撤回，提案 A 只剩 15（`rounds/OPUS-POST-VERDICT.md` P10–P11） |
+| 手機第二輪與 v2 加固 | 第二輪（PR #79）：DP-CA1B A4 `GO`、補丁 15 前提滿足、GITCFG v2、ADB getprop。v2 daemon 加固 `f8d6` 與 fuzz 重跑在雲端完成（ADR §7.4），手機建置與部署設計尚未做 |
 
 ## 文件
 
