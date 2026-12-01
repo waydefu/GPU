@@ -1,0 +1,5 @@
+00:08:04 target pid=9676 start=253940533 cmdline=/data/data/com.termux/files/home/f8x-dp-ca1b-20261201-A3/out8/bin/proot-fast8 --link2symlink --sysvipc --kernel-release=\Linux\localhost\6.17.0-PRoot-Distro\#1 SMP PREEMPT_DYNAMIC Fri, 10 Oct 2025 00:
+00:08:10 tracee pid=9701 cmdline=sleep 600 
+00:08:15 sent QUIT to tracer 9676 (v1 nohup test, tracee 9701)
+pid 9676 gone
+pid 9701 gone

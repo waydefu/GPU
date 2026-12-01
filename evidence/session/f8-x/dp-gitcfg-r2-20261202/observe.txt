@@ -1,0 +1,1 @@
+{"git_calls": 46, "claude_calls": 25, "claude_calls_nosystem": 16, "subcommands_nosystem": ["diff", "ls-files", "merge-base", "rev-list", "rev-parse"]}

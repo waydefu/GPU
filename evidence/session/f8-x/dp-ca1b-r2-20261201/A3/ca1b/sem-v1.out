@@ -1,0 +1,11 @@
+00:06:47 own pid=7940 start=253937391 sig=QUIT desc=cell: ./run-copy-l2s.sh /usr/bin/env F8X_ROOTFS=/data/data/com.termux/files/usr/var/lib/proot-distro/containers/ubuntu/rootfs /bin/bash /data/data/com.termux/files/home/f8x-dp-ca1b-20261201-A3/ca1b-semantic.sh /data/data/com.termux/files/home/f8x-dp-ca1b-20261201-A3 v1 /data/data/com.termux/files/home/f8x-dp-ca1b-20261201-A3/ca1b/semantic.tsv 5 1200 30 0 cmdline=timeout -s QUIT -k 10 300 ./run-copy-l2s.sh /usr/bin/env F8X_ROOTFS=/data/data/com.termux/files/usr/var/lib/proot-distro/containers/ubuntu/rootfs /bin/bash /data/data/com.termux/files/home/f8x-dp-ca1b-20261201-A3/ca1b-semantic.sh /data/data/com.termux/files/home/f8x-dp-ca1b-20261201-A3 v1 /data/data
+/data/data/com.termux/files/home/f8x-dp-ca1b-20261201-A3/ca1b-semantic.sh: line 22:  8100 Killed                  bash -c 'kill -9 $$'
+/data/data/com.termux/files/home/f8x-dp-ca1b-20261201-A3/ca1b-semantic.sh: line 51:  8783 Killed                  ( pfxx "echo \$\$ > $M/p1; sleep 300" )
+/data/data/com.termux/files/home/f8x-dp-ca1b-20261201-A3/ca1b-semantic.sh: line 54:  8892 Killed                  ( pfxx "setsid bash -c 'echo \$\$ > $M/s$i; exec sleep 300' & sleep 300" )
+/data/data/com.termux/files/home/f8x-dp-ca1b-20261201-A3/ca1b-semantic.sh: line 54:  8995 Killed                  ( pfxx "setsid bash -c 'echo \$\$ > $M/s$i; exec sleep 300' & sleep 300" )
+/data/data/com.termux/files/home/f8x-dp-ca1b-20261201-A3/ca1b-semantic.sh: line 54:  9116 Killed                  ( pfxx "setsid bash -c 'echo \$\$ > $M/s$i; exec sleep 300' & sleep 300" )
+/data/data/com.termux/files/home/f8x-dp-ca1b-20261201-A3/ca1b-semantic.sh: line 54:  9263 Killed                  ( pfxx "setsid bash -c 'echo \$\$ > $M/s$i; exec sleep 300' & sleep 300" )
+/data/data/com.termux/files/home/f8x-dp-ca1b-20261201-A3/ca1b-semantic.sh: line 54:  9428 Killed                  ( pfxx "setsid bash -c 'echo \$\$ > $M/s$i; exec sleep 300' & sleep 300" )
+proot warning: signal 3 received from process 7940
+proot warning: signal 3 received from process 7940
+proot info: vpid 1: terminated with signal 9

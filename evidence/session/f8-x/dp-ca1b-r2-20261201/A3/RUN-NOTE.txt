@@ -1,0 +1,1 @@
+2026-12-02 00:06:15 user: rerun once without thermal settle (A3)
