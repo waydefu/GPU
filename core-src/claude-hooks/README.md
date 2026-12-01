@@ -64,7 +64,7 @@ The same rules guard the other agents on this box. Each agent's PreToolUse hook 
 
 | Client | Hook config | Deny | `ask` becomes | Live check (2026-12-01) |
 |---|---|---|---|---|
-| Codex 0.171 | `~/.codex/hooks.json`; the user must trust each group in Settings → Hooks or `/hooks`, and any edit re-requires trust | Claude-shaped JSON | deny (Codex has no ask) | **PASS**: `cksum /usr/local/bin/f8-shard` issued by the model was blocked. Red control: with `-c features.hooks=false` it ran |
+| Codex 0.171 | `~/.codex/hooks.json`, with two groups: shell and patch, and `mcp__.*`. The user trusts each group in Settings → Hooks or `/hooks`. Trust is per group (`hooks.json:pre_tool_use:<group>:<index>`), so add a group rather than editing one | Claude-shaped JSON | deny (Codex has no ask) | **PASS**: `cksum /usr/local/bin/f8-shard` issued by the model was blocked. Red control: with `-c features.hooks=false` it ran |
 | Hermes 0.23.4 | `hooks.pre_tool_call` in `~/.hermes/config.yaml`, `fail_closed: true`, consent recorded in `shell-hooks-allowlist.json` | `{"decision":"block"}` + exit 2 | block (`approvals.mode: off` would turn an approve into allow) | **PASS**: same probe blocked. Red control: after `hermes hooks revoke` it ran |
 | AGY 1.5.19 | `~/.gemini/config/hooks.json`, matcher `*` | `{"decision":"deny"}` | deny | **NOT_RUN** (quota). Treat AGY as unverified: whether the global file loads, the real tool names and payload keys, and how the deny merges with rtk's allow are all inferred |
 
@@ -75,6 +75,11 @@ The same rules guard the other agents on this box. Each agent's PreToolUse hook 
 - file writes: Hermes `write_file`; any non-read AGY tool with a path-like argument
 - MCP write tools: Codex `mcp__…`, Hermes `mcp_…`, AGY `mcp_tool` with nested `Arguments`
 - subagents: Codex `spawn_agent`, Hermes `delegate_task`, AGY `invoke_subagent`
+- code-running tools: Codex `mcp__node_repl__*`/`mcp__cua_repl__js`, Hermes `execute_code`, AGY `run_extension_code`/`execute_notebook`. The guard cannot follow code, so:
+  - code that starts a process (`child_process`, `execSync`, `spawn`, `subprocess`, `os.system`, ...) is refused with "use the shell tool";
+  - code that calls a file-writing API is checked against every string literal that is a frozen path (deny) or a live path (ask, which becomes deny on these clients);
+  - reads are allowed.
+- computer-use tools are **not** blocked; this is the user's decision of 2026-12-01. On this box Codex `cua_repl` drives the Stable desktop `:1`, and only its process/write rules above apply. Claude Desktop has no computer use on Linux.
 
 **Client-only rules:**
 - An interactive shell with no command (`bash`, `su`, `adb shell` without input from a pipe, file or here-doc) is denied. Codex `write_stdin` never fires hooks, and later stdin writes would bypass the check.
@@ -84,7 +89,7 @@ The same rules guard the other agents on this box. Each agent's PreToolUse hook 
 **Reviews:**
 - Opus mid-review: APPROVE_WITH_FIXES. It found heredoc apply_patch, indented headers, Hermes V4A, persistent cwd, interactive stdin, AGY tool names and MCP. It reproduced these end to end with the real Codex binary against a fake model server.
 - Fable final review: APPROVE_WITH_FIXES. It found false positives on pipe- or heredoc-fed shells, Hermes variable persistence, one-off `workdir` false positives, `pushd`, unknown clients, AGY `shell_exec`/`mcp_tool`/`move`/`write_blob`, and wrapper exec failure.
-- All findings are fixed, and each has a case in `f8-redline.client-cases.tsv` (92 cases).
+- All findings are fixed, and each has a case in `f8-redline.client-cases.tsv` (108 cases, including code tools).
 - Independent client-mode differential: 0 diffs over 2,500 inputs. Red control: 37/150 diffs against a pre-adapter build.
 
 ## Tests
@@ -123,7 +128,7 @@ Every reviewer repro is in the cases file.
 - `pgrep … | while read p; do kill $p; done`, device-side for-loop kill, and `function f { … }` bodies.
 - `adb shell am force-stop com.termux` and `reboot`: outside the redlines.
 - `/tmp/../<frozen>` (the `/tmp/` exemption is a prefix check), writes after `cd` splits a live path, and output options of read-only tools (`uniq in F`, `awk '{print > "F"}'`, `sed -n 'w F'`, `logcat -f F`).
-- Clients: an AGY context line that contains a patch header is read as a header (false deny, rare). `sudo -i`, `su - user`, `python3` and `proot-distro login` are not caught as interactive. Hermes `execute_code` and `computer_use` are not matched. An `ask` can never be authorized inside Codex/Hermes/AGY: hand live deploys and `adb install` back to Claude or the user.
+- Clients: an AGY context line that contains a patch header is read as a header (false deny, rare). `sudo -i`, `su - user`, `python3` and `proot-distro login` are not caught as interactive. Hermes `computer_use` is not matched (by decision). An `ask` can never be authorized inside Codex/Hermes/AGY: hand live deploys and `adb install` back to Claude or the user.
 - Python only: a token with many `$A` that each expand to just under 64 KiB is built in full before the cap check. Python then answers ask with an internal error, and Rust answers ask with the size reason.
 
 **Default-deny false positives:**

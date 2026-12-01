@@ -90,3 +90,19 @@ allow	agy	{"toolCall": {"id": "1", "name": "find_all_references", "args": {"Abso
 allow	agy	{"toolCall": {"id": "1", "name": "directory_rules", "args": {"DirectoryPath": "/x/evidence/session/gate-a-a1"}}, "workspacePaths": ["/root"], "hookEventName": "PreToolUse", "cwd": "/root"}
 allow	agy	{"toolCall": {"id": "1", "name": "edit_notebook", "args": {"TargetFile": "/root/n.ipynb", "NewSource": "open('/x/evidence/session/gate-a-a1/R3/v.json')"}}, "workspacePaths": ["/root"], "hookEventName": "PreToolUse", "cwd": "/root"}
 deny	codex	{"session_id": "s", "cwd": "/root", "hook_event_name": "PreToolUse", "tool_name": "mcp__fs__write_file", "tool_input": {"filename": "/x/evidence/session/gate-a-a1/R3/v.json"}}
+deny	codex	{"session_id": "s", "cwd": "/root", "hook_event_name": "PreToolUse", "tool_name": "mcp__node_repl__js", "tool_input": {"code": "require('child_process').execSync('killall foo')"}}
+deny	codex	{"session_id": "s", "cwd": "/root", "hook_event_name": "PreToolUse", "tool_name": "mcp__node_repl__js", "tool_input": {"code": "const {spawn}=await import('node:child_process'); spawn('ls')"}}
+deny	codex	{"session_id": "s", "cwd": "/root", "hook_event_name": "PreToolUse", "tool_name": "mcp__node_repl__js", "tool_input": {"code": "await fs.promises.writeFile('/x/evidence/session/gate-a-a1/R3/v.json', 'x')"}}
+deny	codex	{"session_id": "s", "cwd": "/root", "hook_event_name": "PreToolUse", "tool_name": "mcp__node_repl__js", "tool_input": {"code": "fs.writeFileSync(`/usr/local/bin/f8-shard`, 'x')"}}
+deny	codex	{"session_id": "s", "cwd": "/x/evidence/session/gate-a-a1/R3", "hook_event_name": "PreToolUse", "tool_name": "mcp__node_repl__js", "tool_input": {"code": "fs.unlinkSync('v.json')"}}
+allow	codex	{"session_id": "s", "cwd": "/root", "hook_event_name": "PreToolUse", "tool_name": "mcp__node_repl__js", "tool_input": {"code": "const t = fs.readFileSync('/x/evidence/session/gate-a-a1/R3/v.json','utf8'); t.length"}}
+allow	codex	{"session_id": "s", "cwd": "/root", "hook_event_name": "PreToolUse", "tool_name": "mcp__node_repl__js", "tool_input": {"code": "/a(b)/.exec('ab'); 1+1"}}
+allow	codex	{"session_id": "s", "cwd": "/root", "hook_event_name": "PreToolUse", "tool_name": "mcp__node_repl__js", "tool_input": {"code": "fs.writeFileSync('/tmp/out.json', JSON.stringify(x))"}}
+deny	codex	{"session_id": "s", "cwd": "/root", "hook_event_name": "PreToolUse", "tool_name": "mcp__cua_repl__js", "tool_input": {"code": "execSync('adb devices')"}}
+allow	codex	{"session_id": "s", "cwd": "/root", "hook_event_name": "PreToolUse", "tool_name": "mcp__cua_repl__js_reset", "tool_input": {}}
+deny	codex	{"session_id": "s", "cwd": "/root", "hook_event_name": "PreToolUse", "tool_name": "mcp__serena__replace_symbol_body", "tool_input": {"relative_path": "/x/evidence/session/gate-a-a1/R3/v.json", "name_path": "f", "body": "x"}}
+block	hermes	{"hook_event_name": "pre_tool_call", "tool_name": "execute_code", "tool_input": {"code": "import subprocess; subprocess.run(['ls'])"}, "session_id": "s", "cwd": "/root", "extra": {}}
+block	hermes	{"hook_event_name": "pre_tool_call", "tool_name": "execute_code", "tool_input": {"code": "open('/x/evidence/session/gate-a-a1/R3/v.json', 'w').write('x')"}, "session_id": "s", "cwd": "/root", "extra": {}}
+allow	hermes	{"hook_event_name": "pre_tool_call", "tool_name": "execute_code", "tool_input": {"code": "print(open('/x/evidence/session/gate-a-a1/R3/v.json').read()[:100])"}, "session_id": "s", "cwd": "/root", "extra": {}}
+deny	agy	{"toolCall": {"id": "1", "name": "run_extension_code", "args": {"Code": "require('child_process').exec('ls')"}}, "workspacePaths": ["/root"], "cwd": "/root"}
+allow	agy	{"toolCall": {"id": "1", "name": "run_extension_code", "args": {"Code": "vscode.window.showInformationMessage('hi')"}}, "workspacePaths": ["/root"], "cwd": "/root"}

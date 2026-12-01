@@ -242,6 +242,7 @@ const R_BIG: &str = "a variable expands past 64 KiB; too large to judge, confirm
 const R_TTY: &str = "an interactive shell (no command given) lets later stdin writes bypass this check; pass the command with -c or as arguments.";
 const R_CD: &str = "this agent keeps the shell cwd across commands and its hook cannot see it: do not leave the shell inside frozen/live directories (end with `cd` back out, or use absolute paths).";
 const R_ENV: &str = "this agent keeps shell variables across commands and its hook cannot see them later: do not put frozen/live paths in variables; write the path out in each command.";
+const R_CODE: &str = "code tools (JS/Python REPLs) must not start processes: the guard cannot read those commands. Run shell commands through the shell tool instead.";
 const R_CLIENT: &str = "unknown --client; expected codex, hermes or agy. The guard is not running: fix the hook config.";
 const R_LIVE: &str = "this may modify live proot-fast8/auto-shard/f8desk artifacts; needs explicit authorization.";
 
@@ -1463,6 +1464,7 @@ fn decide(d: &[(String, J)], client: &str) -> Verdict {
             }
         }
         "Bash" => j.evaluate(&truthy("command").map(J::py_str).unwrap_or_default(), false, 0),
+        "F8Code" => code_check(&mut j, &truthy("code").map(J::py_str).unwrap_or_default()),
         _ => Ok(()),
     };
     match (res, j.ask) {
@@ -1549,12 +1551,14 @@ fn agent_item() -> J {
     item("Agent", vec![], None)
 }
 
-/// Python's re.I folding for the ASCII letters used below: U+0130/U+0131 match 'i', U+017F
-/// matches 's' (probed exhaustively over all code points for every letter involved).
+/// Python's re.I folding for the ASCII letters used below: U+0130/U+0131 match 'i', U+017F 's',
+/// U+212A 'k' (probed exhaustively over all code points for every letter involved). Under re.I,
+/// `[a-z]` holds exactly the chars whose fold is an ASCII lowercase letter.
 fn fold(c: char) -> char {
     match c {
         '\u{130}' | '\u{131}' => 'i',
         '\u{17f}' => 's',
+        '\u{212a}' => 'k', // KELVIN SIGN
         c => c.to_ascii_lowercase(),
     }
 }
@@ -1672,6 +1676,130 @@ fn patch_paths(text: &str) -> Vec<String> {
     out
 }
 
+// ---------- code-running tools (Codex node_repl/cua_repl `js`, Hermes execute_code, AGY run_extension_code) ----------
+// The guard cannot follow code, so it refuses process spawning and checks string literals passed to
+// file-writing APIs. Each function below is one of the Python CODE_* regexes, matched by hand.
+
+/// `\b` before a word char at byte i (Python's Unicode \w)
+fn boundary_before(s: &str, i: usize) -> bool {
+    s[..i].chars().next_back().is_none_or(|c| !is_word(c))
+}
+fn any_bounded(s: &str, w: &str) -> bool {
+    s.match_indices(w).any(|(i, _)| boundary_before(s, i))
+}
+
+/// CODE_TOOL, re.I: `(^|[^a-z])repl([^a-z]|$)|__js$|javascript|execute_code|run_extension_code|execute_notebook`
+fn code_tool(name: &str) -> bool {
+    let c: Vec<char> = name.chars().map(fold).collect();
+    let az = |i: usize| c.get(i).is_some_and(|x| x.is_ascii_lowercase());
+    let repl = (0..c.len()).any(|i| starts_at(&c, i, "repl") && (i == 0 || !az(i - 1)) && !az(i + 4));
+    let f: String = c.iter().collect();
+    repl
+        || strip_one_nl(&f).ends_with("__js")
+        || ["javascript", "execute_code", "run_extension_code", "execute_notebook"].iter().any(|w| f.contains(w))
+}
+
+/// CODE_SPAWN
+fn code_spawn(s: &str) -> bool {
+    ["child_process", "execSync", "spawnSync", "execFileSync", "subprocess", "os.system", "os.popen", "pty.spawn", "os.execl", "os.execv"]
+        .iter()
+        .any(|w| s.contains(w))
+        || ["spawn(", "execFile(", "fork(", "Popen("].iter().any(|w| any_bounded(s, w))
+}
+
+/// CODE_WRITE; the last alternative `\bopen\([^)]*['"][rbt]*[wax+]` needs any quote before the
+/// next ')' that is followed by a mode with w/a/x/+.
+fn code_write(s: &str) -> bool {
+    let plain = [
+        "writeFile", "appendFile", "createWriteStream", "unlink", "rmdir", "rename", "copyFile", "mkdir", "truncate",
+        "symlink", "chmod", "chown", "write_text", "write_bytes", "shutil.", "os.remove", "os.replace", "os.makedirs",
+    ];
+    if plain.iter().any(|w| s.contains(w)) || ["rm(", "rmSync(", "cp(", "cpSync("].iter().any(|w| any_bounded(s, w)) {
+        return true;
+    }
+    let mode_quote = |q: usize| {
+        let mut k = q + 1;
+        while matches!(s.as_bytes().get(k), Some(b'r' | b'b' | b't')) {
+            k += 1;
+        }
+        matches!(s.as_bytes().get(k), Some(b'w' | b'a' | b'x' | b'+'))
+    };
+    // regions already scanned without a hit: a later `open(` inside one ends at the same ')'
+    let mut clean_until = 0;
+    for (o, m) in s.match_indices("open(") {
+        if !boundary_before(s, o) {
+            continue;
+        }
+        let k = o + m.len();
+        if k < clean_until {
+            continue;
+        }
+        let end = s[k..].find(')').map_or(s.len(), |r| k + r);
+        if s.as_bytes()[k..end].iter().enumerate().any(|(r, &b)| (b == b'\'' || b == b'"') && mode_quote(k + r)) {
+            return true;
+        }
+        clean_until = end;
+    }
+    false
+}
+
+/// CODE_STR.findall: r"'(?:[^'\\\n]|\\.)*'|\"(?:[^\"\\\n]|\\.)*\"|`(?:[^`\\]|\\.)*`"
+/// Items never start with the quote, so a literal matches iff the greedy scan stops on its quote.
+fn code_strs(s: &str) -> Vec<String> {
+    let c: Vec<char> = s.chars().collect();
+    let (mut out, mut i) = (Vec::new(), 0);
+    while i < c.len() {
+        let q = c[i];
+        if matches!(q, '\'' | '"' | '`') {
+            let mut j = i + 1;
+            let end = loop {
+                match c.get(j) {
+                    None => break None,
+                    Some(&x) if x == q => break Some(j),
+                    Some('\\') if c.get(j + 1).is_some_and(|&y| y != '\n') => j += 2,
+                    Some('\\') => break None,
+                    Some('\n') if q != '`' => break None,
+                    Some(_) => j += 1,
+                }
+            };
+            if let Some(e) = end {
+                out.push(c[i..=e].iter().collect());
+                i = e + 1;
+                continue;
+            }
+        }
+        i += 1;
+    }
+    out
+}
+
+fn code_check(j: &mut Judge, code: &str) -> R {
+    if code_spawn(code) {
+        j.want_ask(R_CODE);
+    }
+    if code_write(code) {
+        for lit in code_strs(code) {
+            let n = lit.chars().count();
+            let p = at(&j.cwd0, lit.chars().skip(1).take(n - 2).collect());
+            if fz(&p) {
+                return deny(R_FROZEN);
+            }
+            if lv(&p) {
+                j.want_ask(R_LIVE);
+            }
+        }
+    }
+    Ok(())
+}
+
+fn code_item(v: String, cwd: &str) -> J {
+    item("F8Code", vec![("code".into(), J::Str(v))], Some(cwd))
+}
+/// `_code_of`: the string values, in order, one per line
+fn code_of(ti: &[(String, J)]) -> String {
+    ti.iter().filter_map(|(_, v)| if let J::Str(s) = v { Some(s.as_str()) } else { None }).collect::<Vec<_>>().join("\n")
+}
+
 /// Python `to_claude(client, d)`; None = an exception Python swallows (allow).
 fn to_claude(client: &str, d: &J) -> Option<Vec<J>> {
     let J::Dict(d) = d else { return None }; // d.get on a non-dict raises
@@ -1709,6 +1837,8 @@ fn to_claude(client: &str, d: &J) -> Option<Vec<J>> {
             str_values()
         } else if has(AGY_AGENT, &name) {
             vec![agent_item()]
+        } else if code_tool(&name) {
+            vec![code_item(code_of(args), &cwd)]
         } else if has(AGY_READ, &name) {
             vec![]
         } else {
@@ -1740,6 +1870,9 @@ fn to_claude(client: &str, d: &J) -> Option<Vec<J>> {
             vec![bash_item(cmd_of(get("data")), cwd.clone())]
         }
         ("codex", "spawn_agent" | "Agent") | ("hermes", "delegate_task") => vec![agent_item()],
+        ("codex", t) if t.starts_with("mcp__") && code_tool(t) => vec![code_item(code_of(ti), &cwd)],
+        ("hermes", "execute_code") => vec![code_item(code_of(ti), &cwd)],
+        ("hermes", t) if t.starts_with("mcp_") && code_tool(t) => vec![code_item(code_of(ti), &cwd)],
         ("codex", t) if t.starts_with("mcp__") && mcp_write(t) => path_writes(ti, &cwd, 0),
         ("hermes", t) if t.starts_with("mcp_") && mcp_write(t) => path_writes(ti, &cwd, 0),
         _ => vec![],
@@ -1895,6 +2028,10 @@ mod tests {
             let got = match kind {
                 "patch" => patch_paths(&inp).join("\u{0}"),
                 "norm" => normpath(&inp),
+                "ctool" => code_tool(&inp).to_string(),
+                "spawn" => code_spawn(&inp).to_string(),
+                "write" => code_write(&inp).to_string(),
+                "strs" => code_strs(&inp).join("\u{0}"),
                 _ => panic!("kind {kind}"),
             };
             n += 1;

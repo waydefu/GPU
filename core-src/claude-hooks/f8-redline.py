@@ -42,6 +42,7 @@ R_TTY = "an interactive shell (no command given) lets later stdin writes bypass 
 R_CD = "this agent keeps the shell cwd across commands and its hook cannot see it: do not leave the shell inside frozen/live directories (end with `cd` back out, or use absolute paths)."
 R_ENV = "this agent keeps shell variables across commands and its hook cannot see them later: do not put frozen/live paths in variables; write the path out in each command."
 R_CLIENT = "unknown --client; expected codex, hermes or agy. The guard is not running: fix the hook config."
+R_CODE = "code tools (JS/Python REPLs) must not start processes: the guard cannot read those commands. Run shell commands through the shell tool instead."
 R_LIVE = "this may modify live proot-fast8/auto-shard/f8desk artifacts; needs explicit authorization."
 
 RO = set("""grep rg egrep fgrep echo printf cat zcat zstdcat xzcat bzcat less more head tail wc ls stat file
@@ -588,6 +589,17 @@ def decide(d, client=""):
                 j.want_ask(R_LIVE)
         elif tool == "Bash":
             j.evaluate(str(ti.get("command") or ""))
+        elif tool == "F8Code":
+            code = str(ti.get("code") or "")
+            if CODE_SPAWN.search(code):
+                j.want_ask(R_CODE)
+            if CODE_WRITE.search(code):
+                for lit in CODE_STR.findall(code):
+                    p = _at(j.cwd0, lit[1:-1])
+                    if fz(p):
+                        j.deny(R_FROZEN)
+                    if lv(p):
+                        j.want_ask(R_LIVE)
         return ("ask", j.ask) if j.ask else (None, None)
     except Deny as e:
         return "deny", str(e)
@@ -648,6 +660,23 @@ def _path_writes(args, cwd, depth=0):
 
 
 AGENT = {"tool_name": "Agent", "tool_input": {}}
+# Code-running tools (Codex node_repl/cua_repl `js`, Hermes execute_code, AGY run_extension_code): the guard
+# cannot follow code, so it refuses process spawning and checks string literals passed to file-writing APIs.
+CODE_TOOL = re.compile(r'(^|[^a-z])repl([^a-z]|$)|__js$|javascript|execute_code|run_extension_code|execute_notebook', re.I)
+CODE_SPAWN = re.compile(r'child_process|execSync|spawnSync|execFileSync|\bspawn\(|\bexecFile\(|\bfork\(|'
+                        r'subprocess|os\.system|os\.popen|\bPopen\(|pty\.spawn|os\.exec[lv]')
+CODE_WRITE = re.compile(r'writeFile|appendFile|createWriteStream|unlink|\brm(?:Sync)?\(|rmdir|rename|copyFile|'
+                        r'\bcp(?:Sync)?\(|mkdir|truncate|symlink|chmod|chown|write_text|write_bytes|shutil\.|'
+                        r'os\.remove|os\.replace|os\.makedirs|\bopen\([^)]*[\'"][rbt]*[wax+]')
+CODE_STR = re.compile(r"'(?:[^'\\\n]|\\.)*'|\"(?:[^\"\\\n]|\\.)*\"|`(?:[^`\\]|\\.)*`")
+
+
+def _code(v, cwd):
+    return {"tool_name": "F8Code", "tool_input": {"code": v}, "cwd": cwd}
+
+
+def _code_of(ti):
+    return "\n".join(str(v) for v in ti.values() if isinstance(v, str))
 
 
 def to_claude(client, d):
@@ -666,6 +695,8 @@ def to_claude(client, d):
             return [_bash(v, cwd) for v in args.values() if isinstance(v, str) and v]
         if name in AGY_AGENT:
             return [AGENT]
+        if CODE_TOOL.search(name):
+            return [_code(_code_of(args), cwd)]
         if name in AGY_READ:
             return []
         return _path_writes(args, cwd)
@@ -680,6 +711,8 @@ def to_claude(client, d):
             return [_write(m, cwd) for m in patch_paths(patch)]
         if tn in ("spawn_agent", "Agent"):
             return [AGENT]
+        if tn.startswith("mcp__") and CODE_TOOL.search(tn):
+            return [_code(_code_of(ti), cwd)]
         if tn.startswith("mcp__") and MCP_WRITE.search(tn):
             return _path_writes(ti, cwd)
     elif client == "hermes":
@@ -692,6 +725,8 @@ def to_claude(client, d):
             return [_bash(_cmd(ti.get("data")), cwd)]
         if tn == "delegate_task":
             return [AGENT]
+        if tn == "execute_code" or (tn.startswith("mcp_") and CODE_TOOL.search(tn)):
+            return [_code(_code_of(ti), cwd)]
         if tn.startswith("mcp_") and MCP_WRITE.search(tn):
             return _path_writes(ti, cwd)
     return []

@@ -198,6 +198,9 @@ def maybe(d, k, v, p=0.85):
         d[k] = v
 
 def codex_payload():
+    if rnd.random() < 0.2:
+        return {'cwd': odd(rnd.choice(PATHS + ['/root', '/x/evidence/session/gate-a-a1', '/usr/local/bin'])),
+                'tool_name': rnd.choice(CODE_NAMES_CODEX), 'tool_input': code_args()}
     tn = rnd.choice(['Bash', 'exec_command', 'shell', 'local_shell', 'apply_patch', 'apply_patch', 'spawn_agent', 'Agent', 'WebSearch',
                      'Write', 'mcp__fs__write_file', 'mcp__x__Edit', 'mcp__srv__read', 'mcp__a__MOVE_ITEM', 'mcp_fs_create'])
     if tn.startswith('mcp'):
@@ -221,6 +224,9 @@ def codex_payload():
     return d
 
 def hermes_payload():
+    if rnd.random() < 0.2:
+        return {'cwd': odd(rnd.choice(PATHS + ['/root', '/x/evidence/session/gate-a-a1'])),
+                'tool_name': rnd.choice(CODE_NAMES_HERMES), 'tool_input': code_args()}
     tn = rnd.choice(['terminal', 'terminal', 'terminal', 'write_file', 'patch', 'patch', 'delegate_task', 'read_file', 'web_search',
                      'process', 'process_manage', 'mcp_fs_write_file', 'mcp_x_search', 'mcp_y_RenameNode', 'mcp__a_edit'])
     ti = {}
@@ -258,6 +264,49 @@ AGY_NAMES = ['shell_exec', 'send_command_input', 'send_command_input', 'list_dir
 AGY_KEYS = ['Source', 'TARGET', 'target\n', 'Source\n\n', 'ſource', 'TargetFileName', 'filename', 'SourceFile', 'FilePath', 'relative_path', 'TargetDirectory', 'Destination', 'outdir', 'path\n', 'DEST', 'ſrcFile', 'İnputDİR', 'Input', 'TargetFile', 'targetFile', 'AbsolutePath', 'SourcePath', 'DestinationPath', 'Directory', 'FİLE', 'ſource',
             'PATH', 'DiR', 'CodeContent', 'Instruction', 'fiLe_x', 'Paths', 'target', 'dst']
 
+CODE_LIT = ['/x/evidence/session/gate-a-a1/v.json', 'evidence/session/gate-a-a1/n', 'gate-a-a1/x', '/usr/local/bin/f8-shard',
+            '$PREFIX/bin/f8desk', '/h/proot-fast/out8/bin/p', 'rel/file', '../x', '/tmp/ok', '~/f', '加速/f']
+CODE_API = ["fs.writeFileSync(%s, 'x')", "fs.appendFile(%s)", "require('child_process').execSync(%s)", "spawn(%s)", "xspawn(%s)",
+            "fs.rmSync(%s)", "arm(%s)", "fs.cp(%s, %s)", "fs.renameSync(%s, %s)", "os.remove(%s)", "shutil.copy(%s, %s)",
+            "subprocess.run([%s])", "os.system(%s)", "os.execv(%s)", "Path(%s).write_text('x')", "fork(%s)", "Popen(%s)",
+            "print(%s)", "fs.readFileSync(%s)", "open(%s)", "open(%s, 'w')", "open(%s, \"rb+\")", "open(%s, 'rt')",
+            "open(%s, mode='a')", "open(%s, 'x')", "open(%s, 'r')", "open(f(%s), 'w')", "open(%s, 'br')", "xopen(%s, 'w')"]
+
+def code_lit():
+    p = rnd.choice(CODE_LIT)
+    q = rnd.choice(["'", '"', '`', '`'])
+    body = p.replace('/', '\\/') if rnd.random() < 0.1 else p
+    if rnd.random() < 0.1:
+        body = body + rnd.choice(["\\'", '\\"', '\\n', '\\\\'])
+    if q == '`' and rnd.random() < 0.3:
+        body = body + '\n' + rnd.choice(['line2', '${x}'])
+    lit = q + body + q
+    if rnd.random() < 0.08:
+        lit = lit[:-1]  # unterminated
+    if rnd.random() < 0.05:
+        lit = lit.replace(q, q + '\n', 1)  # newline inside a ' or " literal
+    return lit
+
+def code_text():
+    lines = []
+    for _ in range(rnd.randint(1, 4)):
+        api = rnd.choice(CODE_API)
+        lines.append(api % tuple(code_lit() for _ in range(api.count('%s'))))
+    return rnd.choice(['\n', '; ', ' ']).join(lines)
+
+CODE_NAMES_CODEX = ['mcp__node_repl__js', 'mcp__cua_repl__js', 'mcp__x__replace', 'mcp__REPL', 'mcp__Repl_', 'mcp__a__js\n',
+                    'mcp__a__JS', 'mcp__javaſcript', 'mcp__execute_notebooK', 'mcp__execute_notebooK', 'mcp__xrepl',
+                    'mcp__repl1', 'mcp__s__execute_code', 'mcp__fs__write_file']
+CODE_NAMES_HERMES = ['execute_code', 'mcp_x_repl', 'mcp_y_javascript', 'mcp_REPL_edit', 'mcp_z__js', 'execute_Code']
+CODE_NAMES_AGY = ['run_extension_code', 'execute_notebook', 'my_repl', 'REPL', 'Repl_', 'replace_file_content', 'JavaScript_eval',
+                  'x__js', 'x__js\n', 'ſcript_repl', 'repl_view_file']
+
+def code_args():
+    a = {}
+    for k in rnd.sample(['code', 'Code', 'script', 'input', 'n', 'lang'], rnd.randint(1, 4)):
+        a[k] = code_text() if rnd.random() < 0.8 else odd(rnd.choice(['js', 1, None, ['x']]))
+    return a
+
 def nested_args():
     # MCP-style `Arguments`: dict or JSON string at each level, sometimes invalid, NaN, or deeper than 8
     v = {rnd.choice(AGY_KEYS): rnd.choice(PATHS)}
@@ -277,6 +326,10 @@ def nested_args():
     return v
 
 def agy_payload():
+    if rnd.random() < 0.2:
+        d = {'toolCall': {'name': rnd.choice(CODE_NAMES_AGY), 'args': code_args()}}
+        maybe(d, 'cwd', odd(rnd.choice(PATHS + ['/root', '/usr/local/bin'])), 0.7)
+        return d
     name = rnd.choice(AGY_NAMES)
     args = {}
     if name in ('run_command', 'shell_exec'):
@@ -315,6 +368,10 @@ for _ in range(N):
     except UnicodeEncodeError:
         continue
     inputs.append(('client', b, {'_argv': argv}))
+for _ in range(N // 10):  # Claude-shaped F8Code (the internal tool name also reaches decide() in Claude mode)
+    d = {'tool_name': 'F8Code', 'tool_input': {'code': odd(code_text())}}
+    maybe(d, 'cwd', odd(rnd.choice(PATHS + ['/root', '/x/evidence/session/gate-a-a1'])), 0.7)
+    inputs.append(('code-claude', json.dumps(d).encode(), {}))
 for line in open(os.path.join(HERE, '..', 'f8-redline.client-cases.tsv'), encoding='utf-8'):
     p = line.rstrip('\n').split('\t', 2)
     if len(p) == 3 and p[0]:
