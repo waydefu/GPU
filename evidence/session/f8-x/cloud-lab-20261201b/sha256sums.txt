@@ -1,3 +1,13 @@
+8d0295929d1b500772a87a2f403fdd01ea33f2cfc8300e265014639bde0fea09  ./OPUS/exitkill-dryrun2/FREEZE.md
+0724c854ef0a83833b4e215cbc11bc4968b6e1252cfb0950b2c51d5a288e814d  ./OPUS/exitkill-dryrun2/README.md
+d5663d6d097aad06afc76d3b31665707b6a819f95f0e7015fdfabe277a564575  ./OPUS/exitkill-dryrun2/builds.sha256
+732f83c6fd2825e8ae220fc47926871604dad5f11329695cde9618ab95c2176d  ./OPUS/exitkill-dryrun2/cells.tsv
+7f0481690805a3b65cb62ad3ae295f6bc77b6e84b7b637a4d923388b3a52d1c9  ./OPUS/exitkill-dryrun2/dp-exitkill.log
+8d26316833dbfcc05111eab89a11734fe61a8eeaed3a9e4528cf2c33f5d6b1ec  ./OPUS/exitkill-dryrun2/dryrun-runner.diff
+18d2bc842d294d16b01d6ff2eec0f17aef7066ebad6b0dd5059a6a7bdb315016  ./OPUS/exitkill-dryrun2/exitkill-summary.txt
+6e582ae11c21063b2b2ad9e1bd62603d5bec94153946f3423f3488adb548515a  ./OPUS/exitkill-dryrun2/exitkill-trials.tsv
+cae18939ca261344c85c8b88b8034d245ebada0997a4b72dfc0e319423cabe94  ./OPUS/exitkill-dryrun2/regress-base.txt
+ef2366b32334d6b8f75d54b403681daf059764445aa90c6b0d4df74664a5ccf8  ./OPUS/exitkill-dryrun2/regress-ek.txt
 66932578227a39298387733790707874f044ae50868dafbe08fe544cb8b424fa  ./OPUS/orphan-spin-evidence.txt
 8859696d625e64f1114d874fe4511fa02b18c430d848c40cf1c2390181e852e8  ./S2b/R01/&1
 ee9ea6164b2d9db4be3dff8ca65b1bb9f842a1a662dfaacb6b08c9963fd955cd  ./S2b/R01/NOT-PUBLISHED.tsv
