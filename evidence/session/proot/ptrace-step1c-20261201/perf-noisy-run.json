@@ -1,0 +1,92 @@
+{
+ "git_status": {
+  "proot": 444.2,
+  "fast": 58.5,
+  "all": {
+   "proot": [
+    470.7,
+    444.2,
+    444.0
+   ],
+   "fast": [
+    50.0,
+    58.5,
+    75.8
+   ]
+  },
+  "same_output": true,
+  "rc": 0
+ },
+ "walk_lstat": {
+  "proot": 536.4,
+  "fast": 67.2,
+  "all": {
+   "proot": [
+    1136.3,
+    484.9,
+    536.4
+   ],
+   "fast": [
+    132.0,
+    67.2,
+    63.1
+   ]
+  },
+  "same_output": true,
+  "rc": 0
+ },
+ "py_import": {
+  "proot": 186.5,
+  "fast": 115.5,
+  "all": {
+   "proot": [
+    912.1,
+    186.5,
+    160.4
+   ],
+   "fast": [
+    115.5,
+    126.1,
+    104.9
+   ]
+  },
+  "same_output": true,
+  "rc": 0
+ },
+ "node_require": {
+  "proot": 544.1,
+  "fast": 383.0,
+  "all": {
+   "proot": [
+    653.4,
+    544.1,
+    290.4
+   ],
+   "fast": [
+    424.0,
+    383.0,
+    293.9
+   ]
+  },
+  "same_output": true,
+  "rc": 0
+ },
+ "git_grep": {
+  "proot": 657.6,
+  "fast": 96.4,
+  "all": {
+   "proot": [
+    614.5,
+    657.6,
+    698.7
+   ],
+   "fast": [
+    90.0,
+    96.4,
+    119.1
+   ]
+  },
+  "same_output": true,
+  "rc": 0
+ }
+}

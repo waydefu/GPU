@@ -312,6 +312,35 @@ static int on_altstack(void)
 	return raw6(SYS_sigaltstack, 0, (long)&ss, 0, 0, 0, 0) != 0 || (ss.ss_flags & SS_ONSTACK);
 }
 
+// resolve() found no object. ENOENT is proot's answer too only if proot reaches the same parent directory and finds no
+// such entry there: the parent must resolve to exactly its lexical host path (no symlink, no bind on the way), the
+// name must not be an ancestor of a bind (proot makes those exist: "glue"), and the name must not exist at all, not
+// even as a symlink (one proot would follow its own way, say to an absolute guest path). h is resolve()'s host path
+// (reused as the parent's), c a scratch buffer of PMAX. Returns FP_ENOENT, or -1: take the old way.
+#define FP_ENOENT (-4096)   /* outside the kernel's -4095..-1: a raw fd or -errno can never be taken for it */
+static int missing(const char *ng, char *h, char *c)
+{
+	size_t nl = strlen(ng), hl = strlen(h);
+	const char *leaf = strrchr(ng, '/');
+	char link[32];
+	struct stat st;
+	long n, r = 0;
+	int d;
+
+	if (nl < 2 || !leaf || !leaf[1]) return -1;
+	for (int i = 0; i < nbinds; i++)
+		if (strncmp(binds[i], ng, nl) == 0 && binds[i][nl] == '/') return -1;
+	h[hl - strlen(leaf)] = 0;                                  // the parent's host path (the rootfs for "/name")
+	d = (int)FP(SYS_openat, AT_FDCWD, h, O_PATH | O_DIRECTORY | O_CLOEXEC, 0, 0);
+	if (d < 0) return -1;
+	snprintf(link, sizeof(link), "/proc/self/fd/%d", d);
+	n = FP(SYS_readlinkat, AT_FDCWD, link, c, PMAX - 1, 0);
+	if (n > 0 && n < PMAX - 1 && (size_t)n == strlen(h) && memcmp(c, h, (size_t)n) == 0)
+		r = FP(SYS_newfstatat, d, leaf + 1, &st, AT_SYMLINK_NOFOLLOW, 0);
+	FP(SYS_close, d, 0, 0, 0, 0);
+	return r == -ENOENT ? FP_ENOENT : -1;
+}
+
 // O_PATH fd on the host object proot would reach for (dirfd, path), or -1: take the slow path
 static int resolve(int dirfd, const char *path, int nofollow)
 {
@@ -354,7 +383,7 @@ static int resolve(int dirfd, const char *path, int nofollow)
 	}
 	if (snprintf(h, sizeof(h), "%s%s", root, strcmp(ng, "/") ? ng : "") >= (int)sizeof(h)) return -1;
 	fd = (int)FP(SYS_openat, AT_FDCWD, h, O_PATH | O_CLOEXEC | (nofollow ? O_NOFOLLOW : 0), 0, 0);
-	if (fd < 0) return -1;
+	if (fd < 0) return fd == -ENOENT ? missing(ng, h, c) : -1;
 	snprintf(link, sizeof(link), "/proc/self/fd/%d", fd);
 	n = FP(SYS_readlinkat, AT_FDCWD, link, c, sizeof(c) - 1, 0);
 	if (n <= 0 || n >= (long)sizeof(c) - 1 || (size_t)n != strlen(h) || memcmp(c, h, (size_t)n) != 0) { FP(SYS_close, fd, 0, 0, 0, 0); return -1; }
@@ -389,7 +418,8 @@ int fstatat(int dirfd, const char *path, struct stat *st, int flags)
 	int fd;
 	unsigned long s0;
 	if (on && !(flags & ~(AT_SYMLINK_NOFOLLOW | AT_NO_AUTOMOUNT)) && (s0 = chmod_seq(), 1)
-	    && (fd = resolve(dirfd, path, flags & AT_SYMLINK_NOFOLLOW)) >= 0) {
+	    && (fd = resolve(dirfd, path, flags & AT_SYMLINK_NOFOLLOW)) != -1) {
+		if (fd == FP_ENOENT) { __atomic_fetch_add(&hits, 1, __ATOMIC_RELAXED); errno = ENOENT; return -1; }
 		long r = FP(SYS_fstat, fd, st, 0, 0, 0);
 		if (r == 0 && slow_mode(fd, st->st_mode, st->st_uid)) r = 1;
 		FP(SYS_close, fd, 0, 0, 0, 0);
@@ -416,7 +446,8 @@ int statx(int dirfd, const char *path, int flags, unsigned int mask, struct stat
 	int fd;
 	unsigned long s0;
 	if (on && !(flags & ~(AT_SYMLINK_NOFOLLOW | AT_NO_AUTOMOUNT | AT_STATX_SYNC_AS_STAT)) && (s0 = chmod_seq(), 1)
-	    && (fd = resolve(dirfd, path, flags & AT_SYMLINK_NOFOLLOW)) >= 0) {
+	    && (fd = resolve(dirfd, path, flags & AT_SYMLINK_NOFOLLOW)) != -1) {
+		if (fd == FP_ENOENT) { __atomic_fetch_add(&hits, 1, __ATOMIC_RELAXED); errno = ENOENT; return -1; }
 		const unsigned need = STATX_TYPE | STATX_MODE | STATX_UID | STATX_INO;   // what slow_mode()/widened() look at
 		long r = FP(SYS_statx, fd, "", AT_EMPTY_PATH | (flags & AT_STATX_SYNC_AS_STAT), mask, stx);
 		if (r == 0 && ((stx->stx_mask & need) != need || slow_mode(fd, stx->stx_mode, stx->stx_uid))) r = 1;
@@ -464,9 +495,9 @@ int fstat64(int fd, struct stat64 *st) { return fstat(fd, (struct stat *)st); }
 // Read-only opens: only what can have no side effect and no proot-specific outcome. resolve() validates the object as
 // an O_PATH descriptor; a regular file or a directory is then reopened through /proc/self/fd/N, so what gets opened
 // is exactly the inode that was checked (no second walk of the path). Whatever the kernel refuses goes to proot
-// (EACCES: proot's fake root would widen the mode). Returns the descriptor, or -1: take the old way.
-// No O_NOFOLLOW: the reopen cannot carry it, and F_GETFL would show it missing
-#define FP_OPEN_FLAGS (O_ACCMODE | O_CLOEXEC | O_DIRECTORY | O_NONBLOCK | O_LARGEFILE | O_NOCTTY)
+// (EACCES: proot's fake root would widen the mode). Returns the descriptor, FP_ENOENT (answer ENOENT, whatever the
+// flags), or -1: take the old way.
+#define FP_OPEN_FLAGS (O_ACCMODE | O_CLOEXEC | O_DIRECTORY | O_NONBLOCK | O_LARGEFILE | O_NOCTTY | O_NOFOLLOW)
 static int fast_open(int dirfd, const char *path, int flags)
 {
 	struct stat st;
@@ -474,7 +505,10 @@ static int fast_open(int dirfd, const char *path, int flags)
 	int p, f;
 
 	if (!on || (flags & O_ACCMODE) != O_RDONLY || (flags & ~FP_OPEN_FLAGS)) return -1;
-	if ((p = resolve(dirfd, path, 0)) < 0) return -1;
+	if ((p = resolve(dirfd, path, flags & O_NOFOLLOW)) < 0) return p;   // -1, or FP_ENOENT (whatever the flags)
+	// an object that exists, opened O_NOFOLLOW: the reopen through the magic link cannot carry the flag, and F_GETFL
+	// would show it missing
+	if (flags & O_NOFOLLOW) { FP(SYS_close, p, 0, 0, 0, 0); return -1; }
 	if (FP(SYS_fstat, p, &st, 0, 0, 0) != 0 || !(S_ISREG(st.st_mode) || S_ISDIR(st.st_mode))
 	    || ((flags & O_DIRECTORY) && !S_ISDIR(st.st_mode))) { FP(SYS_close, p, 0, 0, 0, 0); return -1; }
 	snprintf(link, sizeof(link), "/proc/self/fd/%d", p);
@@ -495,34 +529,34 @@ static int fast_open(int dirfd, const char *path, int flags)
 	return f;
 }
 // open(2) and fopen are cancellation points: the fast path checks for a pending cancel as glibc's would
-static int count_open(int fd) { __atomic_fetch_add(fd >= 0 ? &hits : &falls, 1, __ATOMIC_RELAXED); return fd; }
+static int count_open(int fd) { __atomic_fetch_add(fd >= 0 || fd == FP_ENOENT ? &hits : &falls, 1, __ATOMIC_RELAXED); return fd; }
 #define OPEN_MODE(flags) mode_t mode = 0; if ((flags) & (O_CREAT | __O_TMPFILE)) { va_list ap; va_start(ap, flags); mode = va_arg(ap, mode_t); va_end(ap); }
 int open(const char *path, int flags, ...)
 {
 	OPEN_MODE(flags);
 	int fd = on ? (pthread_testcancel(), count_open(fast_open(AT_FDCWD, path, flags))) : -1;
-	if (fd >= 0) return fd;
+	if (fd >= 0 || fd == FP_ENOENT) return fd >= 0 ? fd : (errno = ENOENT, -1);
 	NEXT(open); return real(path, flags, mode);
 }
 int open64(const char *path, int flags, ...)
 {
 	OPEN_MODE(flags);
 	int fd = on ? (pthread_testcancel(), count_open(fast_open(AT_FDCWD, path, flags))) : -1;
-	if (fd >= 0) return fd;
+	if (fd >= 0 || fd == FP_ENOENT) return fd >= 0 ? fd : (errno = ENOENT, -1);
 	NEXT(open64); return real(path, flags, mode);
 }
 int openat(int dirfd, const char *path, int flags, ...)
 {
 	OPEN_MODE(flags);
 	int fd = on ? (pthread_testcancel(), count_open(fast_open(dirfd, path, flags))) : -1;
-	if (fd >= 0) return fd;
+	if (fd >= 0 || fd == FP_ENOENT) return fd >= 0 ? fd : (errno = ENOENT, -1);
 	NEXT(openat); return real(dirfd, path, flags, mode);
 }
 int openat64(int dirfd, const char *path, int flags, ...)
 {
 	OPEN_MODE(flags);
 	int fd = on ? (pthread_testcancel(), count_open(fast_open(dirfd, path, flags))) : -1;
-	if (fd >= 0) return fd;
+	if (fd >= 0 || fd == FP_ENOENT) return fd >= 0 ? fd : (errno = ENOENT, -1);
 	NEXT(openat64); return real(dirfd, path, flags, mode);
 }
 // _FORTIFY_SOURCE entry points (no mode argument)
@@ -530,10 +564,10 @@ int __open_2(const char *path, int flags);
 int __open64_2(const char *path, int flags);
 int __openat_2(int dirfd, const char *path, int flags);
 int __openat64_2(int dirfd, const char *path, int flags);
-int __open_2(const char *path, int flags) { int fd = on ? (pthread_testcancel(), count_open(fast_open(AT_FDCWD, path, flags))) : -1; if (fd >= 0) return fd; NEXT(__open_2); return real(path, flags); }
-int __open64_2(const char *path, int flags) { int fd = on ? (pthread_testcancel(), count_open(fast_open(AT_FDCWD, path, flags))) : -1; if (fd >= 0) return fd; NEXT(__open64_2); return real(path, flags); }
-int __openat_2(int dirfd, const char *path, int flags) { int fd = on ? (pthread_testcancel(), count_open(fast_open(dirfd, path, flags))) : -1; if (fd >= 0) return fd; NEXT(__openat_2); return real(dirfd, path, flags); }
-int __openat64_2(int dirfd, const char *path, int flags) { int fd = on ? (pthread_testcancel(), count_open(fast_open(dirfd, path, flags))) : -1; if (fd >= 0) return fd; NEXT(__openat64_2); return real(dirfd, path, flags); }
+int __open_2(const char *path, int flags) { int fd = on ? (pthread_testcancel(), count_open(fast_open(AT_FDCWD, path, flags))) : -1; if (fd >= 0 || fd == FP_ENOENT) return fd >= 0 ? fd : (errno = ENOENT, -1); NEXT(__open_2); return real(path, flags); }
+int __open64_2(const char *path, int flags) { int fd = on ? (pthread_testcancel(), count_open(fast_open(AT_FDCWD, path, flags))) : -1; if (fd >= 0 || fd == FP_ENOENT) return fd >= 0 ? fd : (errno = ENOENT, -1); NEXT(__open64_2); return real(path, flags); }
+int __openat_2(int dirfd, const char *path, int flags) { int fd = on ? (pthread_testcancel(), count_open(fast_open(dirfd, path, flags))) : -1; if (fd >= 0 || fd == FP_ENOENT) return fd >= 0 ? fd : (errno = ENOENT, -1); NEXT(__openat_2); return real(dirfd, path, flags); }
+int __openat64_2(int dirfd, const char *path, int flags) { int fd = on ? (pthread_testcancel(), count_open(fast_open(dirfd, path, flags))) : -1; if (fd >= 0 || fd == FP_ENOENT) return fd >= 0 ? fd : (errno = ENOENT, -1); NEXT(__openat64_2); return real(dirfd, path, flags); }
 
 // fopen for reading: glibc opens through an internal, uninterposable open; open it here and hand it to fdopen.
 // Only modes made of 'r', 'b', 'e' (no "m", no ",ccs=").
@@ -547,13 +581,13 @@ static int fopen_flags(const char *mode)
 	}
 	return fl;
 }
-static FILE *fast_fopen(const char *path, const char *mode)
+static FILE *fast_fopen(const char *path, const char *mode, int *gone)
 {
 	int fl = on ? fopen_flags(mode) : -1, fd;
 	FILE *f;
 	if (fl < 0) return NULL;
 	pthread_testcancel();                                 // fopen is a cancellation point
-	if ((fd = count_open(fast_open(AT_FDCWD, path, fl))) < 0) return NULL;
+	if ((fd = count_open(fast_open(AT_FDCWD, path, fl))) < 0) { *gone = fd == FP_ENOENT; return NULL; }
 	if ((f = fdopen(fd, mode))) return f;
 	raw6(SYS_close, fd, 0, 0, 0, 0, 0);                  // then let the real fopen report it
 	return NULL;
@@ -561,16 +595,20 @@ static FILE *fast_fopen(const char *path, const char *mode)
 FILE *fopen(const char *path, const char *mode)
 {
 	static __typeof__(&fopen) real;
-	FILE *f = fast_fopen(path, mode);
+	int gone = 0;
+	FILE *f = fast_fopen(path, mode, &gone);
 	if (f) return f;
+	if (gone) { errno = ENOENT; return NULL; }
 	if (!real && !(real = (__typeof__(&fopen))dlsym(RTLD_NEXT, "fopen"))) { errno = ENOSYS; return NULL; }
 	return real(path, mode);
 }
 FILE *fopen64(const char *path, const char *mode)
 {
 	static __typeof__(&fopen64) real;
-	FILE *f = fast_fopen(path, mode);
+	int gone = 0;
+	FILE *f = fast_fopen(path, mode, &gone);
 	if (f) return f;
+	if (gone) { errno = ENOENT; return NULL; }
 	if (!real && !(real = (__typeof__(&fopen64))dlsym(RTLD_NEXT, "fopen64"))) { errno = ENOSYS; return NULL; }
 	return real(path, mode);
 }
@@ -606,6 +644,7 @@ DIR *opendir(const char *name)
 {
 	// not a cancellation point: glibc's opendir opens with __open_nocancel
 	int fd = on ? count_open(fast_open(AT_FDCWD, name, O_RDONLY | O_NONBLOCK | O_DIRECTORY | O_CLOEXEC)) : -1;
+	if (fd == FP_ENOENT) { errno = ENOENT; return NULL; }
 	if (fd >= 0) {
 		DIR *d = fp_dir(fd);
 		if (d) return d;

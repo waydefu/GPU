@@ -27,6 +27,9 @@ Not deployed. Nothing here touches the live `out8/` tracer.
   directory streams (glibc's opendir opens and fstats through internal calls nothing can interpose; a magic word
   tells ours from glibc's in every DIR function), fstat (".l2s", symlinks, deleted files and objects proot is widening
   stay with proot), and trailing-slash paths (proot's rule: follow, must be a directory).
+  Slice 3: a missing name answers ENOENT itself (stat family, opens including O_NOFOLLOW, opendir, fopen) when it
+  is no bind ancestor (proot makes those exist: placeholders in the rootfs, or a temporary glue rootfs), its parent
+  resolves to exactly its lexical host path, and the name is absent there even as a symlink (`missing()`).
   Resolves the guest path itself, opens it O_PATH natively and keeps the result only when the kernel reached exactly
   that host path; applies fake_id0's uid/gid rewrite; leaves everything proot treats specially to proot.
   Off for the whole proot instance once its binding table changes (patch 12 counter: covers mounts by processes
@@ -46,6 +49,9 @@ Not deployed. Nothing here touches the live `out8/` tracer.
   F_GETFL/F_GETFD, listings, telldir/seekdir), `make-mutants-open.sh` (9 red controls), `probe-review2.c` (fork
   while opening, fdopendir on O_PATH, pending cancel), `tblock.c` + `tblockmain.c` (a dependency's constructor takes
   or reprotects the trampoline page first, or changes ids), `../fastpath/reg-all.sh` / `../fastpath/reg-rest.sh` (whole regression; red
-  controls rebuilt from the current source every run; heavy steps each behind their own memory gate).
+  controls rebuilt from the current source every run; heavy steps each behind their own memory gate). Slice 3:
+  `g-glue.sh` (an instance with extra binds under a missing `/fpglue` and a read-only `/fpro`: placeholder and
+  temporary-glue ancestors), `perf3.py` (no preload / previous library / current one interleaved under one load).
 
-Results and verdict: `evidence/session/proot/PTRACE-HOTPATH-STEP1-20261201.md` in the GPU加速 project.
+Results and verdict: `evidence/session/proot/PTRACE-HOTPATH-STEP1-20261201.md` (slices 1–2) and
+`PTRACE-HOTPATH-STEP1C-20261201.md` (slice 3) in the GPU加速 project.
