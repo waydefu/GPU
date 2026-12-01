@@ -1,0 +1,7 @@
+# F8 redline guard (2026-12-01): same rules as Claude Code's hook; source waydefu/GPU core-src/claude-hooks
+hooks:
+  pre_tool_call:
+    - matcher: "terminal|write_file|patch|process|process_manage|delegate_task|mcp_.*"
+      command: "/root/.claude/hooks/bin/f8-redline-client hermes"
+      timeout: 10
+      fail_closed: true

@@ -239,6 +239,10 @@ const R_ADB: &str = "adb/scrcpy must name the 5038 server (adb -P 5038 ...); bar
 const R_INSTALL: &str = "adb install needs the experimental target and lane verified first (HANDOFF.md, f8-workstation).";
 const R_FROZEN: &str = "evidence under gate-a-a1 is frozen: never rewritten, re-judged or re-run. Read-only commands only.";
 const R_BIG: &str = "a variable expands past 64 KiB; too large to judge, confirm manually.";
+const R_TTY: &str = "an interactive shell (no command given) lets later stdin writes bypass this check; pass the command with -c or as arguments.";
+const R_CD: &str = "this agent keeps the shell cwd across commands and its hook cannot see it: do not leave the shell inside frozen/live directories (end with `cd` back out, or use absolute paths).";
+const R_ENV: &str = "this agent keeps shell variables across commands and its hook cannot see them later: do not put frozen/live paths in variables; write the path out in each command.";
+const R_CLIENT: &str = "unknown --client; expected codex, hermes or agy. The guard is not running: fix the hook config.";
 const R_LIVE: &str = "this may modify live proot-fast8/auto-shard/f8desk artifacts; needs explicit authorization.";
 
 const RO: &[&str] = &[
@@ -262,6 +266,7 @@ const X11_TOOLS: &[&str] = &[
     "xprop",
 ];
 const SHELLS: &[&str] = &["bash", "sh", "zsh", "dash", "ash"];
+const PATCHERS: &[&str] = &["apply_patch", "applypatch"];
 const MSG_FLAGS: &[&str] = &["-m", "--message", "-b", "--body", "-t", "--title", "--notes", "--subject"];
 
 fn is_punct(c: char) -> bool {
@@ -697,6 +702,8 @@ struct Ctx {
     pipe_live: bool,
     blk_frozen: u64,
     blk_live: u64,
+    cd_seen: bool,  // a `cd`/`pushd` ran: the (Hermes) session shell moves
+    piped_in: bool, // this segment's stdin comes from a pipe
 }
 
 type R = Result<(), String>; // Err = Python's Deny(reason): aborts the whole judgement
@@ -748,6 +755,7 @@ struct Judge {
     vars: HashMap<String, String>,
     procvars: HashSet<String>,
     cwd0: String, // the session's cwd from the hook input; commands without a `cd` run there
+    client: String, // set for Codex/Hermes/AGY input (see to_claude)
 }
 
 impl Judge {
@@ -794,6 +802,7 @@ impl Judge {
         toks.push(";".into());
         for t in toks {
             if (!t.is_empty() && all_punct(&t) && !(t.contains('<') || t.contains('>'))) || t == "<(" || t == ">(" {
+                ctx.piped_in = piped;
                 self.command(&seg, &mut ctx, on_device, depth)?;
                 seg.clear();
                 let core = t.replace('\n', "");
@@ -817,6 +826,47 @@ impl Judge {
                 self.evaluate(&body, on_device, depth + 1)?;
             } else if words.contains(&"adb") && ptoks.iter().any(|t| t == "shell") {
                 self.evaluate(&body, true, depth + 1)?;
+            }
+            if words.iter().any(|w| has(PATCHERS, w)) {
+                self.patch_check(&patch_paths(&body), &ctx)?;
+            }
+        }
+        // a one-off workdir does not move the session
+        if depth == 0 && self.client == "hermes" && ctx.cd_seen {
+            if ctx.cwd_frozen {
+                return deny(R_CD);
+            }
+            if ctx.cwd_live {
+                self.want_ask(R_CD);
+            }
+        }
+        Ok(())
+    }
+
+    /// Hermes keeps shell variables between commands: a protected path stored now is used unseen later.
+    fn var_check<'a>(&mut self, values: impl IntoIterator<Item = &'a String>) -> R {
+        if self.client != "hermes" {
+            return Ok(());
+        }
+        for v in values {
+            if fz(v) {
+                return deny(R_ENV);
+            }
+            if lv(v) || live_dir(&glob_sub(v)) {
+                self.want_ask(R_ENV);
+            }
+        }
+        Ok(())
+    }
+
+    fn patch_check(&mut self, paths: &[String], ctx: &Ctx) -> R {
+        for p in paths {
+            let rel = !starts_abs(p);
+            if fz(p) || (ctx.cwd_frozen && rel) {
+                return deny(R_FROZEN);
+            }
+            if lv(p) || (ctx.cwd_live && rel) {
+                self.want_ask(R_LIVE);
             }
         }
         Ok(())
@@ -910,10 +960,14 @@ impl Judge {
         let toks = self.expand(toks);
         // redirections
         let (mut args, mut writes): (Vec<String>, Vec<String>) = (Vec::new(), Vec::new());
+        let mut stdin_in = ctx.piped_in; // input from a pipe, file or here-doc: not an interactive shell
         let mut i = 0;
         while i < toks.len() {
             let t = &toks[i];
             if !t.is_empty() && t.chars().all(|c| "<>&|".contains(c)) && (t.contains('<') || t.contains('>')) {
+                if t.contains('<') {
+                    stdin_in = true;
+                }
                 if args.last().is_some_and(|a| py_isdigit(a)) {
                     args.pop();
                 }
@@ -964,11 +1018,13 @@ impl Judge {
                             self.vars.insert(k.clone(), v.clone());
                         }
                     }
+                    self.var_check(env.values())?;
                 }
             } else if matches!(b, "export" | "local" | "declare" | "readonly" | "typeset") {
                 for x in &a[1..] {
                     if let Some((k, v)) = assign_split(x) {
                         self.vars.insert(k.to_string(), v.to_string());
+                        self.var_check([&v.to_string()])?;
                     }
                 }
                 return Ok(());
@@ -1012,6 +1068,17 @@ impl Judge {
         let allv = |k: &str| env.get(k).or_else(|| self.vars.get(k)).cloned();
         let all_display = allv("DISPLAY");
         let all_port = allv("ANDROID_ADB_SERVER_PORT");
+        if has(PATCHERS, &w) {
+            self.patch_check(&patch_paths(&rest.join("\n")), ctx)?;
+        }
+        if !self.client.is_empty()
+            && (has(SHELLS, &w) || w == "su")
+            && !stdin_in
+            && rest.iter().all(|a| a.starts_with('-'))
+            && !rest.iter().any(|a| a == "--version" || a == "--help")
+        {
+            self.want_ask(R_TTY);
+        }
 
         // message arguments of git/gh are prose ($(...) inside them was evaluated above)
         if w == "git" || w == "gh" {
@@ -1174,6 +1241,8 @@ impl Judge {
                     if !inner.is_empty() {
                         // adb joins args; the device shell re-parses
                         self.evaluate(&inner.join(" "), true, depth + 1)?;
+                    } else if !self.client.is_empty() && !stdin_in {
+                        self.want_ask(R_TTY);
                     }
                 } else if !matches!(sub, None | Some("logcat" | "devices" | "get-state" | "get-serialno" | "version"))
                     && rest.iter().any(|t| stable(t))
@@ -1184,7 +1253,8 @@ impl Judge {
         }
 
         // rule 5: frozen evidence
-        if w == "cd" {
+        if w == "cd" || w == "pushd" {
+            ctx.cd_seen = true;
             let tgt = rest.first().map_or("~", |s| s.as_str());
             let rel = !starts_abs(tgt) && !tgt.contains("..");
             ctx.cwd_frozen = fz(tgt) || (ctx.cwd_frozen && rel);
@@ -1351,20 +1421,18 @@ enum Verdict {
     Deny(String),
 }
 
-fn decide(input: &[u8]) -> Verdict {
-    let Some(text) = decode_stdin(input) else { return Verdict::Allow };
-    let chars: Vec<char> = text.chars().collect();
-    let Some(J::Dict(d)) = pyjson::loads(&chars) else { return Verdict::Allow };
-    let tool = match dict_get(&d, "tool_name") {
+/// Python `decide(d)`: one Claude-shaped hook input (already a dict).
+fn decide(d: &[(String, J)], client: &str) -> Verdict {
+    let tool = match dict_get(d, "tool_name") {
         Some(J::Str(s)) => s.as_str(), // a non-str tool_name never equals a tool name
         _ => "",
     };
     let empty = J::Dict(Vec::new());
-    let ti = dict_get(&d, "tool_input").filter(|v| v.truthy()).unwrap_or(&empty);
+    let ti = dict_get(d, "tool_input").filter(|v| v.truthy()).unwrap_or(&empty);
     let J::Dict(ti) = ti else { return Verdict::Allow };
     let truthy = |k: &str| dict_get(ti, k).filter(|v| v.truthy());
-    let cwd0 = dict_get(&d, "cwd").filter(|v| v.truthy()).map(J::py_str).unwrap_or_default();
-    let mut j = Judge { ask: None, vars: HashMap::new(), procvars: HashSet::new(), cwd0 };
+    let cwd0 = str_or_empty(dict_get(d, "cwd"));
+    let mut j = Judge { ask: None, vars: HashMap::new(), procvars: HashSet::new(), cwd0, client: client.to_string() };
     let res: R = match tool {
         "Agent" | "Task" => {
             let path = std::env::var_os("F8_MEMINFO").unwrap_or_else(|| "/proc/meminfo".into());
@@ -1404,21 +1472,325 @@ fn decide(input: &[u8]) -> Verdict {
     }
 }
 
+// ---------- other agents (--client): map their PreToolUse input onto Claude-shaped items ----------
+// AGY tool names are not documented: every tool is hooked, known readers are read-only and
+// anything else carrying a path-like argument counts as a write.
+const AGY_READ: &[&str] = &[
+    "view_file", "view_file_outline", "view_code_item", "view_content_chunk", "list_dir", "list_directory",
+    "list_resources", "grep_search", "find", "find_by_name", "codebase_search", "code_search", "internal_search",
+    "read_url_content", "read_resource", "read_terminal", "read_notebook", "read_browser_page", "search_web",
+    "command_status", "trajectory_search", "retrieve_memory", "retrieve_content", "tool_search", "lint_diff",
+    "find_all_references", "directory_rules", "conversation_history", "knowledge_artifacts", "list_browser_pages",
+    "capture_browser_screenshot", "browser_get_dom",
+];
+const AGY_SHELL: &[&str] = &["run_command", "shell_exec"];
+const AGY_AGENT: &[&str] = &["invoke_subagent", "browser_subagent"];
+const ASK_AS_DENY: &str = "needs explicit user authorization; stop and ask the user. ";
+
+/// `str(v or "")`
+fn str_or_empty(v: Option<&J>) -> String {
+    v.filter(|v| v.truthy()).map(J::py_str).unwrap_or_default()
+}
+/// `_cmd(v)`: a list is joined with spaces (even when empty), anything else is `str(v or "")`
+fn cmd_of(v: Option<&J>) -> String {
+    match v {
+        Some(J::List(xs)) => xs.iter().map(J::py_str).collect::<Vec<_>>().join(" "),
+        _ => str_or_empty(v),
+    }
+}
+/// posixpath.normpath
+fn normpath(path: &str) -> String {
+    if path.is_empty() {
+        return ".".into();
+    }
+    // one or 3+ leading slashes collapse to "/", exactly two are kept (POSIX)
+    let lead = path.len() - path.trim_start_matches('/').len();
+    let initial = match lead {
+        0 => "",
+        2 => "//",
+        _ => "/",
+    };
+    let mut comps: Vec<&str> = Vec::new();
+    for c in path[lead..].split('/') {
+        if c.is_empty() || c == "." {
+            continue;
+        }
+        if c != ".." || (initial.is_empty() && comps.is_empty()) || comps.last() == Some(&"..") {
+            comps.push(c);
+        } else {
+            comps.pop();
+        }
+    }
+    let out = format!("{initial}{}", comps.join("/"));
+    if out.is_empty() { ".".into() } else { out }
+}
+/// `_at(cwd, p)` with p already `str()`-ed; only the joined relative result is normalised
+fn at(cwd: &str, p: String) -> String {
+    if starts_abs(&p) || cwd.is_empty() {
+        p
+    } else {
+        normpath(&format!("{}/{p}", cwd.trim_end_matches('/')))
+    }
+}
+fn item(tool: &str, input: Vec<(String, J)>, cwd: Option<&str>) -> J {
+    let mut d = vec![("tool_name".to_string(), J::Str(tool.into())), ("tool_input".to_string(), J::Dict(input))];
+    if let Some(c) = cwd {
+        d.push(("cwd".to_string(), J::Str(c.into())));
+    }
+    J::Dict(d)
+}
+fn bash_item(c: String, cwd: String) -> J {
+    item("Bash", vec![("command".into(), J::Str(c))], Some(&cwd))
+}
+fn write_item(p: String, cwd: &str) -> J {
+    item("Write", vec![("file_path".into(), J::Str(at(cwd, p)))], Some(cwd))
+}
+fn agent_item() -> J {
+    item("Agent", vec![], None)
+}
+
+/// Python's re.I folding for the ASCII letters used below: U+0130/U+0131 match 'i', U+017F
+/// matches 's' (probed exhaustively over all code points for every letter involved).
+fn fold(c: char) -> char {
+    match c {
+        '\u{130}' | '\u{131}' => 'i',
+        '\u{17f}' => 's',
+        c => c.to_ascii_lowercase(),
+    }
+}
+/// PATH_KEY = re.compile(r'(file|filename|path|dir|directory|destination|dest)$|^(source|target)$', re.I).search(k)
+/// (`$` also matches before a final "\n")
+fn path_key(k: &str) -> bool {
+    let f: String = strip_one_nl(k).chars().map(fold).collect();
+    ["file", "filename", "path", "dir", "directory", "destination", "dest"].iter().any(|w| f.ends_with(w))
+        || f == "source"
+        || f == "target"
+}
+/// MCP_WRITE = re.compile(r'replace|insert|rename|delete|write|create|edit|move', re.I).search
+fn mcp_write(n: &str) -> bool {
+    let f: String = n.chars().map(fold).collect();
+    ["replace", "insert", "rename", "delete", "write", "create", "edit", "move"].iter().any(|w| f.contains(w))
+}
+/// `_path_writes`: path-like string arguments as writes; nested objects (MCP `Arguments`, also as
+/// a JSON string, parsed like json.loads) too, up to depth 8.
+fn path_writes(args: &[(String, J)], cwd: &str, depth: u32) -> Vec<J> {
+    let mut out = Vec::new();
+    for (k, v) in args {
+        match v {
+            J::Str(v) if !v.is_empty() => {
+                if path_key(k) {
+                    out.push(write_item(v.clone(), cwd));
+                } else if v.starts_with('{') && depth < 8 {
+                    if let Some(J::Dict(sub)) = pyjson::loads(&v.chars().collect::<Vec<_>>()) {
+                        out.extend(path_writes(&sub, cwd, depth + 1));
+                    }
+                }
+            }
+            J::Dict(sub) if depth < 8 => out.extend(path_writes(sub, cwd, depth + 1)),
+            _ => {}
+        }
+    }
+    out
+}
+
+/// PATCH_HDR.findall: r'(?m)^\s*\*\*\*\s*(?:(?:Add|Update|Delete)\s+File|Move\s+(?:to|File))\s*:\s*(.+?)\s*$'
+/// Hand-run backtracking (validated against Python's re on random strings):
+/// - `^\s*` from a line start skips all whitespace (newlines too) and needs "***" there;
+/// - after ':', greedy `\s*` (may cross lines) then the lazy group + `\s*$` = rest of that line
+///   right-stripped; if only whitespace remains to the end of text, `\s*` backs off and the group is
+///   the last non-'\n' char of it (no match if there is none);
+/// - the match ends at the end of text or at the last '\n' of the trailing whitespace run.
+fn patch_hdr(text: &str) -> Vec<String> {
+    let c: Vec<char> = text.chars().collect();
+    let n = c.len();
+    let skip_ws = |mut i: usize| {
+        while i < n && is_space(c[i]) {
+            i += 1;
+        }
+        i
+    };
+    let word = |i: usize, w: &str| starts_at(&c, i, w).then(|| i + w.chars().count());
+    let ws1 = |i: usize| (i < n && is_space(c[i])).then(|| skip_ws(i));
+    // after "***": the keyword alternatives in order; returns the index after the keyword
+    let keyword = |i: usize| -> Option<usize> {
+        for k in ["Add", "Update", "Delete"] {
+            if let Some(e) = word(i, k).and_then(ws1).and_then(|e| word(e, "File")) {
+                return Some(e);
+            }
+        }
+        let m = word(i, "Move").and_then(ws1)?;
+        word(m, "to").or_else(|| word(m, "File"))
+    };
+    let (mut out, mut pos, mut ws_memo) = (Vec::new(), 0usize, (usize::MAX, 0usize));
+    let mut p = 0usize;
+    while p <= n {
+        let line_start = p == 0 || c[p - 1] == '\n';
+        if p >= pos && line_start {
+            // line starts inside one whitespace run all land on the same position
+            let a = if p >= ws_memo.0 && p < ws_memo.1 { ws_memo.1 } else { skip_ws(p) };
+            ws_memo = (p, a);
+            let m = word(a, "***").map(skip_ws).and_then(keyword).map(skip_ws).filter(|&i| c.get(i) == Some(&':'));
+            if let Some(colon) = m {
+                let e = skip_ws(colon + 1);
+                let found = if e < n {
+                    let le = c[e..].iter().position(|&x| x == '\n').map_or(n, |k| e + k);
+                    let mut g = le;
+                    while g > e && is_space(c[g - 1]) {
+                        g -= 1;
+                    }
+                    Some((c[e..g].iter().collect::<String>(), g))
+                } else {
+                    (colon + 1..n).rev().find(|&q| c[q] != '\n').map(|q| (c[q].to_string(), q + 1))
+                };
+                if let Some((g, gend)) = found {
+                    out.push(g);
+                    let r = skip_ws(gend);
+                    pos = if r == n { n } else { (gend..r).rev().find(|&j| c[j] == '\n').unwrap_or(gend) };
+                    if pos == n {
+                        break;
+                    }
+                    p = pos;
+                    continue;
+                }
+            }
+        }
+        p += 1;
+    }
+    out
+}
+
+/// patch_paths: headers, with `a -> b` (renames) split into both sides
+fn patch_paths(text: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    for m in patch_hdr(text) {
+        if m.contains("->") {
+            out.extend(m.split("->").map(py_strip).filter(|x| !x.is_empty()).map(String::from));
+        } else {
+            out.push(m);
+        }
+    }
+    out
+}
+
+/// Python `to_claude(client, d)`; None = an exception Python swallows (allow).
+fn to_claude(client: &str, d: &J) -> Option<Vec<J>> {
+    let J::Dict(d) = d else { return None }; // d.get on a non-dict raises
+    if client == "agy" {
+        let tc = match dict_get(d, "toolCall").filter(|v| v.truthy()) {
+            None => &[][..],
+            Some(J::Dict(tc)) => &tc[..],
+            Some(_) => return None, // tc.get raises
+        };
+        let name = str_or_empty(dict_get(tc, "name"));
+        let cwd = match (dict_get(d, "cwd").filter(|v| v.truthy()), dict_get(d, "workspacePaths")) {
+            (Some(c), _) => c.py_str(),
+            (None, Some(J::List(ws))) if !ws.is_empty() => ws[0].py_str(),
+            _ => String::new(),
+        };
+        let args: &[(String, J)] = match dict_get(tc, "args").filter(|v| v.truthy()) {
+            None => &[],
+            Some(J::Dict(a)) => a,
+            Some(_) => return Some(vec![]),
+        };
+        let str_values = || -> Vec<J> {
+            args.iter()
+                .filter_map(|(_, v)| match v {
+                    J::Str(v) if !v.is_empty() => Some(bash_item(v.clone(), cwd.clone())),
+                    _ => None,
+                })
+                .collect()
+        };
+        return Some(if has(AGY_SHELL, &name) && dict_get(args, "CommandLine").is_none() {
+            // argument names are undocumented: judge every string as a command
+            str_values()
+        } else if has(AGY_SHELL, &name) {
+            vec![bash_item(cmd_of(dict_get(args, "CommandLine")), at(&cwd, str_or_empty(dict_get(args, "Cwd"))))]
+        } else if name == "send_command_input" {
+            str_values()
+        } else if has(AGY_AGENT, &name) {
+            vec![agent_item()]
+        } else if has(AGY_READ, &name) {
+            vec![]
+        } else {
+            path_writes(args, &cwd, 0)
+        });
+    }
+    let tn = str_or_empty(dict_get(d, "tool_name"));
+    let cwd = str_or_empty(dict_get(d, "cwd"));
+    let ti: &[(String, J)] = match dict_get(d, "tool_input").filter(|v| v.truthy()) {
+        None => &[],
+        Some(J::Dict(t)) => t,
+        Some(_) => return Some(vec![]),
+    };
+    let get = |k: &str| dict_get(ti, k);
+    let truthy = |k: &str| get(k).filter(|v| v.truthy());
+    let shell = || vec![bash_item(cmd_of(get("command")), at(&cwd, str_or_empty(get("workdir"))))];
+    Some(match (client, tn.as_str()) {
+        ("codex", "Bash" | "exec_command" | "shell" | "local_shell") | ("hermes", "terminal") => shell(),
+        ("codex", "apply_patch") => {
+            let patch = truthy("command").or_else(|| truthy("patch")).or_else(|| truthy("input"));
+            patch_paths(&cmd_of(patch)).into_iter().map(|m| write_item(m, &cwd)).collect()
+        }
+        ("hermes", "write_file" | "patch") => {
+            let mut paths: Vec<String> = truthy("path").map(J::py_str).into_iter().collect();
+            paths.extend(patch_paths(&cmd_of(get("patch"))));
+            paths.into_iter().map(|p| write_item(p, &cwd)).collect()
+        }
+        ("hermes", "process" | "process_manage") if matches!(str_or_empty(get("action")).as_str(), "write" | "submit") => {
+            vec![bash_item(cmd_of(get("data")), cwd.clone())]
+        }
+        ("codex", "spawn_agent" | "Agent") | ("hermes", "delegate_task") => vec![agent_item()],
+        ("codex", t) if t.starts_with("mcp__") && mcp_write(t) => path_writes(ti, &cwd, 0),
+        ("hermes", t) if t.starts_with("mcp_") && mcp_write(t) => path_writes(ti, &cwd, 0),
+        _ => vec![],
+    })
+}
+
+const R_PANIC: &str = "redline hook internal error (panic); confirm manually.";
+
+/// Parse stdin and judge every item: first deny wins, else first ask. None = allow.
+fn run(input: &[u8], client: &str) -> Option<(&'static str, String)> {
+    let text = decode_stdin(input)?;
+    let chars: Vec<char> = text.chars().collect();
+    let d = pyjson::loads(&chars)?;
+    let items = if client.is_empty() {
+        if !matches!(d, J::Dict(_)) {
+            return None; // d.get("tool_name") raises on a non-dict
+        }
+        vec![d]
+    } else {
+        to_claude(client, &d)?
+    };
+    let mut verdict = None;
+    for it in &items {
+        let J::Dict(it) = it else { continue };
+        // a bug while judging one item must not silently allow (Python: per-item internal error -> ask)
+        match std::panic::catch_unwind(|| decide(it, client)).unwrap_or(Verdict::Ask(R_PANIC)) {
+            Verdict::Deny(r) => return Some(("deny", r)),
+            Verdict::Ask(r) if verdict.is_none() => verdict = Some(("ask", r.to_string())),
+            _ => {}
+        }
+    }
+    verdict
+}
+
 /// The Python hook these rules were ported from, as of this build.
 const PY_REFERENCE: &[u8] = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../f8-redline.py"));
 
 /// Drift guard: if the live Python hook no longer matches the one this binary was built from,
-/// these rules are stale, so let Python judge (same stdin, its stdout and exit code relayed).
+/// these rules are stale, so let Python judge (same argv and stdin, its stdout and exit code relayed).
 /// Unreadable reference or python3 not runnable -> keep the Rust judgement.
-fn delegate_if_stale(input: &[u8]) -> Option<i32> {
+fn stale_reference() -> Option<std::ffi::OsString> {
     let path = std::env::var_os("F8_REDLINE_PY").unwrap_or_else(|| "/root/.claude/hooks/f8-redline.py".into());
-    if std::fs::read(&path).ok()? == PY_REFERENCE {
-        return None;
-    }
+    (std::fs::read(&path).ok()? != PY_REFERENCE).then_some(path)
+}
+
+fn delegate(path: &std::ffi::OsStr, input: &[u8]) -> Option<i32> {
     eprintln!("f8-redline: Rust build is stale ({} changed since build); judged by python3 instead. Rebuild with install.sh.", path.to_string_lossy());
     let mut child = std::process::Command::new("python3")
         .arg("-I")
         .arg(&path)
+        .args(std::env::args_os().skip(1))
         .stdin(std::process::Stdio::piped())
         .spawn()
         .ok()?;
@@ -1431,29 +1803,109 @@ fn delegate_if_stale(input: &[u8]) -> Option<i32> {
 
 fn main() {
     std::panic::set_hook(Box::new(|_| {}));
-    let mut input = Vec::new();
-    if std::io::stdin().read_to_end(&mut input).is_err() {
+    let stale = stale_reference();
+    // client = argv[2] if len(argv) > 2 and argv[1] == "--client" else ""; extra argv is ignored
+    let argv: Vec<std::ffi::OsString> = std::env::args_os().collect();
+    let client = match argv.get(1..3) {
+        Some([flag, c]) if flag == "--client" => c.to_string_lossy().into_owned(),
+        _ => String::new(),
+    };
+    let read_stdin = || {
+        let mut input = Vec::new();
+        std::io::stdin().read_to_end(&mut input).ok().map(|_| input)
+    };
+    let mut input = None;
+    if let Some(path) = stale {
+        let Some(bytes) = read_stdin() else { return };
+        if let Some(code) = delegate(&path, &bytes) {
+            std::process::exit(code);
+        }
+        input = Some(bytes); // python3 not runnable: judge with these (stale) rules
+    }
+    // a typo in a hook config must not silently allow; Python checks this before reading stdin.
+    // A non-UTF-8 name can't equal a known one, and lossy text keeps it non-empty.
+    if !client.is_empty() && !matches!(client.as_str(), "codex" | "hermes" | "agy") {
+        let reason = format!("F8 redline: {R_CLIENT}");
+        let _ = writeln!(
+            std::io::stdout(),
+            "{{\"hookSpecificOutput\": {{\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"{reason}\"}}}}"
+        );
+        let _ = std::io::stdout().flush();
+        eprintln!("{reason}");
+        std::process::exit(2);
+    }
+    let Some(input) = input.or_else(read_stdin) else {
         return; // Python: json.load raises -> nothing to judge
-    }
-    if let Some(code) = delegate_if_stale(&input) {
-        std::process::exit(code);
-    }
+    };
+    let client2 = client.clone();
     // JSON may nest 9997 levels; recurse on a roomy stack instead of the main one.
     let verdict = std::thread::Builder::new()
         .stack_size(64 << 20)
-        .spawn(move || std::panic::catch_unwind(|| decide(&input)).ok())
+        .spawn(move || std::panic::catch_unwind(|| run(&input, &client2)).unwrap_or(Some(("ask", R_PANIC.into()))))
         .ok()
-        .and_then(|h| h.join().ok().flatten());
-    let (decision, reason) = match verdict {
-        Some(Verdict::Allow) => return,
-        Some(Verdict::Ask(r)) => ("ask", r.to_string()),
-        Some(Verdict::Deny(r)) => ("deny", r),
-        // a bug in the guard must not silently allow
-        None => ("ask", "redline hook internal error (panic); confirm manually.".to_string()),
-    };
+        .and_then(|h| h.join().ok())
+        .unwrap_or(Some(("ask", R_PANIC.into())));
+    let Some((decision, reason)) = verdict else { return };
+    let reason = format!("F8 redline: {reason}");
     // Reasons are fixed ASCII without '"' or '\\', so json.dumps would not escape anything.
-    let _ = writeln!(
-        std::io::stdout(),
-        "{{\"hookSpecificOutput\": {{\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"{decision}\", \"permissionDecisionReason\": \"F8 redline: {reason}\"}}}}"
-    );
+    let mut out = std::io::stdout();
+    match client.as_str() {
+        "agy" => {
+            // unattended AGY runs (-p) may not prompt on force_ask: deny like Codex/Hermes
+            let pre = if decision == "deny" { "" } else { ASK_AS_DENY };
+            let _ = writeln!(out, "{{\"decision\": \"deny\", \"reason\": \"{pre}{reason}\"}}");
+        }
+        "hermes" => {
+            // approvals.mode is off there, so an "approve" directive would just allow
+            let pre = if decision == "deny" { "" } else { ASK_AS_DENY };
+            let _ = writeln!(out, "{{\"decision\": \"block\", \"reason\": \"{pre}{reason}\"}}");
+            let _ = out.flush();
+            std::process::exit(2);
+        }
+        _ => {
+            // Claude; Codex takes the same shape but has no "ask"
+            let (decision, pre) =
+                if client == "codex" && decision == "ask" { ("deny", ASK_AS_DENY) } else { (decision, "") };
+            let _ = writeln!(
+                out,
+                "{{\"hookSpecificOutput\": {{\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"{decision}\", \"permissionDecisionReason\": \"{pre}{reason}\"}}}}"
+            );
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Cross-check against CPython: `python3 -I tools/gen_fixture.py > F; F8_PY_FIXTURE=F cargo test`.
+    /// Lines: kind<TAB>json(input)<TAB>json(expected); skipped when F8_PY_FIXTURE is unset.
+    #[test]
+    fn matches_python_fixture() {
+        let Some(path) = std::env::var_os("F8_PY_FIXTURE") else { return };
+        let text = std::fs::read_to_string(path).unwrap();
+        let s = |j: &str| match pyjson::loads(&j.chars().collect::<Vec<_>>()) {
+            Some(J::Str(s)) => s,
+            _ => panic!("bad fixture string {j}"),
+        };
+        let (mut n, mut bad) = (0, 0);
+        for line in text.lines() {
+            let [kind, inp, want] = line.splitn(3, '\t').collect::<Vec<_>>()[..] else { panic!("bad line") };
+            let (inp, want) = (s(inp), s(want));
+            let got = match kind {
+                "patch" => patch_paths(&inp).join("\u{0}"),
+                "norm" => normpath(&inp),
+                _ => panic!("kind {kind}"),
+            };
+            n += 1;
+            if got != want {
+                bad += 1;
+                if bad < 10 {
+                    eprintln!("{kind} {inp:?}: rust {got:?} python {want:?}");
+                }
+            }
+        }
+        assert_eq!(bad, 0, "{bad}/{n} mismatches");
+        eprintln!("fixture cases: {n}");
+    }
 }

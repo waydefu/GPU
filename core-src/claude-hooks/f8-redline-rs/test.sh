@@ -33,4 +33,7 @@ for cw in "frozen:/x/evidence/session/gate-a""-a1/R3:deny" "live:/usr/local/bin:
   [ "$got" = "$want" ] || { echo "MISMATCH cwd=$dir want=$want got=$got"; fail=1; }
 done
 n=$((n+1)); [ -z "$(echo 'not json' | $HOOK)" ] || { echo "MISMATCH garbage input should fail open"; fail=1; }
-echo "cases=$n fail=$fail"; exit $fail
+echo "cases=$n fail=$fail"
+# --client codex|hermes|agy: the reference runner, pointed at the same hook (it appends --client X)
+HOOK=$HOOK bash "$d/../f8-redline.client-test.sh" || fail=1
+exit $fail

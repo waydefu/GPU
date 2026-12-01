@@ -42,7 +42,15 @@ ATOMS = [';', '|', '||', '&&', '&', '|&', '(', ')', '$(', '`', '>', '>>', '2>&1'
          'killall5', 'am kill-all', 'pm install ', 'cmd package install ', 'f8desk-x stop', 'termux-x11 :1.0',
          'adb shell ', 'adb exec-out ', 'adb -s x install ', 'printf "" > ', "> evidence/session/gate-a-a1/n ", 'X=1 > /usr/bin/f8desk ', 'export X=1 >> ', "kill '' ps", "kill '' ; ps", 'kill "" `pgrep x`', ')>evidence/session/gate-a-a1/x', ';>/usr/bin/f8desk', '\n>gate-a-a1/y', '>& evidence/session/gate-a-a1/z',
          '>&2', '>&-', ' &>f ', '2>&1|', 'sort --output gate-a-a1/s ', 'sort --output', 'A=x; ' + 'A=$A$A; ' * 13 + 'echo $A',
-         'A=xy; ' + 'A=$A$A; ' * 14 + 'cat $A', 'A=x; ' + 'A=${A}$A; ' * 15 + 'kill ${A:-0}', '\ud800', '\udcff', "''", '""', '$', '{', '}', '*', '?', '[', ']']
+         'A=xy; ' + 'A=$A$A; ' * 14 + 'cat $A',
+         "apply_patch <<'EOF'\n*** Begin Patch\n*** Update File: evidence/session/gate-a-a1/x\n*** End Patch\nEOF\n",
+         'cat <<P | applypatch\n  ***  Add  File :  /usr/bin/f8desk-x \nP\n', "apply_patch '*** Move File: a -> /x/gate-a-a1/b' ",
+         'apply_patch "*** Add File: rel/f" ', 'bash', 'bash -l', 'sh -i ', 'su -', 'zsh --login', 'adb -P 5038 shell',
+         'adb -P 5038 shell -t', 'cd /x/evidence/session/gate-a-a1; ', 'cd /usr/local/bin && ', 'cd gate-a-a1; cd /root; ',
+         'cd ..; ', 'cd; ', 'echo ls | bash', 'bash < s.sh', 'sh -s < x', 'bash <<<"ls"', 'cat c | adb -P 5038 shell',
+         'adb -P 5038 shell < cmds', 'sh --version', 'bash --help', 'bash -l --version', 'pushd /x/evidence/session/gate-a-a1; ',
+         'pushd /usr/local/bin && popd; ', 'D=/x/evidence/session/gate-a-a1; ', 'export P=/usr/local/bin/f8desk; ',
+         'local X=proot-fast/out8 ', 'declare Y=/usr/bin; ', 'A=1 B=gate-a-a1/x; ', 'Q=/usr/local/bin/; ', 'A=x; ' + 'A=${A}$A; ' * 15 + 'kill ${A:-0}', '\ud800', '\udcff', "''", '""', '$', '{', '}', '*', '?', '[', ']']
 
 def mutate(v):
     for _ in range(rnd.randint(1, 4)):
@@ -153,10 +161,172 @@ inputs.append(('mem', b'{"tool_name":"Agent","tool_input":"x"}', {'F8_MEMINFO': 
 inputs.append(('mem', b'{"tool_name":"Agent","tool_input":{}}', {'F8_MEMINFO': ''}))
 inputs.append(('mem', b'{"tool_name":"Agent","tool_input":{}}', {'F8_MEMINFO': tmpd}))
 
+# ---------- --client codex|hermes|agy inputs ('_argv' in the env dict is the extra argv) ----------
+PATHS = ['/x/evidence/session/gate-a-a1/R3/v.json', 'gate-a-a1/n', 'v.json', '/usr/local/bin/f8-shard', '$PREFIX/bin/f8desk',
+         '/root/projects/x.py', '~/proot-fast/out8/bin/p', 'evidence/session/gate-a-*/x', '/tmp/a', 'rel/dir/', '加速/f', '']
+WD = ['..', '.', 'a/../..', 'evidence/session/gate-a-a1/', './gate-a-a1', '//usr/local/bin', '../../usr/local/bin/', 'x//y/',
+      '/x/evidence/session/gate-a-a1', '', 'proot-fast/out8/../out8']
+ODD = [None, 0, 1, '', [], {}, True, False, 2.5, ['a', 1, None], {'k': 'v'}, ['/x/gate-a-a1/q'], 'x\n']
+CLIENT_ARGV = [['--client', 'codex'], ['--client', 'hermes'], ['--client', 'agy']]
+WRONG_ARGV = [['--client', 'HERMES'], ['--client', 'agy '], ['--client', 'codex\n'], [b'--client', b'\xffagy'], ['--client', 'Codex'], ['--client', 'claude'], ['--client', ''], ['--client', 'x'], ['--client'], ['codex'],
+              ['--cli', 'hermes'], ['--client', 'agy', 'extra'], ['--client', 'hermes', '--client', 'codex'], ['-x', '--client', 'agy']]
+
+def odd(v):  # sometimes swap any value for a non-string / empty one
+    return rnd.choice(ODD) if rnd.random() < 0.12 else v
+
+def cmdv():
+    v = mutate(rnd.choice(values)) if rnd.random() < 0.7 else rnd.choice(values)
+    return v.split(' ') if rnd.random() < 0.15 else odd(v)
+
+def patch_text():
+    heads = ['*** Add File: ', '*** Update File: ', '*** Delete File: ', '*** Move to: ', '*** add file: ', '***  Update File: ',
+             '*** Update File:', '  *** Add File: ', '\t***\tDelete\tFile\t:\t', '***\u3000Update\u2000File : ', '***\n\nAdd File: ',
+             '*** Move File: ', '*** Move  to:', '***Update File:\n', '\r*** Add File: ']
+    lines = ['*** Begin Patch']
+    for _ in range(rnd.randint(1, 4)):
+        tgt = rnd.choice(PATHS)
+        if rnd.random() < 0.25:
+            tgt = rnd.choice(['', ' ', tgt]) + rnd.choice([' -> ', '->', ' ->', '-> ']) + rnd.choice(['', ' ', rnd.choice(PATHS)])
+        lines.append(rnd.choice(heads) + tgt + rnd.choice(['', ' ', '  \t', '\r', ' x', '\u2028', '\u3000']))
+        lines += rnd.choice([['@@', '-a', '+b'], [], [''], ['  '], ['+killall x']])
+    lines.append('*** End Patch')
+    t = '\n'.join(lines)
+    return t.split('\n') if rnd.random() < 0.08 else odd(t)
+
+def maybe(d, k, v, p=0.85):
+    if rnd.random() < p:
+        d[k] = v
+
+def codex_payload():
+    tn = rnd.choice(['Bash', 'exec_command', 'shell', 'local_shell', 'apply_patch', 'apply_patch', 'spawn_agent', 'Agent', 'WebSearch',
+                     'Write', 'mcp__fs__write_file', 'mcp__x__Edit', 'mcp__srv__read', 'mcp__a__MOVE_ITEM', 'mcp_fs_create'])
+    if tn.startswith('mcp'):
+        ti = {}
+        for _ in range(rnd.randint(0, 4)):
+            ti[rnd.choice(AGY_KEYS)] = odd(rnd.choice(PATHS + WD))
+        if rnd.random() < 0.4:
+            ti['Arguments'] = nested_args()
+        return {'cwd': odd(rnd.choice(PATHS + ['/root'])), 'tool_name': tn, 'tool_input': odd(ti)}
+    ti = {}
+    if tn == 'apply_patch':
+        maybe(ti, rnd.choice(['command', 'patch', 'input']), patch_text())
+        maybe(ti, rnd.choice(['command', 'patch', 'input']), odd(patch_text()), 0.2)
+    else:
+        maybe(ti, 'command', cmdv())
+    maybe(ti, 'workdir', odd(rnd.choice(PATHS + WD)), 0.4)
+    d = {'session_id': 's', 'turn_id': 't', 'hook_event_name': 'PreToolUse', 'model': 'm', 'permission_mode': 'default'}
+    maybe(d, 'cwd', odd(rnd.choice(PATHS + ['/root'])))
+    maybe(d, 'tool_name', odd(tn), 0.95)
+    maybe(d, 'tool_input', odd(ti), 0.95)
+    return d
+
+def hermes_payload():
+    tn = rnd.choice(['terminal', 'terminal', 'terminal', 'write_file', 'patch', 'patch', 'delegate_task', 'read_file', 'web_search',
+                     'process', 'process_manage', 'mcp_fs_write_file', 'mcp_x_search', 'mcp_y_RenameNode', 'mcp__a_edit'])
+    ti = {}
+    if tn == 'terminal':
+        c = cmdv()
+        if rnd.random() < 0.3 and isinstance(c, str):
+            c = rnd.choice(['cd /x/evidence/session/gate-a-a1; ', 'cd /usr/local/bin; ', 'cd /x/evidence/session/gate-a-a1 && cd /root; ',
+                            'cd ..; ', 'cd proot-fast/out8; ', 'pushd /tmp; ', 'pushd /x/evidence/session/gate-a-a1; ',
+                            'pushd /usr/local/bin; popd; ', 'D=/x/evidence/session/gate-a-a1; ', 'export P=/usr/local/bin/f8desk; ',
+                            'export A=1 B=/x/gate-a-a1/q; ', 'local L=proot-fast/out8; ', 'declare Y=/usr/bin; ', 'V=$PREFIX/bin; ',
+                            'E=x F=/usr/local/bin/ ', 'echo ok | bash; ', 'bash < s; ']) + c
+        maybe(ti, 'command', c)
+        maybe(ti, 'workdir', odd(rnd.choice(PATHS + WD)), 0.4)
+    elif tn.startswith('process'):
+        maybe(ti, 'action', odd(rnd.choice(['write', 'submit', 'kill', 'poll', 'Write'])))
+        maybe(ti, 'data', cmdv())
+    elif tn.startswith('mcp'):
+        for _ in range(rnd.randint(0, 4)):
+            ti[rnd.choice(AGY_KEYS)] = odd(rnd.choice(PATHS + WD))
+    elif tn == 'patch':
+        maybe(ti, 'path', odd(rnd.choice(PATHS)), 0.5)
+        maybe(ti, 'patch', patch_text(), 0.7)
+    else:
+        maybe(ti, 'path', odd(rnd.choice(PATHS)))
+        maybe(ti, 'content', 'x')
+    d = {'hook_event_name': 'pre_tool_call', 'session_id': 's', 'profile': 'default', 'extra': {}}
+    maybe(d, 'tool_name', odd(tn), 0.95)
+    maybe(d, 'tool_input', odd(ti), 0.95)
+    maybe(d, 'cwd', odd(rnd.choice(PATHS + ['/root'])))
+    return d
+
+AGY_NAMES = ['shell_exec', 'send_command_input', 'send_command_input', 'list_dir', 'mystery_tool', 'mcp_write', '', 'run_command', 'run_command', 'write_to_file', 'create_file', 'delete_file', 'replace_file_content',
+             'multi_replace_file_content', 'edit_file', 'edit_notebook', 'delete_directory', 'move', 'write_blob',
+             'file_change', 'invoke_subagent', 'browser_subagent', 'view_file', 'grep_search']
+AGY_KEYS = ['Source', 'TARGET', 'target\n', 'Source\n\n', 'ſource', 'TargetFileName', 'filename', 'SourceFile', 'FilePath', 'relative_path', 'TargetDirectory', 'Destination', 'outdir', 'path\n', 'DEST', 'ſrcFile', 'İnputDİR', 'Input', 'TargetFile', 'targetFile', 'AbsolutePath', 'SourcePath', 'DestinationPath', 'Directory', 'FİLE', 'ſource',
+            'PATH', 'DiR', 'CodeContent', 'Instruction', 'fiLe_x', 'Paths', 'target', 'dst']
+
+def nested_args():
+    # MCP-style `Arguments`: dict or JSON string at each level, sometimes invalid, NaN, or deeper than 8
+    v = {rnd.choice(AGY_KEYS): rnd.choice(PATHS)}
+    for _ in range(rnd.randint(0, 11)):
+        k = rnd.choice(['Arguments', 'args', 'params', 'x'])
+        v = {k: v, rnd.choice(['n', 'Query']): rnd.choice([1, 'q', None])}
+        r = rnd.random()
+        if r < 0.4:
+            v = json.dumps(v, allow_nan=True)
+            if rnd.random() < 0.15:
+                v = v[:rnd.randint(1, len(v))]  # truncated: invalid JSON
+            if rnd.random() < 0.15:
+                v = v.replace('1', 'NaN', 1)
+            if rnd.random() < 0.1:
+                v = ' ' + v  # does not start with '{'
+            v = {'Arguments': v}
+    return v
+
+def agy_payload():
+    name = rnd.choice(AGY_NAMES)
+    args = {}
+    if name in ('run_command', 'shell_exec'):
+        maybe(args, 'CommandLine', cmdv(), 0.75)
+        if 'CommandLine' not in args:
+            for k in rnd.sample(['Command', 'Script', 'Input', 'Extra'], rnd.randint(0, 3)):
+                args[k] = cmdv()
+        maybe(args, 'Cwd', odd(rnd.choice(PATHS + WD)), 0.5)
+    elif name == 'send_command_input':
+        for k in rnd.sample(['CommandId', 'Input', 'Text', 'Extra'], rnd.randint(0, 4)):
+            args[k] = cmdv() if k != 'CommandId' else odd('1')
+    else:
+        for _ in range(rnd.randint(0, 4)):
+            args[rnd.choice(AGY_KEYS)] = odd(rnd.choice(PATHS))
+        if rnd.random() < 0.3:
+            args['Arguments'] = nested_args()
+            if rnd.random() < 0.3:
+                args['Arguments'] = json.dumps(args['Arguments'])
+    tc = {'id': '1'}
+    maybe(tc, 'name', odd(name), 0.95)
+    maybe(tc, 'args', odd(args), 0.95)
+    d = {'stepIdx': 1, 'conversationId': 'c', 'hookEventName': 'PreToolUse'}
+    maybe(d, 'toolCall', odd(tc), 0.95)
+    maybe(d, 'workspacePaths', rnd.choice([['/root'], [rnd.choice(PATHS)], [], 'not-a-list', [None], [3, '/x'], None]), 0.7)
+    maybe(d, 'cwd', odd(rnd.choice(PATHS + ['/root'])), 0.6)
+    return d
+
+for _ in range(N):
+    k = rnd.randrange(3)
+    payload = (codex_payload, hermes_payload, agy_payload)[k]()
+    if rnd.random() < 0.04:
+        payload = rnd.choice([[], 'x', 3, None, [payload]])
+    argv = CLIENT_ARGV[k] if rnd.random() < 0.9 else rnd.choice(WRONG_ARGV + [CLIENT_ARGV[k] + ['extra']])
+    try:
+        b = json.dumps(payload, ensure_ascii=rnd.random() < 0.5).encode('utf-8', 'surrogatepass')
+    except UnicodeEncodeError:
+        continue
+    inputs.append(('client', b, {'_argv': argv}))
+for line in open(os.path.join(HERE, '..', 'f8-redline.client-cases.tsv'), encoding='utf-8'):
+    p = line.rstrip('\n').split('\t', 2)
+    if len(p) == 3 and p[0]:
+        for argv in (['--client', p[1]], rnd.choice(WRONG_ARGV)):
+            inputs.append(('client-case', p[2].encode(), {'_argv': argv}))
+
 def cap():
     resource.setrlimit(resource.RLIMIT_AS, (1500000 * 1024,) * 2)
 
 def run(cmd, b, extra):
+    extra = dict(extra)
+    cmd = cmd + extra.pop('_argv', [])
     env = dict(os.environ, **extra)
     r = subprocess.run(cmd, input=b, capture_output=True, env=env, timeout=60, preexec_fn=cap)
     return r.stdout, r.returncode
@@ -169,7 +339,7 @@ bad, counts, decisions = [], {}, {}
 with ThreadPoolExecutor(3) as ex:
     for label, b, extra, p, r in ex.map(check, inputs):
         counts[label] = counts.get(label, 0) + 1
-        dec = p[0].split(b'"permissionDecision": "')[1].split(b'"')[0].decode() if p[0] else 'allow'
+        dec = p[0].split(b'ecision": "')[1].split(b'"')[0].decode() + ('/rc%d' % p[1] if p[1] else '') if p[0] else 'allow'
         decisions[dec] = decisions.get(dec, 0) + 1
         if p != r:
             bad.append((label, b, extra, p, r))

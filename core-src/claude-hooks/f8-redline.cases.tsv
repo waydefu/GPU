@@ -240,3 +240,5 @@ deny	Bash	sort --output /x/evidence/session/gate-a-a1/R3/verdict.json in.txt
 allow	Bash	sort --output /tmp/s in.txt
 ask	Bash	A=aaaaaaaaaaaaaaaa; A=$A$A; A=$A$A; A=$A$A; A=$A$A; A=$A$A; A=$A$A; A=$A$A; A=$A$A; A=$A$A; A=$A$A; A=$A$A; A=$A$A; A=$A$A; A=$A$A; echo ok
 allow	Bash	A=b; A=$A$A; echo $A
+deny	Bash	apply_patch <<'EOF'\n*** Begin Patch\n*** Update File: /x/evidence/session/gate-a-a1/R3/v.json\n@@\n-a\n+b\n*** End Patch\nEOF
+allow	Bash	apply_patch <<'EOF'\n*** Begin Patch\n*** Update File: /tmp/x\n@@\n-a\n+b\n*** End Patch\nEOF

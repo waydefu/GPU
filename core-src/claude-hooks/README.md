@@ -39,11 +39,11 @@ Run every harness under `ulimit -v`. An exponential `A=$A$A` input against a bui
 
 ## Install
 
-Add this entry to `~/.claude/settings.json` → `hooks.PreToolUse`, alongside the existing `rtk` entry. If the binary is missing or not executable, the hook falls back to Python:
+Add this entry to `~/.claude/settings.json` → `hooks.PreToolUse`, alongside the existing `rtk` entry. If the binary is missing, not executable or cannot run (exit 126/127), the hook falls back to Python:
 
 ```json
 {"matcher": "Bash|Write|Edit|MultiEdit|NotebookEdit|Agent|Task",
- "hooks": [{"type": "command", "command": "b=/root/.claude/hooks/bin/f8-redline; [ -x \"$b\" ] && exec \"$b\"; exec python3 -I /root/.claude/hooks/f8-redline.py", "timeout": 5}]}
+ "hooks": [{"type": "command", "command": "b=/root/.claude/hooks/bin/f8-redline; if [ -x \"$b\" ]; then \"$b\"; rc=$?; [ $rc -ne 126 ] && [ $rc -ne 127 ] && exit $rc; fi; exec python3 -I /root/.claude/hooks/f8-redline.py", "timeout": 5}]}
 ```
 
 **Requires the `f8-offload` fix in this same PR** (`core-src/f8-proot-fast/shard/f8-offload`). `CLAUDE_CODE_SHELL_PREFIX=f8-offload` wraps hook commands and CLI-started stdio MCP servers too (serena showed `CONNECTION_CLOSED`, plausibly the same cause), and before the fix it gave every hook `/dev/null` as stdin. The hook then saw no input and allowed everything; `rtk hook` and the hybrid2 prompt hint have also been silently inert since 2026-11-30. With the fix, a command that has `CLAUDE_PROJECT_DIR` set runs in place and keeps its stdin. Claude Code sets that variable for hooks and never for Bash-tool commands.
@@ -58,9 +58,40 @@ Live check of the Rust build (2026-12-01, evening):
 - With the settings above, `killall <nonexistent>` was blocked, and a logging wrapper around the binary showed the Rust binary ran.
 - With the binary's execute bits removed, the same probe was still blocked, this time by the Python fallback.
 
+## Other agents: Codex, Hermes, AGY (`--client`)
+
+The same rules guard the other agents on this box. Each agent's PreToolUse hook runs `f8-redline-client <client>`, which is installed as `/root/.claude/hooks/bin/f8-redline-client` and maps to the binary's `--client codex|hermes|agy` mode. That mode maps the agent's payload onto Claude-shaped items and answers in the agent's own format. Config examples are in `clients/`.
+
+| Client | Hook config | Deny | `ask` becomes | Live check (2026-12-01) |
+|---|---|---|---|---|
+| Codex 0.171 | `~/.codex/hooks.json`; the user must trust each group in Settings → Hooks or `/hooks`, and any edit re-requires trust | Claude-shaped JSON | deny (Codex has no ask) | **PASS**: `cksum /usr/local/bin/f8-shard` issued by the model was blocked. Red control: with `-c features.hooks=false` it ran |
+| Hermes 0.23.4 | `hooks.pre_tool_call` in `~/.hermes/config.yaml`, `fail_closed: true`, consent recorded in `shell-hooks-allowlist.json` | `{"decision":"block"}` + exit 2 | block (`approvals.mode: off` would turn an approve into allow) | **PASS**: same probe blocked. Red control: after `hermes hooks revoke` it ran |
+| AGY 1.5.19 | `~/.gemini/config/hooks.json`, matcher `*` | `{"decision":"deny"}` | deny | **NOT_RUN** (quota). Treat AGY as unverified: whether the global file loads, the real tool names and payload keys, and how the deny merges with rtk's allow are all inferred |
+
+**What the adapters cover:**
+- shell tools: Codex `Bash`/`exec_command`, Hermes `terminal`, AGY `run_command`/`shell_exec`
+- input sent into running processes: Hermes `process` write/submit, AGY `send_command_input`
+- patches: Codex `apply_patch`, also via a shell heredoc; Hermes `patch` with `path` or in V4A mode; header parsing is lenient
+- file writes: Hermes `write_file`; any non-read AGY tool with a path-like argument
+- MCP write tools: Codex `mcp__…`, Hermes `mcp_…`, AGY `mcp_tool` with nested `Arguments`
+- subagents: Codex `spawn_agent`, Hermes `delegate_task`, AGY `invoke_subagent`
+
+**Client-only rules:**
+- An interactive shell with no command (`bash`, `su`, `adb shell` without input from a pipe, file or here-doc) is denied. Codex `write_stdin` never fires hooks, and later stdin writes would bypass the check.
+- Hermes keeps the shell cwd and variables between commands, and its hook sees neither. A command must not end inside a frozen or live directory after a `cd`/`pushd`, and must not store a protected path in a variable.
+- An unknown `--client` value is denied with exit 2, so a typo in a hook config fails loudly.
+
+**Reviews:**
+- Opus mid-review: APPROVE_WITH_FIXES. It found heredoc apply_patch, indented headers, Hermes V4A, persistent cwd, interactive stdin, AGY tool names and MCP. It reproduced these end to end with the real Codex binary against a fake model server.
+- Fable final review: APPROVE_WITH_FIXES. It found false positives on pipe- or heredoc-fed shells, Hermes variable persistence, one-off `workdir` false positives, `pushd`, unknown clients, AGY `shell_exec`/`mcp_tool`/`move`/`write_blob`, and wrapper exec failure.
+- All findings are fixed, and each has a case in `f8-redline.client-cases.tsv` (92 cases).
+- Independent client-mode differential: 0 diffs over 2,500 inputs. Red control: 37/150 diffs against a pre-adapter build.
+
 ## Tests
 
-`./f8-redline.test.sh` feeds all cases (248 with the built-in checks) in `f8-redline.cases.tsv` (`expected<TAB>tool<TAB>command-or-path`, with `\n` for newlines) to the hook. It also checks the memory gate with a fake meminfo (`F8_MEMINFO`) fail-open on garbage input and the session `cwd` field. It exits 1 on any mismatch.
+`./f8-redline.test.sh` feeds all cases (250 with the built-in checks) in `f8-redline.cases.tsv` (`expected<TAB>tool<TAB>command-or-path`, with `\n` for newlines) to the hook. It also checks the memory gate with a fake meminfo (`F8_MEMINFO`) fail-open on garbage input and the session `cwd` field. It exits 1 on any mismatch.
+
+`./f8-redline.client-test.sh` feeds `f8-redline.client-cases.tsv` (`expected<TAB>client<TAB>raw stdin`) in `--client` mode; `HOOK=` swaps the implementation.
 
 A red control is part of acceptance: flip one expectation and confirm the runner fails.
 
@@ -92,6 +123,7 @@ Every reviewer repro is in the cases file.
 - `pgrep … | while read p; do kill $p; done`, device-side for-loop kill, and `function f { … }` bodies.
 - `adb shell am force-stop com.termux` and `reboot`: outside the redlines.
 - `/tmp/../<frozen>` (the `/tmp/` exemption is a prefix check), writes after `cd` splits a live path, and output options of read-only tools (`uniq in F`, `awk '{print > "F"}'`, `sed -n 'w F'`, `logcat -f F`).
+- Clients: an AGY context line that contains a patch header is read as a header (false deny, rare). `sudo -i`, `su - user`, `python3` and `proot-distro login` are not caught as interactive. Hermes `execute_code` and `computer_use` are not matched. An `ask` can never be authorized inside Codex/Hermes/AGY: hand live deploys and `adb install` back to Claude or the user.
 - Python only: a token with many `$A` that each expand to just under 64 KiB is built in full before the cap check. Python then answers ask with an internal error, and Rust answers ask with the size reason.
 
 **Default-deny false positives:**

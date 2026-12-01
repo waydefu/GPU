@@ -12,7 +12,7 @@ Protected targets may only be touched by read-only commands; everything else is 
 A deny anywhere beats an ask. Bad input -> allow (nothing to judge); internal error -> ask.
 Tests: f8-redline.test.sh with f8-redline.cases.tsv.
 """
-import json, os, re, shlex, sys
+import bisect, json, os, posixpath, re, shlex, sys
 
 FROZEN = re.compile(r'(^|/)gate-a-a1(/|$)')
 EVID_PARENT = re.compile(r'(^|/)evidence(/session)?/?$')
@@ -38,6 +38,10 @@ R_ADB = "adb/scrcpy must name the 5038 server (adb -P 5038 ...); bare adb auto-s
 R_INSTALL = "adb install needs the experimental target and lane verified first (HANDOFF.md, f8-workstation)."
 R_FROZEN = "evidence under gate-a-a1 is frozen: never rewritten, re-judged or re-run. Read-only commands only."
 R_BIG = "a variable expands past 64 KiB; too large to judge, confirm manually."
+R_TTY = "an interactive shell (no command given) lets later stdin writes bypass this check; pass the command with -c or as arguments."
+R_CD = "this agent keeps the shell cwd across commands and its hook cannot see it: do not leave the shell inside frozen/live directories (end with `cd` back out, or use absolute paths)."
+R_ENV = "this agent keeps shell variables across commands and its hook cannot see them later: do not put frozen/live paths in variables; write the path out in each command."
+R_CLIENT = "unknown --client; expected codex, hermes or agy. The guard is not running: fix the hook config."
 R_LIVE = "this may modify live proot-fast8/auto-shard/f8desk artifacts; needs explicit authorization."
 
 RO = set("""grep rg egrep fgrep echo printf cat zcat zstdcat xzcat bzcat less more head tail wc ls stat file
@@ -53,6 +57,16 @@ SKIP_SEG = {"for", "select", "case", "function"}
 X11_TOOLS = {"xdotool", "xkill", "wmctrl", "xrandr", "xset", "xsetroot", "xinput", "xfconf-query",
              "xfce4-session-logout", "xmodmap", "xprop"}
 SHELLS = {"bash", "sh", "zsh", "dash", "ash"}
+PATCHERS = {"apply_patch", "applypatch"}
+# Codex apply_patch and Hermes V4A headers, leniently (indent, spacing, `Move File: a -> b`)
+PATCH_HDR = re.compile(r'(?m)^\s*\*\*\*\s*(?:(?:Add|Update|Delete)\s+File|Move\s+(?:to|File))\s*:\s*(.+?)\s*$')
+
+
+def patch_paths(text):
+    out = []
+    for m in PATCH_HDR.findall(text):
+        out.extend([x.strip() for x in m.split('->') if x.strip()] if '->' in m else [m])
+    return out
 MSG_FLAGS = {"-m", "--message", "-b", "--body", "-t", "--title", "--notes", "--subject"}
 PUNCT = ';&|()<>\n`'
 
@@ -67,6 +81,7 @@ class Judge:
         self.vars = {}
         self.procvars = set()
         self.cwd0 = ""  # the session's cwd from the hook input; commands without a `cd` run there
+        self.client = ""  # set for Codex/Hermes/AGY input (see to_claude)
 
     def deny(self, r):
         raise Deny(r)
@@ -133,6 +148,10 @@ class Judge:
     def heredocs(text):
         """Split here-doc bodies out. Returns (main_text, [(heredoc_line, body)])."""
         lines, main, bodies, i = text.split('\n'), [], [], 0
+        exact, loose = {}, {}  # line -> indices, built once: an unterminated `<<X` per line is linear, not quadratic
+        for k, ln in enumerate(lines):
+            exact.setdefault(ln, []).append(k)
+            loose.setdefault(ln.strip(), []).append(k)  # `<<-`: lstrip('\t') then strip() == strip()
         while i < len(lines):
             line = lines[i]
             pos = Judge._heredoc_pos(line)
@@ -141,10 +160,9 @@ class Judge:
             m = re.match(r'<<(-?)\s*([\'"]?)([^\s\'";|&)<>]+)\2', line[pos:])
             end = None
             if m:
-                for j in range(i + 1, len(lines)):
-                    cand = lines[j].lstrip('\t') if m.group(1) else lines[j]
-                    if cand.strip() == m.group(3) if m.group(1) else cand == m.group(3):
-                        end = j; break
+                idx = (loose if m.group(1) else exact).get(m.group(3), [])
+                k = bisect.bisect_right(idx, i)
+                end = idx[k] if k < len(idx) else None
             if end is None:
                 main.append(line); i += 1; continue
             main.append(line)
@@ -187,22 +205,23 @@ class Judge:
             self.procvars.add(m.group(1))
         toks = self.lex(main)
         # kill $(pgrep ...) / kill `ps ... | awk ...`
-        for k, t in enumerate(toks):
-            if os.path.basename(t) == 'kill':
-                for u in toks[k + 1:]:
-                    if u in ('$', '`', '(') or u.startswith('$('):
-                        continue
-                    if os.path.basename(u) in ('pgrep', 'pidof', 'ps') or re.search(r'\b(pgrep|pidof|ps)\b', u):
-                        self.deny(R_KILL)
-                    if u and all(c in PUNCT for c in u) and u not in ('(', '`'):  # '' is an argument, not a separator
-                        break
+        active = False  # one pass: every open `kill` scan sees the same tokens up to the same separator
+        for u in toks:
+            if active and not (u in ('$', '`', '(') or u.startswith('$(')):
+                if os.path.basename(u) in ('pgrep', 'pidof', 'ps') or re.search(r'\b(pgrep|pidof|ps)\b', u):
+                    self.deny(R_KILL)
+                if u and all(c in PUNCT for c in u) and u not in ('(', '`'):  # '' is an argument, not a separator
+                    active = False
+            if os.path.basename(u) == 'kill':
+                active = True
         here = not on_device and self.cwd0
         ctx = {"cwd_frozen": bool(here and fz(self.cwd0)),
                "cwd_live": bool(here and LIVE_DIR.search(GLOB.sub('', self.cwd0))), "pipe_frozen": False, "pipe_live": False,
-               "blk_frozen": 0, "blk_live": 0}
+               "blk_frozen": 0, "blk_live": 0, "cd_seen": False, "piped_in": False}
         seg, piped = [], False
         for t in toks + [';']:
             if t and all(c in PUNCT for c in t) and not ('<' in t or '>' in t) or t in ('<(', '>('):
+                ctx["piped_in"] = piped  # this segment's stdin comes from a pipe
                 self.command(seg, ctx, on_device, depth)
                 seg = []
                 core = t.replace('\n', '')
@@ -222,6 +241,31 @@ class Judge:
                 self.evaluate(body, on_device, depth + 1)
             elif "adb" in words and "shell" in ptoks:
                 self.evaluate(body, True, depth + 1)
+            if any(w in PATCHERS for w in words):
+                self.patch_check(patch_paths(body), ctx)
+        if depth == 0 and self.client == "hermes" and ctx["cd_seen"]:  # a one-off workdir does not move the session
+            if ctx["cwd_frozen"]:
+                self.deny(R_CD)
+            if ctx["cwd_live"]:
+                self.want_ask(R_CD)
+
+    def var_check(self, values):
+        """Hermes keeps shell variables between commands: a protected path stored now is used unseen later."""
+        if self.client != "hermes":
+            return
+        for v in values:
+            if fz(v):
+                self.deny(R_ENV)
+            if lv(v) or LIVE_DIR.search(GLOB.sub('', v)):
+                self.want_ask(R_ENV)
+
+    def patch_check(self, paths, ctx):
+        for p in paths:
+            rel = not p.startswith(('/', '~'))
+            if fz(p) or (ctx["cwd_frozen"] and rel):
+                self.deny(R_FROZEN)
+            if lv(p) or (ctx["cwd_live"] and rel):
+                self.want_ask(R_LIVE)
 
     def expand(self, toks):
         def val(m):
@@ -260,10 +304,13 @@ class Judge:
         toks = self.expand(toks)
         # redirections
         args, writes = [], []
+        stdin_in = ctx["piped_in"]  # input from a pipe, file or here-doc: not an interactive shell
         i = 0
         while i < len(toks):
             t = toks[i]
             if t and all(c in '<>&|' for c in t) and ('<' in t or '>' in t):
+                if '<' in t:
+                    stdin_in = True
                 if args and args[-1].isdigit():
                     args.pop()
                 tgt = toks[i + 1] if i + 1 < len(toks) else ''
@@ -291,10 +338,12 @@ class Judge:
                 k, v = a.split('=', 1); env[k] = v; args = args[1:]
                 if not args:  # a bare assignment sets a shell variable; a prefix one is per-command only
                     self.vars.update({k: v for k, v in env.items() if v not in ('$', '`')})  # `x=$(...)` is split by the lexer
+                    self.var_check(env.values())
             elif b in ("export", "local", "declare", "readonly", "typeset"):
                 for x in args[1:]:
                     if re.match(r'^[A-Za-z_]\w*=', x):
                         k, v = x.split('=', 1); self.vars[k] = v
+                        self.var_check([v])
                 return
             elif b == "unset":
                 return
@@ -328,6 +377,11 @@ class Judge:
             return
         w, rest = os.path.basename(args[0]), args[1:]
         allv = {**self.vars, **env}
+        if w in PATCHERS:
+            self.patch_check(patch_paths('\n'.join(rest)), ctx)
+        if self.client and w in SHELLS | {"su"} and not stdin_in and not [a for a in rest if not a.startswith('-')] \
+                and not any(a in ('--version', '--help') for a in rest):
+            self.want_ask(R_TTY)
 
         # message arguments of git/gh are prose ($(...) inside them was evaluated above)
         if w in ("git", "gh"):
@@ -429,12 +483,15 @@ class Judge:
                         inner = inner[1:]
                     if inner:
                         self.evaluate(' '.join(inner), True, depth + 1)  # adb joins args; the device shell re-parses
+                    elif self.client and not stdin_in:
+                        self.want_ask(R_TTY)
                 elif sub not in (None, "logcat", "devices", "get-state", "get-serialno", "version") and \
                         any(STABLE.search(t) for t in rest):
                     self.deny(R_STABLE)
 
         # rule 5: frozen evidence
-        if w == "cd":
+        if w in ("cd", "pushd"):
+            ctx["cd_seen"] = True
             tgt = rest[0] if rest else "~"
             rel = not tgt.startswith(('/', '~')) and '..' not in tgt
             ctx["cwd_frozen"] = fz(tgt) or (ctx["cwd_frozen"] and rel)
@@ -505,24 +562,22 @@ class Judge:
         return False
 
 
-def main():
-    try:
-        d = json.load(sys.stdin)
-        tool = d.get("tool_name") or ""
-        ti = d.get("tool_input") or {}
-        if not isinstance(ti, dict):
-            return
-    except Exception:
-        return  # nothing to judge
+def decide(d, client=""):
+    """Judge one Claude-shaped hook input -> (decision, reason); (None, None) = allow."""
+    tool = d.get("tool_name") or ""
+    ti = d.get("tool_input") or {}
+    if not isinstance(ti, dict):
+        return None, None
     j = Judge()
     j.cwd0 = str(d.get("cwd") or "")
+    j.client = client
     try:
         if tool in ("Agent", "Task"):
             try:
                 with open(os.environ.get("F8_MEMINFO", "/proc/meminfo")) as f:
                     kb = int(re.search(r'^MemAvailable:\s+(\d+)', f.read(), re.M).group(1))
             except Exception:
-                return
+                return None, None
             if kb < 1536000:
                 j.deny(f"MemAvailable {kb // 1024} MB < 1500 MB; lmkd may kill all of Termux. Do not start a subagent now.")
         elif tool in ("Write", "Edit", "MultiEdit", "NotebookEdit"):
@@ -533,14 +588,155 @@ def main():
                 j.want_ask(R_LIVE)
         elif tool == "Bash":
             j.evaluate(str(ti.get("command") or ""))
-        decision, reason = ("ask", j.ask) if j.ask else (None, None)
+        return ("ask", j.ask) if j.ask else (None, None)
     except Deny as e:
-        decision, reason = "deny", str(e)
+        return "deny", str(e)
     except Exception as e:  # a bug in the guard must not silently allow
-        decision, reason = "ask", f"redline hook internal error ({type(e).__name__}); confirm manually."
-    if decision:
+        return "ask", f"redline hook internal error ({type(e).__name__}); confirm manually."
+
+
+# ---------- other agents (--client): map their PreToolUse input onto Claude-shaped items ----------
+# AGY tool names are not documented: hook every tool (matcher "*"), treat known readers as read-only and
+# anything else carrying a path-like argument as a write.
+AGY_READ = {"view_file", "view_file_outline", "view_code_item", "view_content_chunk", "list_dir", "list_directory",
+            "list_resources", "grep_search", "find", "find_by_name", "codebase_search", "code_search",
+            "internal_search", "read_url_content", "read_resource", "read_terminal", "read_notebook",
+            "read_browser_page", "search_web", "command_status", "trajectory_search", "retrieve_memory",
+            "retrieve_content", "tool_search", "lint_diff", "find_all_references", "directory_rules",
+            "conversation_history", "knowledge_artifacts", "list_browser_pages", "capture_browser_screenshot",
+            "browser_get_dom"}
+AGY_SHELL = {"run_command", "shell_exec"}
+AGY_AGENT = {"invoke_subagent", "browser_subagent"}
+PATH_KEY = re.compile(r'(file|filename|path|dir|directory|destination|dest)$|^(source|target)$', re.I)  # TargetFile, relative_path, move Source
+MCP_WRITE = re.compile(r'replace|insert|rename|delete|write|create|edit|move', re.I)
+
+
+def _cmd(v):
+    return " ".join(str(x) for x in v) if isinstance(v, list) else str(v or "")
+
+
+def _at(cwd, p):
+    p = str(p)
+    return p if p.startswith(('/', '~')) or not cwd else posixpath.normpath(cwd.rstrip('/') + '/' + p)
+
+
+def _bash(c, cwd):
+    return {"tool_name": "Bash", "tool_input": {"command": c}, "cwd": cwd}
+
+
+def _write(p, cwd):
+    return {"tool_name": "Write", "tool_input": {"file_path": _at(cwd, p)}, "cwd": cwd}
+
+
+def _path_writes(args, cwd, depth=0):
+    """Path-like string arguments as writes; nested objects (MCP `Arguments`, also as a JSON string) too."""
+    out = []
+    for k, v in args.items():
+        if isinstance(v, str) and v:
+            if PATH_KEY.search(k):
+                out.append(_write(v, cwd))
+            elif v[:1] == '{' and depth < 8:
+                try:
+                    sub = json.loads(v)
+                except Exception:
+                    sub = None
+                if isinstance(sub, dict):
+                    out += _path_writes(sub, cwd, depth + 1)
+        elif isinstance(v, dict) and depth < 8:
+            out += _path_writes(v, cwd, depth + 1)
+    return out
+
+
+AGENT = {"tool_name": "Agent", "tool_input": {}}
+
+
+def to_claude(client, d):
+    if client == "agy":
+        tc = d.get("toolCall") or {}
+        name, args = str(tc.get("name") or ""), tc.get("args") or {}
+        ws = d.get("workspacePaths") or []
+        cwd = str(d.get("cwd") or (ws[0] if isinstance(ws, list) and ws else ""))
+        if not isinstance(args, dict):
+            return []
+        if name in AGY_SHELL:
+            if "CommandLine" not in args:  # argument names are undocumented: judge every string as a command
+                return [_bash(v, cwd) for v in args.values() if isinstance(v, str) and v]
+            return [_bash(_cmd(args.get("CommandLine")), _at(cwd, args.get("Cwd") or ""))]
+        if name == "send_command_input":
+            return [_bash(v, cwd) for v in args.values() if isinstance(v, str) and v]
+        if name in AGY_AGENT:
+            return [AGENT]
+        if name in AGY_READ:
+            return []
+        return _path_writes(args, cwd)
+    tn, ti, cwd = str(d.get("tool_name") or ""), d.get("tool_input") or {}, str(d.get("cwd") or "")
+    if not isinstance(ti, dict):
+        return []
+    if client == "codex":
+        if tn in ("Bash", "exec_command", "shell", "local_shell"):
+            return [_bash(_cmd(ti.get("command")), _at(cwd, ti.get("workdir") or ""))]
+        if tn == "apply_patch":
+            patch = _cmd(ti.get("command") or ti.get("patch") or ti.get("input"))
+            return [_write(m, cwd) for m in patch_paths(patch)]
+        if tn in ("spawn_agent", "Agent"):
+            return [AGENT]
+        if tn.startswith("mcp__") and MCP_WRITE.search(tn):
+            return _path_writes(ti, cwd)
+    elif client == "hermes":
+        if tn == "terminal":
+            return [_bash(_cmd(ti.get("command")), _at(cwd, ti.get("workdir") or ""))]
+        if tn in ("write_file", "patch"):
+            paths = ([ti.get("path")] if ti.get("path") else []) + patch_paths(_cmd(ti.get("patch")))
+            return [_write(p, cwd) for p in paths]
+        if tn in ("process", "process_manage") and str(ti.get("action") or "") in ("write", "submit"):
+            return [_bash(_cmd(ti.get("data")), cwd)]
+        if tn == "delegate_task":
+            return [AGENT]
+        if tn.startswith("mcp_") and MCP_WRITE.search(tn):
+            return _path_writes(ti, cwd)
+    return []
+
+
+ASK_AS_DENY = "needs explicit user authorization; stop and ask the user. "
+
+
+def main():
+    client = sys.argv[2] if len(sys.argv) > 2 and sys.argv[1] == "--client" else ""
+    if client and client not in ("codex", "hermes", "agy"):  # a typo in a hook config must not silently allow
+        reason = "F8 redline: " + R_CLIENT
+        print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
+                                                 "permissionDecisionReason": reason}}))
+        print(reason, file=sys.stderr)
+        sys.exit(2)
+    try:
+        d = json.load(sys.stdin)
+        items = to_claude(client, d) if client else [d]
+        if not client:
+            d.get("tool_name")  # non-dict input fails here, as before
+    except Exception:
+        return  # nothing to judge
+    decision = reason = None
+    for it in items:
+        dec, why = decide(it, client)
+        if dec == "deny":
+            decision, reason = dec, why
+            break
+        if dec == "ask" and decision is None:
+            decision, reason = dec, why
+    if not decision:
+        return
+    reason = "F8 redline: " + reason
+    if client == "agy":
+        # unattended AGY runs (-p) may not prompt on force_ask: deny like Codex/Hermes
+        print(json.dumps({"decision": "deny", "reason": reason if decision == "deny" else ASK_AS_DENY + reason}))
+    elif client == "hermes":  # approvals.mode is off here, so an "approve" directive would just allow
+        print(json.dumps({"decision": "block", "reason": reason if decision == "deny" else ASK_AS_DENY + reason}))
+        sys.exit(2)
+    else:  # Claude; Codex takes the same shape but has no "ask"
+        if client == "codex" and decision == "ask":
+            decision, reason = "deny", ASK_AS_DENY + reason
         print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": decision,
-                                                 "permissionDecisionReason": "F8 redline: " + reason}}))
+                                                 "permissionDecisionReason": reason}}))
 
 
 if __name__ == "__main__":
