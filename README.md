@@ -64,6 +64,10 @@ R8 還有一條 claim-scope：10/10 是在 **沒有 `-noreset`** 的歷史啟動
 | [`CONTINUATION.md`](CONTINUATION.md)、[`PLANNER-BRIEF-20260915.md`](PLANNER-BRIEF-20260915.md)、[`handoff-kit/`](handoff-kit/README.md) | 歷史接續包，指令不得執行 |
 | [`SERENA-SETUP.md`](SERENA-SETUP.md)、[`F8-LOCAL-ENV.md`](F8-LOCAL-ENV.md) | 2026-09-08 環境快照 |
 
+## 授權
+
+原創內容採 [MIT](LICENSE)。衍生自 PRoot、Termux:X11、X.Org 等上游的內容依原授權，範圍見 [`NOTICE.md`](NOTICE.md)。
+
 ## 三條紅線
 
 ```
