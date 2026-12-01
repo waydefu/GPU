@@ -9,8 +9,8 @@
 | 章程、共用事實表、雲端實驗室 | 完成 |
 | Sonnet R01–R06 第一輪（獨立探索） | 完成 |
 | 第二輪（交叉辯論） | 完成 |
-| 第三輪（架構競爭） | 進行中 |
-| Haiku 反證 | 未開始 |
+| 第三輪（架構競爭） | 5/6 完成（R04 撰寫中） |
+| Haiku 反證 | 進行中（4 位） |
 | Fable 最終裁決與 ADR | 未開始 |
 
 ## 文件
@@ -20,5 +20,6 @@
 - [`02-BLIND-SPOTS.md`](02-BLIND-SPOTS.md)：技術盲點總表（v1，第一輪後）
 - [`06-COST-MODEL.md`](06-COST-MODEL.md)：理論效能成本模型（Opus 草稿 v1）
 - [`rounds/`](rounds/README.md)：三輪交叉研究原文紀錄
+- [`reports/`](reports/README.md)：六位 Sonnet 研究員的獨立研究報告最終版與評分
 - [`device-packs/`](device-packs/README.md)：實機任務包（尚未執行）
 - 其餘交付物（技術盲點總表、六份研究報告、Opus 首席報告、三輪討論紀錄、Haiku 反證、假說資料庫、比較矩陣、Fable 裁決、ADR、原型與實驗規劃、工程任務、淘汰紀錄）完成後依序加入本目錄。

@@ -11,4 +11,5 @@
 - [`OPUS-ROUND2.md`](OPUS-ROUND2.md)：Opus 對攻擊的回應、O7（Claude Code git 環境）與 O8（Gunyah／EL2 IPI 假說）
 
 已知的獨立性限制：Opus 在第一輪開始前做的 t1–t3 雲端實驗檔放在共用 `lab/` 目錄，研究員可以看到（R05 報告明確引用 `lab/t2`）。因此第一輪中與 Opus 結果相同的發現，只能算「可能的獨立重現」，不能算完全獨立。
+- [`HAIKU-BRIEF.md`](HAIKU-BRIEF.md)：Haiku 反證團隊共用簡報
 - [`ROUND3-BRIEF.md`](ROUND3-BRIEF.md)：第三輪（架構競爭）共用簡報：第二輪後局勢、八個候選架構層（CA-1～CA-8）與主筆分派
