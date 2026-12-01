@@ -33,7 +33,7 @@
 - **結論與影響**：
   1. CA-1 的清理應對 shard 的 tracer 送 **SIGQUIT**（或 tracer 設 EXITKILL 後直接殺 tracer），而不是殺行程群組。
   2. **現役潛在風險（新盲點）**：任何讓 PRoot tracer 被 SIGKILL 的情形（Android phantom process killer、LMK、手動 `kill -9`），其 tracee 會脫離並繼續執行；凡是被 seccomp 送去 tracer 的 syscall 都回 ENOSYS，程式可能以 100% CPU 空轉。Stage 6 紀錄 UID 可見程序 83–89 個、phantom 上限 32，只是測試期間未觀察到被殺。
-  3. **候選修補**：在 `default_ptrace_options` 加 `PTRACE_O_EXITKILL`（Linux ≥ 3.8），tracer 不論怎麼死，tracee 都一起結束（fail-closed）。需另行授權建置與驗證；屬上游可回饋的強韌性補丁。
+  3. **候選修補**：在 `default_ptrace_options` 加 `PTRACE_O_EXITKILL`（Linux ≥ 3.8），tracer 不論怎麼死，tracee 都一起結束（fail-closed）。需另行授權建置與驗證。**是否投稿上游另案依投稿政策決定，本研究不列為投稿候選**（Haiku H7-01）；觸發情境已因使用者關閉 phantom process killer 而縮小（本機總表）。
 - **工具錯誤留痕**：第一次測試把標記字串當成 `sleep` 參數，且 `pgrep -f` 比對到自己的指令列；第二次 `pgrep -c` 把殭屍算成存活。兩次結論都作廢，只採用排除殭屍的第三版。
 
 ## Haiku 第一輪處置摘要

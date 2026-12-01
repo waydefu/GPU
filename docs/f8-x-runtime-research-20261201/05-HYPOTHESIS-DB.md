@@ -10,7 +10,7 @@
 | H-SHADOW | 影子 index＋檔尾 SHA-1 同步戳＋子命令白名單可在不寫真 index 下維持 fsmonitor token | R02 | 組合＋實作 | 支持（雲端，真 index 20 次讀取前後 sha256 不變；兩個紅色對照變紅） | split-index／racy／多寫入者競態下出錯 | R02 final §2.5.1 |
 | H-RENAME | `.l2s` 大宗來自 git `core.createObject=link`；改 rename 消除 `.l2s` 且 PRoot 內寫入更快 | Opus O3、R01、R05 | 既有設定＋組合診斷 | 支持（雲端，1.61×，原生對照 1.05×） | 手機 link vs rename 無差，或 rename 造成任何 git 異常 | R05 final |
 | H-L2SMIG | 既有 repo 的兩跳 `.l2s` loose object 可安全轉回真檔，fsck 乾淨、HEAD 不變 | R05 | 實作 | 支持（雲端，339 物件） | 斷電原子性、pack 內物件、裝置 rootfs 差異 | R05 final |
-| H-PLACE | 同核配置大幅降低 PRoot 每 stop 成本 | Opus O1、R03 H1 | 既有概念的新應用（gVisor 曾提 CPU binding） | **削弱**：雲端成立但主要是 IPI 虛擬化；P1 後邊際 2.5–19%；GUI 綁核掉幀 | 手機跨核 IPI ≤4 µs | R03 final、R04 round2 |
+| H-PLACE | 同核配置大幅降低 PRoot 每 stop 成本 | Opus O1、R03 H1 | **既有技術**（同 SoC 的 DroidDeck 已記錄並建議「不要把 tracer 與 tracee 分開」；gVisor 亦提過 CPU binding）；F8-X 新增的只有雲端 IPI 拆解與只用於 CLI shard 的策略 | **同 SoC 第三方手機證據支持**（DroidDeck：stat 25.8 → 14.0 µs、ptrace 15.5 → 6.2 µs，adb shell 條件）；雲端主要是 IPI 虛擬化；P1 後邊際 2.5–19%（推導）；GUI 綁核掉幀；F8 app UID 下待 DP-01 | 手機（app UID）同核／未綁比 > 0.85 | R03 final、R04 round2、Haiku H5-1 |
 | H-O8 | SM8850 上 Android 是 Gunyah primary VM，跨核 IPI 經 EL2，雲端 VM 反而貼近手機 | Opus | 假說 | 待手機；與「手機自旋無效」有張力 | DP-IPI 跨核 ≤4 µs | OPUS-ROUND2 |
 | H-WTI | `wait_task_inactive()` 是跨核 ptrace 成本與手機自旋無效的主因 | Opus | 既有機制的假說 | **部分推翻**（雲端只多 0.3–1.3 µs，無 jiffy 峰） | — | R03 round2 |
 | H-SPIN | 手機自旋無效有六種候選解釋（含核心路徑、IPI 型態、cpuidle） | R03 | 假說 | 待手機（D1′ 決策表） | 見 R03 final | R03 final |
@@ -31,3 +31,5 @@
 | H-REMOTE | 長任務遠端卸載有損益點 `W* = (RTT + D/B) / (1 − 1/k)` | R06、R05 | 既有 | 公式成立；RTT、k 皆 `null` | — | R05 final |
 | H-SIGSYS | PRoot 吞掉 tracee 自己的 seccomp SIGSYS | Opus O4 | 根因分析 | 根因已定位（原始碼＋雲端重現） | — | OPUS-ROUND1 |
 | H-SELFSIG | 自送訊號 handler 在 PRoot 下不執行 | 既有開放問題 | — | 上游 x86 不重現；縮小到 arm64／fast 補丁 | — | OPUS-ROUND1 |
+| H-EXITKILL | PRoot 未設 `PTRACE_O_EXITKILL`：tracer 被 SIGKILL 時 tracee 脫離並可能以 ENOSYS 空轉；加上後 tracee 一起結束 | Opus O10 | 既有 ptrace 選項＋原創診斷（未見 PRoot 先例） | 支持（雲端，n=1）；觸發情境因 phantom killer 關閉而縮小；**不列上游投稿**（Haiku H7-01） | 手機上 tracer 被殺仍無孤兒 | OPUS-ROUND3 |
+| H-BUILTIN-FSM | git 2.55 內建 fsmonitor daemon（原生側）可經 `.git` IPC 服務 PRoot 內 git 2.55 | Opus O9（Haiku H4-03 觸發） | 既有技術＋組合驗證 | 支持（雲端，282.4 → 21.3 ms）；**與「不得自動寫 `.git`」紅線衝突待裁決**（Haiku H5-6） | 手機 inotify 上限不足或漏事件 | OPUS-ROUND3 |

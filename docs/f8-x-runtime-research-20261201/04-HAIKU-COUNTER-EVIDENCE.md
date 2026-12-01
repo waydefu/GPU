@@ -74,6 +74,43 @@ H2 確認成立：Step 0 比值可由原始 JSON 重算；R03 E11 spawn 迴圈�
 
 重複研究（H4 登記）：NCL 兩組獨立實作（R02、R05，最嚴重）；createObject 三處量測；uid／checkStat 兩處；syscall 普查三次；Gunyah 探針三份任務包；200 ms 派送任務三份。處置：**接受**，最終實驗規劃合併為單一版本。
 
+## 特派 Haiku：使用者試算表研究（H5–H8，使用者 12-01 追加）
+
+> 對象：使用者的 Google 試算表「POCO F8 Ultra｜GPU 加速總工程進度與 Fork 研究追蹤」（私人文件；本節只引用分頁名、列號與摘要，不轉載原始列）。分工：H5 移植裁決 R01–R40＋同 SoC 外部數據；H6 候選索引與外部 Fork；H7 上游投稿與三張 11-29 分頁；H8 進度、效能數據與 Astra 重算。四位的寫檔都被代理工具拒絕，原文以訊息交付，以下為濃縮與 Opus 處置。
+
+### H5｜同 SoC 外部數據與移植裁決
+
+| ID | 發現 | 嚴重度 | 處置 |
+|---|---|---|---|
+| H5-1 | 試算表「深度研究｜移植裁決」R01／R07 引用的 DroidDeck 數字與原文逐格相符。DroidDeck 在**同 SoC SM8850**（Android 16、6.12.38、經 adb 量測）另有 CPU 放置表：stat 未綁 25.8 → 綁單核 14.0 µs（1.84×）、exec 750 → 370 µs；ptrace 未綁 15.5 vs 同核 6.2 µs；跨核同叢集 34–36 µs；原文明言「每次 trap 兩次跨核喚醒」「不要把 tracer 與 tracee 分開」 | 重大 | **接受**：H-PLACE 由「削弱」改為「**同 SoC 第三方手機證據支持；F8 自有裝置（app UID、Termux seccomp 下）待 DP-01 驗證**」；同核概念在本 SoC 已有先例，**原創性撤回**，F8-X 新增的只有雲端 IPI 拆解與「只用於 CLI shard」策略 |
+| H5-2 | 15.5 µs vs F8 30–34 µs／stop 差距：最可檢驗的解釋是 F8 的 stop 多為跨核（DroidDeck 跨核同叢集 34–36 µs 同量級）；另有 adb vs app seccomp、Doze、量法差異 | 重大 | **接受**：DP-01 記錄 tracer／tracee 實際 CPU 與螢幕狀態 |
+| H5-3 | DroidDeck 原文跨核自旋可降到約 20 µs，與 F8 SPIN-01「自旋無效」方向不同 | 重大 | **接受為待解矛盾**（H-SPIN） |
+| H5-4 | DroidDeck 原文「同核 14 µs 中 tracer 工作約 8 µs」與 F8 事實表「stop 成本與 handler 工作量無關」衝突；成本模型又把 `c_hdl` 列為獨立項 | 中 | **接受**：成本模型以分項為準，事實表該句標為「SPIN-01 條件下的觀察」 |
+| H5-5 | 重複：CA-1 daemon 與 Hybrid 2.0 已完成的 daemon 准入／frame 上限（R36、R37、7.5）；CA-1N 與 R38 `git_ro` 政策；CA-3 與 7.6／上游 L2S 修補；CA-5 與 R02／R04（stat shim）；CA-8 與 7.5 實測 PSS | 重大 | **接受**：CA-1 規格改為沿用 Hybrid 2.0 的准入與 frame 上限，原創性限縮到「每請求新 tracer＋SCM_RIGHTS 直通」；CA-8 以 7.5 實測為起點；CA-1N 併入 R38 政策並補 H3 F-4 的缺項 |
+| H5-6 | O9 內建 fsmonitor 會在 `.git` 內建 IPC socket 與 cookie，與試算表 R21「不得自動寫 `.git`」及 `git_ro` 唯讀紅線衝突 | 重大 | **接受**：列為 Fable／使用者裁決題 |
+| H5-7 | O10（EXITKILL）、O9、SIGQUIT 清 tracee、O4 原始碼定位、Gunyah 實查：試算表沒有，屬 F8-X 新增 | — | 記錄 |
+
+### H6｜外部 Fork 與候選索引
+
+| ID | 發現 | 嚴重度 | 處置 |
+|---|---|---|---|
+| H6-1 | CA-5 的行程內攔截已有多個先例：tedin7/pons（預載呼叫帶標記、seccomp 放行，stat 161 → 2.1 µs，作者自報）、neoproot（`libstatfast.so`，288.7 → 8.1 µs）、sylirre/fake-chroot-ng（AArch64、RET_TRAP→SIGSYS、無 ptrace） | 重大 | **接受**：CA-5 標「重現既有技術」 |
+| H6-2 | 「USER_NOTIF ≈ ptrace」只對單執行緒 supervisor 成立；neoproot 裝置上 notify 96.6 vs ptrace 288.7 µs（約 3×），proot-next 以執行緒池服務 | 重大 | **接受**：結論加條件，執行緒池列為未量變數 |
+| H6-3 | **selkies-project/proot-next：Rust 獨立重寫的 PRoot 替代品**（USER_NOTIF＋執行緒池，execve 等保留 ptrace；Android 未確認） | 重大 | **接受**：已轉交 R07 作 Rust 基準 |
+| H6-4 | huntergdavis/termux-glibc-compat：原生 glibc＋每 UID socket 代理，Galaxy Tab S8+ 上 Steam 首視窗 58.3 vs 407.2 s（作者自報 6.99×，多項改動綜合） | 重大 | **接受**：列為 CA-6 的外部裝置級數據點（非 F8 量測） |
+| H6-5～H6-10 | neoproot UML 後端（每指令 0.54–0.68 s）；tgcompatd 與 CA-1 同模式（不傳 fd）；neoproot 以 `/proc/<pid>/fd` 模擬硬連結；termux-x11 PR #1178 仍 open、lfdevs Mesa present-wait fence、tawc（替換顯示伺服器，未評估路線）；EXITKILL 無外部先例；Proroot「閉源」無來源 | 輕微～中 | **接受**，補入各候選的先前技術欄 |
+
+### H7｜上游投稿與 11-29 複審
+
+| ID | 發現 | 嚴重度 | 處置 |
+|---|---|---|---|
+| H7-01 | O10 EXITKILL 不應列為上游投稿候選（投稿政策：補丁至多一案、無授權不送出；觸發情境已因 phantom killer 關閉而縮小；未找到 termux/proot 既有 issue） | 重大 | **接受**：O10 只列為研究發現與本地強韌性補丁候選；上游投稿另案依政策 |
+| H7-02 | O4 不應稱「根因已定位」並作為投稿依據 | 重大 | **接受**（與 H4-07 同處置） |
+| H7-03～H7-06 | 試算表內部：UP-01a 門檻三版並存且後版較寬；UP-01a 未吸收 P01 HOLD（syscall 79 映射為 `PR_fstatat64`）；Hybrid 預設路數 2 vs 4 互斥；NOT_RUN vs PASS 狀態不同步 | 重大 | **轉交使用者**：屬試算表自身的一致性問題，F8-X 不修改試算表 |
+| H7-07 | CA-3、O9 未進任何投稿／開源分頁；UP-07「不向 Git 提交重複功能」方向正確，O9 可作依據 | 重大 | 記錄 |
+| H7-08 | 試算表的 P01／P05 要求兩台 Android、兩個核心族；F8-X 實機任務包只有單機；DP-01 未列入試算表的替代方案 | 重大 | **接受**：實驗規劃註明單機限制 |
+| H7-09～H7-11 | 措辭與證據錨點重用等 | 輕微 | 轉交使用者 |
+
 ## 未涵蓋（第一輪）
 
 R04 第三輪最終報告、Opus 首席報告草稿、O9／O10、R07（Rust）——併入 Haiku 第二輪。
