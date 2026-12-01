@@ -1,0 +1,12 @@
+libc.so.6.dis svc sites: 517
+syscall nr resolved statically: 510 unresolved(dynamic x8): 7
+follow patterns: [('Nmn b.hi', 214), ('Nmn b.cs', 107), ('mov cmn', 60), ('Nmn b.ls', 52), ('mov mov', 6), ('rNt nop', 6), ('Nrp ldr', 5), ('lNp ret', 4)]
+distinct nrs: 257
+top nrs: [(98, 78), (135, 21), (66, 10), (56, 8), (57, 7), (278, 6), (73, 6), (25, 6), (29, 6), (131, 5), (93, 4), (115, 4)]
+ld-linux-aarch64.so.1.dis svc sites: 48
+syscall nr resolved statically: 48 unresolved(dynamic x8): 0
+follow patterns: [('Nmn b.hi', 21), ('Nmn b.ls', 10), ('lNp ret', 3), ('Nmn b.cs', 3), ('Nrp adrp', 1), ('Nmp b.le', 1), ('lNp ldp', 1), ('lNr cbnz', 1)]
+distinct nrs: 29
+top nrs: [(98, 9), (56, 5), (25, 4), (64, 2), (167, 2), (94, 2), (134, 2), (78, 1), (66, 1), (96, 1), (99, 1), (293, 1)]
+libc.so.6.dis total 517 path-class sites 52 {'renameat': 2, 'renameat2': 1, 'execve': 1, 'execveat': 2, 'faccessat': 2, 'chdir': 1, 'fchmodat': 2, 'fchownat': 3, 'faccessat2': 1, 'newfstatat': 4, 'getcwd': 1, 'linkat': 2, 'mkdirat': 2, 'openat': 8, 'readlinkat': 2, 'unlinkat': 3, 'statfs': 1, 'statx': 1, 'symlinkat': 2, 'utimensat': 2, 'getxattr': 1, 'lgetxattr': 1, 'listxattr': 1, 'llistxattr': 1, 'lsetxattr': 1, 'removexattr': 1, 'setxattr': 1, 'mount': 1, 'name_to_handle_at': 1}
+ld-linux-aarch64.so.1.dis total 48 path-class sites 10 {'readlinkat': 1, 'execve': 1, 'getcwd': 1, 'openat': 5, 'faccessat': 1, 'newfstatat': 1}

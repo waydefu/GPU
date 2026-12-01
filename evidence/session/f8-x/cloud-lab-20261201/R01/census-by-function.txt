@@ -1,0 +1,41 @@
+census/gs2.t total 10245
+     9404 newfstatat fstatat
+      585 openat     __open64_nocancel
+      252 openat     __open64
+        4 openat     _dl_mcount
+census/py.t total 714
+      491 stat       __xstat64
+      119 openat     __open64
+       52 getcwd     getcwd
+       23 openat     __open64_nocancel
+       16 openat     _dl_mcount
+        4 newfstatat _dl_mcount
+        2 open       syscall
+        2 readlink   readlink
+        2 lstat      __lxstat
+        1 execve     _dl_mcount
+        1 readlinkat _dl_find_dso_for_object
+        1 access     _dl_mcount
+census/node.t total 28
+       10 openat     __open64
+        8 openat     _dl_mcount
+        2 access     _dl_mcount
+        2 newfstatat fstatat
+        1 execve     _dl_mcount
+        1 openat     __open64_nocancel
+        1 readlink   readlink
+        1 getcwd     getcwd
+        1 execve     execve
+        1 28536      epoll_pwait
+census/rg.t total 792
+      534 newfstatat fstatat
+      224 openat     openat64
+       12 openat     _dl_mcount
+        5 access     _dl_mcount
+        4 openat     __open64
+        4 execve     execve
+        4 28549      wait4
+        2 faccessat2 faccessat
+        1 execve     _dl_mcount
+        1 access     access
+        1 28551      __write

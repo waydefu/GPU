@@ -1,0 +1,18 @@
+# f8x-mechbench path=/tmp/f8x-mech/d1/d2/d3/d4/d5/leaf depth=6 ops=100000 tracer_cpu=0 tracee_cpu=1
+native        mean=    657.9 ns  p50=     531  p95=     853  p99=     981  max=   762093  ops=100000 err=0 mism=0 
+sigsys        mean=   1985.1 ns  p50=    1691  p95=    2561  p99=    3024  max=   181210  ops=100000 err=0 mism=0 
+NOTIF_RECV: No such file or directory
+unotify-cont  mean=  35102.5 ns  p50=   32462  p95=   48365  p99=   79131  max=  4830521  ops=100000 err=0 mism=0 intercepts=102001
+ptrace-secc   mean=  32845.0 ns  p50=   31446  p95=   42206  p99=   71716  max=  4094215  ops=100000 err=0 mism=0 intercepts=102001
+# f8x-mechbench path=/tmp/f8x-mech/d1/d2/d3/d4/d5/leaf depth=6 ops=100000 tracer_cpu=0 tracee_cpu=1
+native        mean=    903.2 ns  p50=     878  p95=    1014  p99=    1079  max=   682477  ops=100000 err=0 mism=0 
+sigsys        mean=   2240.0 ns  p50=    1717  p95=    2705  p99=    3215  max=  1590334  ops=100000 err=0 mism=0 
+NOTIF_RECV: No such file or directory
+unotify-cont  mean=  28057.9 ns  p50=   26386  p95=   36030  p99=   63251  max=  3566090  ops=100000 err=0 mism=0 intercepts=102001
+ptrace-secc   mean=  27574.0 ns  p50=   25056  p95=   37475  p99=   61333  max=  2120994  ops=100000 err=0 mism=0 intercepts=102001
+# f8x-mechbench path=/tmp/f8x-mech/d1/d2/d3/d4/d5/leaf depth=6 ops=100000 tracer_cpu=0 tracee_cpu=1
+native        mean=    596.6 ns  p50=     527  p95=     551  p99=     874  max=   237629  ops=100000 err=0 mism=0 
+sigsys        mean=   1922.6 ns  p50=    1685  p95=    1810  p99=    2944  max=  1776047  ops=100000 err=0 mism=0 
+NOTIF_RECV: No such file or directory
+unotify-cont  mean=  31581.1 ns  p50=   29590  p95=   44066  p99=   77753  max=  3093652  ops=100000 err=0 mism=0 intercepts=102001
+ptrace-secc   mean=  29900.3 ns  p50=   27421  p95=   39588  p99=   69799  max=  6197027  ops=100000 err=0 mism=0 intercepts=102001

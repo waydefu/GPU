@@ -1,0 +1,8 @@
+== 封鎖 rseq(334)
+SIGSYS: si_syscall=334 si_call_addr=0x7f27f9837fe6 si_arch=0xc000003e si_code=1
+killed by signal 31 (Bad system call)  [未被 tracer 先攔到 SIGSYS 的 signal-delivery-stop]
+== 封鎖 prlimit64(302)
+SIGSYS: si_syscall=302 si_call_addr=0x7f03b671d454 si_arch=0xc000003e si_code=1
+killed by signal 31 (Bad system call)  [未被 tracer 先攔到 SIGSYS 的 signal-delivery-stop]
+== 綠
+exit=0

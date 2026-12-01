@@ -1,0 +1,21 @@
+--- hogs on cpu0+cpu1 (pids 27803 27802)
+ptdecomp tracer=0 tracee=1 spin=0 samples=20000 (CLOUD-x86_64-VM unless run on phone)
+  L1 tracee-before-svc -> tracer A1  p50=  17583 p95=  22991 mean=  19388 ns
+  D1 tracer dwell (A1->B1)           p50=    115 p95=    151 mean=    151 ns
+  C1 PTRACE_SYSCALL() call (B1->C1)  p50=   8559 p95=  11726 mean=   9920 ns
+  G  resume->exit-stop seen (B1->A2) p50=  35201 p95=  48528 mean=  37021 ns
+  D2 tracer dwell (A2->B2)           p50=     40 p95=     64 mean=     52 ns
+  R  final resume->tracee after svc  p50=  16841 p95=  22009 mean=  18529 ns
+ptreq tracer=0 tracee=1 spin=0 samples=20000
+  1st request GETREGSET      p50=    841 p95=   1188 p99=    1588 p99.9=    18638 max=    90528 mean=    971
+  2nd request GETREGSET      p50=    540 p95=    750 p99=     870 p99.9=    10053 max=    79457 mean=    612
+  3rd request PEEKUSER       p50=    296 p95=    414 p99=     514 p99.9=     2401 max=    29634 mean=    333
+  resume PTRACE_SYSCALL      p50=   8260 p95=  11105 p99=   23228 p99.9=    46658 max=   195367 mean=   9161
+--- no hogs (control)
+ptdecomp tracer=0 tracee=1 spin=0 samples=20000 (CLOUD-x86_64-VM unless run on phone)
+  L1 tracee-before-svc -> tracer A1  p50=  15383 p95=  35354 mean=  21447 ns
+  D1 tracer dwell (A1->B1)           p50=    121 p95=    160 mean=    157 ns
+  C1 PTRACE_SYSCALL() call (B1->C1)  p50=  10053 p95=  13752 mean=  10275 ns
+  G  resume->exit-stop seen (B1->A2) p50=  30175 p95=  63203 mean=  43731 ns
+  D2 tracer dwell (A2->B2)           p50=     53 p95=     75 mean=     61 ns
+  R  final resume->tracee after svc  p50=  14646 p95=  34559 mean=  20899 ns

@@ -1,0 +1,44 @@
+pp cpus=0,0 n=100000 half_rtt_ns=1491
+pp cpus=0,1 n=100000 half_rtt_ns=15728
+pp cpus=-1,-1 n=100000 half_rtt_ns=14475
+ppspin cpus=0,1 n=200000 half_rtt_ns=244
+pt tracer=0 tracee=0 spin=0 n=30000 ns_per_stop=4141 ns_per_syscall=8282
+pt tracer=0 tracee=1 spin=0 n=30000 ns_per_stop=30094 ns_per_syscall=60188
+pt tracer=0 tracee=1 spin=1 n=30000 ns_per_stop=17055 ns_per_syscall=34111
+pt tracer=-1 tracee=-1 spin=0 n=30000 ns_per_stop=29523 ns_per_syscall=59047
+pp cpus=0,0 n=100000 half_rtt_ns=1483
+pp cpus=0,1 n=100000 half_rtt_ns=15149
+pp cpus=-1,-1 n=100000 half_rtt_ns=14406
+ppspin cpus=0,1 n=200000 half_rtt_ns=180
+pt tracer=0 tracee=0 spin=0 n=30000 ns_per_stop=4516 ns_per_syscall=9033
+pt tracer=0 tracee=1 spin=0 n=30000 ns_per_stop=30930 ns_per_syscall=61861
+pt tracer=0 tracee=1 spin=1 n=30000 ns_per_stop=19879 ns_per_syscall=39759
+pt tracer=-1 tracee=-1 spin=0 n=30000 ns_per_stop=30740 ns_per_syscall=61479
+pp cpus=0,0 n=100000 half_rtt_ns=1779
+pp cpus=0,1 n=100000 half_rtt_ns=16472
+pp cpus=-1,-1 n=100000 half_rtt_ns=15853
+ppspin cpus=0,1 n=200000 half_rtt_ns=155
+pt tracer=0 tracee=0 spin=0 n=30000 ns_per_stop=3970 ns_per_syscall=7939
+pt tracer=0 tracee=1 spin=0 n=30000 ns_per_stop=28304 ns_per_syscall=56607
+pt tracer=0 tracee=1 spin=1 n=30000 ns_per_stop=15993 ns_per_syscall=31986
+pt tracer=-1 tracee=-1 spin=0 n=30000 ns_per_stop=29581 ns_per_syscall=59161
+pp cpus=0,0 n=100000 half_rtt_ns=1272
+pp cpus=0,1 n=100000 half_rtt_ns=13494
+pp cpus=-1,-1 n=100000 half_rtt_ns=14678
+ppspin cpus=0,1 n=200000 half_rtt_ns=186
+pt tracer=0 tracee=0 spin=0 n=30000 ns_per_stop=3221 ns_per_syscall=6443
+pt tracer=0 tracee=1 spin=0 n=30000 ns_per_stop=29543 ns_per_syscall=59085
+pt tracer=0 tracee=1 spin=1 n=30000 ns_per_stop=15038 ns_per_syscall=30076
+pt tracer=-1 tracee=-1 spin=0 n=30000 ns_per_stop=28109 ns_per_syscall=56219
+pp cpus=0,0 n=100000 half_rtt_ns=1755
+pp cpus=0,1 n=100000 half_rtt_ns=14722
+pp cpus=-1,-1 n=100000 half_rtt_ns=15315
+ppspin cpus=0,1 n=200000 half_rtt_ns=154
+pt tracer=0 tracee=0 spin=0 n=30000 ns_per_stop=4530 ns_per_syscall=9061
+pt tracer=0 tracee=1 spin=0 n=30000 ns_per_stop=28534 ns_per_syscall=57067
+pt tracer=0 tracee=1 spin=1 n=30000 ns_per_stop=19792 ns_per_syscall=39583
+pt tracer=-1 tracee=-1 spin=0 n=30000 ns_per_stop=10319 ns_per_syscall=20638
+
+real	1m29.078s
+user	0m3.247s
+sys	0m45.214s

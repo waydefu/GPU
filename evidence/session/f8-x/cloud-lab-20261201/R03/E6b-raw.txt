@@ -1,0 +1,14 @@
+Benchmark 1: proot-4core
+  Time (mean ± σ):     393.2 ms ±  45.9 ms    [User: 94.8 ms, System: 334.3 ms]
+  Range (min … max):   319.9 ms … 456.5 ms    12 runs
+ 
+Benchmark 2: proot-1core
+  Time (mean ± σ):     238.2 ms ±  41.8 ms    [User: 52.9 ms, System: 182.0 ms]
+  Range (min … max):   199.0 ms … 323.2 ms    12 runs
+ 
+Benchmark 3: proot-unpinned
+  Time (mean ± σ):     405.6 ms ±  48.9 ms    [User: 108.0 ms, System: 336.4 ms]
+  Range (min … max):   322.0 ms … 455.3 ms    12 runs
+ 
+Benchmark 4: proot-1core-grep
+Error: Command terminated with non-zero exit code: 1. Use the '-i'/'--ignore-failure' option if you want to ignore this. Alternatively, use the '--show-output' option to debug what went wrong.

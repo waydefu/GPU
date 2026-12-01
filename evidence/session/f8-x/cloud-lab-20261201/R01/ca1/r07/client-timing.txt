@@ -1,0 +1,6 @@
+c-dyn n=30 p50 17.6 p90 20.5 min 15.2 ms
+c-static n=30 p50 18.0 p90 20.5 min 13.9 ms
+c-musl n=30 p50 14.8 p90 18.2 min 13.4 ms
+c-dyn n=30 p50 15.4 p90 17.3 min 14.2 ms
+c-static n=30 p50 17.6 p90 19.6 min 13.5 ms
+c-musl n=30 p50 16.9 p90 18.9 min 13.9 ms

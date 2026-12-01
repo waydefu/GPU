@@ -1,0 +1,226 @@
+{
+ "0_none": {
+  "wall_s": 8.011576890945435,
+  "cores_by_proc_type": {
+   "xvfb": 0.0,
+   "browser": 0.0012,
+   "aux": 0.0,
+   "gpu": 0.0,
+   "util": 0.0,
+   "renderer": 0.0012
+  },
+  "cores_by_thread": {
+   "browser:chrome": 0.0012,
+   "renderer:Chrome_ChildIOT": 0.0012,
+   "xvfb:Xvfb": 0.0,
+   "browser:timeout": 0.0,
+   "browser:sandbox_ipc_thr": 0.0,
+   "browser:HangWatcher": 0.0,
+   "browser:PerfettoTrace": 0.0,
+   "browser:ThreadPoolServi": 0.0,
+   "browser:D-Bus thread": 0.0,
+   "browser:Chrome_IOThread": 0.0,
+   "browser:MemoryInfra": 0.0,
+   "browser:ThreadPoolForeg": 0.0,
+   "browser:ThreadPoolPrese": 0.0,
+   "browser:ThreadPoolAudio": 0.0
+  },
+  "client_report": "{\"mode\":\"none\",\"frames\":0,\"p50\":null,\"p95\":null}"
+ },
+ "1_noop": {
+  "wall_s": 8.012452125549316,
+  "cores_by_proc_type": {
+   "xvfb": 0.0,
+   "browser": 0.0012,
+   "aux": 0.0,
+   "gpu": 0.0137,
+   "util": 0.0,
+   "renderer": 0.0237
+  },
+  "cores_by_thread": {
+   "renderer:chrome": 0.0125,
+   "gpu:VizCompositorTh": 0.0112,
+   "renderer:Compositor": 0.0112,
+   "gpu:Chrome_ChildIOT": 0.0025,
+   "browser:chrome": 0.0012,
+   "xvfb:Xvfb": 0.0,
+   "browser:timeout": 0.0,
+   "browser:sandbox_ipc_thr": 0.0,
+   "browser:HangWatcher": 0.0,
+   "browser:PerfettoTrace": 0.0,
+   "browser:ThreadPoolServi": 0.0,
+   "browser:D-Bus thread": 0.0,
+   "browser:Chrome_IOThread": 0.0,
+   "browser:MemoryInfra": 0.0
+  },
+  "client_report": "{\"mode\":\"noop\",\"frames\":419,\"p50\":16.69999999999891,\"p95\":33.400000000001455}"
+ },
+ "2_none": {
+  "wall_s": 8.011368989944458,
+  "cores_by_proc_type": {
+   "xvfb": 0.0012,
+   "browser": 0.01,
+   "aux": 0.0,
+   "gpu": 0.0037,
+   "util": 0.0,
+   "renderer": 0.0012
+  },
+  "cores_by_thread": {
+   "browser:chrome": 0.0062,
+   "gpu:VizCompositorTh": 0.0037,
+   "browser:Chrome_IOThread": 0.0025,
+   "xvfb:Xvfb": 0.0012,
+   "browser:CompositorTileW": 0.0012,
+   "renderer:chrome": 0.0012,
+   "browser:timeout": 0.0,
+   "browser:sandbox_ipc_thr": 0.0,
+   "browser:HangWatcher": 0.0,
+   "browser:PerfettoTrace": 0.0,
+   "browser:ThreadPoolServi": 0.0,
+   "browser:D-Bus thread": 0.0,
+   "browser:MemoryInfra": 0.0,
+   "browser:ThreadPoolForeg": 0.0
+  },
+  "client_report": "{\"mode\":\"none\",\"frames\":0,\"p50\":null,\"p95\":null}"
+ },
+ "3_noop": {
+  "wall_s": 8.00795292854309,
+  "cores_by_proc_type": {
+   "xvfb": 0.0,
+   "browser": 0.0125,
+   "aux": 0.0,
+   "gpu": 0.0125,
+   "util": 0.0,
+   "renderer": 0.0187
+  },
+  "cores_by_thread": {
+   "renderer:Compositor": 0.01,
+   "gpu:VizCompositorTh": 0.0087,
+   "browser:ThreadPoolForeg": 0.0062,
+   "renderer:chrome": 0.0062,
+   "browser:chrome": 0.005,
+   "gpu:Chrome_ChildIOT": 0.0037,
+   "renderer:ThreadPoolForeg": 0.0025,
+   "browser:Chrome_IOThread": 0.0012,
+   "xvfb:Xvfb": 0.0,
+   "browser:timeout": 0.0,
+   "browser:sandbox_ipc_thr": 0.0,
+   "browser:HangWatcher": 0.0,
+   "browser:PerfettoTrace": 0.0,
+   "browser:ThreadPoolServi": 0.0
+  },
+  "client_report": "{\"mode\":\"noop\",\"frames\":121,\"p50\":66.69999999999709,\"p95\":66.79999999999563}"
+ },
+ "4_none": {
+  "wall_s": 8.010223865509033,
+  "cores_by_proc_type": {
+   "xvfb": 0.0,
+   "browser": 0.0,
+   "aux": 0.0,
+   "gpu": 0.0,
+   "util": 0.0,
+   "renderer": 0.0
+  },
+  "cores_by_thread": {
+   "xvfb:Xvfb": 0.0,
+   "browser:timeout": 0.0,
+   "browser:chrome": 0.0,
+   "browser:sandbox_ipc_thr": 0.0,
+   "browser:HangWatcher": 0.0,
+   "browser:PerfettoTrace": 0.0,
+   "browser:ThreadPoolServi": 0.0,
+   "browser:D-Bus thread": 0.0,
+   "browser:Chrome_IOThread": 0.0,
+   "browser:MemoryInfra": 0.0,
+   "browser:ThreadPoolForeg": 0.0,
+   "browser:ThreadPoolPrese": 0.0,
+   "browser:ThreadPoolAudio": 0.0,
+   "browser:ThreadPoolSingl": 0.0
+  },
+  "client_report": "{\"mode\":\"none\",\"frames\":0,\"p50\":null,\"p95\":null}"
+ },
+ "5_noop": {
+  "wall_s": 8.010489225387573,
+  "cores_by_proc_type": {
+   "xvfb": 0.0,
+   "browser": 0.0025,
+   "aux": 0.0,
+   "gpu": 0.0162,
+   "util": 0.0,
+   "renderer": 0.0175
+  },
+  "cores_by_thread": {
+   "gpu:VizCompositorTh": 0.0125,
+   "renderer:Compositor": 0.0112,
+   "renderer:chrome": 0.0062,
+   "gpu:Chrome_ChildIOT": 0.0037,
+   "browser:chrome": 0.0012,
+   "browser:Chrome_IOThread": 0.0012,
+   "xvfb:Xvfb": 0.0,
+   "browser:timeout": 0.0,
+   "browser:sandbox_ipc_thr": 0.0,
+   "browser:HangWatcher": 0.0,
+   "browser:PerfettoTrace": 0.0,
+   "browser:ThreadPoolServi": 0.0,
+   "browser:D-Bus thread": 0.0,
+   "browser:MemoryInfra": 0.0
+  },
+  "client_report": "{\"mode\":\"noop\",\"frames\":121,\"p50\":66.69999999999709,\"p95\":66.70000000000437}"
+ },
+ "6_none": {
+  "wall_s": 8.00998568534851,
+  "cores_by_proc_type": {
+   "xvfb": 0.0,
+   "browser": 0.0025,
+   "aux": 0.0,
+   "gpu": 0.0012,
+   "util": 0.0012,
+   "renderer": 0.0
+  },
+  "cores_by_thread": {
+   "browser:chrome": 0.0012,
+   "browser:ThreadPoolForeg": 0.0012,
+   "gpu:chrome": 0.0012,
+   "util:Chrome_ChildIOT": 0.0012,
+   "xvfb:Xvfb": 0.0,
+   "browser:timeout": 0.0,
+   "browser:sandbox_ipc_thr": 0.0,
+   "browser:HangWatcher": 0.0,
+   "browser:PerfettoTrace": 0.0,
+   "browser:ThreadPoolServi": 0.0,
+   "browser:D-Bus thread": 0.0,
+   "browser:Chrome_IOThread": 0.0,
+   "browser:MemoryInfra": 0.0,
+   "browser:ThreadPoolPrese": 0.0
+  },
+  "client_report": "{\"mode\":\"none\",\"frames\":0,\"p50\":null,\"p95\":null}"
+ },
+ "7_noop": {
+  "wall_s": 8.010020732879639,
+  "cores_by_proc_type": {
+   "xvfb": 0.0,
+   "browser": 0.0237,
+   "aux": 0.0,
+   "gpu": 0.015,
+   "util": 0.0062,
+   "renderer": 0.0162
+  },
+  "cores_by_thread": {
+   "browser:ThreadPoolForeg": 0.0137,
+   "gpu:VizCompositorTh": 0.01,
+   "renderer:Compositor": 0.01,
+   "browser:chrome": 0.0062,
+   "util:Chrome_ChildIOT": 0.0062,
+   "renderer:chrome": 0.0062,
+   "gpu:Chrome_ChildIOT": 0.005,
+   "browser:Chrome_IOThread": 0.0037,
+   "xvfb:Xvfb": 0.0,
+   "browser:timeout": 0.0,
+   "browser:sandbox_ipc_thr": 0.0,
+   "browser:HangWatcher": 0.0,
+   "browser:PerfettoTrace": 0.0,
+   "browser:ThreadPoolServi": 0.0
+  },
+  "client_report": "{\"mode\":\"noop\",\"frames\":121,\"p50\":66.69999999999709,\"p95\":66.70000000001164}"
+ }
+}

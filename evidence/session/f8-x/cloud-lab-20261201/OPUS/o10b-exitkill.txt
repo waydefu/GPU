@@ -1,0 +1,8 @@
+./o10b-exitkill.sh: line 6: 22480 Killed                  "$P" -r / "$D/ekb-$v.sh" > /dev/null 2>&1
+proot=upstream SIGKILL tracer: sleeps live_before=2 live_after=2 spinning_script=0
+./o10b-exitkill.sh: line 6: 22507 Killed                  "$P" -r / "$D/ekb-$v.sh" > /dev/null 2>&1
+proot=exitkill SIGKILL tracer: sleeps live_before=2 live_after=0 spinning_script=0
+--- regression smoke on the patched copy:
+ok
+ls-ok
+done

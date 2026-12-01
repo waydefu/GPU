@@ -1,0 +1,7 @@
+      3 prctl
+      2 openat
+      2 open
+      1 prlimit64
+      1 execve
+      1 brk
+      1 access

@@ -1,0 +1,16 @@
+== gitstatus
+PLT-interposed: stat64=25 lstat64=9324 fopen64=11 open64=236 opendir=584 access=20 
+kernel syscalls (strace -f):    9403 newfstatat    1168 getdents64     840 openat     615 fstat      21 access       4 getcwd       1 execve       1 chdir 
+total syscalls: 13003
+== gitgrep
+PLT-interposed: stat64=5 lstat64=8683 fopen64=9 open64=9274 opendir=1 access=16 
+kernel syscalls (strace -f):    9305 openat    8719 newfstatat      24 fstat      17 access       4 getcwd       2 getdents64       1 execve       1 chdir 
+total syscalls: 64763
+== pyimport
+PLT-interposed: fopen64=7 open64=110 opendir=17 readlink=2 
+kernel syscalls (strace -f):     483 stat     254 fstat     156 openat      50 getcwd      34 getdents64       4 newfstatat       2 readlink       2 open       2 lstat       1 readlinkat       1 execve       1 access 
+total syscalls: 1883
+== nodehello
+PLT-interposed: fopen64=3 open64=6 readlink=1 
+kernel syscalls (strace -f):      24 fstat      17 openat       2 getdents64       1 readlink       1 getcwd       1 execve       1 access 
+total syscalls: 679

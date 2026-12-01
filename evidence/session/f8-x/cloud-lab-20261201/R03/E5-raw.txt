@@ -1,0 +1,16 @@
+timerslack_ns=0 (current 50000) req=10us actual p50=73222ns p95=85994ns max=355325ns overshoot_p50=63222ns
+timerslack_ns=0 (current 50000) req=1000us actual p50=1118995ns p95=1183359ns max=2520444ns overshoot_p50=118995ns
+timerslack_ns=1 (current 1) req=10us actual p50=22901ns p95=39981ns max=68963ns overshoot_p50=12901ns
+timerslack_ns=1 (current 1) req=1000us actual p50=1069514ns p95=1136073ns max=3955365ns overshoot_p50=69514ns
+timerslack_ns=50000 (current 50000) req=10us actual p50=73829ns p95=82307ns max=742481ns overshoot_p50=63829ns
+timerslack_ns=50000 (current 50000) req=1000us actual p50=1118783ns p95=1179803ns max=2303352ns overshoot_p50=118783ns
+timerslack_ns=1000000 (current 1000000) req=10us actual p50=1072689ns p95=1146271ns max=5312308ns overshoot_p50=1062689ns
+timerslack_ns=1000000 (current 1000000) req=1000us actual p50=2043077ns p95=2131073ns max=6174786ns overshoot_p50=1043077ns
+timerslack_ns=0 (current 50000) req=10us actual p50=77778ns p95=89608ns max=291979ns overshoot_p50=67778ns
+timerslack_ns=0 (current 50000) req=1000us actual p50=1123372ns p95=1198658ns max=3994610ns overshoot_p50=123372ns
+timerslack_ns=1 (current 1) req=10us actual p50=23002ns p95=39134ns max=130093ns overshoot_p50=13002ns
+timerslack_ns=1 (current 1) req=1000us actual p50=1069023ns p95=1158430ns max=5157609ns overshoot_p50=69023ns
+timerslack_ns=50000 (current 50000) req=10us actual p50=78180ns p95=86677ns max=356977ns overshoot_p50=68180ns
+timerslack_ns=50000 (current 50000) req=1000us actual p50=1119081ns p95=1182451ns max=4171412ns overshoot_p50=119081ns
+timerslack_ns=1000000 (current 1000000) req=10us actual p50=1070153ns p95=1143232ns max=4050319ns overshoot_p50=1060153ns
+timerslack_ns=1000000 (current 1000000) req=1000us actual p50=2055786ns p95=2139100ns max=7088099ns overshoot_p50=1055786ns

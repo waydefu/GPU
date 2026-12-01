@@ -1,0 +1,28 @@
+ptdecomp tracer=0 tracee=0 spin=0 samples=20000 (CLOUD-x86_64-VM unless run on phone)
+  L1 tracee-before-svc -> tracer A1  p50=   1397 p95=   2139 mean=   1587 ns
+  D1 tracer dwell (A1->B1)           p50=     34 p95=     45 mean=     56 ns
+  C1 PTRACE_SYSCALL() call (B1->C1)  p50=    712 p95=   1182 mean=    884 ns
+  G  resume->exit-stop seen (B1->A2) p50=   2837 p95=   4327 mean=   3255 ns
+  D2 tracer dwell (A2->B2)           p50=     39 p95=     50 mean=     47 ns
+  R  final resume->tracee after svc  p50=   1757 p95=   2635 mean=   1996 ns
+ptdecomp tracer=0 tracee=1 spin=0 samples=20000 (CLOUD-x86_64-VM unless run on phone)
+  L1 tracee-before-svc -> tracer A1  p50=  14429 p95=  22842 mean=  15422 ns
+  D1 tracer dwell (A1->B1)           p50=    113 p95=    139 mean=    154 ns
+  C1 PTRACE_SYSCALL() call (B1->C1)  p50=   8666 p95=  12388 mean=   9116 ns
+  G  resume->exit-stop seen (B1->A2) p50=  28672 p95=  53598 mean=  30911 ns
+  D2 tracer dwell (A2->B2)           p50=     40 p95=     60 mean=     55 ns
+  R  final resume->tracee after svc  p50=  14193 p95=  30920 mean=  15890 ns
+ptdecomp tracer=0 tracee=1 spin=1 samples=20000 (CLOUD-x86_64-VM unless run on phone)
+  L1 tracee-before-svc -> tracer A1  p50=   1502 p95=   1909 mean=   1624 ns
+  D1 tracer dwell (A1->B1)           p50=    120 p95=    155 mean=    163 ns
+  C1 PTRACE_SYSCALL() call (B1->C1)  p50=   9902 p95=  13846 mean=  10271 ns
+  G  resume->exit-stop seen (B1->A2) p50=  16233 p95=  21995 mean=  17023 ns
+  D2 tracer dwell (A2->B2)           p50=     47 p95=     73 mean=     56 ns
+  R  final resume->tracee after svc  p50=  15052 p95=  20329 mean=  15740 ns
+ptdecomp tracer=-1 tracee=-1 spin=0 samples=20000 (CLOUD-x86_64-VM unless run on phone)
+  L1 tracee-before-svc -> tracer A1  p50=  13634 p95=  18906 mean=  14611 ns
+  D1 tracer dwell (A1->B1)           p50=    119 p95=    162 mean=    169 ns
+  C1 PTRACE_SYSCALL() call (B1->C1)  p50=   9292 p95=  11476 mean=   9390 ns
+  G  resume->exit-stop seen (B1->A2) p50=  26252 p95=  37377 mean=  28512 ns
+  D2 tracer dwell (A2->B2)           p50=     47 p95=     66 mean=     55 ns
+  R  final resume->tracee after svc  p50=  12966 p95=  18508 mean=  14239 ns

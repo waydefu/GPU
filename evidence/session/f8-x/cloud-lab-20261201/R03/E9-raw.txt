@@ -1,0 +1,16 @@
+path=/tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/f8x/lab/repo/d014/d248/d416/f05041.c
+native fstatat              1041 ns
+resolve-like(4 syscalls)    2381 ns  (sink=0)
+open+fstat+close (no vfy)   1151 ns
+openat2(NO_SYMLINKS)+fstat+close    1268 ns [x86 ref only; openat2 SIGSYS on device]
+getppid: via fnptr wrapper 116.5, libc syscall() 97.5, inline svc 79.2 ns  => stub overhead ~37.4 ns
+native fstatat               919 ns
+resolve-like(4 syscalls)    2661 ns  (sink=0)
+open+fstat+close (no vfy)   1150 ns
+openat2(NO_SYMLINKS)+fstat+close    1235 ns [x86 ref only; openat2 SIGSYS on device]
+getppid: via fnptr wrapper 93.3, libc syscall() 92.0, inline svc 74.7 ns  => stub overhead ~18.7 ns
+native fstatat               702 ns
+resolve-like(4 syscalls)    2406 ns  (sink=0)
+open+fstat+close (no vfy)   1133 ns
+openat2(NO_SYMLINKS)+fstat+close    1172 ns [x86 ref only; openat2 SIGSYS on device]
+getppid: via fnptr wrapper 93.4, libc syscall() 91.9, inline svc 75.1 ns  => stub overhead ~18.2 ns

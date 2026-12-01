@@ -1,0 +1,6 @@
+/usr/local/bin/python3 dumps_ms=3.834 loads_ms=3.944 pyloop_ms=18.72
+/usr/bin/python3.13 dumps_ms=4.635 loads_ms=3.819 pyloop_ms=10.67
+/usr/local/bin/python3 dumps_ms=4.099 loads_ms=3.304 pyloop_ms=10.85
+/usr/bin/python3.13 dumps_ms=5.275 loads_ms=3.692 pyloop_ms=9.88
+/usr/local/bin/python3 dumps_ms=3.221 loads_ms=3.394 pyloop_ms=10.84
+/usr/bin/python3.13 dumps_ms=3.869 loads_ms=3.470 pyloop_ms=9.76

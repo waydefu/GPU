@@ -1,0 +1,6 @@
+gs2: total=10245 in_libc_or_ldso=10245 outside=0
+git_status_--porcelain: total=10273 in_libc_or_ldso=10273 outside=0
+git_grep_-c_main: total=18047 in_libc_or_ldso=18047 outside=0
+py: total=714 in_libc_or_ldso=714 outside=0
+node: total=28 in_libc_or_ldso=28 outside=0
+rg: total=792 in_libc_or_ldso=792 outside=0

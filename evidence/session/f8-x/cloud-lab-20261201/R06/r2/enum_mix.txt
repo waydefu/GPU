@@ -1,0 +1,8 @@
+== rg --files .
+total 8587 path-class 3577 getdents64 1164 openat 593 stat-class 2980 read 21
+== rg -c main .
+total 49617 path-class 12279 getdents64 1164 openat 9293 stat-class 2982 read 26121
+== find . -type f
+total 9079 path-class 1802 getdents64 1190 openat 609 stat-class 1190 read 7
+== git ls-files
+total 226 path-class 54 getdents64 0 openat 16 stat-class 20 read 25

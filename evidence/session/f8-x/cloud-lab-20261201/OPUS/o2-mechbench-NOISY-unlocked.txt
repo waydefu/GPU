@@ -1,0 +1,30 @@
+## placement -1,-1
+# f8x-mechbench path=/tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/f8x/work/OPUS/f8x-mech/d1/d2/d3/d4/d5/leaf depth=6 ops=40000 tracer_cpu=-1 tracee_cpu=-1
+native        mean=    910.2 ns  p50=     732  p95=    1282  p99=    1441  max=   182734  ops=40000 err=0 mism=0 
+sigsys        mean=   2477.7 ns  p50=    1914  p95=    3091  p99=    4363  max=   594527  ops=40000 err=0 mism=0 
+unotify-cont  mean=   5697.6 ns  p50=    3603  p95=    6080  p99=   37891  max=  4103388  ops=40000 err=0 mism=0 intercepts=42001
+unotify-emul  mean=  24194.7 ns  p50=   25792  p95=   50150  p99=   89107  max=  4785625  ops=40000 err=0 mism=0 intercepts=42001
+ptrace-sys    mean=  44317.8 ns  p50=   50987  p95=   79908  p99=  119053  max=  9421206  ops=40000 err=0 mism=0 intercepts=84011
+ptrace-secc   mean=  15700.8 ns  p50=    6638  p95=   33360  p99=   56623  max=  3745905  ops=40000 err=0 mism=0 intercepts=42001
+ptrace-secc2  mean=  15775.3 ns  p50=    7129  p95=   57164  p99=   89672  max=  2610625  ops=40000 err=0 mism=0 intercepts=84002
+ptrace-xlat   mean=  66624.5 ns  p50=   72000  p95=  112335  p99=  162939  max=  4122761  ops=40000 err=0 mism=0 intercepts=84002
+## placement 0,0
+# f8x-mechbench path=/tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/f8x/work/OPUS/f8x-mech/d1/d2/d3/d4/d5/leaf depth=6 ops=40000 tracer_cpu=0 tracee_cpu=0
+native        mean=   1673.5 ns  p50=    1364  p95=    1517  p99=    1893  max=  8055909  ops=40000 err=0 mism=0 
+sigsys        mean=   3403.9 ns  p50=    3175  p95=    3489  p99=    5118  max=   160363  ops=40000 err=0 mism=0 
+unotify-cont  mean=   5857.3 ns  p50=    5599  p95=    6309  p99=   12138  max=   237255  ops=40000 err=0 mism=0 intercepts=42001
+unotify-emul  mean=   5707.0 ns  p50=    5425  p95=    6563  p99=   15819  max=  2913402  ops=40000 err=0 mism=0 intercepts=42001
+ptrace-sys    mean=   8070.5 ns  p50=    6656  p95=    9807  p99=   19777  max=   119422  ops=40000 err=0 mism=0 intercepts=84011
+ptrace-secc   mean=   4036.7 ns  p50=    3781  p95=    4321  p99=    7501  max=   105287  ops=40000 err=0 mism=0 intercepts=42001
+ptrace-secc2  mean=   8278.3 ns  p50=    8750  p95=    9591  p99=   19434  max=   346963  ops=40000 err=0 mism=0 intercepts=84002
+ptrace-xlat   mean=  20550.8 ns  p50=   18937  p95=   28194  p99=   41854  max=  2561920  ops=40000 err=0 mism=0 intercepts=84002
+## placement 0,1
+# f8x-mechbench path=/tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/f8x/work/OPUS/f8x-mech/d1/d2/d3/d4/d5/leaf depth=6 ops=40000 tracer_cpu=0 tracee_cpu=1
+native        mean=    927.0 ns  p50=     729  p95=    1041  p99=    1327  max=  2722175  ops=40000 err=0 mism=0 
+sigsys        mean=   2044.2 ns  p50=    1906  p95=    2017  p99=    3168  max=   174856  ops=40000 err=0 mism=0 
+unotify-cont  mean=  49177.4 ns  p50=   36892  p95=   83549  p99=  144371  max=  5877402  ops=40000 err=0 mism=0 intercepts=42001
+unotify-emul  mean=  34703.7 ns  p50=   30578  p95=   51336  p99=   84235  max=  5943810  ops=40000 err=0 mism=0 intercepts=42001
+ptrace-sys    mean=  58148.6 ns  p50=   52500  p95=   87468  p99=  134262  max=  5738527  ops=40000 err=0 mism=0 intercepts=84011
+ptrace-secc   mean=  32185.0 ns  p50=   27337  p95=   47433  p99=   85307  max=  9159578  ops=40000 err=0 mism=0 intercepts=42001
+ptrace-secc2  mean=  85591.7 ns  p50=   63378  p95=  132718  p99=  343439  max=  6076461  ops=40000 err=0 mism=0 intercepts=84002
+ptrace-xlat   mean= 101193.4 ns  p50=   81958  p95=  145525  p99=  296046  max= 29927867  ops=40000 err=0 mism=0 intercepts=84002

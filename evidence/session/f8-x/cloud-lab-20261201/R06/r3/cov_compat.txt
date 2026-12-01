@@ -1,0 +1,4 @@
+cov_base | python3 -c import\ asyncio,ssl,json | fopen64=8 open64=28 opendir=10 readlink=2 
+cov_base | /opt/claude-code/bin/claude --version | 
+cov_v3 | python3 -c import\ asyncio,ssl,json | __xstat=157 __lxstat=2 __fxstat=60 fopen64=8 open64=28 opendir=10 readlink=2 
+cov_v3 | /opt/claude-code/bin/claude --version | 

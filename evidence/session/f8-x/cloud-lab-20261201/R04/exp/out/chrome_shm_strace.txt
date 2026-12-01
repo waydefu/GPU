@@ -1,0 +1,374 @@
+7613  --- SIGCHLD {si_signo=SIGCHLD, si_code=CLD_EXITED, si_pid=7614, si_uid=0, si_status=0, si_utime=0, si_stime=0} ---
+7613  memfd_create("shared-memory-region", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL) = 4
+7613  --- SIGCHLD {si_signo=SIGCHLD, si_code=CLD_EXITED, si_pid=7619, si_uid=0, si_status=0, si_utime=0, si_stime=0} ---
+7623  --- SIGCHLD {si_signo=SIGCHLD, si_code=CLD_EXITED, si_pid=7639, si_uid=0, si_status=0, si_utime=0, si_stime=0} ---
+7613  memfd_create("shared-memory-region", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL) = 31
+7613  memfd_create("shared-memory-region", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL) = 38
+7613  memfd_create("shared-memory-region", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL) = 40
+7663  memfd_create("shared-memory-region", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL) = 44
+7663  memfd_create("shared-memory-region", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL) = 51
+7613  memfd_create("shared-memory-region", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL) = 49
+7663  memfd_create("shared-memory-region", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL) = 42
+7663  memfd_create("", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_HUGETLB|MFD_NOEXEC_SEAL|MFD_EXEC|0x3ffffe0|63<<MFD_HUGE_SHIFT) = -1 EINVAL (Invalid argument)
+7663  memfd_create("shared-memory-region", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL) = 43
+7665  memfd_create("", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_HUGETLB|MFD_NOEXEC_SEAL|MFD_EXEC|0x3ffffe0|63<<MFD_HUGE_SHIFT) = -1 EINVAL (Invalid argument)
+7613  memfd_create("shared-memory-region", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL) = 53
+7613  memfd_create("shared-memory-region", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL) = 59
+7663  memfd_create("shared-memory-region", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL) = 55
+7681  memfd_create("", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_HUGETLB|MFD_NOEXEC_SEAL|MFD_EXEC|0x3ffffe0|63<<MFD_HUGE_SHIFT) = -1 EINVAL (Invalid argument)
+7613  memfd_create("shared-memory-region", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL) = 88
+7665  memfd_create("shared-memory-region", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL) = 31
+7613  memfd_create("shared-memory-region", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL) = 92
+7613  memfd_create("shared-memory-region", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL) = 94
+7663  memfd_create("shared-memory-region", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL) = 97
+7666  memfd_create("", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_HUGETLB|MFD_NOEXEC_SEAL|MFD_EXEC|0x3ffffe0|63<<MFD_HUGE_SHIFT) = -1 EINVAL (Invalid argument)
+7613  memfd_create("shared-memory-region", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL) = 99
+7613  memfd_create("shared-memory-region", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL) = 107
+7728  memfd_create("", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_HUGETLB|MFD_NOEXEC_SEAL|MFD_EXEC|0x3ffffe0|63<<MFD_HUGE_SHIFT) = -1 EINVAL (Invalid argument)
+7613  memfd_create("shared-memory-region", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL) = 88
+7665  memfd_create("shared-memory-region", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL) = 31
+7613  memfd_create("shared-memory-region", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL) = 114
+7613  memfd_create("shared-memory-region", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL) = 115
+7665  memfd_create("shared-memory-region", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL) = 31
+7613  memfd_create("shared-memory-region", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL) = 122
+7613  memfd_create("shared-memory-region", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL) = 125
+7663  memfd_create("shared-memory-region", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL) = 116
+7647  memfd_create("shared-memory-region", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL) = 118
+7647  memfd_create("shared-memory-region", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL) = 118
+7663  memfd_create("shared-memory-region", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL) = 118
+7613  memfd_create("shared-memory-region", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL) = 118
+7744  memfd_create("", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_HUGETLB|MFD_NOEXEC_SEAL|MFD_EXEC|0x3ffffe0|63<<MFD_HUGE_SHIFT) = -1 EINVAL (Invalid argument)
+7746  memfd_create("", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_HUGETLB|MFD_NOEXEC_SEAL|MFD_EXEC|0x3ffffe0|63<<MFD_HUGE_SHIFT) = -1 EINVAL (Invalid argument)
+7730  memfd_create("shared-memory-region", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL) = 31
+7613  memfd_create("shared-memory-region", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL) = 88
+7647  memfd_create("shared-memory-region", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL) = 61
+7647  memfd_create("shared-memory-region", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL) = 126
+7665  memfd_create("shared-memory-region", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL) = 39
+7647  memfd_create("shared-memory-region", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL) = 127
+7728  memfd_create("shared-memory-region", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL) = 23
+7613  memfd_create("shared-memory-region", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL) = 131
+7647  memfd_create("shared-memory-region", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL) = 138
+7647  memfd_create("shared-memory-region", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL) = 139
+7647  memfd_create("shared-memory-region", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL) = 139
+7728  memfd_create("shared-memory-region", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL) = 34
+7741  memfd_create("shared-memory-region", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL) = 35
+7745  memfd_create("shared-memory-region", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL) = 37
+7788  memfd_create("shared-memory-region", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL) = 35
+7613  memfd_create("shared-memory-region", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL) = 141
+7647  memfd_create("shared-memory-region", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL) = 140
+7647  memfd_create("shared-memory-region", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL) = 141
+7613  memfd_create("shared-memory-region", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL) = 143
+7647  memfd_create("shared-memory-region", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL) = 141
+7613  memfd_create("shared-memory-region", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL) = 141
+7728  memfd_create("shared-memory-region", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL) = 23
+7745  memfd_create("shared-memory-region", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL) = 29
+7788  memfd_create("shared-memory-region", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL) = 31
+7741  memfd_create("shared-memory-region", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL) = 36
+7788  memfd_create("shared-memory-region", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL) = 43
+7745  memfd_create("shared-memory-region", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL) = 45
+7741  memfd_create("shared-memory-region", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL) = 29
+7788  memfd_create("shared-memory-region", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL) = 41
+7745  memfd_create("shared-memory-region", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL) = 29
+7613  memfd_create("shared-memory-region", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL) = 146
+7784  memfd_create("shared-memory-region", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL) = 29
+7613  memfd_create("shared-memory-region", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL) = 148
+7613  memfd_create("shared-memory-region", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL) = 149
+7613  memfd_create("shared-memory-region", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL) = 150
+7613  memfd_create("shared-memory-region", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL) = 151
+7613  memfd_create("shared-memory-region", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL) = 152
+7613  memfd_create("shared-memory-region", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL) = 153
+7613  memfd_create("shared-memory-region", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL) = 154
+7613  memfd_create("shared-memory-region", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL) = 155
+7613  memfd_create("shared-memory-region", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL) = 156
+7613  memfd_create("shared-memory-region", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL) = 157
+7613  memfd_create("shared-memory-region", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL) = 158
+7613  memfd_create("shared-memory-region", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL) = 159
+7613  memfd_create("shared-memory-region", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL) = 160
+7613  memfd_create("shared-memory-region", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL) = 161
+7613  memfd_create("shared-memory-region", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL) = 162
+7613  memfd_create("shared-memory-region", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL) = 163
+7613  memfd_create("shared-memory-region", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL) = 164
+7613  memfd_create("shared-memory-region", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL) = 165
+7613  memfd_create("shared-memory-region", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL) = 166
+7613  memfd_create("shared-memory-region", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL) = 167
+7613  memfd_create("shared-memory-region", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL) = 168
+7613  memfd_create("shared-memory-region", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL) = 169
+7662  memfd_create("shared-memory-region", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL) = 170
+7662  memfd_create("shared-memory-region", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL) = 170
+7784  memfd_create("shared-memory-region", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL) = 29
+7676  shmget(IPC_PRIVATE, 6174000, IPC_CREAT|0606) = 6
+7676  shmat(6, NULL, 0)                 = 0x7ff398572000
+7676  shmget(IPC_PRIVATE, 6174000, IPC_CREAT|0606) = 7
+7676  shmat(7, NULL, 0)                 = 0x7ff397f8e000
+7649  memfd_create("shared-memory-region", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL) = 148
+7613  memfd_create("shared-memory-region", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL) = 149
+7613  memfd_create("shared-memory-region", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL) = 148
+7613  memfd_create("shared-memory-region", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL) = 150
+7613  memfd_create("shared-memory-region", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL) = 151
+7613  memfd_create("shared-memory-region", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL) = 157
+7665  memfd_create("shared-memory-region", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL <unfinished ...>
+7613  memfd_create("shared-memory-region", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL <unfinished ...>
+7665  <... memfd_create resumed>)       = 43
+7613  <... memfd_create resumed>)       = 159
+7613  memfd_create("shared-memory-region", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL) = 160
+7663  memfd_create("shared-memory-region", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL) = 163
+7613  memfd_create("shared-memory-region", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL) = 163
+7665  memfd_create("shared-memory-region", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL) = 43
+7613  memfd_create("shared-memory-region", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL) = 165
+7613  memfd_create("shared-memory-region", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL) = 166
+7613  memfd_create("shared-memory-region", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL) = 174
+7613  memfd_create("shared-memory-region", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL) = 172
+7663  memfd_create("shared-memory-region", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL) = 170
+7613  memfd_create("shared-memory-region", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL) = 171
+7613  memfd_create("shared-memory-region", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL) = 170
+7613  memfd_create("shared-memory-region", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL) = 172
+7613  memfd_create("shared-memory-region", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL) = 173
+7613  memfd_create("shared-memory-region", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL) = 170
+7860  memfd_create("", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_HUGETLB|MFD_NOEXEC_SEAL|MFD_EXEC|0x3ffffe0|63<<MFD_HUGE_SHIFT) = -1 EINVAL (Invalid argument)
+7647  memfd_create("shared-memory-region", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL) = 157
+7896  memfd_create("", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_HUGETLB|MFD_NOEXEC_SEAL|MFD_EXEC|0x3ffffe0|63<<MFD_HUGE_SHIFT) = -1 EINVAL (Invalid argument)
+7647  memfd_create("shared-memory-region", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL) = 157
+7649  memfd_create("shared-memory-region", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL) = 161
+7730  memfd_create("shared-memory-region", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL) = 38
+7647  memfd_create("shared-memory-region", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL) = 163
+7730  memfd_create("shared-memory-region", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL) = 38
+7647  memfd_create("shared-memory-region", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL) = 166
+7613  memfd_create("shared-memory-region", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL) = 151
+7613  memfd_create("shared-memory-region", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL) = 156
+7730  memfd_create("shared-memory-region", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL) = 40
+7741  memfd_create("shared-memory-region", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL) = 40
+7745  memfd_create("shared-memory-region", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL) = 42
+7745  memfd_create("shared-memory-region", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL) = 29
+7741  memfd_create("shared-memory-region", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL) = 41
+7728  memfd_create("shared-memory-region", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL) = 29
+7741  memfd_create("shared-memory-region", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL) = 40
+7788  memfd_create("shared-memory-region", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL) = 42
+7745  memfd_create("shared-memory-region", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL) = 43
+7741  memfd_create("shared-memory-region", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL) = 41
+7788  memfd_create("shared-memory-region", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL) = 47
+7745  memfd_create("shared-memory-region", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL) = 49
+7788  memfd_create("shared-memory-region", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL) = 50
+7745  memfd_create("shared-memory-region", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL) = 40
+7741  memfd_create("shared-memory-region", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL) = 43
+7788  memfd_create("shared-memory-region", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL) = 45
+7745  memfd_create("shared-memory-region", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL) = 46
+7741  memfd_create("shared-memory-region", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL) = 48
+7788  memfd_create("shared-memory-region", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL) = 51
+7745  memfd_create("shared-memory-region", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL <unfinished ...>
+7741  memfd_create("shared-memory-region", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL <unfinished ...>
+7745  <... memfd_create resumed>)       = 53
+7741  <... memfd_create resumed>)       = 52
+7788  memfd_create("shared-memory-region", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL) = 57
+7730  memfd_create("shared-memory-region", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL) = 40
+7649  memfd_create("shared-memory-region", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL) = 149
+7649  memfd_create("shared-memory-region", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL) = 149
+7741  memfd_create("shared-memory-region", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL) = 44
+7613  memfd_create("shared-memory-region", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL) = 161
+7665  memfd_create("shared-memory-region", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL) = 47
+7613  memfd_create("shared-memory-region", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL) = 166
+7613  memfd_create("shared-memory-region", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL) = 155
+7663  memfd_create("shared-memory-region", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL) = 167
+7647  memfd_create("shared-memory-region", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL) = 167
+7647  memfd_create("shared-memory-region", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL) = 171
+7647  memfd_create("shared-memory-region", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL) = 172
+7730  memfd_create("shared-memory-region", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL) = 41
+7730  memfd_create("shared-memory-region", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL) = 41
+7730  memfd_create("shared-memory-region", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL) = 41
+8133  memfd_create("", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_HUGETLB|MFD_NOEXEC_SEAL|MFD_EXEC|0x3ffffe0|63<<MFD_HUGE_SHIFT) = -1 EINVAL (Invalid argument)
+7647  memfd_create("shared-memory-region", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL) = 168
+7647  memfd_create("shared-memory-region", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL) = 168
+7613  memfd_create("shared-memory-region", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL) = 168
+7730  memfd_create("shared-memory-region", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL) = 43
+7613  memfd_create("shared-memory-region", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL) = 174
+7665  memfd_create("shared-memory-region", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL) = 49
+7613  memfd_create("shared-memory-region", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL) = 175
+7613  memfd_create("shared-memory-region", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL) = 176
+7663  memfd_create("shared-memory-region", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL) = 181
+8382  memfd_create("", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_HUGETLB|MFD_NOEXEC_SEAL|MFD_EXEC|0x3ffffe0|63<<MFD_HUGE_SHIFT) = -1 EINVAL (Invalid argument)
+7647  memfd_create("shared-memory-region", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL) = 192
+7613  memfd_create("shared-memory-region", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL) = 195
+8382  --- SIGTERM {si_signo=SIGTERM, si_code=SI_USER, si_pid=7609, si_uid=0} ---
+7860  --- SIGTERM {si_signo=SIGTERM, si_code=SI_USER, si_pid=7609, si_uid=0} ---
+7746  --- SIGTERM {si_signo=SIGTERM, si_code=SI_USER, si_pid=7609, si_uid=0} ---
+7744  --- SIGTERM {si_signo=SIGTERM, si_code=SI_USER, si_pid=7609, si_uid=0} ---
+8427  +++ killed by SIGTERM +++
+7613  --- SIGTERM {si_signo=SIGTERM, si_code=SI_USER, si_pid=7609, si_uid=0} ---
+8188  +++ killed by SIGTERM +++
+8138  --- SIGCONT {si_signo=SIGCONT, si_code=SI_USER, si_pid=7609, si_uid=0} ---
+8133  --- SIGTERM {si_signo=SIGTERM, si_code=SI_USER, si_pid=7609, si_uid=0} ---
+7913  +++ killed by SIGTERM +++
+7910  +++ killed by SIGTERM +++
+7909  +++ killed by SIGTERM +++
+7613  --- SIGCONT {si_signo=SIGCONT, si_code=SI_USER, si_pid=7609, si_uid=0} ---
+8465  +++ killed by SIGTERM +++
+8464  +++ killed by SIGTERM +++
+8431  +++ killed by SIGTERM +++
+8430  +++ killed by SIGTERM +++
+8429  +++ killed by SIGTERM +++
+8428  +++ killed by SIGTERM +++
+8409  +++ killed by SIGTERM +++
+8387  +++ killed by SIGTERM +++
+8216  +++ killed by SIGTERM +++
+8141  +++ killed by SIGTERM +++
+8140  +++ killed by SIGTERM +++
+8136  +++ killed by SIGTERM +++
+8135  +++ killed by SIGTERM +++
+8134  +++ killed by SIGTERM +++
+7945  +++ killed by SIGTERM +++
+7944  +++ killed by SIGTERM +++
+7943  +++ killed by SIGTERM +++
+7919  --- SIGTERM {si_signo=SIGTERM, si_code=SI_USER, si_pid=7609, si_uid=0} ---
+7917  --- SIGCONT {si_signo=SIGCONT, si_code=SI_USER, si_pid=7609, si_uid=0} ---
+7914  +++ killed by SIGTERM +++
+7912  +++ killed by SIGTERM +++
+7911  +++ killed by SIGTERM +++
+7908  +++ killed by SIGTERM +++
+7789  +++ killed by SIGTERM +++
+7786  +++ killed by SIGTERM +++
+7782  +++ killed by SIGTERM +++
+7766  +++ killed by SIGTERM +++
+7764  +++ killed by SIGTERM +++
+7763  +++ killed by SIGTERM +++
+7762  +++ killed by SIGTERM +++
+7761  +++ killed by SIGTERM +++
+7759  +++ killed by SIGTERM +++
+7757  +++ killed by SIGTERM +++
+7756  +++ killed by SIGTERM +++
+7755  +++ killed by SIGTERM +++
+7754  +++ killed by SIGTERM +++
+7753  +++ killed by SIGTERM +++
+7750  +++ killed by SIGTERM +++
+7749  +++ killed by SIGTERM +++
+7748  +++ killed by SIGTERM +++
+7747  +++ killed by SIGTERM +++
+7681  --- SIGTERM {si_signo=SIGTERM, si_code=SI_USER, si_pid=7609, si_uid=0} ---
+7666  --- SIGTERM {si_signo=SIGTERM, si_code=SI_USER, si_pid=7609, si_uid=0} ---
+7665  --- SIGTERM {si_signo=SIGTERM, si_code=SI_USER, si_pid=7609, si_uid=0} ---
+8214  +++ killed by SIGTERM +++
+8139  +++ killed by SIGTERM +++
+8138  +++ killed by SIGTERM +++
+8137  +++ killed by SIGTERM +++
+7788  --- SIGCONT {si_signo=SIGCONT, si_code=SI_USER, si_pid=7609, si_uid=0} ---
+7784  --- SIGTERM {si_signo=SIGTERM, si_code=SI_USER, si_pid=7609, si_uid=0} ---
+7745  ???( <unfinished ...>
+7742  ???( <unfinished ...>
+7734  --- SIGCONT {si_signo=SIGCONT, si_code=SI_USER, si_pid=7609, si_uid=0} ---
+7732  ???( <unfinished ...>
+7708  --- SIGCONT {si_signo=SIGCONT, si_code=SI_USER, si_pid=7609, si_uid=0} ---
+7641  --- SIGTERM {si_signo=SIGTERM, si_code=SI_USER, si_pid=7609, si_uid=0} ---
+7920  +++ killed by SIGTERM +++
+7919  +++ killed by SIGTERM +++
+7940  +++ killed by SIGTERM +++
+7917  +++ killed by SIGTERM +++
+7916  +++ killed by SIGTERM +++
+7915  +++ killed by SIGTERM +++
+7907  +++ killed by SIGTERM +++
+7791  +++ killed by SIGTERM +++
+7743  +++ killed by SIGTERM +++
+7740  +++ killed by SIGTERM +++
+7739  +++ killed by SIGTERM +++
+7738  +++ killed by SIGTERM +++
+7708  ???( <unfinished ...>
+7677  +++ killed by SIGTERM +++
+7676  +++ killed by SIGTERM +++
+7675  +++ killed by SIGTERM +++
+7674  +++ killed by SIGTERM +++
+7672  +++ killed by SIGTERM +++
+7671  +++ killed by SIGTERM +++
+7670  +++ killed by SIGTERM +++
+7668  +++ killed by SIGTERM +++
+7640  --- SIGTERM {si_signo=SIGTERM, si_code=SI_USER, si_pid=7609, si_uid=0} ---
+7942  +++ killed by SIGTERM +++
+7941  +++ killed by SIGTERM +++
+7922  +++ killed by SIGTERM +++
+7788  +++ killed by SIGTERM +++
+7785  +++ killed by SIGTERM +++
+7784  +++ killed by SIGTERM +++
+7742  +++ killed by SIGTERM +++
+7741  +++ killed by SIGTERM +++
+7708  +++ killed by SIGTERM +++
+7707  +++ killed by SIGTERM +++
+7702  +++ killed by SIGTERM +++
+7713  +++ killed by SIGTERM +++
+7693  +++ killed by SIGTERM +++
+7736  +++ killed by SIGTERM +++
+7734  +++ killed by SIGTERM +++
+7733  +++ killed by SIGTERM +++
+7732  +++ killed by SIGTERM +++
+7727  +++ killed by SIGTERM +++
+7709  +++ killed by SIGTERM +++
+7705  +++ killed by SIGTERM +++
+7704  +++ killed by SIGTERM +++
+7641  +++ killed by SIGTERM +++
+7613  --- SIGCHLD {si_signo=SIGCHLD, si_code=CLD_KILLED, si_pid=7641, si_uid=0, si_status=SIGTERM, si_utime=0, si_stime=3 /* 0.03 s */} ---
+7725  +++ killed by SIGTERM +++
+8432  +++ killed by SIGTERM +++
+8382  +++ killed by SIGTERM +++
+8133  +++ killed by SIGTERM +++
+7918  +++ killed by SIGTERM +++
+7900  +++ killed by SIGTERM +++
+7896  +++ killed by SIGTERM +++
+7860  +++ killed by SIGTERM +++
+7790  +++ killed by SIGTERM +++
+7787  +++ killed by SIGTERM +++
+7746  +++ killed by SIGTERM +++
+7744  +++ killed by SIGTERM +++
+7729  +++ killed by SIGTERM +++
+7706  +++ killed by SIGTERM +++
+7681  +++ killed by SIGTERM +++
+7745  +++ killed by SIGTERM +++
+7737  +++ killed by SIGTERM +++
+7735  +++ killed by SIGTERM +++
+7730  +++ killed by SIGTERM +++
+7728  +++ killed by SIGTERM +++
+7640  +++ killed by SIGTERM +++
+7643  --- SIGCHLD {si_signo=SIGCHLD, si_code=CLD_KILLED, si_pid=7640, si_uid=0, si_status=SIGTERM, si_utime=1 /* 0.01 s */, si_stime=5 /* 0.05 s */} ---
+7673  +++ killed by SIGTERM +++
+7665  +++ killed by SIGTERM +++
+7731  +++ killed by SIGTERM +++
+7666  +++ killed by SIGTERM +++
+9316  --- SIGCHLD {si_signo=SIGCHLD, si_code=CLD_KILLED, si_pid=7666, si_uid=0, si_status=SIGTERM, si_utime=9 /* 0.09 s */, si_stime=13 /* 0.13 s */} ---
+7643  --- SIGCONT {si_signo=SIGCONT, si_code=SI_TKILL, si_pid=7623, si_uid=0} ---
+7638  --- SIGCONT {si_signo=SIGCONT, si_code=SI_TKILL, si_pid=7623, si_uid=0} ---
+7644  --- SIGCONT {si_signo=SIGCONT, si_code=SI_TKILL, si_pid=7623, si_uid=0} ---
+7646  --- SIGCONT {si_signo=SIGCONT, si_code=SI_TKILL, si_pid=7623, si_uid=0} ---
+7645  --- SIGCONT {si_signo=SIGCONT, si_code=SI_TKILL, si_pid=7623, si_uid=0} ---
+7613  memfd_create("shared-memory-region", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL) = 39
+7648  --- SIGCONT {si_signo=SIGCONT, si_code=SI_TKILL, si_pid=7623, si_uid=0} ---
+7647  --- SIGCONT {si_signo=SIGCONT, si_code=SI_TKILL, si_pid=7623, si_uid=0} ---
+7649  --- SIGCONT {si_signo=SIGCONT, si_code=SI_TKILL, si_pid=7623, si_uid=0} ---
+7650  --- SIGCONT {si_signo=SIGCONT, si_code=SI_TKILL, si_pid=7623, si_uid=0} ---
+7651  --- SIGCONT {si_signo=SIGCONT, si_code=SI_TKILL, si_pid=7623, si_uid=0} ---
+7653  --- SIGCONT {si_signo=SIGCONT, si_code=SI_TKILL, si_pid=7623, si_uid=0} ---
+7655  --- SIGCONT {si_signo=SIGCONT, si_code=SI_TKILL, si_pid=7623, si_uid=0} ---
+7654  --- SIGCONT {si_signo=SIGCONT, si_code=SI_TKILL, si_pid=7623, si_uid=0} ---
+7657  --- SIGCONT {si_signo=SIGCONT, si_code=SI_TKILL, si_pid=7623, si_uid=0} ---
+7656  --- SIGCONT {si_signo=SIGCONT, si_code=SI_TKILL, si_pid=7623, si_uid=0} ---
+7658  --- SIGCONT {si_signo=SIGCONT, si_code=SI_TKILL, si_pid=7623, si_uid=0} ---
+7659  --- SIGCONT {si_signo=SIGCONT, si_code=SI_TKILL, si_pid=7623, si_uid=0} ---
+7660  --- SIGCONT {si_signo=SIGCONT, si_code=SI_TKILL, si_pid=7623, si_uid=0} ---
+7662  --- SIGCONT {si_signo=SIGCONT, si_code=SI_TKILL, si_pid=7623, si_uid=0} ---
+7661  --- SIGCONT {si_signo=SIGCONT, si_code=SI_TKILL, si_pid=7623, si_uid=0} ---
+7663  --- SIGCONT {si_signo=SIGCONT, si_code=SI_TKILL, si_pid=7623, si_uid=0} ---
+7664  --- SIGCONT {si_signo=SIGCONT, si_code=SI_TKILL, si_pid=7623, si_uid=0} ---
+7699  --- SIGCONT {si_signo=SIGCONT, si_code=SI_TKILL, si_pid=7623, si_uid=0} ---
+7678  --- SIGCONT {si_signo=SIGCONT, si_code=SI_TKILL, si_pid=7623, si_uid=0} ---
+7613  memfd_create("shared-memory-region", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL <unfinished ...>
+7710  --- SIGCONT {si_signo=SIGCONT, si_code=SI_TKILL, si_pid=7623, si_uid=0} ---
+7613  <... memfd_create resumed>)       = 175
+7712  --- SIGCONT {si_signo=SIGCONT, si_code=SI_TKILL, si_pid=7623, si_uid=0} ---
+7711  --- SIGCONT {si_signo=SIGCONT, si_code=SI_TKILL, si_pid=7623, si_uid=0} ---
+7714  --- SIGCONT {si_signo=SIGCONT, si_code=SI_TKILL, si_pid=7623, si_uid=0} ---
+7715  --- SIGCONT {si_signo=SIGCONT, si_code=SI_TKILL, si_pid=7623, si_uid=0} ---
+7717  --- SIGCONT {si_signo=SIGCONT, si_code=SI_TKILL, si_pid=7623, si_uid=0} ---
+7716  --- SIGCONT {si_signo=SIGCONT, si_code=SI_TKILL, si_pid=7623, si_uid=0} ---
+7718  --- SIGCONT {si_signo=SIGCONT, si_code=SI_TKILL, si_pid=7623, si_uid=0} ---
+7613  memfd_create("shared-memory-region", MFD_CLOEXEC|MFD_ALLOW_SEALING|MFD_NOEXEC_SEAL <unfinished ...>
+7720  --- SIGCONT {si_signo=SIGCONT, si_code=SI_TKILL, si_pid=7623, si_uid=0} ---
+7719  --- SIGCONT {si_signo=SIGCONT, si_code=SI_TKILL, si_pid=7623, si_uid=0} ---
+7613  <... memfd_create resumed>)       = 192
+7722  --- SIGCONT {si_signo=SIGCONT, si_code=SI_TKILL, si_pid=7623, si_uid=0} ---
+7723  --- SIGCONT {si_signo=SIGCONT, si_code=SI_TKILL, si_pid=7623, si_uid=0} ---
+7724  --- SIGCONT {si_signo=SIGCONT, si_code=SI_TKILL, si_pid=7623, si_uid=0} ---
+7726  --- SIGCONT {si_signo=SIGCONT, si_code=SI_TKILL, si_pid=7623, si_uid=0} ---
+9316  --- SIGCONT {si_signo=SIGCONT, si_code=SI_TKILL, si_pid=7623, si_uid=0} ---

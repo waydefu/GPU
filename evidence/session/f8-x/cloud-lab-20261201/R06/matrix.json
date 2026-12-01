@@ -1,0 +1,10 @@
+{"rater":"R06","scores":{
+"CA-1":{"perf_ceiling":4,"evidence":3,"compat_risk":1,"impl_cost":2,"maint_cost":1,"reversibility":5,"needs_device":true,"note":"P1後固定派送成本約200ms為主導項(Opus整理;R01雲端純編舞101.5 vs 4.9ms)。裝置上200ms分解仍null,須先量。需改現役f8-offload,另行授權。"},
+"CA-2":{"perf_ceiling":5,"evidence":3,"compat_risk":3,"impl_cost":3,"maint_cost":3,"reversibility":4,"needs_device":true,"note":"git status約22x(雲端)。寫.git/index與唯讀承諾衝突未決;racy-git正確性風險最高;偏好影子GIT_INDEX_FILE。rg/find無對應協定。"},
+"CA-3":{"perf_ceiling":3,"evidence":4,"compat_risk":1,"impl_cost":1,"maint_cost":1,"reversibility":5,"needs_device":false,"note":"createObject=rename兩位研究員獨立雲端證實(R01,R05;Opus檔案共享lab獨立性打折)。F13可退場,F14/F15必須保留。pnpm連結不在git knob內。"},
+"CA-4":{"perf_ceiling":2,"evidence":2,"compat_risk":3,"impl_cost":1,"maint_cost":2,"reversibility":5,"needs_device":true,"note":"機制雲端成立但僅Tier-3受益,P1後邊際約2.5-19%。O8(Gunyah)未證實,不應外推;與autoshard、GUI互動延遲交互未量。"},
+"CA-5":{"perf_ceiling":2,"evidence":3,"compat_risk":2,"impl_cost":1,"maint_cost":2,"reversibility":5,"needs_device":true,"note":"階段0/1便宜(約十行轉發+唯讀稽核)。缺口只在廠商預編檔(R01:Ubuntu套件0個__xstat),對現役P1零影響。階段2/3條件式,速度非主張。"},
+"CA-6":{"perf_ceiling":3,"evidence":1,"compat_risk":4,"impl_cost":5,"maint_cost":4,"reversibility":4,"needs_device":true,"note":"純選項價值。glibc原生:被殺syscall未知,探針便宜;AVF:記憶體上限約1.2-1.7GiB(MemAvailable_idle-1.5GiB),無KGSL/MIT-SHM;pm grant為新增權限面需另行授權。"},
+"CA-7":{"perf_ceiling":2,"evidence":2,"compat_risk":2,"impl_cost":2,"maint_cost":2,"reversibility":4,"needs_device":true,"note":"顯示路徑僅占Cursor session CPU 5.3-7.6%(R04 Amdahl上限);MIT-SHM客戶端CPU 2.25x為雲端結果且Chrome版本與裝置不同;PRoot sysvipc到Termux:X11可見性為結構性疑點。"},
+"CA-8":{"perf_ceiling":3,"evidence":2,"compat_risk":1,"impl_cost":2,"maint_cost":3,"reversibility":5,"needs_device":true,"note":"記憶體為真約束(PSI/zram對app UID不可讀=null)。多為政策而非機制;遠端卸載與NPU無量測。"}
+}}

@@ -1,0 +1,21 @@
+sec insn=-1 n=300000 ns_per_syscall=119.5
+sec insn=-1 n=300000 ns_per_syscall=118.7
+sec insn=-1 n=300000 ns_per_syscall=94.3
+sec insn=0 n=300000 ns_per_syscall=106.8
+sec insn=0 n=300000 ns_per_syscall=112.7
+sec insn=0 n=300000 ns_per_syscall=109.5
+sec insn=50 n=300000 ns_per_syscall=107.1
+sec insn=50 n=300000 ns_per_syscall=135.9
+sec insn=50 n=300000 ns_per_syscall=107.3
+sec insn=200 n=300000 ns_per_syscall=132.4
+sec insn=200 n=300000 ns_per_syscall=134.0
+sec insn=200 n=300000 ns_per_syscall=137.7
+sec insn=600 n=300000 ns_per_syscall=136.4
+sec insn=600 n=300000 ns_per_syscall=130.5
+sec insn=600 n=300000 ns_per_syscall=104.3
+tr GETREGSET ns=481
+tr process_vm_readv(256B) ns=330
+tr PEEKUSER ns=258
+tr GETREGSET ns=529
+tr process_vm_readv(256B) ns=385
+tr PEEKUSER ns=324

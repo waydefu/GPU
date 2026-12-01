@@ -1,0 +1,16 @@
+PASS rc0
+PASS rc7
+/bin/bash: line 1: nonexistent_cmd_zz: command not found
+PASS rc127
+proot info: vpid 1: terminated with signal 9
+PASS sigkill-as-137
+PASS big-output-md5(stdout+stderr 合流順序)
+PASS env
+FAIL cwd (got '/lib' want '/usr/lib')
+stdin/fd: 7 /dev/null 
+PASS 子指令確在新 tracer 下(TracerPid>0)
+PASS 新 tracer≠呼叫者 tracer (10602 vs 10674)
+proot info: vpid 1: terminated with signal 15
+v2-tests.sh: line 10: 10677 Killed                  $C 'echo $$ > /tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/f8x/work/R01/ca1/orph.pid; sleep 30'
+PASS client SIGKILL 後子行程已被清除
+PASS daemon 不在→in-place

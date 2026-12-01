@@ -1,0 +1,32 @@
+Benchmark 1: proot-1core-grep
+  Time (mean ± σ):     404.0 ms ±  59.1 ms    [User: 83.6 ms, System: 317.6 ms]
+  Range (min … max):   330.6 ms … 494.7 ms    10 runs
+ 
+  Warning: Ignoring non-zero exit code.
+ 
+Benchmark 2: proot-unpinned-grep
+  Time (mean ± σ):     564.0 ms ±  44.6 ms    [User: 176.4 ms, System: 500.8 ms]
+  Range (min … max):   487.8 ms … 614.9 ms    10 runs
+ 
+  Warning: Ignoring non-zero exit code.
+ 
+Benchmark 3: native-grep
+  Time (mean ± σ):      34.1 ms ±   5.4 ms    [User: 22.0 ms, System: 54.0 ms]
+  Range (min … max):    26.7 ms …  42.1 ms    10 runs
+ 
+  Warning: Ignoring non-zero exit code.
+ 
+Benchmark 4: proot-1core-find
+  Time (mean ± σ):      57.7 ms ±   8.5 ms    [User: 15.6 ms, System: 40.8 ms]
+  Range (min … max):    50.1 ms …  72.7 ms    10 runs
+ 
+Benchmark 5: proot-unpinned-find
+  Time (mean ± σ):     555.2 ms ±  33.2 ms    [User: 95.4 ms, System: 393.2 ms]
+  Range (min … max):   495.2 ms … 597.8 ms    10 runs
+ 
+Summary
+  native-grep ran
+    1.69 ± 0.37 times faster than proot-1core-find
+   11.86 ± 2.57 times faster than proot-1core-grep
+   16.29 ± 2.78 times faster than proot-unpinned-find
+   16.55 ± 2.95 times faster than proot-unpinned-grep

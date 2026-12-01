@@ -1,0 +1,10 @@
+{"rater":"R02","scores":{
+"CA-1":{"perf_ceiling":5,"evidence":3,"compat_risk":1,"impl_cost":2,"maint_cost":2,"reversibility":5,"needs_device":true,"note":"200 ms 派送占 P1 端到端約 70%；R01 雲端 bash 編舞 101.5 ms 與我的暖 exec-server 零增益互相佐證 200 ms 在編排而非 PRoot。裝置分解仍 null。"},
+"CA-2":{"perf_ceiling":4,"evidence":4,"compat_risk":2,"impl_cost":2,"maint_cost":3,"reversibility":5,"needs_device":true,"note":"自評。雲端 PRoot status 672→28 ms、diff 505→22 ms，差異測試與紅色對照齊備；影子 index 守住唯讀承諾。僅限 git；P1 後絕對收益推導約 28 ms，若 CA-1N 成功受益面縮小。"},
+"CA-3":{"perf_ceiling":3,"evidence":3,"compat_risk":2,"impl_cost":2,"maint_cost":1,"reversibility":4,"needs_device":true,"note":"源頭消除 .l2s，雲端 0 個 .l2s、add+commit 約 1.6x，且讓 F13 退場降低維護；需遷移既有 repo，Opus 檔案共用 lab 獨立性打折。"},
+"CA-4":{"perf_ceiling":2,"evidence":2,"compat_risk":3,"impl_cost":2,"maint_cost":3,"reversibility":5,"needs_device":true,"note":"P1 後同核邊際約 2.5%（我的推導）至 19%（R03）；VM 的 IPI 成本與手機是否同構取決 O8，無手機值；綁忙核更慢、需動態挑核。條件式，次要。"},
+"CA-5":{"perf_ceiling":3,"evidence":3,"compat_risk":3,"impl_cost":3,"maint_cost":4,"reversibility":4,"needs_device":true,"note":"補 __xstat 系與覆蓋稽核是低成本高價值；libc 站點分派（維護 565 站點）只在 P2/P3 才需要，且 resolve 驗證下限 1.15 µs，工作樹不得放寬。建議只做到稽核。"},
+"CA-6":{"perf_ceiling":3,"evidence":1,"compat_risk":4,"impl_cost":5,"maint_cost":4,"reversibility":3,"needs_device":true,"note":"逃生口評估價值在於寫明開關條件；glibc 原生被 seccomp 殺的 syscall 未定位，AVF/Gunyah 倉庫 0 筆證據，記憶體預留可能致命。目前無法評上限。"},
+"CA-7":{"perf_ceiling":null,"evidence":null,"compat_risk":null,"impl_cost":null,"maint_cost":null,"reversibility":null,"needs_device":true,"note":"R04 第二輪我未讀到；第一輪摘要顯示顯示路徑僅占 Cursor session CPU 5.3–7.6%（Amdahl 上限），MIT-SHM 疑點未驗證，我不評分。"},
+"CA-8":{"perf_ceiling":3,"evidence":2,"compat_risk":2,"impl_cost":2,"maint_cost":3,"reversibility":5,"needs_device":true,"note":"資源治理對穩定性重要但多為推導；PSI 不可讀、NPU 為負面預測。NCL daemon 每 repo 一個且被多 agent 共享，應納入其 PSS 預算。"}
+}}
