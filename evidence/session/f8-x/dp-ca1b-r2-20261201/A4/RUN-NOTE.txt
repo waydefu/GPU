@@ -1,0 +1,2 @@
+2026-12-02 00:15:25 user: 我關效能模式開散熱你重跑 (A4); no thermal settle; preflight burst peaks 52.9/51.7 C
+2026-12-02 00:15:50 user clarification: A2/A3 + first burst = performance mode ON + cooler ON; 'cooler-on' 3-rep burst = cooler OFF (perf mode ON); 'cooler-on-perfoff' 2-rep = perf mode OFF + cooler ON; A4 runs with perf mode OFF + cooler ON

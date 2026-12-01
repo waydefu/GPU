@@ -1,0 +1,20 @@
+launcher signal state (inherited): SigBlk=0000000080001204 SigIgn=0000002000000001 
+runner signal state: SigBlk=0000000080000000 SigIgn=0000002000000001
+00:15:52 guard ok: FREEZE a2cf3ee37957faa836385580b6e46b093b86625d8a935aab1a5092a16b703031, pinned 18
+generated v1 plain  -> ca1/v1/bin
+generated v1 plain  -> ca1/v1b/bin
+generated v15 plain  -> ca1/v15/bin
+00:15:54 own pid=23649 start=253992089 sig=TERM desc=shard-daemon v1 cmdline=/data/data/com.termux/files/usr/bin/bash /data/data/com.termux/files/home/f8x-dp-ca1b-20261201-A4/ca1/v1/bin/shard-daemon.sh 
+00:15:54 own pid=23675 start=253992104 sig=TERM desc=shard-daemon v1b cmdline=/data/data/com.termux/files/usr/bin/bash /data/data/com.termux/files/home/f8x-dp-ca1b-20261201-A4/ca1/v1b/bin/shard-daemon.sh 
+00:15:55 own pid=23721 start=253992118 sig=TERM desc=shard-daemon v15 cmdline=/data/data/com.termux/files/usr/bin/bash /data/data/com.termux/files/home/f8x-dp-ca1b-20261201-A4/ca1/v15/bin/shard-daemon.sh 
+00:15:55 own pid=23785 start=253992132 sig=TERM desc=f8d4 /data/data/com.termux/files/usr/tmp/f8x-ca1b-23333.sock cmdline=/data/data/com.termux/files/usr/bin/bash /data/data/com.termux/files/home/f8x-dp-ca1b-20261201-A4/dp-ca1b-run.sh /data/data/com.termux/files/home/f8x-dp-ca1b-20261201-A4 
+00:15:55 ET-08 start: rounds=30 cells=5
+00:21:36 orphans left by this job: 0
+00:21:36 judge rc=0  VERDICT: GO (v2 meets p50, stop-count and semantic gates)
+00:21:36 done
+00:21:36 signalled TERM pid=23649 (shard-daemon v1)
+00:21:36 signalled TERM pid=23675 (shard-daemon v1b)
+00:21:36 signalled TERM pid=23721 (shard-daemon v15)
+00:21:36 signalled TERM pid=23785 (f8d4 /data/data/com.termux/files/usr/tmp/f8x-ca1b-23333.sock)
+00:21:36 exit rc=0
+runner rc=0
