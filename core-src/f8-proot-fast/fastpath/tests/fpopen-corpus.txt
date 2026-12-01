@@ -137,3 +137,13 @@
 -	/etc/
 -	/bin/
 /root/fpopen-fixtures	sub/deep/leaf/
+/root/fpopen-fixtures	missing
+/root/fpopen-fixtures	missing/
+/root/fpopen-fixtures	sub/missing
+/root/fpopen-fixtures	sub/deep/missing
+/root/fpopen-fixtures	abs-dir-link/missing
+/root/fpopen-fixtures	rel-dir-link/missing
+/root/fpopen-fixtures	missing/x
+/root/fpopen-fixtures	dangling
+/root/fpopen-fixtures	/root/fpopen-fixtures/missing
+/root/fpopen-fixtures	/usr/lib/missing.so

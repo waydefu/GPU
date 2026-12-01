@@ -5,7 +5,7 @@ FX=/root/fp-fixture; T=/tmp/fp-fixture-tmp
 rm -rf $FX $T; mkdir -p $FX/d/sub $T $FX/p; echo hi > $FX/d/file; echo x > $T/t
 cd $FX/d && ln -s file rel && ln -s $FX/d/file abs && ln -s $T/t tobind && ln -s $T tobinddir && ln -s /proc/self toproc \
  && ln -s nowhere dangling && ln -s /nowhere dangling-abs && ln -s loop2 loop1 && ln -s loop1 loop2 && ln -s ../ sub/up && ln -s /usr tousr && ln -s /usr/share symshare \
- && ln file hard && mkfifo fifo
+ && ln -s / toroot && ln file hard && mkfifo fifo
 mkdir $FX/noexec $FX/ro && echo y > $FX/noexec/f && chmod 600 $FX/noexec && chmod 500 $FX/ro
 cd $FX/p && for m in 711 1777 2755; do mkdir d$m; chmod $m d$m; done && mkdir d300 && echo q > d300/x && chmod 300 d300 \
  && mkdir d000 d100 && chmod 000 d000 && chmod 100 d100 && for m in 000 444 4755 2711 0600; do echo z > f$m; chmod $m f$m; done && ln -s d000 l-d000
@@ -16,8 +16,8 @@ PNPM=$(ls -d /root/projects/clinic/node_modules/.pnpm/eslint@*/node_modules/esli
 for p in / /usr /usr/bin/git /usr/bin/python3 /etc/alternatives/editor /lib /lib/aarch64-linux-gnu/libc.so.6 /root/projects/waydefu-GPU/.git/HEAD \
   /root/projects/clinic/node_modules/eslint /root/projects/clinic/node_modules/eslint/package.json $PNPM/package.json $PNPM/lib/api.js \
   /proc/self /proc/self/exe /dev/null /tmp /tmp/fp-fixture-tmp/t /data/data/com.termux/files/home /sdcard /nonexistent /usr/ /usr/bin/git/ //usr//bin \
-  /usr/../etc/hostname $FX/d/../d/file $FX/noexec/f $FX/noexec $FX/ro $R/etc/hostname $FX/d/hard $FX/d/fifo $FX/d/tobinddir/t $FX/d/tousr/bin/git /bin/.. /lib/../etc/hostname /etc/hostname/. /etc/hostname/.. /bin/ /lib/ /usr/bin/ /etc/hostname/ /proc/self/ /nonexistent/ /nonexistent/../etc/hostname $FX/d/symshare/.. $FX/d/file/. /usr/./bin; do printf -- '-\t%s\n' "$p"; done
-for p in file/ rel/ tousr/ sub/up/ tobinddir/ dangling/ loop1/ fifo/ sub/ file rel abs tobind tobinddir dangling dangling-abs loop1 sub/up/file ../d/file . .. hard fifo toproc nonexistent tousr symshare/.. file/. nonexist/../file ./file ../d/file sub/up/..; do printf '%s\t%s\n' $FX/d "$p"; done
+  /usr/../etc/hostname $FX/d/../d/file $FX/noexec/f $FX/noexec $FX/ro $R/etc/hostname $FX/d/hard $FX/d/fifo $FX/d/tobinddir/t $FX/d/tousr/bin/git /bin/.. /lib/../etc/hostname /etc/hostname/. /etc/hostname/.. /nonexistent2 /usr/nonexistent /usr/lib/nonexistent/ /storage/nonexistent /storage/self/nonexistent /data/data/com.termux/nonexistent /linkerconfig/nonexistent /mnt/nonexistent /bin/ /lib/ /usr/bin/ /etc/hostname/ /proc/self/ /nonexistent/ /nonexistent/../etc/hostname $FX/d/symshare/.. $FX/d/file/. /usr/./bin; do printf -- '-\t%s\n' "$p"; done
+for p in toroot/usr toroot/etc/hostname toroot/nonexistent tousr/nonexistent nonexistent/x sub/nonexistent sub/nonexistent/ sub/up/nonexistent tobinddir/nonexistent .nonexistent file/ sub/up/ tobinddir/ dangling/ loop1/ fifo/ sub/ file rel abs tobind tobinddir dangling dangling-abs loop1 sub/up/file ../d/file . .. hard fifo toproc nonexistent tousr symshare/.. file/. nonexist/../file ./file ../d/file sub/up/..; do printf '%s\t%s\n' $FX/d "$p"; done
 for p in d000/ l-d000/ d711/ f444/ d000 d100 d300 d711 d1777 d2755 f000 f444 f4755 f2711 f0600 l-d000 d711/x d300/x; do printf '%s\t%s\n' $FX/p "$p"; done
 for p in t . ..; do printf '%s\t%s\n' $T "$p"; done
 for p in usr etc/hostname root .; do printf '/\t%s\n' "$p"; done
@@ -37,7 +37,7 @@ cp /tmp/fp-out-proot.txt /tmp/fp-out-fast.txt /tmp/fp-corpus.txt $W/job/
 python3 $W/fpcompare.py /tmp/fp-out-proot.txt /tmp/fp-out-fast.txt "fpdiff fast vs proot" --shared-tmp
 python3 $W/fpcompare.py /tmp/fp-out-proot.txt /tmp/fp-out-mut.txt "RED mut-nouid" --expect-diff --shared-tmp
 python3 $W/fpcompare.py /tmp/fp-out-proot.txt /tmp/fp-out-mutdots.txt "RED mut-dots" --expect-diff --shared-tmp
-for m in mut-noslashdir; do LD_PRELOAD=$W/mut-open/$m.so $W/fpdiff /tmp/fp-corpus.txt > /tmp/fp-out-$m.txt 2>&1; python3 $W/fpcompare.py /tmp/fp-out-proot.txt /tmp/fp-out-$m.txt "RED $m" --expect-diff --shared-tmp; done
+for m in mut-noslashdir mut-noenoentparent mut-noenoentleaf; do LD_PRELOAD=$W/mut-open/$m.so $W/fpdiff /tmp/fp-corpus.txt > /tmp/fp-out-$m.txt 2>&1; python3 $W/fpcompare.py /tmp/fp-out-proot.txt /tmp/fp-out-$m.txt "RED $m" --expect-diff --shared-tmp; done
 printf "vforktest: "; LD_PRELOAD=$W/libf8fp.so $W/vforktest
 cd /root/projects/waydefu-GPU
 for o in libf8fp v-O1 v-O0; do printf "$o rev-parse: "; LD_PRELOAD=$W/$o.so git rev-parse --git-dir 2>&1 | head -1; done

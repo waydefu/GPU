@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """fpcompare.py <a> <b> <label> [--expect-diff] [--shared-tmp]: compare two fpdiff outputs block by block, ignoring
-ino and times (per-process /proc objects; ctime moved by proot's temporary chmod). --shared-tmp also ignores nlink
-and size of sticky world-writable directories (/tmp: other sessions add and remove entries between two runs).
+ino and times (per-process /proc objects; ctime moved by proot's temporary chmod). --shared-tmp also ignores nlink,
+size and blocks of sticky world-writable directories (/tmp: other sessions add and remove entries between two runs).
 Prints PASS/FAIL; exit 1 on FAIL."""
 import re, sys
 VOL = re.compile(r"(ino|a|m|c|b)=[0-9.]+")
@@ -13,7 +13,7 @@ def blocks(f):
         if l.startswith(" dirfd"): sub = "dirfd:"; continue
         if key:
             l = VOL.sub(r"\1=*", l.strip())
-            if SHARED_TMP and "mode=41777" in l: l = re.sub(r"(nlink|size)=[0-9]+", r"\1=*", l)
+            if SHARED_TMP and "mode=41777" in l: l = re.sub(r"(nlink|size|blk)=[0-9/]+", r"\1=*", l)
             out[key].append(sub + l)
     return out
 SHARED_TMP = "--shared-tmp" in sys.argv

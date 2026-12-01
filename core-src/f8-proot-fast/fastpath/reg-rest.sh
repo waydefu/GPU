@@ -6,6 +6,7 @@ B() { F8_HEAVY_MIN_MB=${2:-1500} f8-heavy timeout 1500 /usr/local/bin/termux-bg-
 echo "### open diff"; B job/n-diff-open.sh
 echo "### open mutants"; B job/n-mut-open.sh
 echo "### review-2 probes"; B job/n-probe-review2.sh
+echo "### glue (missing bind ancestors)"; B job/n-glue.sh
 echo "### tramp blocker"; B job/n-tblock.sh
 echo "### live vs fp (no preload)"; B job/n-fpbase.sh >/dev/null; B job/n-livebase.sh >/dev/null
 python3 fpcompare.py job/fp-out-livebase.txt job/fp-out-fpbase.txt "live fast9+09c vs proot-fp (no preload)" --shared-tmp
