@@ -69,6 +69,7 @@
 | R01 | 第一版 fuzz 訊息組裝多一次切片 | 修正後才開始計數 |
 | R01 | S1／S2 第一版 `setsid` 測試以 `$!` 殺了背景 subshell 而非 client，且把 zombie 算成存活；socket 路徑超過 108 字元被截斷 | 第一版作廢，以 `setsid-test.sh` 重做；截斷兩端一致仍可用，偽造 T 測試改短路徑 |
 | R01 | S1 計時期間其他代理的 CPU 負載使 loadavg1 約 7–8（量測鎖擋不住沒持鎖的負載） | 毫秒值標 `NOISY`，只引排序與確定性的 stop 計數 |
+| Opus | DP-EXITKILL 第一版 runner 用 `read -d ''` 讀 `/proc/<pid>/cmdline`，只讀到第一個 NUL，存活數會恆為 0（紅色對照會被誤判為失效）；同一寫法也讓一次手動殘留檢查無效 | 寫完自查發現；改用 `mapfile -d ''` 並重查（無殘留）；另修 `CPPFLAGS` 引號與函式前環境變數賦值；雲端乾跑通過後才收錄 |
 | R01 | S2 relay 原型 `fork()` 失敗未檢查，客戶端斷線時會 `kill(-1, SIGQUIT)` 廣播；另無並行上限、SIGPIPE 忽略被子行程繼承、送 pid 前斷線會重跑腳本、socket 路徑截斷使 daemon 無聲退出（Haiku H3S2-1～8，H3S2-5 已重現） | S2 驗收項雖過，判為不可放行；S2b 修正中，測試以編譯期故障注入＋kill 斷言進行，不在雲端實際廣播 |
 | R07 | S3 第一批修正版 9 格因 harness 自己的記憶體洩漏 OOM | 判 `INVALID` 並保留（`S3/R07-coverage-fuzz/v1/`），修 harness 後 12 組全部重跑；乾淨語料紅對照為事後增補並標明；雲端 FREEZE 未在 job 外記雜湊 |
 | R02 | `shadow.sh` 把函式命名為 `tr` 遮蔽系統指令，無限遞迴約 60 個程序 | 以明確路徑 `SIGSTOP`＋`SIGKILL` 清除，改名；第一輪曾誤寫入共用 `lab/repo` 後自行清除（Opus 確認乾淨） |

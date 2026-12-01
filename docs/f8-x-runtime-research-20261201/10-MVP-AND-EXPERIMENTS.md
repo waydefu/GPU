@@ -88,7 +88,7 @@ V0 → V1 → V2 → V3 必須依序；V4、V5、V6 在 V1 之後各自獨立，
 - 判準：rename ≥ 1.2×，**且**新增 `.l2s` 為 0，**且** guest `git fsck` 乾淨 → PASS；1.10–1.2× → INCONCLUSIVE（同 V4 的灰區原則）；其餘 → D2 淘汰。link 次沒有產生 `.l2s` → 整包 INVALID（陽性對照）。system 層不生效 → 改為逐 repo 設定，需使用者逐一同意。
 - `.l2s` 以 job 私有 L2S 目錄的前後差值計，不在 repo 內計（裝置的 `PROOT_L2S_DIR` 佈局下 repo 內恆為 0；見 [`rounds/OPUS-POST-VERDICT.md`](rounds/OPUS-POST-VERDICT.md) P3）。雲端試跑：Claude Code 的部分內部呼叫帶 `GIT_CONFIG_NOSYSTEM=1`，但 Bash 工具（實際 add／commit）沒有；裝置須確認（同檔 P2）。
 
-### V6　EXITKILL 回歸（任務包待寫，ET-12）
+### V6　EXITKILL 回歸（任務包：[`DP-EXITKILL`](device-packs/README.md)）
 
 - 做法：由凍結基準 `fast9-09c-20261127` 複製實驗副本、核對雜湊，加 `PTRACE_O_EXITKILL`，跑 `fast9+09c` 既有回歸與 gate。
 - 判準：0 失敗；SIGKILL tracer 後 0 存活 tracee（n ≥ 5，目標 pid 與 cmdline 記入證據）。任一回歸失敗 → D4 淘汰。

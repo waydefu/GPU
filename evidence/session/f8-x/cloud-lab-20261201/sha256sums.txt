@@ -431,3 +431,16 @@ c40de52abe3bbe00d4df419499d01e84ebf83b419dc6433a33ac4e36a6647196  ./S4c/R03/test
 f2ebadc9e92c5c422409c8443d7f5a7b96976b85ec9ed4324e1b8110095404ee  ./S4c/README.md
 85e6d0911dfdb62d7be5caf250e641bf4ed398baf1723a8c86c076cda06c113a  ./S3/R07-coverage-fuzz/README.md
 e38b369ef173b73bfc5f38fb1b0cb2453d0ad324c9676f0fc4c8c7509755961d  ./S1S2/HAIKU-H3-report-s2.md
+6424e324029eaca8689d136998e10190460f8f2089cde70aa281f6c836fa0632  ./OPUS-POST/exitkill-dryrun/FREEZE.md
+983d9a1b5d261365181ac16d581c0e573873e5037a17eae47ea90538bec4221f  ./OPUS-POST/exitkill-dryrun/README.md
+5f37fbd97119f138901c4056d1540a9ef3862b872059942b33efa867f8a51bdb  ./OPUS-POST/exitkill-dryrun/builds.sha256
+1da96a467793058f14dee3efd9b5f6901bf61ace2bb031466ffd4cfd0589f633  ./OPUS-POST/exitkill-dryrun/cells.tsv
+a7990c74929b0d315ea1341df953c416a89a15e63b7b8e2fde2ad1461271cebb  ./OPUS-POST/exitkill-dryrun/dp-exitkill.log
+f2e021c28fb214e40a9ea31e3db1ece9de414ac0a63f1fe7a98968e86c36ba22  ./OPUS-POST/exitkill-dryrun/dryrun-runner.diff
+b357cd8ab06986cf4bc158c5d55401836b9152c2625ef29822ccd36d543ca709  ./OPUS-POST/exitkill-dryrun/exitkill-summary.txt
+82a798a80fa40abcd0f05a5b95ecdd32d941061dff5e36e95c09a3442be71a3b  ./OPUS-POST/exitkill-dryrun/exitkill-trials.tsv
+9b44a877b456524d14119e16dbacc8842b5d37628371f9be0cd75cd6834d7b6e  ./OPUS-POST/exitkill-dryrun/fast9_regress_cloud.diff
+8a8ef526bcd529823fcfdf7a6bc2a6bd990c2a84ab622af1c0791c4176c19220  ./OPUS-POST/exitkill-dryrun/first-check-exitkill-trial.sh
+55fec495d09ae03379b0ced846b2b0e2a9cad91458051857b210486a536cc113  ./OPUS-POST/exitkill-dryrun/first-check-exitkill-trials.txt
+4688a5e84e36e1b036e2f3d278b41e9a7eb8b56e9ecf9a4c339a6a03de21b04c  ./OPUS-POST/exitkill-dryrun/regress-base.txt
+f8d04d4fe5b9e8665ba1d9b33cb3231f3a13fbe567a4b06bcb83d04e936a26a8  ./OPUS-POST/exitkill-dryrun/regress-ek.txt

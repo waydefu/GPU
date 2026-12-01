@@ -1,0 +1,25 @@
+diff --git a/src/tracee/event.c b/src/tracee/event.c
+index edeebfa..c9be826 100644
+--- pristine/src/tracee/event.c
++++ proot-5.1.107.92/src/tracee/event.c
+@@ -46,6 +46,10 @@
+ #include "syscall/seccomp.h"
+ #include "syscall/pipe_shadow.h"
+ #include "ptrace/wait.h"
++
++#ifndef PTRACE_O_EXITKILL
++#define PTRACE_O_EXITKILL (1 << 20)	/* Linux >= 3.8; F8-X D4 */
++#endif
+ #include "extension/extension.h"
+ #include "execve/elf.h"
+ 
+@@ -513,7 +517,8 @@ int handle_tracee_event(Tracee *tracee, int tracee_status)
+ 				PTRACE_O_TRACEVFORKDONE	|
+ 				PTRACE_O_TRACEEXEC	|
+ 				PTRACE_O_TRACECLONE	|
+-				PTRACE_O_TRACEEXIT);
++				PTRACE_O_TRACEEXIT	|
++				PTRACE_O_EXITKILL);	/* F8-X D4: tracees die with the tracer, whatever kills it */
+ 
+ 			/* Distinguish some events from others and
+ 			 * automatically trace each new process with

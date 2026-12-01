@@ -19,7 +19,7 @@
 | ET-09 | DP-01 任務包改版（納入 S4 與 Haiku 複核結果） | D3 | Opus | 研究 | ET-05 | 完成（S4b＋S4c 已合併，測試 61 項全過） |
 | ET-10 | 撰寫 CA-3 link vs rename 任務包 | D2 | Opus | 研究 | — | 完成（`dp-ca3-run.sh`；雲端乾跑＋4 個應紅對照） |
 | ET-11 | 撰寫 Claude git 設定來源核對任務包（唯讀） | D2 | Opus | 研究 | — | 完成（`dp-gitcfg-probe.py`；selftest PASS＋雲端試跑） |
-| ET-12 | 撰寫 EXITKILL 實驗副本建置與回歸任務包 | D4 | Opus／R06 | 研究 | — | 待辦 |
+| ET-12 | 撰寫 EXITKILL 實驗副本建置與回歸任務包 | D4 | Opus | 研究 | — | 完成（`dp-exitkill-run.sh`＋補丁 15；01–09c 乾淨套用、雲端乾跑 D4 PASS） |
 | ET-13～18 | 執行 V1～V6 | 全部 | 手機上的代理 | **實機** | 各自任務包 | 未授權 |
 | ET-20 | 依 V3～V6 結果提出部署提案 | 全部 | Opus | **部署**（提案本身為研究） | V3～V6 | 未開始 |
 | ET-30～33 | 只量不建：`sigsys-probe`、Hybrid 2.0 四因子歸因、Agent 記憶體駐留、`feature.manyFiles` | D6 | R06、R07、R05、R02 | 研究／實機 | — | 未排程 |

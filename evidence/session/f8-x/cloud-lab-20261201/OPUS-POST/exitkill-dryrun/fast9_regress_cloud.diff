@@ -1,0 +1,12 @@
+--- /home/user/GPU/core-src/f8-proot-fast/tests/fast9_regress.c	2026-12-01 07:39:52.947130471 +0000
++++ /tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/f8x/work/OPUS/ek9-test/fast9_regress_cloud.c	2026-12-01 10:27:36.030943616 +0000
+@@ -191,6 +191,9 @@
+ }
+ 
+ static int test_memfd_shared_memory_region(void) {
++    /* CLOUD-ONLY COPY: the shared-memory-region ENOSYS path is compiled only for Android/Bionic
++       (enter.c: #if defined(__ANDROID__) || defined(__BIONIC__)); skipped here, never on the device. */
++    if (getenv("F8X_CLOUD_SKIP_MEMFD")) { fprintf(stderr, "SKIP memfd shared-memory-region (cloud, non-Android build)\n"); return 0; }
+ #ifdef SYS_memfd_create
+     errno = 0;
+     long rc = syscall(SYS_memfd_create, "shared-memory-region",

@@ -86,3 +86,18 @@ python3 dp-gitcfg-probe.py --seconds 300 --out gitcfg.jsonl
 ```
 
 只記錄 git 子命令、祖先行程名稱、白名單 `GIT_*` 變數（`GIT_CONFIG_NOSYSTEM`、`GIT_OPTIONAL_LOCKS` 等的值，其餘只記 `set`），以及 `claude` 執行檔內的 `GIT_CONFIG_*` 字串與 system 層設定的**鍵名**；不記其他環境變數值、路徑或引數。判讀（先寫死）：Claude 衍生、且會建立物件的子命令（`add`、`commit`、`hash-object`、`write-tree`、`commit-tree`、`merge`、`rebase`、`cherry-pick`、`stash`）中有任何一筆帶 `GIT_CONFIG_NOSYSTEM=1` → system 層不可靠，D2 改為逐 repo 設定並需使用者逐一同意；觀察期間沒有任何建立物件的呼叫 → `null`，延長觀察，不得推論。雲端試跑見 `OPUS-POST/gitcfg-cloud.jsonl`。
+
+## DP-EXITKILL 實驗副本＋`PTRACE_O_EXITKILL` 回歸（`dp-exitkill-run.sh`；ADR D4、V6）
+
+目的：在 `fast9+09c` 的實驗副本加一行 `PTRACE_O_EXITKILL`（[`15-f8x-exitkill.patch`](15-f8x-exitkill.patch)），確認既有回歸不壞、tracer 被 SIGKILL 時 tracee 一起結束。
+
+準備（Termux 原生，新 job 目錄）：
+1. `git clone https://github.com/termux/proot <job>/proot-src && git -C <job>/proot-src checkout v5.1.107.92`（runner 檢查 commit `7266fb3e8516535682f5a9c8f3a7e70f6506eddb` 且工作樹乾淨）。
+2. `<job>/patches/`：`core-src/f8-proot-fast/patches/` 的 01–09c 共 11 個，加本目錄的 `15-f8x-exitkill.patch`。
+3. `<job>/fast9_regress.c`（`core-src/f8-proot-fast/tests/`，原檔）、`f8x-guard.sh`、`dp-exitkill-run.sh`。
+4. 依 [`dp-exitkill-FREEZE.template.md`](dp-exitkill-FREEZE.template.md) 寫 `FREEZE.md`（15 個 `INPUT_SHA256`），雜湊記在 job 外。
+
+執行：`F8X_FREEZE_SHA256=<雜湊> termux-bg-run bash <job>/dp-exitkill-run.sh <job>`。runner 在 job 內以 `git worktree` 重建**兩版**（只差補丁 15；建置旗標同 `build8.sh`、loader 目錄在 job 內），兩版都跑原 `fast9_regress`，再各做 `EK_TRIALS` 次「SIGKILL 自己啟動的 tracer → 以唯一標記數存活 tracee」。判讀四態寫死在 FREEZE 範本與 runner：基準版回歸失敗或沒有存活者（紅色對照沒紅）→ INVALID；EXITKILL 版回歸失敗或有存活者 → D4 淘汰；其餘 → PASS（只代表實驗副本可行，套用到現役是另案授權）。
+
+紅線：不碰現役 `out8/`；所有 kill 都是 construction，目標是本任務剛啟動的 tracer 與以唯一標記辨識的存活者，pid 與指令列寫入 log。回退：刪除 job 目錄。雲端乾跑（基準 5／5 次各 2 個存活、EXITKILL 5／5 次 0 存活）：`evidence/session/f8-x/cloud-lab-20261201/OPUS-POST/exitkill-dryrun/`。
+
