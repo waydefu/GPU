@@ -1,0 +1,22 @@
+v1	rc0	G	PASS	
+v1	rc7	G	PASS	
+v1	rc127	G	PASS	
+v1	kill-self-rc	G	PASS	
+v1	md5-merged-300k	G	PASS	
+v1	md5-stdout-300k	G	PASS	
+v1	env	G	PASS	
+v1	cwd	G	PASS	
+v1	stdin-devnull	G	PASS	
+v1	own-tracer	G	PASS	7945 vs 8339
+v1	claude-project-dir-inplace	G	PASS	
+v1	f8-no-offload-inplace	G	PASS	
+v1	daemon-absent-fallback	G	PASS	
+v1	cmd-bg-nonblocking-reader	G	PASS	246ms
+v1	bg-no-sigpipe	G	PASS	
+v1	late-output-after-rc	R	RECORD	[started ]
+v1	pipe:seq 1 1000000 | head -1	G	PASS	
+v1	pipe:yes | head -1	G	PASS	
+v1	exactly-once	G	PASS	
+v1	cleanup-ordinary-child	R	RECORD	dead
+v1	cleanup-setsid-child	R	RECORD	5/5 alive
+v1	group-term-timeout	G	PASS	dead

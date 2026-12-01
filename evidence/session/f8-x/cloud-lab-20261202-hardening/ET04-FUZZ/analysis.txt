@@ -1,0 +1,25 @@
+== 判準 1：紅對照 redC（逐一重放 crash 檔）
+redC-s1: crash檔=506 elapsed=120.3s split0-READ=72 handle-WRITE=422 -> OK
+    422 x heap-buffer-overflow WRITE @handle/LLVMFuzzerTestOneInput
+    72 x stack-buffer-overflow READ @split0/handle
+    12 x no-report - @
+redC-s2: crash檔=417 elapsed=120.3s split0-READ=42 handle-WRITE=360 -> OK
+    360 x heap-buffer-overflow WRITE @handle/LLVMFuzzerTestOneInput
+    42 x stack-buffer-overflow READ @split0/handle
+    15 x no-report - @
+redC-s3: crash檔=299 elapsed=120.2s split0-READ=74 handle-WRITE=219 -> OK
+    219 x heap-buffer-overflow WRITE @handle/LLVMFuzzerTestOneInput
+    74 x stack-buffer-overflow READ @split0/handle
+    6 x no-report - @
+判準 1: MET
+== 判準 2、3：f8d4／f8d6（各 3 種子 × 120 s）；判準 4：f8d6-wrongexe
+f8d4-s1: rc=0 elapsed=121.1s errors=0 crash/timeout/oom檔=0 execs=418658 FZ_STATS calls=418657 reached_end=157934 last_cov=('59', '2150')
+f8d4-s2: rc=0 elapsed=121.1s errors=0 crash/timeout/oom檔=0 execs=442619 FZ_STATS calls=442618 reached_end=168643 last_cov=('59', '2128')
+f8d4-s3: rc=0 elapsed=121.0s errors=0 crash/timeout/oom檔=0 execs=397448 FZ_STATS calls=397447 reached_end=171239 last_cov=('59', '2109')
+f8d6-s1: rc=0 elapsed=121.1s errors=0 crash/timeout/oom檔=0 execs=252258 FZ_STATS calls=252257 reached_end=100660 last_cov=('68', '2159')
+f8d6-s2: rc=0 elapsed=121.1s errors=0 crash/timeout/oom檔=0 execs=516896 FZ_STATS calls=516895 reached_end=199124 last_cov=('68', '2210')
+f8d6-s3: rc=0 elapsed=121.0s errors=0 crash/timeout/oom檔=0 execs=247257 FZ_STATS calls=247256 reached_end=102183 last_cov=('68', '2190')
+f8d6-wrongexe-s1: rc=0 elapsed=61.1s errors=0 crash/timeout/oom檔=0 execs=4369154 FZ_STATS calls=4369153 reached_end=0 last_cov=('31', '539')
+判準 4: MET (allowlist blocks: reached_end=0)
+VERDICT f8d4: PASS
+VERDICT f8d6: PASS

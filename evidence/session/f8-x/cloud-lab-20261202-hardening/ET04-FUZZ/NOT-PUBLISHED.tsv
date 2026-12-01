@@ -1,0 +1,15 @@
+path	bytes	sha256	reason
+fz_red	2039800	e186138f3a3df7e935ca32e2e92e4b93d1675f6a32837c4948f382a9916ad9f2	ELF binary
+fz_f8d4	2051568	d11ec9ff6c8023f1dd6c7ee8fedbf8e3cfc063c1f083aa17f49ffd2b12c5aa3b	ELF binary
+fz_f8d6	2060192	61a4da79ccc74a43cbdcaa7f086f67a34f206e1e2e7a41e9fdf1baae37c3eaed	ELF binary
+fz_f8d6_wrongexe	2060304	b6ca6b89d18836094b7d165768c3199ac3b17795c9a997759bba95cdb5b58fa2	ELF binary
+artifacts/f8d4-s1	478 files	7c17e646ddecaca106e437cb168021da29e3f167abd349b644036d0cbe09933a	crash inputs + final corpus (manifest_sha256)
+artifacts/f8d4-s2	466 files	e31500cd866902b7ddb0cda28f7349e6ead2a18fd2b668e797fcc3316e22c1cf	crash inputs + final corpus (manifest_sha256)
+artifacts/f8d4-s3	459 files	bd2569d62ad4cfbf709951465948511839b3dd992358ba2324ad19b4dfe6b51f	crash inputs + final corpus (manifest_sha256)
+artifacts/f8d6-s1	475 files	0ec3c96668ff6051f7e69ed1ac2f3bfdae1ea0a9b84bfa48d600de72335d8ab9	crash inputs + final corpus (manifest_sha256)
+artifacts/f8d6-s2	489 files	3740b710432102c42247a6fd785c4c0d8a27b4138aa6e5fc87d5ab46756868f1	crash inputs + final corpus (manifest_sha256)
+artifacts/f8d6-s3	472 files	167951ee384a78bb455c734032bca613fd5591ac0637705d678e2701d89c9c16	crash inputs + final corpus (manifest_sha256)
+artifacts/f8d6-wrongexe-s1	322 files	ce87f77238120d5c68068bb2422a395a3e0635c88c2f5a707fc00c147edc04c4	crash inputs + final corpus (manifest_sha256)
+artifacts/redC-s1	736 files	049608e2732681816748a9b3adf4b9f5d2e26ce1ad1b44c80df049aab5137c77	crash inputs + final corpus (manifest_sha256)
+artifacts/redC-s2	604 files	4c1382ccfcb5c9b3d97c7ed736d43a85a89dbbfe3087a8ae48fa2e4263972615	crash inputs + final corpus (manifest_sha256)
+artifacts/redC-s3	449 files	7274a3cc30a14970b72a893bf8b8d042ca7eb5c972289189603c6fb0d60f71a3	crash inputs + final corpus (manifest_sha256)

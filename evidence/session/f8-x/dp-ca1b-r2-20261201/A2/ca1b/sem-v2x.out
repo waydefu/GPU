@@ -1,0 +1,12 @@
+23:36:48 own pid=1322 start=253757457 sig=QUIT desc=cell: ./run-copy-l2s.sh /usr/bin/env F8X_ROOTFS=/data/data/com.termux/files/usr/var/lib/proot-distro/containers/ubuntu/rootfs /bin/bash /data/data/com.termux/files/home/f8x-dp-ca1b-20261201-A2/ca1b-semantic.sh /data/data/com.termux/files/home/f8x-dp-ca1b-20261201-A2 v2x /data/data/com.termux/files/home/f8x-dp-ca1b-20261201-A2/ca1b/semantic.tsv 5 1200 30 0 cmdline=timeout -s QUIT -k 10 300 ./run-copy-l2s.sh /usr/bin/env F8X_ROOTFS=/data/data/com.termux/files/usr/var/lib/proot-distro/containers/ubuntu/rootfs /bin/bash /data/data/com.termux/files/home/f8x-dp-ca1b-20261201-A2/ca1b-semantic.sh /data/data/com.termux/files/home/f8x-dp-ca1b-20261201-A2 v2x /data/dat
+x: line 1:  1454 Killed                  /bin/bash -c "$2" 3>&-
+/data/data/com.termux/files/home/f8x-dp-ca1b-20261201-A2/ca1b-semantic.sh: line 22:  1455 Killed                  bash -c 'kill -9 $$'
+/data/data/com.termux/files/home/f8x-dp-ca1b-20261201-A2/ca1b-semantic.sh: line 51:  1750 Killed                  ( pfxx "echo \$\$ > $M/p1; sleep 300" )
+/data/data/com.termux/files/home/f8x-dp-ca1b-20261201-A2/ca1b-semantic.sh: line 54:  1866 Killed                  ( pfxx "setsid bash -c 'echo \$\$ > $M/s$i; exec sleep 300' & sleep 300" )
+/data/data/com.termux/files/home/f8x-dp-ca1b-20261201-A2/ca1b-semantic.sh: line 54:  1934 Killed                  ( pfxx "setsid bash -c 'echo \$\$ > $M/s$i; exec sleep 300' & sleep 300" )
+/data/data/com.termux/files/home/f8x-dp-ca1b-20261201-A2/ca1b-semantic.sh: line 54:  2007 Killed                  ( pfxx "setsid bash -c 'echo \$\$ > $M/s$i; exec sleep 300' & sleep 300" )
+/data/data/com.termux/files/home/f8x-dp-ca1b-20261201-A2/ca1b-semantic.sh: line 54:  2346 Killed                  ( pfxx "setsid bash -c 'echo \$\$ > $M/s$i; exec sleep 300' & sleep 300" )
+/data/data/com.termux/files/home/f8x-dp-ca1b-20261201-A2/ca1b-semantic.sh: line 54:  2550 Killed                  ( pfxx "setsid bash -c 'echo \$\$ > $M/s$i; exec sleep 300' & sleep 300" )
+proot warning: signal 3 received from process 1322
+proot warning: signal 3 received from process 1322
+proot info: vpid 1: terminated with signal 9

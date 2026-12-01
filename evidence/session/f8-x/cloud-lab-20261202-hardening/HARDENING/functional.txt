@@ -1,0 +1,85 @@
+== semantic list (ca1b-semantic.sh, arm v2) daemon=f8d4
+x: line 1:  2495 Killed                  /bin/bash -c "$2" 3>&-
+./ca1b-semantic.sh: line 22:  2496 Killed                  bash -c 'kill -9 $$'
+./ca1b-semantic.sh: line 51:  2638 Killed                  ( pfxx "echo \$\$ > $M/p1; sleep 300" )
+./ca1b-semantic.sh: line 54:  2653 Killed                  ( pfxx "setsid bash -c 'echo \$\$ > $M/s$i; exec sleep 300' & sleep 300" )
+./ca1b-semantic.sh: line 54:  2668 Killed                  ( pfxx "setsid bash -c 'echo \$\$ > $M/s$i; exec sleep 300' & sleep 300" )
+./ca1b-semantic.sh: line 54:  2683 Killed                  ( pfxx "setsid bash -c 'echo \$\$ > $M/s$i; exec sleep 300' & sleep 300" )
+./ca1b-semantic.sh: line 54:  2699 Killed                  ( pfxx "setsid bash -c 'echo \$\$ > $M/s$i; exec sleep 300' & sleep 300" )
+./ca1b-semantic.sh: line 54:  2714 Killed                  ( pfxx "setsid bash -c 'echo \$\$ > $M/s$i; exec sleep 300' & sleep 300" )
+daemon f8d4 stopped (pid 2462)
+      1 R RECORD late-output-after-rc
+      1 G PASS stdin-devnull
+      1 G PASS rc7
+      1 G PASS rc127
+      1 G PASS rc0
+      1 G PASS pipe:yes | head -1
+      1 G PASS pipe:seq 1 1000000 | head -1
+      1 G PASS own-tracer
+      1 G PASS nohup-survives-rc
+      1 G PASS md5-stdout-300k
+      1 G PASS md5-merged-300k
+      1 G PASS kill-self-rc
+      1 G PASS group-term-timeout
+      1 G PASS f8-no-offload-inplace
+      1 G PASS exactly-once
+      1 G PASS env
+      1 G PASS daemon-absent-fallback
+      1 G PASS cwd
+      1 G PASS cmd-bg-nonblocking-reader
+      1 G PASS cleanup-setsid-child
+      1 G PASS cleanup-ordinary-child
+      1 G PASS claude-project-dir-inplace
+      1 G PASS bg-no-sigpipe
+== semantic list (ca1b-semantic.sh, arm v2) daemon=f8d6-gcc
+x: line 1:  2798 Killed                  /bin/bash -c "$2" 3>&-
+./ca1b-semantic.sh: line 22:  2799 Killed                  bash -c 'kill -9 $$'
+./ca1b-semantic.sh: line 51:  2938 Killed                  ( pfxx "echo \$\$ > $M/p1; sleep 300" )
+./ca1b-semantic.sh: line 54:  2952 Killed                  ( pfxx "setsid bash -c 'echo \$\$ > $M/s$i; exec sleep 300' & sleep 300" )
+./ca1b-semantic.sh: line 54:  2969 Killed                  ( pfxx "setsid bash -c 'echo \$\$ > $M/s$i; exec sleep 300' & sleep 300" )
+./ca1b-semantic.sh: line 54:  2984 Killed                  ( pfxx "setsid bash -c 'echo \$\$ > $M/s$i; exec sleep 300' & sleep 300" )
+./ca1b-semantic.sh: line 54:  2999 Killed                  ( pfxx "setsid bash -c 'echo \$\$ > $M/s$i; exec sleep 300' & sleep 300" )
+./ca1b-semantic.sh: line 54:  3013 Killed                  ( pfxx "setsid bash -c 'echo \$\$ > $M/s$i; exec sleep 300' & sleep 300" )
+daemon f8d6-gcc stopped (pid 2765)
+      1 R RECORD late-output-after-rc
+      1 G PASS stdin-devnull
+      1 G PASS rc7
+      1 G PASS rc127
+      1 G PASS rc0
+      1 G PASS pipe:yes | head -1
+      1 G PASS pipe:seq 1 1000000 | head -1
+      1 G PASS own-tracer
+      1 G PASS nohup-survives-rc
+      1 G PASS md5-stdout-300k
+      1 G PASS md5-merged-300k
+      1 G PASS kill-self-rc
+      1 G PASS group-term-timeout
+      1 G PASS f8-no-offload-inplace
+      1 G PASS exactly-once
+      1 G PASS env
+      1 G PASS daemon-absent-fallback
+      1 G PASS cwd
+      1 G PASS cmd-bg-nonblocking-reader
+      1 G PASS cleanup-setsid-child
+      1 G PASS cleanup-ordinary-child
+      1 G PASS claude-project-dir-inplace
+      1 G PASS bg-no-sigpipe
+== red control: allowlist does not contain the caller's tracer (f8d6 built with /usr/bin/env)
+caller=3067 guest=3067 rc=0
+daemon wrongexe stopped (pid 3063)
+== memory gate: fake MemAvailable=high
+caller=3078 guest=3085 rc=0
+daemon mem-high stopped (pid 3074)
+(no reject logged)
+== memory gate: fake MemAvailable=low
+caller=3094 guest=3094 rc=0
+daemon mem-low stopped (pid 3090)
+f8d6: reject (MemAvailable < 1536000 kB or unreadable)
+== memory gate: fake MemAvailable=missing
+caller=3105 guest=3105 rc=0
+daemon mem-missing stopped (pid 3101)
+f8d6: reject (MemAvailable < 1536000 kB or unreadable)
+LEFTOVER 2454 S (sleeping) /usr/bin/bash
+LEFTOVER 2457 S (sleeping) /usr/bin/bash
+LEFTOVER 2458 S (sleeping) /usr/bin/tee
+leftover-check-done

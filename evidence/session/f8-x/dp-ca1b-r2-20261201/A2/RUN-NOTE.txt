@@ -1,0 +1,1 @@
+2026-12-01 23:31:52 user confirmed round-2 run of DP-CA1B A2 (also GITCFG v2, ADB getprop; EXITKILL v4 skipped: zip==tag tree). No thermal settle (user). External cooler: on per user (round 1). v2 native-daemon residual risk: user selected this item after being told it remains theirs (experiment only).

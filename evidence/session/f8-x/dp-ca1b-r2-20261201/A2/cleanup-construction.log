@@ -1,0 +1,7 @@
+23:38:22 target pid=2671 start=253760305 cmdline=/data/data/com.termux/files/home/f8x-dp-ca1b-20261201-A2/out8/bin/proot-fast8 --link2symlink --sysvipc --kernel-release=\Linux\localhost\6.17.0-PRoot-Distro\#1 SMP PREEMPT_DYNAMIC Fri, 10 Oct 2025 00:
+23:38:22 target pid=2670 start=253760304 cmdline=./ca1/v2/f8d4 /data/data/com.termux/files/usr/tmp/f8x-ca1b-16314.sock relay 32 0 /data/data/com.termux/files/usr/var/lib/proot-distro/containers/ubuntu/rootfs 
+23:38:22 target pid=2676 start=253760312 cmdline=sleep 600 
+23:38:22 sent QUIT to tracer 2671
+pid 2671 alive=gone
+pid 2670 alive=gone
+pid 2676 alive=gone
