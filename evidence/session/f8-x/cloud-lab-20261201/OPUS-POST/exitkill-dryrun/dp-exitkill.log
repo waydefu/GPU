@@ -1,0 +1,40 @@
+10:31:41 guard ok: FREEZE 6424e324029eaca8689d136998e10190460f8f2089cde70aa281f6c836fa0632, pinned 15
+10:31:42 own pid=1776 start=1035343 sig=QUIT desc=cell: nice -n 19 env CPPFLAGS=-DARG_MAX=131072 -DVERSION=\"5.1.107.92-fast9\" make -C /tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/f8x/work/OPUS/ek-dryrun/job/build-base/src proot CC=cc OBJCOPY=objcopy PROOT_UNBUNDLE_LOADER=/tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/f8x/work/OPUS/ek-dryrun/job/build-base/out/libexec -j2 cmdline=timeout -s QUIT -k 10 900 nice -n 19 env CPPFLAGS=-DARG_MAX=131072 -DVERSION=\"5.1.107.92-fast9\" make -C /tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/f8x/work/OPUS/ek-dryrun/job/build-base/src proot CC=cc OBJCOPY=objcopy PROOT_UNBUNDLE_LOADER=/tmp/claude-0/-home-user
+10:31:51 built base (patch15=0)
+10:31:51 own pid=2365 start=1036289 sig=QUIT desc=cell: nice -n 19 env CPPFLAGS=-DARG_MAX=131072 -DVERSION=\"5.1.107.92-fast9\" make -C /tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/f8x/work/OPUS/ek-dryrun/job/build-ek/src proot CC=cc OBJCOPY=objcopy PROOT_UNBUNDLE_LOADER=/tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/f8x/work/OPUS/ek-dryrun/job/build-ek/out/libexec -j2 cmdline=timeout -s QUIT -k 10 900 nice -n 19 env CPPFLAGS=-DARG_MAX=131072 -DVERSION=\"5.1.107.92-fast9\" make -C /tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/f8x/work/OPUS/ek-dryrun/job/build-ek/src proot CC=cc OBJCOPY=objcopy PROOT_UNBUNDLE_LOADER=/tmp/claude-0/-home-user-G
+10:32:00 built ek (patch15=1)
+10:32:00 own pid=2912 start=1037188 sig=QUIT desc=cell: env PROOT_LOADER=/tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/f8x/work/OPUS/ek-dryrun/job/build-base/out/libexec/loader /tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/f8x/work/OPUS/ek-dryrun/job/build-base/out/bin/proot-fast8 -0 -l -r / -w / -b /proc -b /dev -b /tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/f8x/work/OPUS/ek-dryrun/job/bench:/bench /usr/bin/env -i PATH=/usr/bin:/bin LC_ALL=C F8X_CLOUD_SKIP_MEMFD=1 /bench/fast9_regress cmdline=timeout -s QUIT -k 10 900 env PROOT_LOADER=/tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/f8x/work/OPUS/ek-dryrun/job/build-base/out/libexec/loader /tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/f8x/work/OPUS/ek-dryrun/job/build-base/out/bi
+10:32:00 own pid=2933 start=1037197 sig=QUIT desc=cell: env PROOT_LOADER=/tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/f8x/work/OPUS/ek-dryrun/job/build-ek/out/libexec/loader /tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/f8x/work/OPUS/ek-dryrun/job/build-ek/out/bin/proot-fast8 -0 -l -r / -w / -b /proc -b /dev -b /tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/f8x/work/OPUS/ek-dryrun/job/bench:/bench /usr/bin/env -i PATH=/usr/bin:/bin LC_ALL=C F8X_CLOUD_SKIP_MEMFD=1 /bench/fast9_regress cmdline=timeout -s QUIT -k 10 900 env PROOT_LOADER=/tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/f8x/work/OPUS/ek-dryrun/job/build-ek/out/libexec/loader /tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/f8x/work/OPUS/ek-dryrun/job/build-ek/out/bin/pr
+10:32:00 own pid=2955 start=1037207 sig=KILL desc=trial tracer base/1 cmdline=
+10:32:01 construction: SIGKILL tracer pid=2955 (base trial 1)
+10:32:02 construction: SIGKILL surviving tracee pid=2966 cmdline=sleep (marker)
+10:32:02 construction: SIGKILL surviving tracee pid=2967 cmdline=sleep (marker)
+10:32:02 own pid=3004 start=1037417 sig=KILL desc=trial tracer base/2 cmdline=/tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/f8x/work/OPUS/ek-dryrun/job/build-base/out/bin/proot-fast8 -0 -l -r / -w / -b /proc -b /dev /usr/bin/env -i PATH=/usr/bin:/bin /bin/sh -c sleep 40308442 & sleep 41206302 & wait 
+10:32:03 construction: SIGKILL tracer pid=3004 (base trial 2)
+10:32:04 construction: SIGKILL surviving tracee pid=3018 cmdline=sleep (marker)
+10:32:04 construction: SIGKILL surviving tracee pid=3019 cmdline=sleep (marker)
+10:32:04 own pid=3066 start=1037631 sig=KILL desc=trial tracer base/3 cmdline=/tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/f8x/work/OPUS/ek-dryrun/job/build-base/out/bin/proot-fast8 -0 -l -r / -w / -b /proc -b /dev /usr/bin/env -i PATH=/usr/bin:/bin /bin/sh -c sleep 409913 & sleep 41268093 & wait 
+10:32:05 construction: SIGKILL tracer pid=3066 (base trial 3)
+10:32:07 construction: SIGKILL surviving tracee pid=3075 cmdline=sleep (marker)
+10:32:07 construction: SIGKILL surviving tracee pid=3076 cmdline=sleep (marker)
+10:32:07 own pid=3128 start=1037846 sig=KILL desc=trial tracer base/4 cmdline=/tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/f8x/work/OPUS/ek-dryrun/job/build-base/out/bin/proot-fast8 -0 -l -r / -w / -b /proc -b /dev /usr/bin/env -i PATH=/usr/bin:/bin /bin/sh -c sleep 40191544 & sleep 41199094 & wait 
+10:32:08 construction: SIGKILL tracer pid=3128 (base trial 4)
+10:32:09 construction: SIGKILL surviving tracee pid=3138 cmdline=sleep (marker)
+10:32:09 construction: SIGKILL surviving tracee pid=3139 cmdline=sleep (marker)
+10:32:09 own pid=3190 start=1038073 sig=KILL desc=trial tracer base/5 cmdline=/tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/f8x/work/OPUS/ek-dryrun/job/build-base/out/bin/proot-fast8 -0 -l -r / -w / -b /proc -b /dev /usr/bin/env -i PATH=/usr/bin:/bin /bin/sh -c sleep 40153765 & sleep 41282105 & wait 
+10:32:10 construction: SIGKILL tracer pid=3190 (base trial 5)
+10:32:11 construction: SIGKILL surviving tracee pid=3203 cmdline=sleep (marker)
+10:32:11 construction: SIGKILL surviving tracee pid=3204 cmdline=sleep (marker)
+10:32:11 own pid=3255 start=1038312 sig=KILL desc=trial tracer ek/1 cmdline=/tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/f8x/work/OPUS/ek-dryrun/job/build-ek/out/bin/proot-fast8 -0 -l -r / -w / -b /proc -b /dev /usr/bin/env -i PATH=/usr/bin:/bin /bin/sh -c sleep 406771 & sleep 4191671 & wait 
+10:32:12 construction: SIGKILL tracer pid=3255 (ek trial 1)
+10:32:14 own pid=3291 start=1038537 sig=KILL desc=trial tracer ek/2 cmdline=/tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/f8x/work/OPUS/ek-dryrun/job/build-ek/out/bin/proot-fast8 -0 -l -r / -w / -b /proc -b /dev /usr/bin/env -i PATH=/usr/bin:/bin /bin/sh -c sleep 40144042 & sleep 41159452 & wait 
+10:32:15 construction: SIGKILL tracer pid=3291 (ek trial 2)
+10:32:16 own pid=3342 start=1038764 sig=KILL desc=trial tracer ek/3 cmdline=/tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/f8x/work/OPUS/ek-dryrun/job/build-ek/out/bin/proot-fast8 -0 -l -r / -w / -b /proc -b /dev /usr/bin/env -i PATH=/usr/bin:/bin /bin/sh -c sleep 4074613 & sleep 41154373 & wait 
+10:32:17 construction: SIGKILL tracer pid=3342 (ek trial 3)
+10:32:18 own pid=3396 start=1039004 sig=KILL desc=trial tracer ek/4 cmdline=/tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/f8x/work/OPUS/ek-dryrun/job/build-ek/out/bin/proot-fast8 -0 -l -r / -w / -b /proc -b /dev /usr/bin/env -i PATH=/usr/bin:/bin /bin/sh -c sleep 40276464 & sleep 41159304 & wait 
+10:32:19 construction: SIGKILL tracer pid=3396 (ek trial 4)
+10:32:21 own pid=3469 start=1039236 sig=KILL desc=trial tracer ek/5 cmdline=/tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/f8x/work/OPUS/ek-dryrun/job/build-ek/out/bin/proot-fast8 -0 -l -r / -w / -b /proc -b /dev /usr/bin/env -i PATH=/usr/bin:/bin /bin/sh -c sleep 40173255 & sleep 41269285 & wait 
+10:32:22 construction: SIGKILL tracer pid=3469 (ek trial 5)
+10:32:23 VERDICT: D4 PASS (regress ok; 0 survivors in every EXITKILL trial; red control survived)
+10:32:23 done
+10:32:23 exit rc=0

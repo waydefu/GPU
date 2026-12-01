@@ -1,0 +1,37 @@
+# lock held by pid 24501 at 09:59:34
+# round 1 placement 0,1
+# f8x-mechbench path=/tmp/f8x-mech/d1/d2/d3/d4/d5/leaf depth=6 ops=20000 tracer_cpu=0 tracee_cpu=1
+ptrace-secc   mean= 112713.0 ns  p50=   49986  p95=   85526  p99= 2821678  max= 21289904  ops=20000 err=0 mism=0 intercepts=22001
+ptrace-secc-spin mean=  79795.1 ns  p50=   27314  p95=   36255  p99= 3640642  max=  8016313  ops=20000 err=0 mism=0 intercepts=22001
+# round 1 placement 1,0
+# f8x-mechbench path=/tmp/f8x-mech/d1/d2/d3/d4/d5/leaf depth=6 ops=20000 tracer_cpu=1 tracee_cpu=0
+ptrace-secc   mean= 113160.1 ns  p50=   56229  p95=   75957  p99= 2747158  max=  7996029  ops=20000 err=0 mism=0 intercepts=22001
+ptrace-secc-spin mean=  87957.3 ns  p50=   27511  p95=   44569  p99= 3748376  max= 17072159  ops=20000 err=0 mism=0 intercepts=22001
+# round 1 placement 2,3
+# f8x-mechbench path=/tmp/f8x-mech/d1/d2/d3/d4/d5/leaf depth=6 ops=20000 tracer_cpu=2 tracee_cpu=3
+ptrace-secc   mean= 113313.0 ns  p50=   55818  p95=   73153  p99= 3052280  max=  8057696  ops=20000 err=0 mism=0 intercepts=22001
+ptrace-secc-spin mean=  83138.3 ns  p50=   28670  p95=   40591  p99= 3994375  max=  8002495  ops=20000 err=0 mism=0 intercepts=22001
+# round 2 placement 0,1
+# f8x-mechbench path=/tmp/f8x-mech/d1/d2/d3/d4/d5/leaf depth=6 ops=20000 tracer_cpu=0 tracee_cpu=1
+ptrace-secc   mean= 110445.6 ns  p50=   48557  p95=   68698  p99= 2919330  max= 26937447  ops=20000 err=0 mism=0 intercepts=22001
+ptrace-secc-spin mean=  77490.2 ns  p50=   27000  p95=   34468  p99= 3209634  max=  8015660  ops=20000 err=0 mism=0 intercepts=22001
+# round 2 placement 1,0
+# f8x-mechbench path=/tmp/f8x-mech/d1/d2/d3/d4/d5/leaf depth=6 ops=20000 tracer_cpu=1 tracee_cpu=0
+ptrace-secc   mean= 106390.0 ns  p50=   48906  p95=   68835  p99= 2694107  max= 42436206  ops=20000 err=0 mism=0 intercepts=22001
+ptrace-secc-spin mean=  93307.3 ns  p50=   28211  p95=   41106  p99= 3996071  max= 29783060  ops=20000 err=0 mism=0 intercepts=22001
+# round 2 placement 2,3
+# f8x-mechbench path=/tmp/f8x-mech/d1/d2/d3/d4/d5/leaf depth=6 ops=20000 tracer_cpu=2 tracee_cpu=3
+ptrace-secc   mean= 114960.8 ns  p50=   49712  p95=   83029  p99= 3027542  max= 18760616  ops=20000 err=0 mism=0 intercepts=22001
+ptrace-secc-spin mean=  94265.9 ns  p50=   28618  p95=   42110  p99= 3921180  max= 19478361  ops=20000 err=0 mism=0 intercepts=22001
+# round 3 placement 0,1
+# f8x-mechbench path=/tmp/f8x-mech/d1/d2/d3/d4/d5/leaf depth=6 ops=20000 tracer_cpu=0 tracee_cpu=1
+ptrace-secc   mean= 108726.5 ns  p50=   49099  p95=   69104  p99= 2962573  max= 11360062  ops=20000 err=0 mism=0 intercepts=22001
+ptrace-secc-spin mean=  85223.6 ns  p50=   27185  p95=   37922  p99= 3289808  max= 27917201  ops=20000 err=0 mism=0 intercepts=22001
+# round 3 placement 1,0
+# f8x-mechbench path=/tmp/f8x-mech/d1/d2/d3/d4/d5/leaf depth=6 ops=20000 tracer_cpu=1 tracee_cpu=0
+ptrace-secc   mean= 110229.2 ns  p50=   49324  p95=   71642  p99= 2882988  max=  8070073  ops=20000 err=0 mism=0 intercepts=22001
+ptrace-secc-spin mean=  91805.3 ns  p50=   27960  p95=   42543  p99= 3981029  max= 27646063  ops=20000 err=0 mism=0 intercepts=22001
+# round 3 placement 2,3
+# f8x-mechbench path=/tmp/f8x-mech/d1/d2/d3/d4/d5/leaf depth=6 ops=20000 tracer_cpu=2 tracee_cpu=3
+ptrace-secc   mean= 111712.1 ns  p50=   49308  p95=   70909  p99= 2996002  max= 14158194  ops=20000 err=0 mism=0 intercepts=22001
+ptrace-secc-spin mean=  84355.1 ns  p50=   27407  p95=   38071  p99= 3951375  max=  8004455  ops=20000 err=0 mism=0 intercepts=22001

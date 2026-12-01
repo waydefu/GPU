@@ -1,0 +1,5 @@
+== state A: locks=0 queries, token never advanced (log grows)
+  Time (mean ± σ):     148.5 ms ±  15.2 ms    [User: 28.0 ms, System: 95.4 ms]
+== daemon-side refresh (native git status with locks), then locks=0 queries
+./r2-tok.sh: line 17: /usr/bin/time: No such file or directory
+  Time (mean ± σ):      87.1 ms ±  32.0 ms    [User: 15.9 ms, System: 37.8 ms]

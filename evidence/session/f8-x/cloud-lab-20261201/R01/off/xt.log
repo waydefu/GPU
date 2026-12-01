@@ -1,0 +1,95 @@
++ 1796113086.005109 L1 set -- true
++ 1796113086.005140 L1 . ./f8-offload
+++ 1796113086.005343 L13 set -u
+++ 1796113086.005372 L14 '[' 1 -eq 1 ']'
+++ 1796113086.005386 L15 S=true
+++ 1796113086.005399 L16 SHARD=/tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/f8x/work/R01/off/stubshard
+++ 1796113086.005432 L22 '[' -n '' ']'
+++ 1796113086.005447 L23 '[' -z '' ']'
+++ 1796113086.005457 L23 '[' -x /tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/f8x/work/R01/off/stubshard ']'
+++ 1796113086.005565 L24 T=0
+++ 1796113086.005640 L24 read -r k v _
+++ 1796113086.005690 L24 '[' Name: = TracerPid: ']'
+++ 1796113086.005698 L24 read -r k v _
+++ 1796113086.005781 L24 '[' Umask: = TracerPid: ']'
+++ 1796113086.005791 L24 read -r k v _
+++ 1796113086.005808 L24 '[' State: = TracerPid: ']'
+++ 1796113086.005814 L24 read -r k v _
+++ 1796113086.005836 L24 '[' Tgid: = TracerPid: ']'
+++ 1796113086.005842 L24 read -r k v _
+++ 1796113086.005857 L24 '[' Ngid: = TracerPid: ']'
+++ 1796113086.005863 L24 read -r k v _
+++ 1796113086.005881 L24 '[' Pid: = TracerPid: ']'
+++ 1796113086.005893 L24 read -r k v _
+++ 1796113086.005909 L24 '[' PPid: = TracerPid: ']'
+++ 1796113086.005922 L24 read -r k v _
+++ 1796113086.005938 L24 '[' TracerPid: = TracerPid: ']'
+++ 1796113086.005945 L24 T=9033
+++ 1796113086.005950 L24 break
+++ 1796113086.005968 L25 '[' 9033 '!=' 0 ']'
+++ 1796113086.005978 L26 D=/tmp/f8-offload.9035.28893
+++ 1796113086.005991 L27 mkdir -m 700 /tmp/f8-offload.9035.28893
+++ 1796113086.011085 L28 :
+++ 1796113086.011182 L28 :
+++ 1796113086.011241 L28 mkfifo /tmp/f8-offload.9035.28893/ev /tmp/f8-offload.9035.28893/hold
+++ 1796113086.015381 L28 exec
+++ 1796113086.015549 L49 INNER='W=$1 D=$2 S=$3 F=$4 E=$2/ev c= term=
+exec </dev/null >/dev/null 2>&1
+trap '\''term=1; [ -n "$c" ] && kill -TERM -- -"$c"'\'' TERM INT HUP
+mkdir "$D/started" || exit 0
+echo "pid $$" > "$E"
+set -m; env --default-signal=HUP,INT,QUIT /bin/bash -c "$S" >>"$D/out" 2>>"$F" & c=$!; set +m
+[ -n "$term" ] && kill -TERM -- -"$c"
+( while kill -0 "$W" && kill -0 "$c"; do sleep 0.5; done; kill -0 "$c" && kill -TERM -- -"$c" ) & w=$!
+while :; do wait "$c"; rc=$?; kill -0 "$c" || break; done
+kill "$w"
+for j in /data/data/com.termux/files/usr/tmp/f8-shard/2*/app.pid; do
+  read -r p < "$j" && [ "$p" = "$$" ] && grep -qaF "$D" "${j%/app.pid}/guest.argv" && { rm -rf -- "${j%/app.pid}"; break; }
+done
+if kill -0 "$W"; then echo "rc $rc" > "$E"; else rm -rf -- "$D"; fi'
+++ 1796113086.015574 L53 F=/tmp/f8-offload.9035.28893/err
+++ 1796113086.015585 L53 '[' /dev/fd/1 -ef /dev/fd/2 ']'
+++ 1796113086.015758 L53 F=/tmp/f8-offload.9035.28893/out
+++ 1796113086.016322 L59 hold=9039
+++ 1796113086.016404 L54 /tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/f8x/work/R01/off/stubshard /bin/bash -c 'W=$1 D=$2 S=$3 F=$4 E=$2/ev c= term=
+exec </dev/null >/dev/null 2>&1
+trap '\''term=1; [ -n "$c" ] && kill -TERM -- -"$c"'\'' TERM INT HUP
+mkdir "$D/started" || exit 0
+echo "pid $$" > "$E"
+set -m; env --default-signal=HUP,INT,QUIT /bin/bash -c "$S" >>"$D/out" 2>>"$F" & c=$!; set +m
+[ -n "$term" ] && kill -TERM -- -"$c"
+( while kill -0 "$W" && kill -0 "$c"; do sleep 0.5; done; kill -0 "$c" && kill -TERM -- -"$c" ) & w=$!
+while :; do wait "$c"; rc=$?; kill -0 "$c" || break; done
+kill "$w"
+for j in /data/data/com.termux/files/usr/tmp/f8-shard/2*/app.pid; do
+  read -r p < "$j" && [ "$p" = "$$" ] && grep -qaF "$D" "${j%/app.pid}/guest.argv" && { rm -rf -- "${j%/app.pid}"; break; }
+done
+if kill -0 "$W"; then echo "rc $rc" > "$E"; else rm -rf -- "$D"; fi' f8-offload 9035 /tmp/f8-offload.9035.28893 true /tmp/f8-offload.9035.28893/out
+++ 1796113086.016541 L58 exec
+++ 1796113086.016628 L60 t1=9040
+++ 1796113086.016667 L61 t2=
+++ 1796113086.016671 L58 kill -0 9035
+++ 1796113086.016680 L61 '[' /tmp/f8-offload.9035.28893/out = /tmp/f8-offload.9035.28893/err ']'
+++ 1796113086.016694 L63 pid=
+++ 1796113086.016697 L63 rc=
+++ 1796113086.016699 L63 sh=
+++ 1796113086.016700 L63 term=
+++ 1796113086.016709 L64 trap 'term=1; [ -n "$pid" ] && kill -TERM "$pid" 2>/dev/null' TERM INT HUP
+++ 1796113086.016721 L58 read -r -t 1 -u 9 _
+++ 1796113086.016748 L65 '[' -z '' ']'
+++ 1796113086.016755 L66 read -r k v
+++ 1796113086.018003 L60 tail -q -n +1 -s 0.05 --pid=9039 -f /tmp/f8-offload.9035.28893/out
+++ 1796113086.029644 L67 case $k in
+++ 1796113086.029657 L68 pid=9041
+++ 1796113086.029671 L68 '[' -n '' ']'
+++ 1796113086.029696 L65 '[' -z '' ']'
+++ 1796113086.029738 L66 read -r k v
+++ 1796113086.038908 L67 case $k in
+++ 1796113086.038921 L69 rc=0
+++ 1796113086.038935 L65 '[' -z 0 ']'
+++ 1796113086.038961 L73 kill 9039
+++ 1796113086.039110 L73 wait 9040
+++ 1796113086.039587 L55 echo 'shard 0'
+++ 1796113086.090465 L74 '[' -n 0 ']'
+++ 1796113086.090501 L74 rm -rf -- /tmp/f8-offload.9035.28893
+++ 1796113086.102071 L74 exit 0

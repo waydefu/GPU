@@ -1,0 +1,21 @@
+PASS v1 rc0
+PASS v1 rc7
+PASS v1 rc127
+INFO v1 kill-9-self rc=137 (原生 bash 為 137)
+PASS v1 30萬行 stdout+stderr 合流 md5
+PASS v1 30萬行 stdout md5
+PASS v1 env
+PASS v1 cwd
+PASS v1 stdin=/dev/null
+PASS v1 獨立 tracer (1088 vs 1497)
+PASS v1 cmd& 不阻塞讀端 (212 ms)
+PASS v1 背景工作未收 SIGPIPE
+semantic.sh: line 19:  1706 Killed                  ( pfxx "echo \$\$ > $M/p1; sleep 300" )
+PASS v1 client SIGKILL 後一般子行程已清除
+semantic.sh: line 21:  1832 Killed                  ( pfxx "setsid bash -c 'echo \$\$ > $M/ps$i; exec sleep 300' & sleep 300" )
+semantic.sh: line 21:  1959 Killed                  ( pfxx "setsid bash -c 'echo \$\$ > $M/ps$i; exec sleep 300' & sleep 300" )
+semantic.sh: line 21:  2089 Killed                  ( pfxx "setsid bash -c 'echo \$\$ > $M/ps$i; exec sleep 300' & sleep 300" )
+semantic.sh: line 21:  2240 Killed                  ( pfxx "setsid bash -c 'echo \$\$ > $M/ps$i; exec sleep 300' & sleep 300" )
+semantic.sh: line 21:  2374 Killed                  ( pfxx "setsid bash -c 'echo \$\$ > $M/ps$i; exec sleep 300' & sleep 300" )
+FAIL v1 setsid 子行程存活 5/5
+PASS v1 daemon 不在→in-place

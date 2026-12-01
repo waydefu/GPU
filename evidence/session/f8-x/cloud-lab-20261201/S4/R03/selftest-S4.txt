@@ -1,0 +1,16 @@
+  selftest native: PASS
+  selftest pipepp: PASS
+  selftest sigsys: PASS
+  selftest unotify-cont: PASS
+  selftest unotify-emul: PASS
+  selftest ptrace-sys: PASS
+  selftest ptrace-secc: PASS
+  selftest ptrace-secc2: PASS
+  selftest ptrace-xlat: PASS
+ptrace-secc-spin mean=  51046.4 ns  p50=   27028  p95=   33605  p99=   84614  max=  5417998  ops=5000 err=0 mism=0 intercepts=7001
+  selftest ptrace-secc-spin: PASS
+ptrace-secc2-spin mean=  94151.5 ns  p50=   52670  p95=   73308  p99=  714402  max=  7794007  ops=5000 err=0 mism=0 intercepts=14002
+  selftest ptrace-secc2-spin: PASS
+ptrace-sys-spin mean= 121372.4 ns  p50=   69621  p95=   87079  p99= 2957564  max=  8964789  ops=5000 err=0 mism=0 intercepts=14005
+  selftest ptrace-sys-spin: PASS
+selftest: PASS (0 failing modes)

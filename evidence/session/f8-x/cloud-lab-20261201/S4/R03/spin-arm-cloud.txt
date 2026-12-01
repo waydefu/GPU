@@ -1,0 +1,45 @@
+# f8x-mechbench path=/tmp/f8x-mech/d1/d2/d3/d4/d5/leaf depth=6 ops=20000 tracer_cpu=0 tracee_cpu=1
+ptrace-secc   mean=  72463.6 ns  p50=   50980  p95=   69012  p99=  124185  max=  5996364  ops=20000 err=0 mism=0 intercepts=22001
+ptrace-secc-spin mean=  50174.8 ns  p50=   28495  p95=   38986  p99=   93739  max=  6596399  ops=20000 err=0 mism=0 intercepts=22001
+ptrace-secc2  mean= 145983.1 ns  p50=  103232  p95=  142701  p99= 1449008  max= 12184858  ops=20000 err=0 mism=0 intercepts=44002
+ptrace-secc2-spin mean=  94755.3 ns  p50=   54074  p95=   78583  p99=  487497  max=  9295520  ops=20000 err=0 mism=0 intercepts=44002
+# f8x-mechbench path=/tmp/f8x-mech/d1/d2/d3/d4/d5/leaf depth=6 ops=20000 tracer_cpu=1 tracee_cpu=0
+ptrace-secc   mean=  79029.1 ns  p50=   57133  p95=   77195  p99=  138769  max=  6999117  ops=20000 err=0 mism=0 intercepts=22001
+ptrace-secc-spin mean=  52455.3 ns  p50=   28844  p95=   39969  p99=  126373  max= 10004231  ops=20000 err=0 mism=0 intercepts=22001
+ptrace-secc2  mean= 144619.9 ns  p50=   96650  p95=  135326  p99= 2035686  max= 20997004  ops=20000 err=0 mism=0 intercepts=44002
+ptrace-secc2-spin mean= 105963.7 ns  p50=   55111  p95=   81630  p99= 1815477  max= 41354939  ops=20000 err=0 mism=0 intercepts=44002
+# f8x-mechbench path=/tmp/f8x-mech/d1/d2/d3/d4/d5/leaf depth=6 ops=20000 tracer_cpu=0 tracee_cpu=1
+ptrace-secc   mean=  85882.2 ns  p50=   56002  p95=   88418  p99=  365168  max= 23124127  ops=20000 err=0 mism=0 intercepts=22001
+ptrace-secc-spin mean=  50692.0 ns  p50=   27376  p95=   36052  p99=   88006  max=  5961102  ops=20000 err=0 mism=0 intercepts=22001
+ptrace-secc2  mean= 151549.4 ns  p50=  106237  p95=  145943  p99= 1936567  max= 15985412  ops=20000 err=0 mism=0 intercepts=44002
+ptrace-secc2-spin mean= 132234.9 ns  p50=   69012  p95=   90591  p99= 4030235  max= 16048780  ops=20000 err=0 mism=0 intercepts=44002
+# f8x-mechbench path=/tmp/f8x-mech/d1/d2/d3/d4/d5/leaf depth=6 ops=20000 tracer_cpu=0 tracee_cpu=1
+ptrace-secc   mean=  80584.8 ns  p50=   57698  p95=   76843  p99=  158280  max=  5296684  ops=20000 err=0 mism=0 intercepts=22001
+ptrace-secc-spin mean=  53006.5 ns  p50=   32837  p95=   43483  p99=  104492  max=  6263850  ops=20000 err=0 mism=0 intercepts=22001
+ptrace-secc2  mean= 135005.3 ns  p50=   95915  p95=  124408  p99= 1002916  max= 16356191  ops=20000 err=0 mism=0 intercepts=44002
+ptrace-secc2-spin mean= 160348.1 ns  p50=   52943  p95=   72501  p99= 4653524  max= 13326271  ops=20000 err=0 mism=0 intercepts=44002
+# f8x-mechbench path=/tmp/f8x-mech/d1/d2/d3/d4/d5/leaf depth=6 ops=20000 tracer_cpu=1 tracee_cpu=0
+ptrace-secc   mean= 119963.3 ns  p50=   48959  p95=   70767  p99= 3156597  max= 32034586  ops=20000 err=0 mism=0 intercepts=22001
+ptrace-secc-spin mean=  80116.3 ns  p50=   27208  p95=   39735  p99= 3609020  max= 20689686  ops=20000 err=0 mism=0 intercepts=22001
+ptrace-secc2  mean= 231648.0 ns  p50=  100227  p95=  214265  p99= 3990199  max= 20476516  ops=20000 err=0 mism=0 intercepts=44002
+ptrace-secc2-spin mean= 172670.2 ns  p50=   52756  p95=   80113  p99= 4184070  max= 12006182  ops=20000 err=0 mism=0 intercepts=44002
+# f8x-mechbench path=/tmp/f8x-mech/d1/d2/d3/d4/d5/leaf depth=6 ops=20000 tracer_cpu=0 tracee_cpu=1
+ptrace-secc   mean= 105690.2 ns  p50=   49034  p95=   70782  p99= 2654148  max=  8896830  ops=20000 err=0 mism=0 intercepts=22001
+ptrace-secc-spin mean=  87019.7 ns  p50=   27304  p95=   38521  p99= 3813582  max= 16645705  ops=20000 err=0 mism=0 intercepts=22001
+ptrace-secc2  mean= 215395.1 ns  p50=  100711  p95=  185727  p99= 3762229  max= 11544457  ops=20000 err=0 mism=0 intercepts=44002
+ptrace-secc2-spin mean= 162002.2 ns  p50=   52224  p95=   73903  p99= 4454093  max= 25988819  ops=20000 err=0 mism=0 intercepts=44002
+# f8x-mechbench path=/tmp/f8x-mech/d1/d2/d3/d4/d5/leaf depth=6 ops=20000 tracer_cpu=0 tracee_cpu=1
+ptrace-secc   mean= 101600.8 ns  p50=   48989  p95=   68455  p99= 2622710  max=  9070015  ops=20000 err=0 mism=0 intercepts=22001
+ptrace-secc-spin mean=  87470.7 ns  p50=   27067  p95=   35229  p99= 3265331  max= 14365027  ops=20000 err=0 mism=0 intercepts=22001
+ptrace-secc2  mean= 223161.4 ns  p50=   97009  p95=  172671  p99= 3995276  max= 20594393  ops=20000 err=0 mism=0 intercepts=44002
+ptrace-secc2-spin mean= 179115.6 ns  p50=   54949  p95=   92983  p99= 4421600  max= 21977941  ops=20000 err=0 mism=0 intercepts=44002
+# f8x-mechbench path=/tmp/f8x-mech/d1/d2/d3/d4/d5/leaf depth=6 ops=20000 tracer_cpu=1 tracee_cpu=0
+ptrace-secc   mean= 111958.6 ns  p50=   49344  p95=   77118  p99= 2919551  max=  8244350  ops=20000 err=0 mism=0 intercepts=22001
+ptrace-secc-spin mean=  98562.2 ns  p50=   27827  p95=   44125  p99= 3764502  max= 12061626  ops=20000 err=0 mism=0 intercepts=22001
+ptrace-secc2  mean= 235338.4 ns  p50=  102347  p95=  223504  p99= 3975624  max= 17223476  ops=20000 err=0 mism=0 intercepts=44002
+ptrace-secc2-spin mean= 223260.2 ns  p50=   52579  p95=   91649  p99= 5797730  max= 80730025  ops=20000 err=0 mism=0 intercepts=44002
+# f8x-mechbench path=/tmp/f8x-mech/d1/d2/d3/d4/d5/leaf depth=6 ops=20000 tracer_cpu=0 tracee_cpu=1
+ptrace-secc   mean= 131803.0 ns  p50=   55749  p95=   96354  p99= 3386198  max= 27458796  ops=20000 err=0 mism=0 intercepts=22001
+ptrace-secc-spin mean= 135861.8 ns  p50=   22387  p95=   39984  p99= 4063867  max= 59952055  ops=20000 err=0 mism=0 intercepts=22001
+ptrace-secc2  mean= 248137.4 ns  p50=  110205  p95=  237133  p99= 4207412  max= 19405746  ops=20000 err=0 mism=0 intercepts=44002
+ptrace-secc2-spin mean= 187290.6 ns  p50=   58610  p95=  118144  p99= 4253146  max= 73237078  ops=20000 err=0 mism=0 intercepts=44002

@@ -1,0 +1,81 @@
+Dictionary: 8 entries
+INFO: Running with entropic power schedule (0xFF, 100).
+INFO: Seed: 2
+INFO: Loaded 1 modules   (148 inline 8-bit counters): 148 [0x563f9c3b2660, 0x563f9c3b26f4), 
+INFO: Loaded 1 PC tables (148 PCs): 148 [0x563f9c3b26f8,0x563f9c3b3038), 
+INFO:       13 files found in artifacts/redA-s2/corpus
+INFO: seed corpus: files: 13 min: 1b max: 369b total: 629b rss: 32Mb
+=================================================================
+==1848==ERROR: AddressSanitizer: stack-buffer-overflow on address 0x7ffcf3768cc0 at pc 0x563f9c36b828 bp 0x7ffcf3748ba0 sp 0x7ffcf3748b98
+READ of size 1 at 0x7ffcf3768cc0 thread T0
+    #0 0x563f9c36b827 in split0 /tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/f8x/work/R07/s3/./gen_red_src.c:19:87
+    #1 0x563f9c369f73 in handle /tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/f8x/work/R07/s3/./gen_red_src.c:34:21
+    #2 0x563f9c36b35c in LLVMFuzzerTestOneInput /tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/f8x/work/R07/s3/h_red.c:43:24
+    #3 0x563f9c276d04 in fuzzer::Fuzzer::ExecuteCallback(unsigned char const*, unsigned long) (/tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/f8x/work/R07/s3/fz_red+0x4ed04) (BuildId: bd8379238f2d4ab3b936c338aaf9840088584619)
+    #4 0x563f9c2763f9 in fuzzer::Fuzzer::RunOne(unsigned char const*, unsigned long, bool, fuzzer::InputInfo*, bool, bool*) (/tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/f8x/work/R07/s3/fz_red+0x4e3f9) (BuildId: bd8379238f2d4ab3b936c338aaf9840088584619)
+    #5 0x563f9c278016 in fuzzer::Fuzzer::ReadAndExecuteSeedCorpora(std::vector<fuzzer::SizedFile, std::allocator<fuzzer::SizedFile>>&) (/tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/f8x/work/R07/s3/fz_red+0x50016) (BuildId: bd8379238f2d4ab3b936c338aaf9840088584619)
+    #6 0x563f9c278527 in fuzzer::Fuzzer::Loop(std::vector<fuzzer::SizedFile, std::allocator<fuzzer::SizedFile>>&) (/tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/f8x/work/R07/s3/fz_red+0x50527) (BuildId: bd8379238f2d4ab3b936c338aaf9840088584619)
+    #7 0x563f9c265a1f in fuzzer::FuzzerDriver(int*, char***, int (*)(unsigned char const*, unsigned long)) (/tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/f8x/work/R07/s3/fz_red+0x3da1f) (BuildId: bd8379238f2d4ab3b936c338aaf9840088584619)
+    #8 0x563f9c2900a6 in main (/tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/f8x/work/R07/s3/fz_red+0x680a6) (BuildId: bd8379238f2d4ab3b936c338aaf9840088584619)
+    #9 0x7fbac3e2a1c9 in __libc_start_call_main csu/../sysdeps/nptl/libc_start_call_main.h:58:16
+    #10 0x7fbac3e2a28a in __libc_start_main csu/../csu/libc-start.c:360:3
+    #11 0x563f9c25aa04 in _start (/tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/f8x/work/R07/s3/fz_red+0x32a04) (BuildId: bd8379238f2d4ab3b936c338aaf9840088584619)
+
+Address 0x7ffcf3768cc0 is located in stack of thread T0 at offset 131104 in frame
+    #0 0x563f9c369897 in handle /tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/f8x/work/R07/s3/./gen_red_src.c:20
+
+  This frame has 8 object(s):
+    [32, 131104) 'buf' (line 21) <== Memory access at offset 131104 overflows this variable
+    [131360, 131424) 'path' (line 27)
+    [131456, 131464) 'an' (line 27)
+    [131488, 131496) 'en' (line 27)
+    [131520, 131528) 'A' (line 29)
+    [131552, 131560) 'TE' (line 29)
+    [131584, 135680) 'root' (line 32)
+    [135808, 135816) 'GE' (line 34)
+HINT: this may be a false positive if your program uses some custom stack unwind mechanism, swapcontext or vfork
+      (longjmp and C++ exceptions *are* supported)
+SUMMARY: AddressSanitizer: stack-buffer-overflow /tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/f8x/work/R07/s3/./gen_red_src.c:19:87 in split0
+Shadow bytes around the buggy address:
+  0x7ffcf3768a00: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  0x7ffcf3768a80: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  0x7ffcf3768b00: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  0x7ffcf3768b80: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  0x7ffcf3768c00: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+=>0x7ffcf3768c80: 00 00 00 00 00 00 00 00[f2]f2 f2 f2 f2 f2 f2 f2
+  0x7ffcf3768d00: f2 f2 f2 f2 f2 f2 f2 f2 f2 f2 f2 f2 f2 f2 f2 f2
+  0x7ffcf3768d80: f2 f2 f2 f2 f2 f2 f2 f2 00 00 00 00 00 00 00 00
+  0x7ffcf3768e00: f2 f2 f2 f2 00 f2 f2 f2 00 f2 f2 f2 00 f2 f2 f2
+  0x7ffcf3768e80: 00 f2 f2 f2 00 00 00 00 00 00 00 00 00 00 00 00
+  0x7ffcf3768f00: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+Shadow byte legend (one shadow byte represents 8 application bytes):
+  Addressable:           00
+  Partially addressable: 01 02 03 04 05 06 07 
+  Heap left redzone:       fa
+  Freed heap region:       fd
+  Stack left redzone:      f1
+  Stack mid redzone:       f2
+  Stack right redzone:     f3
+  Stack after return:      f5
+  Stack use after scope:   f8
+  Global redzone:          f9
+  Global init order:       f6
+  Poisoned by user:        f7
+  Container overflow:      fc
+  Array cookie:            ac
+  Intra object redzone:    bb
+  ASan internal:           fe
+  Left alloca redzone:     ca
+  Right alloca redzone:    cb
+==1848==ABORTING
+MS: 0 ; base unit: 0000000000000000000000000000000000000000
+0x0,0x31,0x32,0x33,0x34,0x0,0x2f,0x74,0x6d,0x70,0x0,0x78,0x0,0x31,0x30,0x30,0x30,0x30,0x30,0x30,0x0,0x41,0x3d,0x31,0x0,
+\0001234\000/tmp\000x\0001000000\000A=1\000
+artifact_prefix='artifacts/redA-s2/'; Test unit written to artifacts/redA-s2/crash-c5d413a6f2d98c09f1c56192d947bba289736a33
+Base64: ADEyMzQAL3RtcAB4ADEwMDAwMDAAQT0xAA==
+stat::number_of_executed_units: 7
+stat::average_exec_per_sec:     0
+stat::new_units_added:          0
+stat::slowest_unit_time_sec:    0
+stat::peak_rss_mb:              33
+rc=1 elapsed=0.1

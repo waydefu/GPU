@@ -1,0 +1,3 @@
+c-dyn sysenter stops=18
+c-static sysenter stops=17
+c-musl sysenter stops=12

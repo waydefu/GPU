@@ -1,0 +1,6 @@
+# red: spin arm on same CPU / unpinned must be UNAVAILABLE
+# f8x-mechbench path=/tmp/f8x-mech/d1/d2/d3/d4/d5/leaf depth=6 ops=2000 tracer_cpu=1 tracee_cpu=1
+ptrace-secc-spin UNAVAILABLE (setup failed: Invalid argument)
+# f8x-mechbench path=/tmp/f8x-mech/d1/d2/d3/d4/d5/leaf depth=6 ops=2000 tracer_cpu=-1 tracee_cpu=-1
+ptrace-secc-spin UNAVAILABLE (setup failed: Invalid argument)
+# invalid-spin-arm rc check

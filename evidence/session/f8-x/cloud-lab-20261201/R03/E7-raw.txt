@@ -1,0 +1,20 @@
+ptreq tracer=0 tracee=0 spin=0 samples=30000
+  1st request GETREGSET      p50=    546 p95=    760 p99=     883 p99.9=    14426 max=    84675 mean=    620
+  2nd request GETREGSET      p50=    497 p95=    689 p99=     747 p99.9=     4276 max=    61369 mean=    550
+  3rd request PEEKUSER       p50=    280 p95=    369 p99=     411 p99.9=     3609 max=    50094 mean=    314
+  resume PTRACE_SYSCALL      p50=    629 p95=   1036 p99=    2815 p99.9=    13883 max=    60246 mean=    780
+ptreq tracer=0 tracee=1 spin=0 samples=30000
+  1st request GETREGSET      p50=    837 p95=   1207 p99=    1637 p99.9=    15289 max=   109753 mean=    987
+  2nd request GETREGSET      p50=    557 p95=    800 p99=     875 p99.9=     5395 max=    41786 mean=    651
+  3rd request PEEKUSER       p50=    305 p95=    423 p99=     479 p99.9=     2235 max=    47131 mean=    354
+  resume PTRACE_SYSCALL      p50=   7277 p95=  10538 p99=   19585 p99.9=    46931 max=   111529 mean=   8575
+ptreq tracer=0 tracee=1 spin=1 samples=30000
+  1st request GETREGSET      p50=   1800 p95=   2341 p99=    3532 p99.9=    18220 max=   197612 mean=   1785
+  2nd request GETREGSET      p50=    528 p95=    590 p99=     729 p99.9=     3295 max=    25758 mean=    545
+  3rd request PEEKUSER       p50=    301 p95=    329 p99=     449 p99.9=     3340 max=    42974 mean=    321
+  resume PTRACE_SYSCALL      p50=   7162 p95=   7761 p99=   18099 p99.9=    38201 max=    70027 mean=   7404
+ptreq tracer=-1 tracee=-1 spin=0 samples=30000
+  1st request GETREGSET      p50=   1103 p95=   1290 p99=    2048 p99.9=    19328 max=    95524 mean=   1132
+  2nd request GETREGSET      p50=    714 p95=    810 p99=     929 p99.9=    12149 max=    39432 mean=    709
+  3rd request PEEKUSER       p50=    383 p95=    439 p99=     546 p99.9=     5240 max=   137118 mean=    394
+  resume PTRACE_SYSCALL      p50=   9815 p95=  11073 p99=   25983 p99.9=    58881 max=   411765 mean=   9673

@@ -1,0 +1,14 @@
+PASS base (1 entries)
+PASS modify (2 entries)
+PASS delete (3 entries)
+PASS newdir (4 entries)
+PASS file-in-new-subdir (4 entries)
+fatal: destination exists, source=d001/d005/d039/d053/d281/f04097.c, destination=renamed.c
+PASS gitmv (4 entries)
+PASS chmod (5 entries)
+PASS dirrename (26 entries)
+PASS touch-only (26 entries)
+PASS mmap-write (27 entries)
+PASS new-file-in-moved-dir (27 entries)
+PASS restore (1 entries)
+RED null-hook fsm=1 truth=2

@@ -1,0 +1,10 @@
+{"rater":"R03","scores":{
+"CA-1":{"perf_ceiling":4,"evidence":3,"compat_risk":1,"impl_cost":2,"maint_cost":2,"reversibility":5,"needs_device":true,"note":"P1 後 200ms 固定派送占主導；雲端純編舞 101.5ms、輪詢約 25ms；喚醒成本 <1%，所以與同核無關；裝置分解仍 null。"},
+"CA-2":{"perf_ceiling":5,"evidence":4,"compat_risk":3,"impl_cost":3,"maint_cost":3,"reversibility":4,"needs_device":true,"note":"22x 上界；index 寫入與 racy-git／唯讀承諾衝突；daemon 常駐喚醒與電量未量。"},
+"CA-3":{"perf_ceiling":3,"evidence":3,"compat_risk":2,"impl_cost":2,"maint_cost":1,"reversibility":3,"needs_device":false,"note":"降低 .l2s 特殊路徑；既有 repo 遷移不易回頭；F14/F15 須保留。"},
+"CA-4":{"perf_ceiling":2,"evidence":2,"compat_risk":2,"impl_cost":1,"maint_cost":2,"reversibility":5,"needs_device":true,"note":"自評。雲端機制成立（1.58-1.70x）但 P1 後邊際 2.5-19%、綁忙核更慢、依賴 H-O8 判定；先跑 DP-IPI 閘門。"},
+"CA-5":{"perf_ceiling":2,"evidence":3,"compat_risk":3,"impl_cost":3,"maint_cost":4,"reversibility":3,"needs_device":true,"note":"對現役 P1（只 git）無影響；P2/P3 才必要；resolve() 驗證下限約 1.15us 不可放寬。"},
+"CA-6":{"perf_ceiling":4,"evidence":1,"compat_risk":4,"impl_cost":5,"maint_cost":5,"reversibility":2,"needs_device":true,"note":"選項價值高但證據近乎零；只應以閘門實驗（sigsys-probe、唯讀查詢）處理。"},
+"CA-7":{"perf_ceiling":3,"evidence":2,"compat_risk":3,"impl_cost":3,"maint_cost":3,"reversibility":4,"needs_device":true,"note":"顯示只占 5-7% CPU（Amdahl）但客戶端 2.25x；MIT-SHM 疑點未確認。"},
+"CA-8":{"perf_ceiling":2,"evidence":1,"compat_risk":1,"impl_cost":2,"maint_cost":2,"reversibility":5,"needs_device":true,"note":"低風險、小天花板、證據弱；PSI 不可讀。"}
+}}

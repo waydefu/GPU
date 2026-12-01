@@ -1,0 +1,5 @@
+O10 (CLOUD-x86_64-VM, upstream PRoot c0b2d09, functional, n=1 each):
+- SIGTERM to the PRoot tracer: tracer dies by default action; 2 tracees (one setsid'd, one subshell) SURVIVE (A left=2).
+- SIGKILL to the PRoot tracer: tracees detach and survive (B left=2) [red control].
+- SIGQUIT to the PRoot tracer: see console line "after SIGQUIT" (handler kill_all_tracees2, src/tracee/event.c:328-336).
+- First attempt of this test was INVALID: the marker was passed to sleep as an argument and pgrep -f matched the shell's own command line; kept here as a tool-error record.

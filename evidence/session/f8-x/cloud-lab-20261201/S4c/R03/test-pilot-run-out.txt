@@ -1,0 +1,15 @@
+PASS pilot runner exits 0 (rc=0)
+PASS pilot marker written
+PASS only U / U0 / U2 cells were attempted (3 rounds x 3): got [ 3 U; 3 U0; 3 U2;]
+PASS RED: no S2/S6/C23/X23/X23B/X23F/POSB/X26 file, cell or log in the pilot job
+PASS RED: no mech/pipepp files and no mechbench build in the pilot job
+PASS native control ran (3 runs x 3 placements)
+PASS cells.tsv has 9 ok/INVALID workload rows in the standard format
+PASS sha256sums.txt produced (to be hashed into the formal FREEZE)
+PASS judge --pilot accepts this job (rc=0)
+OK | 建議正式 attempt ROUNDS=4（n_needed=1，ROUNDS_CAP=12）；寫入正式 FREEZE 的 ROUNDS 與 PILOT_ROUNDS_REC，並記錄本先導 job 編號與其 sha256sums.txt 的雜湊 | sigma_AA 0.0 sigma_NAT 0.009385216404384457 | no D3 verdict
+PASS formal FREEZE with pilot record and ROUNDS>=rec passes
+PASS RED: formal FREEZE without PILOT_JOB dies
+PASS RED: formal FREEZE without PILOT_SHA256 dies
+PASS RED: ROUNDS below the pilot recommendation dies
+PASS RED: recommendation above ROUNDS_CAP dies (underpowered)

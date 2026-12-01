@@ -1,0 +1,10 @@
+{"rater":"R04","scores":{
+"CA-1":{"perf_ceiling":4,"evidence":3,"compat_risk":1,"impl_cost":2,"maint_cost":2,"reversibility":5,"needs_device":true,"note":"P1 後固定派送成本主導；輪詢與檔案中轉可事件驅動；裝置 200 ms 分解仍 null，須先量。與顯示無交集。"},
+"CA-2":{"perf_ceiling":5,"evidence":4,"compat_risk":3,"impl_cost":3,"maint_cost":3,"reversibility":4,"needs_device":true,"note":"雲端上界約 22x；refresher 寫 .git/index 與唯讀承諾衝突需裁決；常駐 daemon 電量未量；僅 git 有協定。"},
+"CA-3":{"perf_ceiling":3,"evidence":4,"compat_risk":2,"impl_cost":2,"maint_cost":1,"reversibility":3,"needs_device":false,"note":"三輪中證據最乾淨（1.61x 寫入、原生 fsck 乾淨、紅色對照有效）；既有 repo 遷移不可逆；F14/F15 必須保留；pnpm 未驗。"},
+"CA-4":{"perf_ceiling":2,"evidence":2,"compat_risk":2,"impl_cost":1,"maint_cost":2,"reversibility":5,"needs_device":true,"note":"GUI shard 不可綁：雲端載荷約 1 核時單核開始掉幀（p99 一次翻倍），Cursor scroll 0.96/type 1.33 核；只限 CLI shard，且避開 lorie Activity 所在核；P1 後邊際 2.5-19% 下界在 A/A 雜訊內；依賴 H-O8 判定。"},
+"CA-5":{"perf_ceiling":2,"evidence":3,"compat_risk":3,"impl_cost":3,"maint_cost":4,"reversibility":3,"needs_device":true,"note":"階段 0-1（補 __xstat、覆蓋稽核）便宜；對現役 P1 無影響；對 Electron/Claude 延伸才必要；resolve() 驗證下限不可放寬。"},
+"CA-6":{"perf_ceiling":3,"evidence":1,"compat_risk":4,"impl_cost":5,"maint_cost":5,"reversibility":2,"needs_device":true,"note":"只做唯讀探針。AVF：VM 內顯示退化為核心 PutImage、無 DRI3/共享 buffer；雲端小面積下顯示稅約 0，文字 GUI 可接受，全窗高幀率不可行；決定因素是記憶體預留與可行性而非顯示。"},
+"CA-7":{"perf_ceiling":1,"evidence":3,"compat_risk":2,"impl_cost":2,"maint_cost":3,"reversibility":5,"needs_device":true,"note":"自評。顯示僅占 session CPU 5.3-7.6%（Amdahl）；MIT-SHM 設計上通、裝置實測 null；小面積更新 SHM 開關無差（雲端 n=3+3），整窗 60fps 才 2.25x；僅做唯讀探針 T1'/T3，先量再說。"},
+"CA-8":{"perf_ceiling":2,"evidence":1,"compat_risk":1,"impl_cost":2,"maint_cost":2,"reversibility":5,"needs_device":true,"note":"治理規則非效能；低風險小天花板；PSI 不可讀，證據弱；與顯示無交集。"}
+}}

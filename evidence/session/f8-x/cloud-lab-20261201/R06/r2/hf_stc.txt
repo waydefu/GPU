@@ -1,0 +1,9 @@
+Benchmark 1: git status --porcelain
+  Time (mean ± σ):      15.5 ms ±   1.5 ms    [User: 7.0 ms, System: 15.1 ms]
+Benchmark 2: env LD_PRELOAD=/tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/f8x/work/R06/r2/stc.so git status --porcelain
+  Time (mean ± σ):      16.2 ms ±   2.1 ms    [User: 7.1 ms, System: 16.2 ms]
+Benchmark 3: env STC_MODE=rep STC_FILE=/tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/f8x/work/R06/r2/tab.bin LD_PRELOAD=/tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/f8x/work/R06/r2/stc.so git status --porcelain
+  Time (mean ± σ):      14.9 ms ±   2.2 ms    [User: 9.2 ms, System: 8.0 ms]
+  env STC_MODE=rep STC_FILE=/tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/f8x/work/R06/r2/tab.bin LD_PRELOAD=/tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/f8x/work/R06/r2/stc.so git status --porcelain ran
+    1.04 ± 0.18 times faster than git status --porcelain
+    1.09 ± 0.21 times faster than env LD_PRELOAD=/tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/f8x/work/R06/r2/stc.so git status --porcelain

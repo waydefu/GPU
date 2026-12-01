@@ -1,0 +1,7 @@
+iter 1 setsid-child 8471 ALIVE
+iter 2 setsid-child 8580 ALIVE
+iter 3 setsid-child 8684 ALIVE
+iter 4 setsid-child 8787 ALIVE
+iter 5 setsid-child 8900 ALIVE
+iter 6 setsid-child 9020 ALIVE
+RESULT nq setsid-alive=6/6 ordinary-alive=0/6

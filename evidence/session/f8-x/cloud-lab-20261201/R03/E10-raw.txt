@@ -1,0 +1,28 @@
+unpinned batch_ms=436
+distinct batch_ms=293
+allone batch_ms=922
+unpinned batch_ms=466
+distinct batch_ms=313
+allone batch_ms=1074
+unpinned batch_ms=474
+distinct batch_ms=360
+allone batch_ms=1201
+unpinned batch_ms=502
+distinct batch_ms=315
+allone batch_ms=910
+unpinned batch_ms=541
+distinct batch_ms=328
+allone batch_ms=992
+unpinned batch_ms=481
+distinct batch_ms=365
+allone batch_ms=979
+--- with hog on cpu0 (nice0 busy loop, explicit pid), single status: pinned-to-0 vs pinned-to-2 vs unpinned
+Benchmark 1: pin0-hog
+  Time (mean ± σ):     534.5 ms ±  67.7 ms    [User: 71.9 ms, System: 211.5 ms]
+  Range (min … max):   440.7 ms … 631.0 ms    10 runs
+Benchmark 2: pin2-hog
+  Time (mean ± σ):     238.7 ms ±  29.1 ms    [User: 53.7 ms, System: 181.4 ms]
+  Range (min … max):   198.3 ms … 294.3 ms    10 runs
+Benchmark 3: unpinned-hog
+  Time (mean ± σ):     386.3 ms ±  32.2 ms    [User: 96.9 ms, System: 333.1 ms]
+  Range (min … max):   315.6 ms … 432.6 ms    10 runs

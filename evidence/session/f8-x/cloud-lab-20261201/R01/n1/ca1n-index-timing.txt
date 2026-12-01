@@ -1,0 +1,3 @@
+原生寫入 index → 原生讀 n=8 min 16.0 p50 19.6 max 22.1 ms
+PRoot-0 寫入 index → 原生讀 (checkStat=default) n=8 min 61.4 p50 70.2 max 90.3 ms
+PRoot-0 寫入 index → 原生讀 (checkStat=minimal) n=8 min 16.8 p50 17.5 max 18.8 ms

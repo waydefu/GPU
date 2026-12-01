@@ -1,0 +1,9 @@
+dynamic-exe 959
+dynamic-exe+compat-xstat 14
+err 277
+shared-lib 2721
+shared-lib+compat-xstat 28
+static 11
+static-go 33
+compat examples shared-lib ['/usr/local/lib/libpython3.13.so.1.0', '/usr/local/lib/python3.13/dist-packages/ast_serialize/ast_serialize.abi3.so', '/usr/local/lib/python3.13/dist-packages/lxml/objectify.cpython-313-x86_64-linux-gnu.so', '/usr/local/lib/python3.13/dist-packages/lxml/etree.cpython-313-x86_64-linux-gnu.so', '/usr/local/lib/python3.13/dist-packages/numpy.libs/libgfortran-83c28eba-468e71e5.so.5.0.0']
+compat examples dynamic-exe ['/usr/local/lib/python3.13/dist-packages/claude_agent_sdk/_bundled/claude', '/usr/local/bin/python3.13', '/usr/local/bin/magika', '/opt/claude-code/bin/claude', '/opt/pw-browsers/chromium_headless_shell-1243/chrome-headless-shell-linux64/chrome-headless-shell.real']

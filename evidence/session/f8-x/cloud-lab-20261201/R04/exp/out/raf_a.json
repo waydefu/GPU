@@ -1,0 +1,170 @@
+{
+ "0_none": {
+  "wall_s": 9.012817144393921,
+  "cores_by_proc_type": {
+   "xvfb": 0.0,
+   "browser": 0.0011,
+   "aux": 0.0,
+   "gpu": 0.0,
+   "util": 0.0,
+   "renderer": 0.0
+  },
+  "cores_by_thread": {
+   "browser:chrome": 0.0011,
+   "xvfb:Xvfb": 0.0,
+   "browser:timeout": 0.0,
+   "browser:sandbox_ipc_thr": 0.0,
+   "browser:HangWatcher": 0.0,
+   "browser:PerfettoTrace": 0.0,
+   "browser:ThreadPoolServi": 0.0,
+   "browser:D-Bus thread": 0.0,
+   "browser:ThreadPoolForeg": 0.0,
+   "browser:Chrome_IOThread": 0.0,
+   "browser:ThreadPoolPrese": 0.0,
+   "browser:ThreadPoolAudio": 0.0,
+   "browser:MemoryInfra": 0.0,
+   "browser:inotify_reader": 0.0
+  },
+  "client_report": "{\"mode\":\"none\",\"frames\":0,\"p50\":null,\"p95\":null}"
+ },
+ "1_noop": {
+  "wall_s": 9.01596736907959,
+  "cores_by_proc_type": {
+   "xvfb": 0.0011,
+   "browser": 0.01,
+   "aux": 0.0,
+   "gpu": 0.0189,
+   "util": 0.0,
+   "renderer": 0.0222
+  },
+  "cores_by_thread": {
+   "gpu:VizCompositorTh": 0.0144,
+   "renderer:chrome": 0.0111,
+   "renderer:Compositor": 0.0111,
+   "browser:chrome": 0.0067,
+   "gpu:Chrome_ChildIOT": 0.0044,
+   "browser:Chrome_IOThread": 0.0022,
+   "xvfb:Xvfb": 0.0011,
+   "browser:CompositorTileW": 0.0011,
+   "browser:timeout": 0.0,
+   "browser:sandbox_ipc_thr": 0.0,
+   "browser:HangWatcher": 0.0,
+   "browser:PerfettoTrace": 0.0,
+   "browser:ThreadPoolServi": 0.0,
+   "browser:D-Bus thread": 0.0
+  },
+  "client_report": "{\"mode\":\"noop\",\"frames\":434,\"p50\":16.700000000000728,\"p95\":33.400000000001455}"
+ },
+ "2_none": {
+  "wall_s": 9.013712167739868,
+  "cores_by_proc_type": {
+   "xvfb": 0.0,
+   "browser": 0.0089,
+   "aux": 0.0,
+   "gpu": 0.0,
+   "util": 0.0011,
+   "renderer": 0.0078
+  },
+  "cores_by_thread": {
+   "browser:chrome": 0.0044,
+   "browser:ThreadPoolForeg": 0.0044,
+   "renderer:chrome": 0.0033,
+   "renderer:ThreadPoolForeg": 0.0033,
+   "util:Chrome_ChildIOT": 0.0011,
+   "renderer:Chrome_ChildIOT": 0.0011,
+   "xvfb:Xvfb": 0.0,
+   "browser:timeout": 0.0,
+   "browser:sandbox_ipc_thr": 0.0,
+   "browser:HangWatcher": 0.0,
+   "browser:PerfettoTrace": 0.0,
+   "browser:ThreadPoolServi": 0.0,
+   "browser:D-Bus thread": 0.0,
+   "browser:Chrome_IOThread": 0.0
+  },
+  "client_report": "{\"mode\":\"none\",\"frames\":0,\"p50\":null,\"p95\":null}"
+ },
+ "3_noop": {
+  "wall_s": 9.007489919662476,
+  "cores_by_proc_type": {
+   "xvfb": 0.0,
+   "browser": 0.0022,
+   "aux": 0.0,
+   "gpu": 0.0122,
+   "util": 0.0,
+   "renderer": 0.0155
+  },
+  "cores_by_thread": {
+   "renderer:Compositor": 0.01,
+   "gpu:VizCompositorTh": 0.0089,
+   "renderer:chrome": 0.0056,
+   "gpu:Chrome_ChildIOT": 0.0033,
+   "browser:chrome": 0.0011,
+   "browser:Chrome_IOThread": 0.0011,
+   "xvfb:Xvfb": 0.0,
+   "browser:timeout": 0.0,
+   "browser:sandbox_ipc_thr": 0.0,
+   "browser:HangWatcher": 0.0,
+   "browser:PerfettoTrace": 0.0,
+   "browser:ThreadPoolServi": 0.0,
+   "browser:D-Bus thread": 0.0,
+   "browser:ThreadPoolForeg": 0.0
+  },
+  "client_report": "{\"mode\":\"noop\",\"frames\":136,\"p50\":66.69999999999709,\"p95\":66.70000000000437}"
+ },
+ "4_caret": {
+  "wall_s": 9.009196519851685,
+  "cores_by_proc_type": {
+   "xvfb": 0.0,
+   "browser": 0.0,
+   "aux": 0.0,
+   "gpu": 0.0166,
+   "util": 0.0,
+   "renderer": 0.0277
+  },
+  "cores_by_thread": {
+   "renderer:Compositor": 0.0144,
+   "renderer:chrome": 0.0133,
+   "gpu:VizCompositorTh": 0.0122,
+   "gpu:Chrome_ChildIOT": 0.0044,
+   "xvfb:Xvfb": 0.0,
+   "browser:timeout": 0.0,
+   "browser:chrome": 0.0,
+   "browser:sandbox_ipc_thr": 0.0,
+   "browser:HangWatcher": 0.0,
+   "browser:PerfettoTrace": 0.0,
+   "browser:ThreadPoolServi": 0.0,
+   "browser:D-Bus thread": 0.0,
+   "browser:ThreadPoolForeg": 0.0,
+   "browser:Chrome_IOThread": 0.0
+  },
+  "client_report": "{\"mode\":\"caret\",\"frames\":904,\"p50\":0,\"p95\":16.80000000000291}"
+ },
+ "5_none": {
+  "wall_s": 9.00981593132019,
+  "cores_by_proc_type": {
+   "xvfb": 0.0,
+   "browser": 0.0,
+   "aux": 0.0,
+   "gpu": 0.0,
+   "util": 0.0,
+   "renderer": 0.0
+  },
+  "cores_by_thread": {
+   "xvfb:Xvfb": 0.0,
+   "browser:timeout": 0.0,
+   "browser:chrome": 0.0,
+   "browser:sandbox_ipc_thr": 0.0,
+   "browser:HangWatcher": 0.0,
+   "browser:PerfettoTrace": 0.0,
+   "browser:ThreadPoolServi": 0.0,
+   "browser:D-Bus thread": 0.0,
+   "browser:ThreadPoolForeg": 0.0,
+   "browser:Chrome_IOThread": 0.0,
+   "browser:ThreadPoolPrese": 0.0,
+   "browser:ThreadPoolAudio": 0.0,
+   "browser:MemoryInfra": 0.0,
+   "browser:inotify_reader": 0.0
+  },
+  "client_report": "{\"mode\":\"none\",\"frames\":0,\"p50\":null,\"p95\":null}"
+ }
+}

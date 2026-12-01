@@ -1,0 +1,33 @@
+== gitstatus
+total=13050 path_calls=11454 enoent=278 repeated_path_calls=1284 repeated_enoent=15 distinct_path_calls=10170
+top syscalls: [('newfstatat', 9403), ('getdents64', 1168), ('openat', 842), ('fstat', 617), ('close', 613), ('rt_sigprocmask', 70)]
+== gitgrep
+total=51937 path_calls=18048 enoent=597 repeated_path_calls=21 repeated_enoent=3 distinct_path_calls=18027
+top syscalls: [('futex', 16315), ('openat', 9305), ('read', 8724), ('newfstatat', 8719), ('close', 8718), ('mmap', 28)]
+== rg
+total=49606 path_calls=13431 enoent=2959 repeated_path_calls=1180 repeated_enoent=8 distinct_path_calls=12251
+top syscalls: [('read', 26119), ('openat', 9293), ('close', 9293), ('statx', 2970), ('getdents64', 1164), ('fstat', 587)]
+== py_bare
+total=444 path_calls=156 enoent=45 repeated_path_calls=57 repeated_enoent=2 distinct_path_calls=99
+top syscalls: [('stat', 77), ('rt_sigaction', 66), ('openat', 47), ('fstat', 44), ('mmap', 36), ('close', 32)]
+== py_stdlib
+total=1732 path_calls=714 enoent=72 repeated_path_calls=404 repeated_enoent=2 distinct_path_calls=310
+top syscalls: [('stat', 475), ('fstat', 222), ('read', 203), ('lseek', 196), ('openat', 139), ('close', 125)]
+== py_third
+total=4080 path_calls=1500 enoent=122 repeated_path_calls=816 repeated_enoent=2 distinct_path_calls=684
+top syscalls: [('stat', 983), ('fstat', 604), ('read', 567), ('lseek', 552), ('openat', 345), ('close', 329)]
+== py_S
+total=325 path_calls=97 enoent=40 repeated_path_calls=20 repeated_enoent=2 distinct_path_calls=77
+top syscalls: [('rt_sigaction', 66), ('stat', 43), ('mmap', 36), ('openat', 36), ('fstat', 28), ('close', 21)]
+== py_I
+total=413 path_calls=134 enoent=45 repeated_path_calls=40 repeated_enoent=2 distinct_path_calls=94
+top syscalls: [('rt_sigaction', 66), ('stat', 65), ('openat', 44), ('fstat', 41), ('mmap', 36), ('read', 31)]
+== node_bare
+total=670 path_calls=20 enoent=2 repeated_path_calls=2 repeated_enoent=0 distinct_path_calls=18
+top syscalls: [('mmap', 70), ('munmap', 64), ('rt_sigaction', 63), ('futex', 60), ('mprotect', 47), ('madvise', 32)]
+== node_req
+total=682 path_calls=20 enoent=2 repeated_path_calls=2 repeated_enoent=0 distinct_path_calls=18
+top syscalls: [('mmap', 72), ('futex', 68), ('munmap', 63), ('rt_sigaction', 63), ('mprotect', 49), ('madvise', 34)]
+== true
+total=30 path_calls=4 enoent=1 repeated_path_calls=0 repeated_enoent=0 distinct_path_calls=4
+top syscalls: [('mmap', 8), ('mprotect', 3), ('openat', 2), ('fstat', 2), ('close', 2), ('pread64', 2)]

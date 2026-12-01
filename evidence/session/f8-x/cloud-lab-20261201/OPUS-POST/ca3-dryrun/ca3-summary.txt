@@ -1,0 +1,5 @@
+complete proot pairs: 2 of 2
+link/rename git_ms ratios: 1.944, 7.504; median 4.724
+rename l2s_delta: [0.0, 0.0]; rename fsck_rc: ['0', '0']; link fsck_rc (finding only): ['0', '0']
+native control median link/rename 0.982: within +-0.1 (diagnostic only)
+VERDICT: D2 PASS (median 4.724 >= 1.2; 0 new .l2s; fsck clean)

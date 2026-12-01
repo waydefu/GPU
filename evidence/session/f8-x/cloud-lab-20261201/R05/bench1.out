@@ -1,0 +1,36 @@
+== dirty=0
+Benchmark 1: native-scan
+  Time (mean ± σ):      17.1 ms ±   1.5 ms    [User: 8.1 ms, System: 16.3 ms]
+Benchmark 2: native-f8watch
+  Time (mean ± σ):       9.7 ms ±   0.4 ms    [User: 5.3 ms, System: 4.9 ms]
+Benchmark 3: proot-scan
+  Time (mean ± σ):     692.2 ms ±  50.5 ms    [User: 126.0 ms, System: 648.1 ms]
+Benchmark 4: proot-f8watch
+  Time (mean ± σ):      33.6 ms ±   4.5 ms    [User: 10.7 ms, System: 19.6 ms]
+== dirty=10
+Benchmark 1: native-scan
+  Time (mean ± σ):      15.9 ms ±   1.6 ms    [User: 5.7 ms, System: 18.1 ms]
+Benchmark 2: native-f8watch
+  Time (mean ± σ):      10.6 ms ±   2.6 ms    [User: 6.1 ms, System: 4.8 ms]
+Benchmark 3: proot-scan
+  Time (mean ± σ):     666.0 ms ±  49.2 ms    [User: 123.6 ms, System: 624.0 ms]
+Benchmark 4: proot-f8watch
+  Time (mean ± σ):      37.9 ms ±   3.5 ms    [User: 9.3 ms, System: 25.9 ms]
+== dirty=200
+Benchmark 1: native-scan
+  Time (mean ± σ):      18.6 ms ±   2.2 ms    [User: 5.2 ms, System: 20.2 ms]
+Benchmark 2: native-f8watch
+  Time (mean ± σ):       9.1 ms ±   0.8 ms    [User: 3.8 ms, System: 5.9 ms]
+Benchmark 3: proot-scan
+  Time (mean ± σ):     729.3 ms ±  67.4 ms    [User: 135.6 ms, System: 658.3 ms]
+Benchmark 4: proot-f8watch
+  Time (mean ± σ):      91.7 ms ±   5.3 ms    [User: 19.1 ms, System: 61.8 ms]
+== dirty=2000
+Benchmark 1: native-scan
+  Time (mean ± σ):      25.4 ms ±   3.1 ms    [User: 9.8 ms, System: 24.9 ms]
+Benchmark 2: native-f8watch
+  Time (mean ± σ):      17.5 ms ±   1.7 ms    [User: 7.4 ms, System: 12.0 ms]
+Benchmark 3: proot-scan
+  Time (mean ± σ):      1.045 s ±  0.080 s    [User: 0.176 s, System: 0.885 s]
+Benchmark 4: proot-f8watch
+  Time (mean ± σ):     516.1 ms ±  22.5 ms    [User: 75.9 ms, System: 399.4 ms]

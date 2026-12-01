@@ -1,0 +1,33 @@
+Benchmark 1: native
+  Time (mean ± σ):      21.6 ms ±   4.2 ms    [User: 5.7 ms, System: 22.9 ms]
+  Range (min … max):    16.1 ms …  32.9 ms    12 runs
+ 
+Benchmark 2: native-1core
+  Time (mean ± σ):      29.6 ms ±   4.5 ms    [User: 7.3 ms, System: 21.8 ms]
+  Range (min … max):    22.5 ms …  42.3 ms    12 runs
+ 
+  Warning: Statistical outliers were detected. Consider re-running this benchmark on a quiet system without any interferences from other programs. It might help to use the '--warmup' or '--prepare' options.
+ 
+Benchmark 3: proot-unpinned
+  Time (mean ± σ):     371.9 ms ±  42.3 ms    [User: 89.4 ms, System: 316.2 ms]
+  Range (min … max):   324.4 ms … 446.5 ms    12 runs
+ 
+Benchmark 4: proot-1core
+  Time (mean ± σ):     235.4 ms ±  38.0 ms    [User: 54.5 ms, System: 177.7 ms]
+  Range (min … max):   192.8 ms … 301.5 ms    12 runs
+ 
+Benchmark 5: proot-2core
+  Time (mean ± σ):     376.4 ms ±  45.6 ms    [User: 96.0 ms, System: 314.0 ms]
+  Range (min … max):   316.5 ms … 470.6 ms    12 runs
+ 
+Benchmark 6: proot-4core
+  Time (mean ± σ):     429.2 ms ±  57.6 ms    [User: 90.3 ms, System: 372.3 ms]
+  Range (min … max):   354.9 ms … 528.8 ms    12 runs
+ 
+Summary
+  native ran
+    1.37 ± 0.34 times faster than native-1core
+   10.92 ± 2.78 times faster than proot-1core
+   17.25 ± 3.92 times faster than proot-unpinned
+   17.46 ± 4.04 times faster than proot-2core
+   19.91 ± 4.75 times faster than proot-4core

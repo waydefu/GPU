@@ -1,0 +1,34 @@
+PASS v2d rc0
+PASS v2d rc7
+PASS v2d rc127
+proot info: vpid 1: terminated with signal 9
+INFO v2d kill-9-self rc=137 (原生 bash 為 137)
+PASS v2d 30萬行 stdout+stderr 合流 md5
+PASS v2d 30萬行 stdout md5
+PASS v2d env
+PASS v2d cwd
+PASS v2d stdin=/dev/null
+PASS v2d 獨立 tracer (32197 vs 32294)
+FAIL v2d cmd& 阻塞讀端 (2036 ms)
+PASS v2d 背景工作未收 SIGPIPE
+proot warning: signal 3 received from process 32653
+proot info: vpid 1: terminated with signal 9
+semantic.sh: line 19: 32651 Killed                  ( pfxx "echo \$\$ > $M/p1; sleep 300" )
+PASS v2d client SIGKILL 後一般子行程已清除
+proot warning: signal 3 received from process 341
+proot info: vpid 1: terminated with signal 9
+semantic.sh: line 21:   339 Killed                  ( pfxx "setsid bash -c 'echo \$\$ > $M/ps$i; exec sleep 300' & sleep 300" )
+proot warning: signal 3 received from process 516
+proot info: vpid 1: terminated with signal 9
+semantic.sh: line 21:   514 Killed                  ( pfxx "setsid bash -c 'echo \$\$ > $M/ps$i; exec sleep 300' & sleep 300" )
+proot warning: signal 3 received from process 675
+proot info: vpid 1: terminated with signal 9
+semantic.sh: line 21:   673 Killed                  ( pfxx "setsid bash -c 'echo \$\$ > $M/ps$i; exec sleep 300' & sleep 300" )
+proot warning: signal 3 received from process 838
+proot info: vpid 1: terminated with signal 9
+semantic.sh: line 21:   836 Killed                  ( pfxx "setsid bash -c 'echo \$\$ > $M/ps$i; exec sleep 300' & sleep 300" )
+proot warning: signal 3 received from process 978
+proot info: vpid 1: terminated with signal 9
+semantic.sh: line 21:   976 Killed                  ( pfxx "setsid bash -c 'echo \$\$ > $M/ps$i; exec sleep 300' & sleep 300" )
+FAIL v2d setsid 子行程存活 2/5
+PASS v2d daemon 不在→in-place

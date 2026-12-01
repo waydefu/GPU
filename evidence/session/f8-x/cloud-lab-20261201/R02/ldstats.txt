@@ -1,0 +1,18 @@
+== git --version
+     31560:	  total startup time in dynamic loader: 206944 cycles
+     31560:	            time needed for relocation: 26201 cycles (12.6%)
+== python3 -c pass
+     31563:	  total startup time in dynamic loader: 353536 cycles
+     31563:	            time needed for relocation: 53688 cycles (15.1%)
+== node -e 0
+     31566:	  total startup time in dynamic loader: 422392 cycles
+     31566:	            time needed for relocation: 123055 cycles (29.1%)
+== rg --version
+     31575:	  total startup time in dynamic loader: 291322 cycles
+     31575:	            time needed for relocation: 73178 cycles (25.1%)
+== /bin/true
+     31578:	  total startup time in dynamic loader: 149341 cycles
+     31578:	            time needed for relocation: 2614 cycles (1.7%)
+== bash -c :
+     31581:	  total startup time in dynamic loader: 168907 cycles
+     31581:	            time needed for relocation: 22628 cycles (13.3%)

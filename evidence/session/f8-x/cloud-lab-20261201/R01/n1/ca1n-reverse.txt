@@ -1,0 +1,15 @@
+index.native1000 1539 ms
+index.native1000 1500 ms
+index.native1000 1579 ms
+index.native1000 1491 ms
+index.native1000 1593 ms
+index.proot0 398 ms
+index.proot0 423 ms
+index.proot0 442 ms
+index.proot0 478 ms
+index.proot0 456 ms
+native-index+minimal under PRoot 478 ms
+native-index+minimal under PRoot 432 ms
+native-index+minimal under PRoot 463 ms
+native-index+minimal under PRoot 403 ms
+native-index+minimal under PRoot 442 ms

@@ -1,0 +1,30 @@
+arm=up-TERM trial=1 sleeps_before=2 sleeps_after=2 orphan_script=[none]
+arm=up-TERM trial=2 sleeps_before=2 sleeps_after=2 orphan_script=[none]
+arm=up-TERM trial=3 sleeps_before=2 sleeps_after=2 orphan_script=[none]
+arm=up-TERM trial=4 sleeps_before=2 sleeps_after=2 orphan_script=[none]
+arm=up-TERM trial=5 sleeps_before=2 sleeps_after=2 orphan_script=[none]
+arm=up-QUIT trial=1 sleeps_before=2 sleeps_after=0 orphan_script=[none]
+arm=up-QUIT trial=2 sleeps_before=2 sleeps_after=0 orphan_script=[none]
+arm=up-QUIT trial=3 sleeps_before=2 sleeps_after=0 orphan_script=[none]
+arm=up-QUIT trial=4 sleeps_before=2 sleeps_after=0 orphan_script=[none]
+arm=up-QUIT trial=5 sleeps_before=2 sleeps_after=0 orphan_script=[none]
+./o10c-repeat.sh: line 9: 30907 Killed                  "$P" -r / "$D/w-$arm-$i" > /dev/null 2>&1
+arm=up-KILL trial=1 sleeps_before=2 sleeps_after=2 orphan_script=[none]
+./o10c-repeat.sh: line 9: 30934 Killed                  "$P" -r / "$D/w-$arm-$i" > /dev/null 2>&1
+arm=up-KILL trial=2 sleeps_before=2 sleeps_after=2 orphan_script=[none]
+./o10c-repeat.sh: line 9: 30961 Killed                  "$P" -r / "$D/w-$arm-$i" > /dev/null 2>&1
+arm=up-KILL trial=3 sleeps_before=2 sleeps_after=2 orphan_script=[none]
+./o10c-repeat.sh: line 9: 30988 Killed                  "$P" -r / "$D/w-$arm-$i" > /dev/null 2>&1
+arm=up-KILL trial=4 sleeps_before=2 sleeps_after=2 orphan_script=[none]
+./o10c-repeat.sh: line 9: 31015 Killed                  "$P" -r / "$D/w-$arm-$i" > /dev/null 2>&1
+arm=up-KILL trial=5 sleeps_before=2 sleeps_after=2 orphan_script=[none]
+./o10c-repeat.sh: line 9: 31046 Killed                  "$P" -r / "$D/w-$arm-$i" > /dev/null 2>&1
+arm=ek-KILL trial=1 sleeps_before=2 sleeps_after=0 orphan_script=[none]
+./o10c-repeat.sh: line 9: 31073 Killed                  "$P" -r / "$D/w-$arm-$i" > /dev/null 2>&1
+arm=ek-KILL trial=2 sleeps_before=2 sleeps_after=0 orphan_script=[none]
+./o10c-repeat.sh: line 9: 31100 Killed                  "$P" -r / "$D/w-$arm-$i" > /dev/null 2>&1
+arm=ek-KILL trial=3 sleeps_before=2 sleeps_after=0 orphan_script=[none]
+./o10c-repeat.sh: line 9: 31127 Killed                  "$P" -r / "$D/w-$arm-$i" > /dev/null 2>&1
+arm=ek-KILL trial=4 sleeps_before=2 sleeps_after=0 orphan_script=[none]
+./o10c-repeat.sh: line 9: 31154 Killed                  "$P" -r / "$D/w-$arm-$i" > /dev/null 2>&1
+arm=ek-KILL trial=5 sleeps_before=2 sleeps_after=0 orphan_script=[none]

@@ -1,0 +1,52 @@
+  selftest unotify-cont: PASS
+unotify-emul  mean=  31871.9 ns  p50=   29483  p95=   41941  p99=   71628  max=   398295  ops=5000 err=0 mism=0 intercepts=7001
+  selftest unotify-emul: PASS
+ptrace-sys    mean=  59291.8 ns  p50=   56333  p95=   83154  p99=  115925  max=  1239325  ops=5000 err=0 mism=0 intercepts=14005
+  selftest ptrace-sys: PASS
+ptrace-secc   mean=  32791.5 ns  p50=   30677  p95=   44192  p99=   76284  max=  1888678  ops=5000 err=0 mism=0 intercepts=7001
+  selftest ptrace-secc: PASS
+ptrace-secc2  mean=  64048.1 ns  p50=   58592  p95=   88595  p99=  150369  max=  3186765  ops=5000 err=0 mism=0 intercepts=14002
+  selftest ptrace-secc2: PASS
+ptrace-xlat   mean=  75158.3 ns  p50=   73183  p95=   99936  p99=  136615  max=   519906  ops=5000 err=0 mism=0 intercepts=14002
+  selftest ptrace-xlat: PASS
+selftest: PASS (0 failing modes)
+=== -c 0,0
+# f8x-mechbench path=/tmp/f8x-mech/d1/d2/d3/d4/d5/leaf depth=6 ops=20000 tracer_cpu=0 tracee_cpu=0
+native        mean=    963.2 ns  p50=     837  p95=     984  p99=    1064  max=   122327  ops=20000 err=0 mism=0 
+sigsys        mean=   2730.1 ns  p50=    2461  p95=    2768  p99=    4249  max=    91964  ops=20000 err=0 mism=0 
+NOTIF_RECV: No such file or directory
+unotify-cont  mean=   4742.7 ns  p50=    4357  p95=    5308  p99=   12041  max=    82199  ops=20000 err=0 mism=0 intercepts=22001
+NOTIF_RECV: No such file or directory
+unotify-emul  mean=   6166.9 ns  p50=    5758  p95=    6545  p99=   14766  max=   111676  ops=20000 err=0 mism=0 intercepts=22001
+ptrace-sys    mean=   9224.8 ns  p50=    8558  p95=   10130  p99=   34867  max=   161006  ops=20000 err=0 mism=0 intercepts=44011
+ptrace-secc   mean=   5502.2 ns  p50=    5098  p95=    5759  p99=   14508  max=    91457  ops=20000 err=0 mism=0 intercepts=22001
+ptrace-secc2  mean=   9190.9 ns  p50=    8606  p95=    9688  p99=   34194  max=   157340  ops=20000 err=0 mism=0 intercepts=44002
+ptrace-xlat   mean=  19655.0 ns  p50=   19412  p95=   25581  p99=   51561  max=   211223  ops=20000 err=0 mism=0 intercepts=44002
+=== -c 0,1
+# f8x-mechbench path=/tmp/f8x-mech/d1/d2/d3/d4/d5/leaf depth=6 ops=20000 tracer_cpu=0 tracee_cpu=1
+native        mean=    668.1 ns  p50=     530  p95=     828  p99=    1016  max=   248070  ops=20000 err=0 mism=0 
+sigsys        mean=   1893.5 ns  p50=    1701  p95=    2101  p99=    2955  max=   605620  ops=20000 err=0 mism=0 
+NOTIF_RECV: No such file or directory
+unotify-cont  mean=  31957.3 ns  p50=   30326  p95=   43743  p99=   72590  max=   994861  ops=20000 err=0 mism=0 intercepts=22001
+NOTIF_RECV: No such file or directory
+unotify-emul  mean=  31752.9 ns  p50=   29301  p95=   45037  p99=   69900  max=   209369  ops=20000 err=0 mism=0 intercepts=22001
+ptrace-sys    mean=  60520.9 ns  p50=   55881  p95=   81062  p99=  115993  max=   448062  ops=20000 err=0 mism=0 intercepts=44011
+ptrace-secc   mean=  32809.6 ns  p50=   30757  p95=   42621  p99=   72438  max=  5356409  ops=20000 err=0 mism=0 intercepts=22001
+ptrace-secc2  mean=  56699.9 ns  p50=   52225  p95=   78370  p99=  110209  max= 10997745  ops=20000 err=0 mism=0 intercepts=44002
+ptrace-xlat   mean=  68130.7 ns  p50=   63039  p95=   89430  p99=  127970  max=  3658730  ops=20000 err=0 mism=0 intercepts=44002
+=== -c -1,-1
+# f8x-mechbench path=/tmp/f8x-mech/d1/d2/d3/d4/d5/leaf depth=6 ops=20000 tracer_cpu=-1 tracee_cpu=-1
+native        mean=    582.6 ns  p50=     529  p95=     550  p99=     719  max=    20707  ops=20000 err=0 mism=0 
+sigsys        mean=   2538.7 ns  p50=    2378  p95=    2720  p99=    4028  max=   139281  ops=20000 err=0 mism=0 
+NOTIF_RECV: No such file or directory
+unotify-cont  mean=  30429.9 ns  p50=   28013  p95=   39295  p99=   67153  max=  1897947  ops=20000 err=0 mism=0 intercepts=22001
+NOTIF_RECV: No such file or directory
+unotify-emul  mean=  33880.1 ns  p50=   30091  p95=   49672  p99=   95127  max=  2259475  ops=20000 err=0 mism=0 intercepts=22001
+ptrace-sys    mean=  56833.1 ns  p50=   52831  p95=   86170  p99=  131632  max=  3074924  ops=20000 err=0 mism=0 intercepts=44011
+ptrace-secc   mean=  28269.5 ns  p50=   27713  p95=   41501  p99=   77015  max=  3076240  ops=20000 err=0 mism=0 intercepts=22001
+ptrace-secc2  mean=  56701.0 ns  p50=   53574  p95=   92100  p99=  146838  max=  2835758  ops=20000 err=0 mism=0 intercepts=44002
+ptrace-xlat   mean=  72922.6 ns  p50=   70972  p95=   99508  p99=  135534  max=  1107723  ops=20000 err=0 mism=0 intercepts=44002
+
+real	1m2.078s
+user	0m0.756s
+sys	0m12.321s

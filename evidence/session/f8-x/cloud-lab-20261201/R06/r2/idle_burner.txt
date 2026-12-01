@@ -1,0 +1,14 @@
+--- no burner
+ptrace-secc p50= 25736
+sigsys p50= 1717
+ptrace-secc p50= 26821
+sigsys p50= 1718
+ptrace-secc p50= 26625
+sigsys p50= 1718
+--- SCHED_IDLE burners on cpu0,1
+ptrace-secc p50= 35845
+sigsys p50= 1824
+ptrace-secc p50= 37795
+sigsys p50= 1732
+ptrace-secc p50= 37410
+sigsys p50= 1732

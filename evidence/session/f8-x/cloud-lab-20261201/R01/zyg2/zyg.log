@@ -1,0 +1,6 @@
+ready
+Traceback (most recent call last):
+  File "/tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/f8x/work/R01/zyg2/zygote.py", line 31, in <module>
+    c.sendall(struct.pack("i",os.waitstatus_to_exitcode(st))); c.close()
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+BrokenPipeError: [Errno 32] Broken pipe

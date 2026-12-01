@@ -1,0 +1,11 @@
+{"rater":"R01","scores":{
+"CA-1":{"perf_ceiling":4,"evidence":3,"compat_risk":2,"impl_cost":2,"maint_cost":2,"reversibility":5,"needs_device":true,"note":"雲端完整鏈 p50 145-151 ms vs v2 16.8 ms（in-place 4.3），n=20、持鎖、紅色對照齊備（孤兒、daemon 不在、exit code、300k 行輸出 md5）。惠及所有 Bash 工具指令。裝置分解為 null。"},
+"CA-1N":{"perf_ceiling":5,"evidence":2,"compat_risk":4,"impl_cost":4,"maint_cost":4,"reversibility":4,"needs_device":true,"note":"推導端到端約 30-40 ms（原生 26.8 ms）。雲端量到 fake uid 使原生重算 8700 檔（70.2 vs 19.6 ms），checkStat=minimal 可解，但原生側必須永遠唯讀；需 repo 合格閘（無 .l2s、非 worktree、無危險 config）與子命令白名單；覆蓋面窄。"},
+"CA-2":{"perf_ceiling":4,"evidence":3,"compat_risk":3,"impl_cost":3,"maint_cost":3,"reversibility":4,"needs_device":true,"note":"他人雲端 22x，但與 P1 唯讀承諾及 index 寫入權衝突，並與 CA-1N 對 index 寫入規則互相打架，需統一裁決。僅 git 有協定。"},
+"CA-3":{"perf_ceiling":3,"evidence":4,"compat_risk":2,"impl_cost":1,"maint_cost":2,"reversibility":4,"needs_device":true,"note":"我的雲端：500 檔 add+commit 1.6x（跨核）/約 2.1x（同核，link 模式雙峰 NOISY），原生紅色對照無差異。是 CA-1N 合格閘的前提。F13 只能降級為偵測拒絕，不能完全退場（歷史 repo/pack）。"},
+"CA-4":{"perf_ceiling":2,"evidence":2,"compat_risk":2,"impl_cost":2,"maint_cost":3,"reversibility":5,"needs_device":true,"note":"機制在雲端成立，但跨核成本主要是 IPI 虛擬化，P1 後邊際小；手機是否同為 VM 式 IPI 待 DP-00/01。CA-1 的 daemon fork 後 sched_setaffinity 可低成本掛載。"},
+"CA-5":{"perf_ceiling":1,"evidence":3,"compat_risk":3,"impl_cost":2,"maint_cost":3,"reversibility":5,"needs_device":true,"note":"階段 1（補 __xstat 系、getcwd/readlink 包裝＋稽核 CI）低成本、可逆；階段 3（改 libc）維護成本 5 且速度貢獻為 0（後端相同）。我的普查：5 個動態負載 0 個站點在 libc/ld.so 外，靜態/Go 紅色對照會紅。對簿記 git 價值有限，對 P2/P3 才重要。"},
+"CA-6":{"perf_ceiling":4,"evidence":2,"compat_risk":4,"impl_cost":5,"maint_cost":4,"reversibility":3,"needs_device":true,"note":"sigsys-probe 閘本身便宜且唯讀（雲端紅色對照成功），但原生 glibc 與 AVF 的實作成本與風險高，且無任何裝置量測。價值在於『一次觀察決定開不開這條路』。"},
+"CA-7":{"perf_ceiling":2,"evidence":2,"compat_risk":2,"impl_cost":2,"maint_cost":2,"reversibility":4,"needs_device":true,"note":"顯示路徑僅占 CPU 5.3-7.6%（Amdahl）；MIT-SHM 疑點若成立對 Chrome 類客戶端可能有 2.25x 客戶端 CPU 影響，但尚未驗證。我未研究此域，評分低信心。"},
+"CA-8":{"perf_ceiling":2,"evidence":1,"compat_risk":2,"impl_cost":3,"maint_cost":3,"reversibility":4,"needs_device":true,"note":"記憶體駐留、並行上限無量測（PSI 不可讀）。與 CA-1 的交互：v2 並行 4 路雲端無序列化。NPU 負面預測我無異議。低信心。"}
+}}
