@@ -8,8 +8,10 @@
 #  1. git messages in English: both apps match "not a git repository"; this box's zh_TW messages made them miss
 #     it, so a non-git folder was re-probed on every call instead of being cached as non-git.
 #  2. read-only subcommands that walk the work tree or history run through f8-offload, under a tracer of their own.
+#  3. (P1, 2026-12-01) and, while the fast path is enabled, under proot-fp with libf8fp.so preloaded for that git only
+#     (path calls without a ptrace stop: git status ~9x). See "fast path" below.
 # Every other caller, and anything that may read stdin, runs /usr/bin/git in place, unchanged.
-# F8_GIT_REAL replaces /usr/bin/git (tests only); F8_NO_OFFLOAD=1 keeps everything in place.
+# F8_GIT_REAL replaces /usr/bin/git, F8_GIT_OFFLOAD f8-offload (tests only); F8_NO_OFFLOAD=1 keeps everything in place.
 REAL=${F8_GIT_REAL:-/usr/bin/git}
 a0=; read -r -d '' a0 < "/proc/$PPID/cmdline"
 case $a0 in
@@ -30,4 +32,70 @@ case $sub in status|diff|ls-files|log|grep|blame|ls-tree|rev-list|show) ;; *) ex
 for a in "$@"; do case $a in --stdin*|--batch*|-) exec "$REAL" "$@" ;; esac; done   # f8-offload gives /dev/null as stdin
 OFF=${F8_GIT_OFFLOAD:-/root/.local/bin/f8-offload}
 [ -z "${F8_NO_OFFLOAD:-}" ] && [ -x "$OFF" ] || exec "$REAL" "$@"
-exec "$OFF" "$(printf '%q ' "$REAL" "$@")"
+printf -v CMD '%q ' "$REAL" "$@"
+
+# --- fast path (P1) -------------------------------------------------------------------------------------------------
+# On while $FPC/enabled names an installed version dir under ~/build/proot-fast/out* (f8-shard accepts tracers only
+# there) and $FPC/disabled does not exist. Off is one `touch` (or deleting `enabled`), also from Termux, outside proot:
+#   touch /data/data/com.termux/files/usr/var/lib/proot-distro/containers/ubuntu/rootfs/root/.config/f8fp/disabled
+# Bash builtins only until git starts: nothing is exec'd on this (the Claude UI's) tracer. f8-offload is exec'd as
+# before, so whoever stops this git (TERM or KILL) stops f8-offload itself.
+FPC=${F8FP_CONF:-/root/.config/f8fp}
+fp=; [ -r "$FPC/enabled" ] && [ ! -e "$FPC/disabled" ] && read -r fp < "$FPC/enabled"
+FPP=${F8FP_PREFIX:-/data/data/com.termux/files/home/build/proot-fast/out}   # F8FP_PREFIX: tests only
+fp=${fp%/}/
+case $fp in *..*|*[[:space:]*?[\]\\\'\"\$\`]*) fp= ;; "$FPP"*) ;; *) fp= ;; esac   # F8_SHARD_TRACER_ENV is word-split
+[ "$fp" != / ] && [ -x "${fp}bin/proot-fp" ] && [ -r "${fp}lib/libf8fp.so" ] && [ -r "${fp}libexec/loader" ] || exec "$OFF" "$CMD"
+
+# libf8fp needs the rootfs and every guest bind prefix of the tracer git will run under. f8-shard copies this tracer's
+# argv (only argv[0] is replaced) and environment, so they are this tracer's: read them here. Fail closed: anything
+# but what this box's tracers use, or no rootfs, and git goes the old way.
+T=0; while read -r k v _; do [ "$k" = TracerPid: ] && { T=$v; break; }; done < /proc/self/status
+[ "$T" != 0 ] || exec "$OFF" "$CMD"
+TC=${F8FP_TRACER_CMDLINE:-/proc/$T/cmdline} TE=${F8FP_TRACER_ENVIRON:-/proc/$T/environ}   # tests only
+mapfile -d '' TA < "$TC" 2>/dev/null || exec "$OFF" "$CMD"
+binds=; nb=0; g=0
+for ((j = 1; j < ${#TA[@]}; j++)); do
+  a=${TA[j]}
+  case $a in
+    --bind=*) b=${a#--bind=}; [[ $b == *:* ]] && b=${b#*:}        # proot splits host:guest at the FIRST colon
+              case $b in /*) ;; *) exec "$OFF" "$CMD" ;; esac      # a guest path proot would rewrite: old way
+              case $b in *:*|*!|*//*|*/./*|*/../*|*/.|*/..) exec "$OFF" "$CMD" ;; esac
+              [ "$b" = / ] || b=${b%/}
+              case ":$binds:" in *":$b:"*) ;; *) binds=${binds:+$binds:}$b; nb=$((nb + 1)) ;; esac ;;
+    --link2symlink|--sysvipc|--kill-on-exit|-L) ;;            # flags this box's tracers use
+    --kernel-release=*|--change-id=*|--rootfs=*|--cwd=*) ;;   # options with their value attached
+    -*) exec "$OFF" "$CMD" ;;   # anything else may take its value in the next word, or bind (-b, -m, --mount): old way
+    *) g=$j; break ;;
+  esac
+done
+[ "$g" -gt 1 ] && [ "$nb" -gt 0 ] && [ "$nb" -le 64 ] || exec "$OFF" "$CMD"
+root=; while IFS= read -r -d '' e; do case $e in PROOT_L2S_DIR=*) root=${e#PROOT_L2S_DIR=}; root=${root%/.l2s}; break ;; esac; done < "$TE"
+[ -n "$root" ] && [ -d "$root/usr/bin" ] || exec "$OFF" "$CMD"
+
+# The script f8-offload runs under the new tracer. Before git starts it checks that this tracer really is proot-fp:
+# when it is not (f8-shard could not start it and f8-offload ran the script in place, here), it switches the fast
+# path off for the next calls; git still runs correctly (libf8fp stays off under any other proot). git itself gets the
+# preload, and drops it from the environment its own children inherit (F8FP_STRIP_PRELOAD: a Termux tool that bionic's
+# linker would refuse to start with a glibc preload, textconv, gpg...).
+printf -v q_fp '%q' "$fp"; printf -v q_c '%q' "$FPC"; printf -v q_r '%q' "$root"; printf -v q_b '%q' "$binds"
+FCMD="t=0; while read -r k v _; do [ \"\$k\" = TracerPid: ] && { t=\$v; break; }; done < /proc/self/status
+[ /proc/\$t/exe -ef ${q_fp}bin/proot-fp ] || { : > ${q_c}/disabled; printf '%(%F %T)T %s\n' -1 'not under proot-fp: fast path disabled' >> ${q_c}/log; }
+LD_PRELOAD=${q_fp}lib/libf8fp.so F8FP_STRIP_PRELOAD=1 F8FP_ROOT=$q_r F8FP_BINDS=$q_b $CMD"
+export F8_SHARD_PROOT=${fp}bin/proot-fp F8_SHARD_TRACER_ENV="PROOT_LOADER=${fp}libexec/loader PROOT_LOADER_32=${fp}libexec/loader32"
+
+# About one call in $F8FP_SAMPLE (default 50) also starts a check that runs after this call, apart from it (its output
+# goes to files, not to the caller): the old way, the fast path, the old way again. Only "both old runs agree and the
+# fast one differs" counts, so a work tree changing meanwhile does not; then the fast path is switched off.
+N=${F8FP_SAMPLE:-50}
+if [ "$N" -gt 0 ] && [ $((RANDOM % N)) -eq 0 ]; then
+  ( t=$(mktemp -d "${TMPDIR:-/tmp}/f8fp-sample.XXXXXX") || exit 0
+    trap 'rm -rf -- "$t"' EXIT
+    old() { ( unset F8_SHARD_PROOT F8_SHARD_TRACER_ENV; exec "$OFF" "$CMD" ) > "$t/$1" 2>/dev/null; echo $? >> "$t/$1"; }
+    old o1; "$OFF" "$FCMD" > "$t/f" 2>/dev/null; echo $? >> "$t/f"; old o2
+    log() { printf '%(%F %T)T %s %s\n' -1 "$sub" "$*" >> "$FPC/log" 2>/dev/null; }
+    if cmp -s "$t/o1" "$t/o2" && ! cmp -s "$t/o1" "$t/f"; then
+      : > "$FPC/disabled"; trap - EXIT; log "SAMPLE MISMATCH: fast path disabled ($FPC/disabled); kept in $t"
+    else log "sample ok"; fi ) < /dev/null > /dev/null 2>&1 &
+fi
+exec "$OFF" "$FCMD"

@@ -1,0 +1,13 @@
+== /root/projects/clinic
+  round 1: old rc=0 ms=698  fast rc=0 ms=244  same=yes  lib=on=1 hits 1892 falls 18  disabled=no
+  round 2: old rc=0 ms=285  fast rc=0 ms=251  same=yes  lib=on=1 hits 1892 falls 18  disabled=no
+  round 3: old rc=0 ms=357  fast rc=0 ms=249  same=yes  lib=on=1 hits 1892 falls 18  disabled=no
+== /root/projects/waydefu-GPU
+  round 1: old rc=0 ms=1851  fast rc=0 ms=309  same=yes  lib=on=1 hits 10352 falls 38  disabled=no
+  round 2: old rc=0 ms=742  fast rc=0 ms=304  same=yes  lib=on=1 hits 10372 falls 18  disabled=no
+  round 3: old rc=0 ms=800  fast rc=0 ms=252  same=yes  lib=on=1 hits 10372 falls 18  disabled=no
+index mtime.ctime before 1796106574.1796106574 after 1796106574.1796106574 -> unchanged
+log: 
+26856 10372 18 on=1 huid=10365 hgid=10365 fsuid=0 fsgid=0 gate=99 gen=0
+27049 10373 20 on=1 huid=10365 hgid=10365 fsuid=0 fsgid=0 gate=99 gen=0
+27270 10352 41 on=1 huid=10365 hgid=10365 fsuid=0 fsgid=0 gate=99 gen=0
