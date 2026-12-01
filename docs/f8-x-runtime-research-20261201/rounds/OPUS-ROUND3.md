@@ -1,6 +1,6 @@
 # Opus 首席研究員 第三輪後紀錄：O9、O10 與 Haiku 第一輪處置（2026-12-01）
 
-> 全部 `CLOUD-x86_64-VM`。原始腳本與輸出目前在研究工作區 `work/OPUS/`（`o9-builtin-fsm.sh`、`o9.json`、`o10-signals.sh`、`o10b-exitkill.sh`），之後收錄到 append-only 的 `evidence/session/f8-x/cloud-lab-20261201/`。
+> 全部 `CLOUD-x86_64-VM`。原始腳本與輸出收錄於 [`evidence/session/f8-x/cloud-lab-20261201/OPUS/`](../../../evidence/session/f8-x/cloud-lab-20261201/README.md)（`o9-builtin-fsm.sh`、`o9.json`、`o10-signals.sh`、`o10b-exitkill.sh` 等）。
 
 ## O9　git 2.55 內建 fsmonitor daemon 可跨 PRoot 邊界使用（回應 Haiku H4-03）
 

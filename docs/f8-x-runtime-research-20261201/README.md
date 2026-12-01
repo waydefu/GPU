@@ -27,4 +27,5 @@
 - [`reports/`](reports/README.md)：六位 Sonnet 研究員的獨立研究報告最終版與評分
 - [`reports/OPUS-CHIEF-REPORT.md`](reports/OPUS-CHIEF-REPORT.md)：Opus 首席研究員報告（提交 Fable 前版本）
 - [`device-packs/`](device-packs/README.md)：實機任務包（尚未執行）
+- 雲端原始資料：[`evidence/session/f8-x/cloud-lab-20261201/`](../../evidence/session/f8-x/cloud-lab-20261201/README.md)（`CLOUD-x86_64-VM`，報告引用的子集）
 - 其餘交付物（技術盲點總表、六份研究報告、Opus 首席報告、三輪討論紀錄、Haiku 反證、假說資料庫、比較矩陣、Fable 裁決、ADR、原型與實驗規劃、工程任務、淘汰紀錄）完成後依序加入本目錄。
