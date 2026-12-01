@@ -1,22 +1,21 @@
 ---
 name: gate-a-r6-runtime-qualification
 description: >-
-  Qualify Gate A R6 CI artifacts, experimental-only install, and D1 /
+  HISTORICAL (R6 closed). Qualify Gate A R6 CI artifacts, experimental-only install, and D1 /
   D2-INFLIGHT / D2-OOM device cells without false PASS. Use when running R6
   runtime, installing com.waydefu.x11gpu, binding APK SHA256 / Build ID /
   signer, judging Present GPU-copy ownership, dual-branch D2
   (busy-reject vs quiescent-admit), event 32/33/34, fail-stop teardown
   classification, or writing an R6 PASS/BLOCKED/NOT YET VERIFIED verdict.
 paths:
-  - "AGENTS.md"
-  - "HANDOFF.md"
-  - "TEST-MATRIX.md"
   - "evidence/session/gate-a-a1/p2-r3-xpump-runtime/**"
   - "evidence/session/gate-a-a1/p2-r6-ci-*/**"
   - "evidence/session/gate-a-a1/p2-r6-design/**"
 ---
 
 # Gate A R6 Runtime Qualification
+
+> **HISTORICAL — R6 已結案（`0f1e546`）。** 不得依本 skill 開新的 CI、安裝或裝置 cell；文中路徑多指手機本機樹，僅供查閱。現況與紅線見 `HANDOFF.md`、`AGENTS.md`。
 
 Execution skill for R6 after source exists. Not permission to start R7, touch
 Stable, weaken a judge, or treat historical cells as current.

@@ -1,9 +1,7 @@
 # Gate A / GPU加速 — 後續規劃包（2026-09-15 22:00 UTC+8）
 
-> **SUPERSEDED for current runtime.** Live authority is `HANDOFF.md` (2026-09-16):
-> device `0f1e546` / CI **34999213228** / **R6 PASS** / Production Gate A BLOCKED /
-> STOP BEFORE R7. Keep this 20260915 planner text as a historical planning
-> snapshot. Do not treat its “未 CI／未裝機／NOT YET VERIFIED” sentences as current.
+> **歷史規劃快照（2026-09-15），整份已作廢。** R6／R7 已結案，不得依本檔開工或上裝置；
+> 現況只看 [`HANDOFF.md`](HANDOFF.md)。以下原文保留。
 
 給尚未進入工作樹的規劃者。這不是 R6 PASS，也不是授權開 R7。
 

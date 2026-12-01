@@ -11,10 +11,10 @@
 | `waydefu/GPU` | docs / planning / evidence / handoff / CI。**文件與證據權威** | 專案資料在 `/root/projects/GPU加速`，Git 操作在獨立 clone 或 linked worktree |
 | `waydefu/termux-x11` | Termux:X11 實驗 source + `tests/`（judge / verifier） | `/root/projects/GPU加速/src/f8-ahb-exa-async`（及 `upstream` 等 5 個 worktree） |
 | `waydefu/proot` | PRoot 上游 fork（`stat-at-enter` 分支） | `/root/projects/GPU加速/src/termux-proot-upstream` |
-| `f8-proot-fast`（僅本地） | 現役 `proot-fast8` + `auto-shard` | `/root/projects/GPU加速/src/f8-proot-fast`（`main`，暫無 GitHub 遠端） |
+| `f8-proot-fast` | 現役 `proot-fast8` + `auto-shard`；正本是 `waydefu/GPU` `core-src/f8-proot-fast/` | `/root/projects/GPU加速/src/f8-proot-fast*`（無 GitHub 遠端；開發樹與歷史） |
 
 - `waydefu/GPU` 設有 `.github/workflows/governance-check.yml`（文件／衛生／凍結保護）；docs PR 綠燈仍 ≠ 裝置 qualification。
-- 要推 evidence 時：clone 到 scratchpad → 複製檔案 → branch → PR。
+- 要推 evidence 時：用常駐 clone `/root/projects/waydefu-GPU`（保持乾淨 `main`）→ `git pull` → branch → 複製檔案 → PR；別的會話正在用它時，從它 `git worktree add` 自己的資料夾。先把資料夾加進會話，App 的 PR 列才認得。
 - **evidence 只推判決依據那一份**：不含 `raw-logcat.txt`、`collect-input.txt`、
   `x3.maps`；`sha256sums.txt` 仍是完整本地清單，另附 `PUBLISHED-SUBSET.md` 說明。
 

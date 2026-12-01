@@ -1,6 +1,6 @@
-# Worktree / 倉庫地圖 — 2026-11-27
+# Worktree / 倉庫地圖 — 2026-12-01
 
-專案根目錄 `.` 本身**不是 Git 倉庫**，而是文件、證據與獨立原始碼工作樹的集合。
+專案根目錄 `/root/projects/GPU加速` 本身**不是 Git 倉庫**，而是文件、證據與獨立原始碼工作樹的集合。
 
 ## 遠端對照
 
@@ -16,10 +16,12 @@
 
 | 路徑 | 倉庫 / 分支 | HEAD | 狀態與角色 |
 |---|---|---|---|
-| 遠端 `core-src/f8-proot-fast/` | [`waydefu/GPU/main`](https://github.com/waydefu/GPU/tree/main/core-src/f8-proot-fast) | `d5ddc73` | 現役 fast9+09c 正式建置來源，來源樹與本機 `23f9bdc` 一致 |
+| 遠端 `core-src/f8-proot-fast/` | [`waydefu/GPU/main`](https://github.com/waydefu/GPU/tree/main/core-src/f8-proot-fast) | `d5ddc73` | 現役 fast9+09c 正式建置來源，來源樹與本機 `23f9bdc` 一致（`d5ddc73` 之後的 `core-src` 變更見 `git log`） |
 | `src/f8-proot-fast` | 本機獨立倉庫（`main`） | `ab18e49` | fast9+09b 歷史主線與本機基線 |
 | `src/f8-proot-fast-fast9-fixes` | 本機同庫工作樹（`fix/fast9-fd-deploy`） | `23f9bdc` | PR #42 匯入的原始快照 |
-| `src/f8-proot-fast-stage5` | 同庫隔離 worktree（`stage5/isolated-fast8-20261126`） | `d2ec249` | Stage 5 測試修正與原生隔離基線，詳見 [Stage 5 交接](evidence/session/proot/STAGE5-ISOLATED-20261126.md) |
+| `src/f8-proot-fast-stage5` | 同庫隔離 worktree（`stage5/isolated-fast8-20261126`） | `5541ef7` | Stage 5 測試修正與原生隔離基線，詳見 [Stage 5 交接](evidence/session/proot/STAGE5-ISOLATED-20261126.md) |
+| `src/f8-proot-fast-offload` | 同庫 worktree（`feat/f8-offload-20261130`） | `bd52646` | `f8-offload`／`f8-git` 開發樹 |
+| `src/f8-proot-fast-fastpath` | 同庫 worktree（`feat/fastpath-20261201`） | `2b8423e` | 熱路徑快速通道原型（未部署） |
 | `src/termux-proot-upstream` | `termux/proot` + `waydefu/proot`（`stat-at-enter`） | `edc3319` | 上游 [PR #430](https://github.com/termux/proot/pull/430)（`CLOSED / WITHDRAWN`；保留 `stat-at-enter` `STAT_SYSCALL` enter-time 移植與對比實測分支） |
 | `src/upstream` | `waydefu/termux-x11`（`f8-control`） | `11b82d9` | 對照基準主庫（凍結不改） |
 | `src/f8-ahb` | `waydefu/termux-x11`（`qualification/d0a-narrow-20260912`） | `a6cc795` | Serena `gpu-f8-ahb` 專案綁定路徑（保留不刪） |
@@ -38,12 +40,12 @@
 
 任一歷史樹若需查閱原始碼，可自 `src/upstream` 重建（例）：
 ```bash
-git -C ./src/upstream worktree add ./src/f8-ahb-gatea-r6-retire 0f1e546
+git -C /root/projects/GPU加速/src/upstream worktree add /root/projects/GPU加速/src/f8-ahb-gatea-r6-retire 0f1e546
 ```
 
 ## Serena
 
-既有專案名：`gpu-f8-ahb`（綁定 `./src/f8-ahb`）。不要為交接新建專案，不要殺別人的 clangd/Serena。
+既有專案名：`gpu-f8-ahb`（綁定 `/root/projects/GPU加速/src/f8-ahb`）。不要為交接新建專案，不要殺別人的 clangd/Serena。
 
 ## waydefu/GPU 本機 clone（2026-11-30）
 
