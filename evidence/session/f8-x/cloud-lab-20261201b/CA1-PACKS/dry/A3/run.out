@@ -1,0 +1,21 @@
+10:50:34 guard ok: FREEZE 831573cc57766531ce8fdc9ddde8ca826b73627f12553a1d974ffbe4abae734d, pinned 14
+10:50:34 CLOUD_DRYRUN=1 (cloud.env sourced; results are CLOUD, not device)
+10:50:34 proot copy sha256=923d4d13f1acc8009d76504da5aa3e6150247bc333a75a855f17257ddb4334c3 (pinned in FREEZE)
+generated v1 instrument  -> ca1/v1i/bin
+generated v1 plain  -> ca1/v1p/bin
+generated v1 instrument drop=S3 -> ca1/v1x/bin
+10:50:34 own pid=17322 start=1148591 sig=TERM desc=shard-daemon v1i cmdline=/bin/bash /tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/f8x/work/R01/packs/dry/A3/ca1/v1i/bin/shard-daemon.sh 
+10:50:34 own pid=17339 start=1148602 sig=TERM desc=shard-daemon v1p cmdline=/bin/bash /tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/f8x/work/R01/packs/dry/A3/ca1/v1p/bin/shard-daemon.sh 
+10:50:34 own pid=17356 start=1148613 sig=TERM desc=shard-daemon v1x cmdline=/bin/bash /tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/f8x/work/R01/packs/dry/A3/ca1/v1x/bin/shard-daemon.sh 
+10:50:34 ET-07 start: rounds=6 per-cell=3 cells=2
+10:50:41 orphans left by this job: 2
+10:50:41 ORPHAN LIST:
+18508 /tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/f8x/work/R01/packs/dry/A3/out8/bin/proot-fast8 --rootfs=/tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/f8x/work/R01/ca1/rt --bind=/usr --bind=/bin --bind=/lib --bind=/lib64
+18537 /tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/f8x/work/R01/packs/dry/A3/out8/bin/proot-fast8 --rootfs=/tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/f8x/work/R01/ca1/rt --bind=/usr --bind=/bin --bind=/lib --bind=/lib64
+10:50:41 judge rc=0  VERDICT: CHOREO_DOMINANT (v2 enters V3)
+10:50:41 done
+10:50:41 signalled TERM pid=17322 (shard-daemon v1i)
+10:50:41 signalled TERM pid=17339 (shard-daemon v1p)
+10:50:41 signalled TERM pid=17356 (shard-daemon v1x)
+10:50:41 exit rc=0
+rc=0

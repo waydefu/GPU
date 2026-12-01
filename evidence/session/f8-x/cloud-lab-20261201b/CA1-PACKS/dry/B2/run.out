@@ -1,0 +1,19 @@
+10:56:32 guard ok: FREEZE 4d49f1553f48715439cc9c77957d338166885681ca543f69d48558948538d9a6, pinned 18
+10:56:33 CLOUD_DRYRUN=1 (cloud.env sourced; results are CLOUD, not device)
+generated v1 plain  -> ca1/v1/bin
+generated v1 plain  -> ca1/v1b/bin
+generated v15 plain  -> ca1/v15/bin
+10:56:34 own pid=25223 start=1184552 sig=TERM desc=shard-daemon v1 cmdline=/bin/bash /tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/f8x/work/R01/packs/dry/B2/ca1/v1/bin/shard-daemon.sh 
+10:56:34 own pid=25240 start=1184563 sig=TERM desc=shard-daemon v1b cmdline=/bin/bash /tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/f8x/work/R01/packs/dry/B2/ca1/v1b/bin/shard-daemon.sh 
+10:56:34 own pid=25257 start=1184574 sig=TERM desc=shard-daemon v15 cmdline=/bin/bash /tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/f8x/work/R01/packs/dry/B2/ca1/v15/bin/shard-daemon.sh 
+10:56:34 own pid=25274 start=1184585 sig=TERM desc=f8d4 /tmp/r01s2b/f8x-ca1b-24952.sock cmdline=bash /tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/f8x/work/R01/packs/dry/B2/dp-ca1b-run.sh /tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/f8x/work/R01/packs/dry/B2 
+10:56:34 ET-08 start: rounds=6 cells=2
+11:02:42 orphans left by this job: 0
+11:02:42 judge rc=0  VERDICT: NOT_GO (p50 ok but stop-count or semantic gate failed: fix first)
+11:02:42 done
+11:02:42 signalled TERM pid=25223 (shard-daemon v1)
+11:02:42 signalled TERM pid=25240 (shard-daemon v1b)
+11:02:42 signalled TERM pid=25257 (shard-daemon v15)
+11:02:42 signalled TERM pid=25274 (f8d4 /tmp/r01s2b/f8x-ca1b-24952.sock)
+11:02:42 exit rc=0
+rc=0

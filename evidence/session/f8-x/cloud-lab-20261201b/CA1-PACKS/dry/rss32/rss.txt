@@ -1,0 +1,6 @@
+handles=32 tracers=32 sleeps=65 daemon_pid=4045
+RSS_KB daemon=1936 handles=49280 tracers=81032 sleeps=148168
+PSS_KB daemon=67 handles=8542 tracers=12164 sleeps=16853
+TOTAL_RSS_KB(daemon+handles+tracers+sleeps)=280416   TOTAL_PSS_KB=37626
+TOTAL_RSS_KB(daemon+handles+tracers only)=132248
+after cleanup: sleep301=0 daemon_alive=no

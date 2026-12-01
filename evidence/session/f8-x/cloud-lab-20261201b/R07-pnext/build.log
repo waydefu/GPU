@@ -1,0 +1,16 @@
+lock acquired 11:02:42
+rustc 1.97.0 (2d8144b78 2026-07-07)
+cargo 1.97.0 (c980f4866 2026-06-30)
+  Downloading crates ...
+  Downloaded libc v0.2.190
+   Compiling libc v0.2.190
+   Compiling proot-next v0.3.9 (/tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/f8x/work/R07/pnext/src-pn)
+    Finished `release` profile [optimized + debuginfo] target(s) in 22.76s
+
+rc 0 wall 22.8s maxRSS_children_MB 377
+6766024
+068f6e45071f40e9a6f435db8713cc15ff448a4356de27a3c28997793467ce85  target/release/proot
+--- cargo tree
+libc v0.2.190
+proot-next v0.3.9 (/tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/f8x/work/R07/pnext/src-pn)
+end 11:03:05

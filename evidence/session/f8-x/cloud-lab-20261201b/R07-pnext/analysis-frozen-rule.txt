@@ -1,0 +1,24 @@
+== git1: 區塊 用=11 FLAGGED=1 每臂樣本=22; rc!=0 0 次; out_sha UP={'e3b0c44298fc'} PN={'e3b0c44298fc'}
+   中位 wall_ms UP=355.4 (p10-p90 336.5-403.5)  PN=253.6 (p10-p90 231.6-278.1)
+   比值 median(UP)/median(PN) 以全部樣本=1.402; 配對區塊比值中位=1.428 範圍 1.25-1.61; PN較快區塊 11/11=100%
+   CPU(user+sys) 中位 ms UP=410  PN=479; supervisor HWM kB UP=2456.0 PN=3320.0; 最大執行緒 UP=1.0 PN=5.0
+== git4s: 區塊 用=8 FLAGGED=4 每臂樣本=16; rc!=0 0 次; out_sha UP={'e3b0c44298fc'} PN={'e3b0c44298fc'}
+   中位 wall_ms UP=1237.6 (p10-p90 1203.7-1446.5)  PN=622.5 (p10-p90 594.2-751.1)
+   比值 median(UP)/median(PN) 以全部樣本=1.988; 配對區塊比值中位=2.026 範圍 1.54-2.22; PN較快區塊 8/8=100%
+   CPU(user+sys) 中位 ms UP=1552  PN=1647; supervisor HWM kB UP=2460.0 PN=3404.0; 最大執行緒 UP=1.0 PN=5.0
+== git4p: 區塊 用=8 FLAGGED=4 每臂樣本=16; rc!=0 0 次; out_sha UP={'e3b0c44298fc'} PN={'e3b0c44298fc'}
+   中位 wall_ms UP=579.2 (p10-p90 436.3-641.0)  PN=396.1 (p10-p90 351.6-450.7)
+   比值 median(UP)/median(PN) 以全部樣本=1.462; 配對區塊比值中位=1.412 範圍 1.13-1.61; PN較快區塊 8/8=100%
+   CPU(user+sys) 中位 ms UP=1649  PN=1161; supervisor HWM kB UP=2456.0 PN=3322.0; 最大執行緒 UP=1.0 PN=5.0
+== stat1: 區塊 用=4 FLAGGED=8 每臂樣本=8; rc!=0 0 次; out_sha UP={''} PN={''}
+   中位 wall_ms UP=3956.8 (p10-p90 3839.1-4444.9)  PN=4608.4 (p10-p90 4182.0-5106.1)
+   比值 median(UP)/median(PN) 以全部樣本=0.859; 配對區塊比值中位=0.881 範圍 0.80-0.93; PN較快區塊 0/4=0%
+   CPU(user+sys) 中位 ms UP=3393  PN=5475; supervisor HWM kB UP=2416.0 PN=3132.0; 最大執行緒 UP=1.0 PN=5.0
+   statloop mean_ns_per_op 中位 {'UP': 39991, 'PN': 46181}
+== stat4: 區塊 用=0 FLAGGED=12 每臂樣本=0; rc!=0 0 次; out_sha UP={''} PN={''}
+   CPU(user+sys) 中位 ms UP=10038  PN=20520; supervisor HWM kB UP=2428.0 PN=3140.0; 最大執行緒 UP=1.0 PN=5.0
+   statloop mean_ns_per_op 中位 {'UP': 63741, 'PN': 74872}
+== A-A git1: 區塊 用=6 FLAGGED=2 每臂樣本=12; rc!=0 0 次; out_sha UP={'e3b0c44298fc'} UP2={'e3b0c44298fc'}
+   中位 wall_ms UP=369.8 (p10-p90 343.4-397.9)  UP2=364.1 (p10-p90 347.4-445.8)
+   比值 median(UP)/median(UP2) 以全部樣本=1.016; 配對區塊比值中位=0.985 範圍 0.91-1.06; UP2較快區塊 2/6=33%
+   CPU(user+sys) 中位 ms UP=416  UP2=414; supervisor HWM kB UP=2456.0 UP2=2454.0; 最大執行緒 UP=1.0 UP2=1.0

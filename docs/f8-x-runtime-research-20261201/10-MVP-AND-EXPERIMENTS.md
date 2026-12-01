@@ -51,14 +51,14 @@ V0 → V1 → V2 → V3 必須依序；V4、V5、V6 在 V1 之後各自獨立，
 - 判準：`--red` 必須出現 `killed`，否則整包 `INVALID`。
 - 輸出：`probe-native.jsonl`、`probe-guest.jsonl`。
 
-### V2　P-CA1(a) 派送分解（任務包待寫，見 [`11-ENGINEERING-TASKS.md`](11-ENGINEERING-TASKS.md) ET-07）
+### V2　P-CA1(a) 派送分解（任務包：[`device-packs/ca1/`](device-packs/ca1/README-ca1-packs.md) `dp-ca1a`）
 
 - 問題：裝置上約 200 ms 派送由哪幾段組成（雲端關掉了 `am` 後備路徑，數字不能外推）。
 - 做法：只在**副本**的 `f8-offload`／`f8-shard` 加時間戳（不改現役）；五段：client 進入 → 請求寫出 → shard 端開始 → 指令結束 → 輸出轉送完成。另報介面 tracer 的 stop 數（`-v` 或 seccomp 計數）。
 - 判準：五段皆有值，否則 `INVALID`；保存逐次樣本，n≥20。
 - 轉向條件：主體是 Android 專屬項（例如 `am` 或 binder）而不是編舞 → D1 改為針對該項，v2 不進 V3。
 
-### V3　P-CA1(b) v1.5／v2 對現行同場 ABBA（任務包待寫，ET-08）
+### V3　P-CA1(b) v1.5／v2 對現行同場 ABBA（任務包：[`device-packs/ca1/`](device-packs/ca1/README-ca1-packs.md) `dp-ca1b`；v2 為 `f8d4`）
 
 - 判準（凍結前定稿）：
   - **GO**：派送 p50 ≤ 現行 40%，**且**介面 tracer stop 數 ≤ 現行 10%，**且**語意差異清單全過。

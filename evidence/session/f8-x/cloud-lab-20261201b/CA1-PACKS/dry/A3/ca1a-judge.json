@@ -1,0 +1,19 @@
+{
+ "valid_samples": 12,
+ "invalid_samples": 0,
+ "a_p50_ms": 52.63,
+ "b_p50_ms": 34.78,
+ "c_p50_ms": 10.95,
+ "d_p50_ms": 33.64,
+ "tot_p50_ms": 126.24,
+ "wall_p50_ms": 137.51,
+ "stamp_overhead_ms": -6.51,
+ "am_path_share": 0.0,
+ "share_choreo": 0.683,
+ "share_handoff": 0.275,
+ "interface_tracer_stops_per_cmd_median": {
+  "v1p": 872,
+  "v1i": 874
+ },
+ "verdict": "CHOREO_DOMINANT (v2 enters V3)"
+}

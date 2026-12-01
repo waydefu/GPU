@@ -1,0 +1,43 @@
+start 11:03:32
+wrote git1.csv 48
+git1 done 11:04:13
+wrote git4s.csv 48
+git4s done 11:05:36
+Traceback (most recent call last):
+  File "/tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/f8x/work/R07/pnext/bench.py", line 68, in <module>
+    rows.append(one(n,bp,b,pos));
+                ~~~^^^^^^^^^^^^
+  File "/tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/f8x/work/R07/pnext/bench.py", line 44, in one
+    ps=[subprocess.Popen(c,stdout=subprocess.PIPE,stderr=subprocess.PIPE,env=ENV,start_new_session=True) for _ in range(4)]
+        ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/local/lib/python3.13/subprocess.py", line 1040, in __init__
+    self._execute_child(args, executable, preexec_fn, close_fds,
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                        pass_fds, cwd, env,
+                        ^^^^^^^^^^^^^^^^^^^
+    ...<5 lines>...
+                        gid, gids, uid, umask,
+                        ^^^^^^^^^^^^^^^^^^^^^^
+                        start_new_session, process_group)
+                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/local/lib/python3.13/subprocess.py", line 1847, in _execute_child
+    args = list(args)
+TypeError: 'NoneType' object is not iterable
+git4p done 11:08:14
+wrote stat1.csv 48
+stat1 done 11:13:01
+wrote stat4a.csv 24
+stat4a done 11:23:01
+killed explicit pids 31514(runall.sh) 19913(flock waiting stat4b) at 11:23:11
+run2 start 11:23:25
+wrote git4p.csv 48
+git4p done 11:26:40
+wrote stat4b.csv 8
+stat4b done 11:28:48
+wrote stat4c.csv 8
+stat4c done 11:31:44
+wrote stat4d.csv 8
+stat4d done 11:36:06
+wrote aa.csv 32
+aa done 11:37:26
+ALLDONE

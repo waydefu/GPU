@@ -1,0 +1,5 @@
+path	bytes	sha256	reason
+proot-up	386392	923d4d13f1acc8009d76504da5aa3e6150247bc333a75a855f17257ddb4334c3	binary
+proot-up2	386392	923d4d13f1acc8009d76504da5aa3e6150247bc333a75a855f17257ddb4334c3	binary
+statloop	16632	acdd98f53983a57baccf67d9d81f404f55e503bf467da758db42c972622ab055	binary
+src-pn/	-	-	third-party source tree selkies-project/proot-next @ b16628617cd9b5aa3f205ec55b18d13d5ce68844 (not republished)

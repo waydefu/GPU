@@ -1,0 +1,10 @@
+[version] rc=0 :: proot-next 0.3.9|A Rust reimplementation of PRoot (seccomp user notification + ptrace).|
+[ls] rc=0 :: /usr/bin/ls|
+[git_status] rc=0 :: |
+native git sha: e3b0c44298fc pn: e3b0c44298fc up: e3b0c44298fc
+[python] rc=0 :: 31364 {"a": 1}|
+[bash_pipe] rc=0 :: sort: write failed: 'standard output': Broken pipe|2000 1999 sort: write error|ok|
+[fake_root_0] rc=0 :: 0|
+[bind_b] rc=0 :: adduser|adwaita-icon-theme|age|
+[red_nonexistent_rootfs] rc=127 :: proot: can't chdir to /tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/f8x/work/R07/pnext in the guest rootfs, using /|
+[up_ls] rc=0 :: /usr/bin/ls|

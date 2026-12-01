@@ -1,0 +1,36 @@
+11,16c11,16
+< CA1B_ROUNDS=30               # 每臂 ≥30 次交錯（每輪 4 臂各 1 次）
+< CA1B_ROUNDS_PER_CELL=6
+< CELL_TIMEOUT_S=300
+< CA1B_MIN_SAMPLES=24          # 每臂有效樣本下限
+< CA1B_STOPS_N=8
+< SETSID_N=5                   # `setsid` 離群子行程清理次數（≥5）
+---
+> CA1B_ROUNDS=6               # 每臂 ≥30 次交錯（每輪 4 臂各 1 次）
+> CA1B_ROUNDS_PER_CELL=3
+> CELL_TIMEOUT_S=240
+> CA1B_MIN_SAMPLES=5          # 每臂有效樣本下限
+> CA1B_STOPS_N=4
+> SETSID_N=2                   # `setsid` 離群子行程清理次數（≥5）
+18c18
+< AA_TOL=0.10                  # A/A：|median(v1)/median(v1b) − 1| ≤ 此值，否則整批 INVALID
+---
+> AA_TOL=0.30                  # A/A：|median(v1)/median(v1b) − 1| ≤ 此值，否則整批 INVALID
+24c24
+< DAEMON_REQS=100
+---
+> DAEMON_REQS=20
+28,29c28,29
+< NOHUP_RECORD_TTL_S=20        # 記錄用：另起一個 TTL 很短的 daemon，量 `nohup server &` 在 rc 後存活多久（只記錄，不判 FAIL）
+< NOHUP_WAIT_S=40
+---
+> NOHUP_RECORD_TTL_S=6        # 記錄用：另起一個 TTL 很短的 daemon，量 `nohup server &` 在 rc 後存活多久（只記錄，不判 FAIL）
+> NOHUP_WAIT_S=15
+31c31
+< CLOUD_DRYRUN=0               # 裝置必須為 0
+---
+> CLOUD_DRYRUN=1               # 裝置必須為 0
+62c62
+< INPUT_SHA256=4a6bc67723d9517771ea602e61caa98a4ac7cb7cf75f932d85fa1a5038ae7660  out8/bin/proot-fast8
+---
+> INPUT_SHA256=923d4d13f1acc8009d76504da5aa3e6150247bc333a75a855f17257ddb4334c3  out8/bin/proot-fast8

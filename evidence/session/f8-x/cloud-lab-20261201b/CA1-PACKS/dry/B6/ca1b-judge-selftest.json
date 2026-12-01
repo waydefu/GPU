@@ -1,0 +1,11 @@
+{
+ "baseline": "GO (v2 meets p50, stop-count and semantic gates)",
+ "red-control-blind": "INVALID (red control: v2x (broken rc) produced no FAIL in the semantic list)",
+ "AA-out-of-tol": "INVALID (A/A control out of tolerance: v1/v1b=0.556)",
+ "v2-slow": "ELIMINATED_NATIVE_DAEMON (p50 ratio > COND_P50_MAX, or daemon deaths > DAEMON_DEATH_MAX, or duplicate/mis-fallback)",
+ "v2-mid": "CONDITIONAL_V15 (p50 between GO and ELIMINATE thresholds: adopt v1.5)",
+ "v15-fast": "V15_PREFERRED (v1.5 within V15_VS_V2_MAX of v2: choose v1.5, no new native parser)",
+ "dup-exec": "ELIMINATED_NATIVE_DAEMON (p50 ratio > COND_P50_MAX, or daemon deaths > DAEMON_DEATH_MAX, or duplicate/mis-fallback)",
+ "semantic-fail": "NOT_GO (p50 ok but stop-count or semantic gate failed: fix first)",
+ "daemon-deaths": "ELIMINATED_NATIVE_DAEMON (p50 ratio > COND_P50_MAX, or daemon deaths > DAEMON_DEATH_MAX, or duplicate/mis-fallback)"
+}

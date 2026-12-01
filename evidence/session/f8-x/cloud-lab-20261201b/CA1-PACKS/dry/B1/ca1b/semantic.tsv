@@ -1,0 +1,66 @@
+v1	rc0	G	PASS	
+v1	rc7	G	PASS	
+v1	rc127	G	PASS	
+v1	kill-self-rc	G	PASS	
+v1	md5-merged-300k	G	PASS	
+v1	md5-stdout-300k	G	PASS	
+v1	env	G	PASS	
+v1	cwd	G	PASS	
+v1	stdin-devnull	G	PASS	
+v1	own-tracer	G	PASS	21117 vs 21438
+v1	claude-project-dir-inplace	G	PASS	
+v1	f8-no-offload-inplace	G	PASS	
+v1	daemon-absent-fallback	G	PASS	
+v1	cmd-bg-nonblocking-reader	G	PASS	143ms
+v1	bg-no-sigpipe	G	PASS	
+v1	late-output-after-rc	R	RECORD	[started ]
+v1	pipe:seq 1 1000000 | head -1	G	PASS	
+v1	pipe:yes | head -1	G	PASS	
+v1	exactly-once	G	PASS	
+v1	cleanup-ordinary-child	R	RECORD	dead
+v1	cleanup-setsid-child	R	RECORD	2/2 alive
+v1	group-term-timeout	G	PASS	dead
+v1b	rc0	G	PASS	
+v1b	rc7	G	PASS	
+v1b	rc127	G	PASS	
+v1b	kill-self-rc	G	PASS	
+v1b	md5-merged-300k	G	PASS	
+v1b	md5-stdout-300k	G	PASS	
+v1b	env	G	PASS	
+v1b	cwd	G	PASS	
+v1b	stdin-devnull	G	PASS	
+v1b	own-tracer	G	PASS	22035 vs 22359
+v1b	claude-project-dir-inplace	G	PASS	
+v1b	f8-no-offload-inplace	G	PASS	
+v1b	daemon-absent-fallback	G	PASS	
+v1b	cmd-bg-nonblocking-reader	G	PASS	141ms
+v1b	bg-no-sigpipe	G	PASS	
+v1b	late-output-after-rc	R	RECORD	[started ]
+v1b	pipe:seq 1 1000000 | head -1	G	PASS	
+v1b	pipe:yes | head -1	G	PASS	
+v1b	exactly-once	G	PASS	
+v1b	cleanup-ordinary-child	R	RECORD	dead
+v1b	cleanup-setsid-child	R	RECORD	2/2 alive
+v1b	group-term-timeout	G	PASS	dead
+v15	rc0	G	PASS	
+v15	rc7	G	PASS	
+v15	rc127	G	PASS	
+v15	kill-self-rc	G	PASS	
+v15	md5-merged-300k	G	PASS	
+v15	md5-stdout-300k	G	PASS	
+v15	env	G	PASS	
+v15	cwd	G	PASS	
+v15	stdin-devnull	G	PASS	
+v15	own-tracer	G	PASS	22844 vs 23082
+v15	claude-project-dir-inplace	G	PASS	
+v15	f8-no-offload-inplace	G	PASS	
+v15	daemon-absent-fallback	G	PASS	
+v15	cmd-bg-nonblocking-reader	G	PASS	126ms
+v15	bg-no-sigpipe	G	PASS	
+v15	late-output-after-rc	R	RECORD	[started ]
+v15	pipe:seq 1 1000000 | head -1	G	PASS	
+v15	pipe:yes | head -1	G	PASS	
+v15	exactly-once	G	PASS	
+v15	cleanup-ordinary-child	R	RECORD	dead
+v15	cleanup-setsid-child	R	RECORD	2/2 alive
+v15	group-term-timeout	G	PASS	dead

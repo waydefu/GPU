@@ -1,0 +1,3 @@
+v1       per-command stops: [870, 870, 872, 872]  median 872  top: [('openat', 1886), ('newfstatat', 424), ('brk', 172), ('access', 172)]
+v15      per-command stops: [579, 579, 579, 579]  median 579  top: [('openat', 1236), ('newfstatat', 308), ('brk', 100), ('access', 96)]
+v2       per-command stops: [20, 20, 22, 20]  median 20  top: [('brk', 20), ('wait4', 9), ('openat', 9), ('clone', 4)]

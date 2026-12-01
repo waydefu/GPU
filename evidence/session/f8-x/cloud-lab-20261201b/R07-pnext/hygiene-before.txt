@@ -1,0 +1,5 @@
+pid=31508 state=S tracer=0 seccomp=0 mine=1 seccomp_untraced=0 cwd=/tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/f8x/work/R07/pnext argv0..=/bin/bash -c source /root/.claude/shell-snapshots/snapshot-bash-1796110850918-ippz83.sh 2>/dev/null || true && \builtin export BUN_OPTIONS="
+pid=31514 state=S tracer=0 seccomp=0 mine=1 seccomp_untraced=0 cwd=/tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/f8x/work/R07/pnext argv0..=/bin/bash ./runall.sh
+pid=31515 state=S tracer=0 seccomp=0 mine=1 seccomp_untraced=0 cwd=/tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/f8x/work/R07/pnext argv0..=sleep 3
+pid=92 state=S tracer=0 seccomp=2 mine=0 seccomp_untraced=1 cwd=/ argv0..=sbx-telemetry-collector
+hygiene_total_listed=4

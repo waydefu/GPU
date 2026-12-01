@@ -1,0 +1,55 @@
+--- /tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/f8x/work/R01/s2b/f8d3.c	2026-12-01 10:29:22.418401313 +0000
++++ f8d3.c	2026-12-01 10:42:23.296180207 +0000
+@@ -3,7 +3,8 @@
+ //            -DF8D_TEST_KILLGUARD（kill 目標為 -1/0/1 時記錄並 abort，而不是真的送訊號）、-DF8D_RED_CONTROL（不送 SIGQUIT）、
+ //            -DF8D_TEST_DELAY_US=N（fork 後、送 pid 前延遲，供「fork 後 daemon 被殺」測試）、-DF8D_TEST_EXEC="path"（以替身取代 env/proot，供 relay 路徑 fuzz）、
+ //            -DFUZZ（解析完成即 _exit，同 f8d-fixed 的 harness 位置）。
+-// 用法：f8d3 <sock> <direct|relay> [max_active=32] [resident_ttl_s=3600]
++// 用法：f8d3 <sock> <direct|relay> [max_active=32] [resident_ttl_s=3600] [root_override]
++// 裝置建置：-DF8D_HOST_ENV=\"/data/data/com.termux/files/usr/bin/env\"（宿主側 env；guest 側仍是 /usr/bin/env）
+ #define _GNU_SOURCE
+ #include <stdio.h>
+ #include <stdlib.h>
+@@ -18,7 +19,11 @@
+ #include <sys/un.h>
+ #include <sys/wait.h>
+ #include <time.h>
++#ifndef F8D_HOST_ENV
++#define F8D_HOST_ENV "/usr/bin/env"
++#endif
+ static int RELAY=0, MAX_ACTIVE=32, RES_TTL=3600;
++static const char *ROOT_OVERRIDE=0;
+ static volatile sig_atomic_t live=0;
+ // 所有 kill 經過這裡：目標 -1/0/1 永不送出（H3S2-1）。測試建置改為記錄並 abort。
+ static int safe_kill(pid_t pid,int sig){
+@@ -57,10 +62,10 @@
+   char **A,**TE; int na=split0(ab,an,&A); int nt=split0(eb,en,&TE);
+   int g=0; for(int i=1;i<na;i++) if(A[i][0]!='-'){g=i;break;} if(g<2) REJ;
+   const char*l2s=0; for(char**e=TE;*e;e++) if(!strncmp(*e,"PROOT_L2S_DIR=",14)) l2s=*e+14; if(!l2s) REJ;
+-  char root[4096]; snprintf(root,sizeof root,"%s",l2s); char*s=strrchr(root,'/'); if(s) *s=0;
++  char root[4096]; snprintf(root,sizeof root,"%s",ROOT_OVERRIDE?ROOT_OVERRIDE:l2s); if(!ROOT_OVERRIDE){ char*s=strrchr(root,'/'); if(s) *s=0; }
+   char **GE; int ng=split0(genv,elen,&GE);
+   char **av=calloc((size_t)nt+na+ng+64,sizeof*av); int k=0;
+-  av[k++]="/usr/bin/env"; av[k++]="-i"; for(char**e=TE;*e;e++) av[k++]=*e;
++  av[k++]=F8D_HOST_ENV; av[k++]="-i"; for(char**e=TE;*e;e++) av[k++]=*e;
+   for(int i=0;i<g;i++){ if(!strncmp(A[i],"--verbose",9)) continue; av[k++]=A[i]; }
+   av[k++]="/usr/bin/env"; av[k++]="-i"; for(int i=0;i<ng;i++) av[k++]=GE[i];
+   av[k++]="/bin/bash"; av[k++]="-c";
+@@ -95,7 +100,7 @@
+ #ifdef F8D_TEST_EXEC
+     { char *tav[]={(char*)F8D_TEST_EXEC,script,0}; execv(F8D_TEST_EXEC,tav); _exit(127); }
+ #else
+-    execv("/usr/bin/env",av); _exit(127);
++    execv(F8D_HOST_ENV,av); _exit(127);
+ #endif
+   }
+ #ifdef F8D_TEST_DELAY_US
+@@ -161,7 +166,7 @@
+ static void chld(int s){ (void)s; int e=errno; while(waitpid(-1,0,WNOHANG)>0) live--; errno=e; }
+ int main(int argc,char**argv){
+   if(argc<3){ fprintf(stderr,"usage: f8d3 <sock> <direct|relay> [max_active] [ttl_s]\n"); return 2; }
+-  const char*sp=argv[1]; RELAY=!strcmp(argv[2],"relay"); if(argc>3) MAX_ACTIVE=atoi(argv[3]); if(argc>4) RES_TTL=atoi(argv[4]);
++  const char*sp=argv[1]; RELAY=!strcmp(argv[2],"relay"); if(argc>3) MAX_ACTIVE=atoi(argv[3]); if(argc>4) RES_TTL=atoi(argv[4]); if(argc>5) ROOT_OVERRIDE=argv[5];
+   struct sockaddr_un a={.sun_family=AF_UNIX};
+   if(strlen(sp)>=sizeof a.sun_path){ fprintf(stderr,"f8d3: socket path too long (%zu >= %zu): %s\n",strlen(sp),sizeof a.sun_path,sp); return 2; }   // H3S2-5
+   strcpy(a.sun_path,sp); unlink(sp);
