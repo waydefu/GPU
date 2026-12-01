@@ -1,4 +1,4 @@
-# Opus 首席研究員報告（2026-12-01，提交 Fable 前版本）
+# Opus 首席研究員報告（2026-12-01，提交 Fable 版本；§7 為第三輪後更新）
 
 > 雲端結果一律 `CLOUD-x86_64-VM`；本研究沒有任何手機實測。原文：三輪紀錄 [`../rounds/`](../rounds/README.md)、研究員最終報告 [`./`](README.md)；Haiku 反證完成後加入 `04-HAIKU-COUNTER-EVIDENCE.md`。
 
@@ -92,3 +92,20 @@ T_call ≈ T_dispatch（≈200 ms，裝置分解 null；雲端模擬 151 ms 中 
 3. `.git/index` 寫入權政策（影子 index vs 原生唯讀讀真 index vs 授權寫回）。
 4. CA-1N 在宿主執行 git 的安全邊界是否可接受，或應永久排除。
 5. 哪些候選應明確淘汰（例如 libc 站點分派、ld.so 預連結、heap 模擬作為架構項、cpuidle 假說）。
+
+## 7. 第三輪後更新（使用者追加 R07、試算表特派 Haiku H5–H8、Haiku 第二輪）
+
+本節優先於前面各節；前面的文字保留為提交當時的立場。
+
+1. **H-PLACE（同核配置）重評**：使用者試算表引出的 DroidDeck 原文在**同 SoC SM8850** 記錄了同核效應（stat 25.8 → 14.0 µs、ptrace 15.5 → 6.2 µs，經 adb）並建議「不要把 tracer 與 tracee 分開」。同核不是原創，前一輪審查與本研究第二輪都低估了它。它仍需在 F8 的 app UID（Termux seccomp 下）以 DP-01 驗證；GUI 與並行界線不變。
+2. **R07（Rust）**：語言與架構必須分開；可觀測差距幾乎都來自架構或函式庫。CA-1 維持 C，但 R01 在 R07 要求下以 ASan／UBSan fuzz 自己的 daemon，找到堆積寫入與讀取溢位、以及與語言無關的 confused deputy（已修）。Haiku H4R2-04 指出：daemon 以原生身分處理 guest 可控輸入，**記憶體錯誤是安全問題而非只是可靠性問題**；「C＋fuzz」是帶殘餘風險的承受決策，Rust 解析層是替代方案——交 Fable 與使用者裁決。
+3. **O9（git 2.55 內建 fsmonitor）**：計時可信（282.4 → 21.3 ms），但正確性只 1 情境、PRoot 端跑的是宿主自建 git 2.55 而非 Ubuntu rootfs 內的 git；採用前需 Ubuntu rootfs 內實測與 ≥9 情境差異測試；並與「不得自動寫 `.git`」紅線衝突（IPC socket、cookies）。
+4. **O10（tracer 死法）**：n=5／臂重複後，SIGQUIT 與 EXITKILL 的清理行為成立；「孤兒以 ENOSYS 空轉」降為未重現的單次觀察；EXITKILL 只做冒煙測試；觸發情境因使用者已關閉 phantom killer 而縮小；不列上游投稿。
+5. **AVF 關閉**：使用者本機總表確認 Gunyah 只開受保護 VM，CA-6 的 AVF 分支依凍結決策表永久關閉。
+6. **重複研究與 Hybrid 2.0**：CA-1 應沿用 Hybrid 2.0 daemon 的准入與 frame 上限；CA-8 以 Stage 7.5 實測 PSS 為起點；F13 去留與試算表「下一步」衝突，需裁決。
+7. **Opus 自己的錯誤（本輪）**：比較矩陣中位數表誤貼（已更正）；O10 空轉主張未存證（已降級）；第一輪 t1–t3 原始檔未收錄（已補）。
+
+新增提請 Fable 裁決的問題：
+6. LP-3：常駐 daemon 是否接受「C＋sanitizer fuzz＋身分閘」的殘餘風險，或要求 Rust 解析層。
+7. `.git` 寫入政策：O9 的 socket／cookies、影子 index、F13 去留，三者一併裁決。
+8. O10 EXITKILL：本地強韌性補丁是否值得（生命週期取捨），或只補 SIGTERM 處理。
