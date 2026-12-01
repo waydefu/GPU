@@ -54,6 +54,7 @@
 | 清理 | client 斷線或逾時 → 對該請求的 tracer 送 SIGQUIT → 有界等待 → 升級；不殺行程群組 |
 | 退路 | 連不上 daemon → v1 鏈 → 原地執行；保留 `CLAUDE_PROJECT_DIR` 原地執行與 `F8_NO_OFFLOAD`；故障注入（daemon 在 accept 前後、fork 前後被殺）下**不重複執行** |
 | 保護 | F14／F15、fake_id0 語意不放寬；並行上限、允許清單在規格中明列 |
+| 常駐時限（使用者裁決 2026-12-01） | relay 在 rc 後持有讀端的常駐子行程**不設時限**；只以並行上限 32 控制，滿了回 `rc 125` 讓 client 原地執行；「`nohup server &` 在 rc 後持續存活」列為語意清單的必過項 |
 | 失敗路徑（Haiku H3S2） | `fork` 失敗回 `rc 125` 且所有 `kill`／`waitpid` 前斷言 pid>0；送 pid 前斷線不重跑；子行程 SIGPIPE 回 SIG_DFL；sun_path ≥108 拒絕；rc 以 fd 3 為準；身分閘先於任何解析；紅色對照開關只能是編譯期選項；rc 後背景輸出的處理與 v1 對齊並列入語意清單 |
 | 建置 | 發行建置開 `-fstack-protector-strong`、`-D_FORTIFY_SOURCE=2`（或 3）、PIE、`-Wl,-z,relro,-z,now`；以 `readelf` 或 `checksec` 驗證並存檔 |
 | 親和性開關（D3） | 預設關閉；開啟時只用於 CLI shard、無閒核則不綁、預設不用 prime 核 |
