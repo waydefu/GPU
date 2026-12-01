@@ -9,10 +9,11 @@
 ## A. 參數與門檻
 EK_TRIALS=5               # 每個建置的 tracer SIGKILL 次數（裁決 §5.1 第 7 項：n ≥ 5）
 EK_SURVIVORS_MAX=0        # EXITKILL 版每次存活 tracee 數上限
-BASE_SURVIVORS_MIN=1      # 紅色對照：基準版每次至少 1 個存活（雲端為每次 2 個）
+BASE_SURVIVORS_MIN=1      # 紅色對照：基準版每次至少 1 個存活（雲端：sh 父行程＋2 個 sleep＝3 個；舊版只數 sleep 為 2 個）
 CELL_TIMEOUT_S=900        # 單格逾時（含建置）；逾時先送 SIGQUIT
 
 ## B. 判讀（先寫死）
+- **INVALID（程序衛生）**：試驗結束後仍有本 job 建置產生、失去 tracer（`TracerPid=0`）卻帶 seccomp（`Seccomp=2`）的孤兒——它們會空轉吃 CPU（BS-23）。先以 pid 清掉，再開新 attempt。
 - **INVALID**：基準版本身沒通過 `fast9_regress`（工具或環境壞了，不是補丁 15 的問題）；或試驗次數不足；或基準版任一次沒有存活者（紅色對照沒紅）。
 - **D4 ELIMINATED**：EXITKILL 版沒通過 `fast9_regress`；或任一次有存活者。
 - **D4 PASS**：兩版都通過 `fast9_regress`，EXITKILL 版每次 0 存活，基準版每次都有存活。

@@ -1,0 +1,6 @@
+[fullpath] v1       per-command stops: [661, 665, 663, 663, 663, 660]  median 663  top: [('newfstatat', 1426), ('openat', 617), ('brk', 283), ('access', 264)]
+[fullpath] v15      per-command stops: [444, 444, 444, 444, 444, 444]  median 444  top: [('newfstatat', 810), ('openat', 528), ('brk', 174), ('access', 150)]
+[fullpath] v2r      per-command stops: [19, 19, 21, 19, 19, 19]  median 19  top: [('brk', 30), ('wait4', 13), ('openat', 7), ('clone', 6)]
+[shortpath] v1       per-command stops: [465, 465, 465, 465, 465, 466]  median 465  top: [('openat', 575), ('newfstatat', 541), ('brk', 265), ('access', 258)]
+[shortpath] v15      per-command stops: [322, 329, 324, 324, 322, 324]  median 324  top: [('openat', 487), ('newfstatat', 391), ('brk', 156), ('access', 144)]
+[shortpath] v2r      per-command stops: [21, 19, 19, 19, 21, 19]  median 19  top: [('brk', 30), ('wait4', 14), ('openat', 8), ('clone', 6)]

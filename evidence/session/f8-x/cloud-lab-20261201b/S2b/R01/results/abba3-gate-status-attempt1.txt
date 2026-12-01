@@ -1,0 +1,6 @@
+NOT_RUN: loadavg1 never < 1.5 within 100s (last=15.57)
+15.57 11.63 8.71 18/162 4600
+97.0 22116 /bin/bash /tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/f8x/work/OPU
+46.2 30910 /tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/f8x/work/OPUS/f8xsupKI
+46.1 30964 /tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/f8x/work/OPUS/f8xsupKI
+46.1 31018 /tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/f8x/work/OPUS/f8xsupKI

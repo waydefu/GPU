@@ -31,6 +31,7 @@
 | CA-2 第三順位、CA-1N 第 3′ | 兩者都移出建置集合 | Fable §8 |
 | CA-1 以 fd 直通為核心 | 改預設 relay（直通讓 `cmd &` 阻塞 3005 ms） | Haiku H3 F-2；Fable §3 |
 | O10「tracer 死後孤兒 tracee 空轉吃滿 CPU」 | **未重現的單次觀察**，不引用 | [`OPUS-ROUND3.md`](rounds/OPUS-ROUND3.md)；Fable §2.8 |
+| ↳ **更正（裁決後）**：上一列的降級本身是錯的 | **雲端重現 16／16**：O10 第一次嘗試（08:43）1 個、O10 重複實驗 KILL 臂（09:28）5 個、EXITKILL 基準版測試（10:27–10:32）10 個失去 tracer 的 tracee，全部 `TracerPid=0`、`Seccomp=2`、狀態 R，各吃約 0.25–1 顆核，直到 10:39 被結束。當初判為「未重現」是因為空轉偵測腳本比對引數而非 pid（下表工具錯誤），偵測本身失效 | [`rounds/OPUS-POST-VERDICT.md`](rounds/OPUS-POST-VERDICT.md) P5；`evidence/session/f8-x/cloud-lab-20261201b/OPUS/` |
 | O9「git 2.55 內建 fsmonitor 跨 PRoot 邊界 282 → 21 ms」作為強證據 | **降級**：用的是宿主建置的 git 2.55，不是 Ubuntu rootfs 的 git；單一情境 | Haiku 第二輪 |
 | O9「daemon 停止後 git 自動退回完整掃描且結果正確」（不應變對照） | **不成立**：`core.fsmonitor=true` 時 `git status` 會自動重啟 daemon，那一步其實有 daemon 在；正確性證據只剩 1 情境的一致性比對 | [`rounds/OPUS-POST-VERDICT.md`](rounds/OPUS-POST-VERDICT.md) P1 |
 | 「PRoot 吞 SIGSYS」稱根因 | 措辭改為「原始碼定位的機制＋雲端重現；裝置未驗」 | Haiku H4-07 |
@@ -69,8 +70,9 @@
 | R01 | 第一版 fuzz 訊息組裝多一次切片 | 修正後才開始計數 |
 | R01 | S1／S2 第一版 `setsid` 測試以 `$!` 殺了背景 subshell 而非 client，且把 zombie 算成存活；socket 路徑超過 108 字元被截斷 | 第一版作廢，以 `setsid-test.sh` 重做；截斷兩端一致仍可用，偽造 T 測試改短路徑 |
 | R01 | S1 計時期間其他代理的 CPU 負載使 loadavg1 約 7–8（量測鎖擋不住沒持鎖的負載） | 毫秒值標 `NOISY`，只引排序與確定性的 stop 計數 |
+| Opus | **程序衛生**：O10 與 EXITKILL 測試只清掉帶標記的 `sleep`，沒清它們的父行程 `sh`／測試程式；16 個孤兒 tracee 空轉最長約 2 小時，把共用機器的 loadavg 推到 7–16。R01 S1 計時被標 NOISY、S2b 的安靜時段重跑記 NOT_RUN，主因是這批孤兒（R01 報告原把負載歸給「其他代理」，其中這部分是 Opus 造成） | R01 回報後於 10:39 UTC 以明確 pid、核對啟動時間後結束；證據 `cloud-lab-20261201b/OPUS/orphan-spin-evidence.txt`；請 R01 在負載降下後重跑 |
 | Opus | DP-EXITKILL 第一版 runner 用 `read -d ''` 讀 `/proc/<pid>/cmdline`，只讀到第一個 NUL，存活數會恆為 0（紅色對照會被誤判為失效）；同一寫法也讓一次手動殘留檢查無效 | 寫完自查發現；改用 `mapfile -d ''` 並重查（無殘留）；另修 `CPPFLAGS` 引號與函式前環境變數賦值；雲端乾跑通過後才收錄 |
-| R01 | S2 relay 原型 `fork()` 失敗未檢查，客戶端斷線時會 `kill(-1, SIGQUIT)` 廣播；另無並行上限、SIGPIPE 忽略被子行程繼承、送 pid 前斷線會重跑腳本、socket 路徑截斷使 daemon 無聲退出（Haiku H3S2-1～8，H3S2-5 已重現） | S2 驗收項雖過，判為不可放行；S2b 修正中，測試以編譯期故障注入＋kill 斷言進行，不在雲端實際廣播 |
+| R01 | S2 relay 原型 `fork()` 失敗未檢查（Opus 依程式碼推論「客戶端斷線時會 `kill(-1, SIGQUIT)` 廣播」；R01 以故障注入實測，**實際後果是靜默成功**：client 收到 `rc 0`、命令 0 次執行，因 `waitpid(-1)` 恰回 −1 與 `ch` 相等；kill 路徑在觀察中未走到，守衛保留為縱深防禦）；另無並行上限、SIGPIPE 忽略被子行程繼承、送 pid 前斷線會重跑腳本、socket 路徑截斷使 daemon 無聲退出（Haiku H3S2-1～8，H3S2-5 已重現） | S2 驗收項雖過，判為不可放行；S2b 修正中，測試以編譯期故障注入＋kill 斷言進行，不在雲端實際廣播 |
 | R07 | S3 第一批修正版 9 格因 harness 自己的記憶體洩漏 OOM | 判 `INVALID` 並保留（`S3/R07-coverage-fuzz/v1/`），修 harness 後 12 組全部重跑；乾淨語料紅對照為事後增補並標明；雲端 FREEZE 未在 job 外記雜湊 |
 | R02 | `shadow.sh` 把函式命名為 `tr` 遮蔽系統指令，無限遞迴約 60 個程序 | 以明確路徑 `SIGSTOP`＋`SIGKILL` 清除，改名；第一輪曾誤寫入共用 `lab/repo` 後自行清除（Opus 確認乾淨） |
 | R02 | 未 refresh 的影子 49.8 ms 易誤讀為「影子較慢」；`uidtest.sh` 目錄權限失敗 | 前者重測為 28.7 ms；後者不採用，改 chown 模擬並標明 |
