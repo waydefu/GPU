@@ -1,0 +1,2 @@
+{"label": "cooler-on-perfoff", "rep": 1, "bat_before": 26.8, "base_max": 35.1, "peak": 52.9, "peak_zone": "cpu-1-1-1", "t_to_85": null, "max_2s_after": 37.8, "bat_after": 26.8}
+{"label": "cooler-on-perfoff", "rep": 2, "bat_before": 26.5, "base_max": 34.3, "peak": 51.7, "peak_zone": "cpu-1-1-1", "t_to_85": null, "max_2s_after": 36.3, "bat_after": 26.4}
