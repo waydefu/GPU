@@ -17,6 +17,7 @@
 1. 讀 `AGENTS.md`、`HANDOFF.md`、`mem:global/f8-workstation`；確認本檔與任務包都在你手上的 `waydefu/GPU` main（含 PR #72、#74）。
 2. 記錄 Stable `:1` 的 PID 與現役 `f8-offload`／`f8-shard`／`shard-daemon.sh`／`shard-run.sh`／`out8/bin/proot-fast8` 的 sha256；每包結束時再核對一次，**不一致就停**。
 3. 資源閘：MemAvailable ≥ 1500 MB；CPU < 85 °C、電池 < 42 °C；任一溫度讀不到就停（除非使用者明示改用其他方式監看）。熱態穩定後才開始（`scripts/stage76_thermal_settle.py`）。
+   - **計時包的前置條件（2026-12-02 新增）**：開跑前請使用者確認手機的「效能模式」已關閉。這個模式不改 `scaling_max_freq`，從 cpufreq 看不出來；開著時，突發負載會讓熱點感測器在 2 秒內衝到 87–93 °C，有沒有半導體製冷都一樣，guard 的 85 °C 停止條件就會讓整包 INVALID（第二輪 DP-CA1B A2、A3）。確認後先跑一次 `python3 evidence/session/f8-x/dp-ca1b-r2-20261201/burst-probe.py preflight 2`（cpu6＋7 各燒 3 s），兩次峰值都 < 85 °C 才開跑。85 °C 門檻本身不放寬。依據：`evidence/session/f8-x/dp-ca1b-r2-20261201/BURST-CONDITIONS.md`。
 4. 需要 ADB 時（只有 DP-00 的 `getprop` 查詢）：endpoint 每次用 `$PREFIX/bin/f8-adb-port` 重探，只用 lane 5038，從 Termux 那側執行，結束 `adb -P 5038 kill-server`。
 5. FREEZE：照範本填好，算 sha256，**把雜湊記在 job 目錄之外**（例如先 commit 到證據 PR，或貼給使用者），再以 `F8X_FREEZE_SHA256` 執行。看到資料後不得改 FREEZE。
 6. 不用 broad `pkill`／`killall`。任務包裡的 kill 都是 construction，目標 pid 與指令列會寫進 log。
