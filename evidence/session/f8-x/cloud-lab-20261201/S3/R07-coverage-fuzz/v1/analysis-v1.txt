@@ -1,0 +1,38 @@
+== 紅對照 crash 分類（逐一重放）
+redA-s1: crash檔=1 elapsed=0.2s execs=7
+    1 x stack-buffer-overflow READ @split0/handle
+redA-s2: crash檔=1 elapsed=0.1s execs=7
+    1 x stack-buffer-overflow READ @split0/handle
+redA-s3: crash檔=1 elapsed=0.1s execs=7
+    1 x stack-buffer-overflow READ @split0/handle
+redB-s1: crash檔=1 elapsed=0.2s execs=7
+    1 x stack-buffer-overflow READ @split0/handle
+redB-s2: crash檔=1 elapsed=0.1s execs=7
+    1 x stack-buffer-overflow READ @split0/handle
+redB-s3: crash檔=1 elapsed=0.1s execs=7
+    1 x stack-buffer-overflow READ @split0/handle
+redC-s1: crash檔=260 elapsed=120.1s execs=?
+    214 x heap-buffer-overflow WRITE @handle/LLVMFuzzerTestOneInput
+    41 x stack-buffer-overflow READ @split0/handle
+    4 x no-report - @calloc/handle
+    1 x no-report - @
+redC-s2: crash檔=282 elapsed=120.5s execs=?
+    227 x heap-buffer-overflow WRITE @handle/LLVMFuzzerTestOneInput
+    7 x no-report - @calloc/handle
+    47 x stack-buffer-overflow READ @split0/handle
+    1 x no-report - @
+redC-s3: crash檔=282 elapsed=120.3s execs=?
+    241 x heap-buffer-overflow WRITE @handle/LLVMFuzzerTestOneInput
+    34 x stack-buffer-overflow READ @split0/handle
+    6 x no-report - @calloc/handle
+    1 x no-report - @
+== 修正版統計
+fixedA-s1: rc=71 elapsed=14.5s errors=1 crash/timeout/oom檔=1 FZ_STATS missing | #45496	REDUCE cov: 44 ft: 1965 corp: 381/66Kb lim: 369 exec/s: 3249 rss: 2155Mb L: 69/369 MS: 3 InsertByte-Cha
+fixedA-s2: rc=71 elapsed=17.6s errors=1 crash/timeout/oom檔=1 FZ_STATS missing | #35128	REDUCE cov: 44 ft: 1932 corp: 381/43Kb lim: 369 exec/s: 2066 rss: 2091Mb L: 81/369 MS: 1 EraseBytes-
+fixedA-s3: rc=71 elapsed=23.9s errors=1 crash/timeout/oom檔=1 FZ_STATS missing | #31457	NEW    cov: 44 ft: 1985 corp: 392/53Kb lim: 369 exec/s: 1429 rss: 2097Mb L: 369/369 MS: 3 ChangeBit-Man
+fixedC-s1: rc=71 elapsed=16.5s errors=1 crash/timeout/oom檔=1 FZ_STATS missing | #39662	NEW    cov: 44 ft: 1906 corp: 389/60Kb lim: 377 exec/s: 2478 rss: 2108Mb L: 306/375 MS: 1 InsertRepeate
+fixedC-s2: rc=71 elapsed=13.6s errors=1 crash/timeout/oom檔=1 FZ_STATS missing | #46057	REDUCE cov: 44 ft: 1961 corp: 392/61Kb lim: 369 exec/s: 3542 rss: 2093Mb L: 46/369 MS: 2 ChangeByte-Era
+fixedC-s3: rc=71 elapsed=11.5s errors=1 crash/timeout/oom檔=1 FZ_STATS missing | #54227	REDUCE cov: 44 ft: 1983 corp: 387/68Kb lim: 369 exec/s: 4929 rss: 2260Mb L: 13/369 MS: 1 EraseBytes-
+gateB-s1: rc=71 elapsed=14.7s errors=1 crash/timeout/oom檔=1 FZ_STATS missing | #58641	REDUCE cov: 47 ft: 2103 corp: 449/70Kb lim: 377 exec/s: 4510 rss: 2157Mb L: 43/369 MS: 1 EraseBytes-
+gateB-s2: rc=71 elapsed=12.5s errors=1 crash/timeout/oom檔=1 FZ_STATS missing | #52053	REDUCE cov: 47 ft: 2082 corp: 434/58Kb lim: 377 exec/s: 4337 rss: 2109Mb L: 23/377 MS: 2 ChangeByte-Era
+gateB-s3: rc=71 elapsed=19.1s errors=1 crash/timeout/oom檔=1 FZ_STATS missing | #42843	NEW    cov: 47 ft: 2081 corp: 437/60Kb lim: 369 exec/s: 2380 rss: 2090Mb L: 328/369 MS: 3 CopyPart-Manu

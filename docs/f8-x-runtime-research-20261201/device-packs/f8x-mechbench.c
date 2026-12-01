@@ -16,6 +16,13 @@
 //                 (what a translator needs to restore rewritten registers)
 //   pipepp        (control, no interception) one-way pipe wake latency
 //                 between the two pinned processes: the bare "W" term
+//   ptrace-secc-spin / ptrace-secc2-spin / ptrace-sys-spin   [R03 S4 arm]
+//                 same as ptrace-secc / -secc2 / -sys but the tracer SPINS on
+//                 waitpid(WNOHANG) instead of blocking. Removes the tracer-side
+//                 wake only; the tracee-side wake (inside PTRACE_CONT) remains.
+//                 Meaningful only with tracer_cpu != tracee_cpu (both pinned);
+//                 same-CPU or unpinned placements report UNAVAILABLE on purpose
+//                 (a spinner on the tracee's own CPU starves it).
 //   ptrace-xlat   ptrace-secc2 + tracer reads regs, process_vm_readv's the
 //                 path, lstat()s every component (PRoot-style canonicalise),
 //                 writes the "translated" path back and restores at exit
@@ -351,7 +358,19 @@ static int canon_lstat_components(const char *p) {
   return calls;
 }
 
-static int run_ptrace(int kind, struct result *r, long *stops) {
+// Tracer wait: blocking (default) or spinning on WNOHANG (spin arm).
+static pid_t wait_child(pid_t pid, int *st, int spin) {
+  if (!spin) return waitpid(pid, st, __WALL);
+  pid_t w;
+  do { w = waitpid(pid, st, __WALL | WNOHANG); } while (w == 0);
+  return w;
+}
+
+static int run_ptrace(int kind, struct result *r, long *stops, int spin) {
+  if (spin && (g_cpu_tracer < 0 || g_cpu_tracee < 0 || g_cpu_tracer == g_cpu_tracee)) {
+    errno = EINVAL;  // spin needs two distinct pinned CPUs
+    return -1;
+  }
   int pfd[2];
   if (pipe(pfd)) return -1;
   pid_t pid = fork();
@@ -381,7 +400,7 @@ static int run_ptrace(int kind, struct result *r, long *stops) {
   f8x_regs saved;
   int in_xlat = 0;
   for (;;) {
-    if (waitpid(pid, &st, __WALL) < 0) break;
+    if (wait_child(pid, &st, spin) < 0) break;
     if (WIFEXITED(st) || WIFSIGNALED(st)) break;
     int sig = 0;
     int next = req;
@@ -491,7 +510,29 @@ static void print_row(const char *mode, struct result *r, const char *note) {
   fflush(stdout);
 }
 
+static cpu_set_t g_orig_set;  // affinity at startup (run_ptrace pins the parent)
+static int is_spin_mode(const char *m) {
+  size_t n = strlen(m);
+  return n > 5 && !strcmp(m + n - 5, "-spin");
+}
+
 static int run_mode(const char *m, int check) {
+  // selftest of a spin arm needs two distinct CPUs; with the default unpinned
+  // placement borrow the first two CPUs of our affinity mask for the duration.
+  if (check && is_spin_mode(m) && (g_cpu_tracer < 0 || g_cpu_tracee < 0 || g_cpu_tracer == g_cpu_tracee)) {
+    cpu_set_t set;
+    int c[2], k = 0;
+    set = g_orig_set;
+    for (int i = 0; i < CPU_SETSIZE && k < 2; i++)
+      if (CPU_ISSET(i, &set)) c[k++] = i;
+    if (k < 2) { printf("%-13s selftest SKIP (needs >=2 CPUs)\n", m); return 0; }
+    int st = g_cpu_tracer, se = g_cpu_tracee;
+    g_cpu_tracer = c[0]; g_cpu_tracee = c[1];
+    int rc = run_mode(m, check);
+    g_cpu_tracer = st; g_cpu_tracee = se;
+    sched_setaffinity(0, sizeof g_orig_set, &g_orig_set);
+    return rc;
+  }
   struct result r = {0};
   char note[128] = "";
   long cnt = -1;
@@ -509,15 +550,23 @@ static int run_mode(const char *m, int check) {
   } else if (!strcmp(m, "unotify-emul")) {
     rc = run_unotify(1, &r, &cnt);
   } else if (!strcmp(m, "ptrace-sys")) {
-    rc = run_ptrace(PT_SYS, &r, &cnt);
+    rc = run_ptrace(PT_SYS, &r, &cnt, 0);
     expect = -1;  // counts every syscall incl. clock_gettime fallbacks
   } else if (!strcmp(m, "ptrace-secc")) {
-    rc = run_ptrace(PT_SECC, &r, &cnt);
+    rc = run_ptrace(PT_SECC, &r, &cnt, 0);
   } else if (!strcmp(m, "ptrace-secc2")) {
-    rc = run_ptrace(PT_SECC2, &r, &cnt);
+    rc = run_ptrace(PT_SECC2, &r, &cnt, 0);
+    expect = 2 * expect;
+  } else if (!strcmp(m, "ptrace-sys-spin")) {
+    rc = run_ptrace(PT_SYS, &r, &cnt, 1);
+    expect = -1;
+  } else if (!strcmp(m, "ptrace-secc-spin")) {
+    rc = run_ptrace(PT_SECC, &r, &cnt, 1);
+  } else if (!strcmp(m, "ptrace-secc2-spin")) {
+    rc = run_ptrace(PT_SECC2, &r, &cnt, 1);
     expect = 2 * expect;
   } else if (!strcmp(m, "ptrace-xlat")) {
-    rc = run_ptrace(PT_XLAT, &r, &cnt);
+    rc = run_ptrace(PT_XLAT, &r, &cnt, 0);
     expect = 2 * expect;
   } else {
     fprintf(stderr, "unknown mode %s\n", m);
@@ -532,7 +581,7 @@ static int run_mode(const char *m, int check) {
   if (check) {
     int bad = r.errors || r.ino_mismatch;
     if (cnt >= 0 && expect >= 0 && cnt < expect) bad = 1;
-    if (!strcmp(m, "ptrace-sys") && cnt < 2 * (g_ops + 2001)) bad = 1;
+    if ((!strcmp(m, "ptrace-sys") || !strcmp(m, "ptrace-sys-spin")) && cnt < 2 * (g_ops + 2001)) bad = 1;
     printf("  selftest %s: %s\n", m, bad ? "FAIL" : "PASS");
     return bad;
   }
@@ -541,6 +590,7 @@ static int run_mode(const char *m, int check) {
 
 int main(int argc, char **argv) {
   int opt;
+  sched_getaffinity(0, sizeof g_orig_set, &g_orig_set);
   while ((opt = getopt(argc, argv, "n:c:d:")) != -1) {
     if (opt == 'n') g_ops = atol(optarg);
     else if (opt == 'c') sscanf(optarg, "%d,%d", &g_cpu_tracer, &g_cpu_tracee);
@@ -562,7 +612,7 @@ int main(int argc, char **argv) {
   printf("# f8x-mechbench path=%s depth=%d ops=%ld tracer_cpu=%d tracee_cpu=%d\n", g_path, g_depth, g_ops,
          g_cpu_tracer, g_cpu_tracee);
   const char *all[] = {"native", "pipepp", "sigsys", "unotify-cont", "unotify-emul", "ptrace-sys", "ptrace-secc",
-                       "ptrace-secc2", "ptrace-xlat"};
+                       "ptrace-secc2", "ptrace-xlat", "ptrace-secc-spin", "ptrace-secc2-spin", "ptrace-sys-spin"};
   int nall = sizeof all / sizeof all[0];
   int fails = 0;
   for (int i = optind; i < argc; i++) {

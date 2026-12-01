@@ -1,0 +1,9 @@
+arm	pair	mode	wall_ms	git_ms	l2s_delta	fsck_rc	rc
+proot	1	link	3667	1812	454	0	0
+proot	1	rename	3131	932	0	0	0
+proot	2	rename	2788	266	0	0	0
+proot	2	link	3550	1996	454	0	0
+native	1	link	989	113	null	0	0
+native	1	rename	1103	132	null	0	0
+native	2	rename	1056	112	null	0	0
+native	2	link	1043	124	null	0	0

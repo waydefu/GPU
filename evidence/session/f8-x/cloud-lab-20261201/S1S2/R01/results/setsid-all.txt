@@ -1,0 +1,14 @@
+RESULT v2r setsid-alive=0/10 ordinary-alive=0/10
+RESULT v2d setsid-alive=0/6 ordinary-alive=0/6
+iter 1 setsid-child 10130 ALIVE
+iter 2 setsid-child 10179 ALIVE
+iter 3 setsid-child 10227 ALIVE
+iter 4 setsid-child 10271 ALIVE
+iter 5 setsid-child 10345 ALIVE
+RESULT v1 setsid-alive=5/5 ordinary-alive=0/5
+iter 1 setsid-child 10509 ALIVE
+iter 2 setsid-child 10657 ALIVE
+iter 3 setsid-child 10825 ALIVE
+iter 4 setsid-child 10927 ALIVE
+iter 5 setsid-child 11053 ALIVE
+RESULT v15 setsid-alive=5/5 ordinary-alive=0/5

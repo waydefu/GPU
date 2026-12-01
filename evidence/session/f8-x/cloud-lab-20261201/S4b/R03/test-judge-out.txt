@@ -1,0 +1,19 @@
+PASS GO (R=1.67) GO
+PASS INCONCLUSIVE gray (R=1.18) INCONCLUSIVE
+PASS NO (R=1.02) NO
+PASS NOISY downgrades a would-be GO ['NOISY: sigma needs n_needed=54 rounds > 4; next attempt must use n>=54']
+PASS RED: sampler perturbs measurement -> would-be GO becomes INCONCLUSIVE ['sampler perturbs the decision quantity (U vs U0)']
+PASS RED: positive control does not slow -> INVALID ['positive control not seen in enough rounds: harness cannot see a regression']
+PASS RED: cross-cluster not red -> INVALID ['cross-cluster red control not red: pinning may not have taken effect']
+PASS native control shifted -> INCONCLUSIVE ['native control shifted by pinning: cannot attribute']
+PASS sigma_NAT too high -> INVALID ['sigma_NAT 0.587 > SIGMA_NAT_MAX: environment too noisy']
+PASS H-FREQ H-FREQ
+PASS H-IDLE H-IDLE
+PASS mixed mixed (H-FREQ and H-IDLE)
+PASS freq-only NOT_RUN -> indistinguishable indistinguishable (FREQ or IDLE): freq-only control NOT_RUN
+PASS burn raised freq, no recovery -> neither neither H-FREQ nor H-IDLE supported (burn raised frequency, no recovery)
+PASS RED: burn without uplift must be no-information, NOT 'neither' (cannot reject H-FREQ) no-information (burn cell did not raise frequency by FREQ_RATIO_MIN in enough rounds, or invalid)
+PASS spin DroidDeck-like DroidDeck-like
+PASS spin SPIN-01-like SPIN-01-like
+PASS spin mixed by placement mixed/partial/null
+FAILS: 0

@@ -15,6 +15,7 @@
 | **PRoot（bind），內建 daemon** | **21.3 ms** |
 
 - **正確性**：修改一檔＋新增一檔後，原生 fsmonitor、原生完整掃描、PRoot 側 fsmonitor 三者輸出一致；`GIT_TRACE2_EVENT` 確認 PRoot 側為 `fsm_client`。daemon 停止後 `core.fsmonitor=true` 仍在，git 自動退回完整掃描且結果正確（不應變對照）。
+- **更正（裁決後，Opus）**：上一行「daemon 停止後……git 自動退回完整掃描」不成立。`core.fsmonitor=true` 時，`stop` 之後的下一次 `git status` 會自動重啟 daemon（重現與紅色對照見 [`OPUS-POST-VERDICT.md`](OPUS-POST-VERDICT.md) P1），所以那一步其實有 daemon 在；O9 腳本也因此留下常駐 daemon 約 80 分鐘。原文保留不改。
 - **證據強度（Haiku 第二輪後降級）**：PRoot 端跑的是宿主自建的 git 2.55（`proot -r /`＋bind），**不是 Ubuntu rootfs 內的 git**，跨 rootfs／libc 邊界未測；正確性只驗 1 個情境（改 1 檔＋新增 1 檔），daemon 停止的對照只比對輸出、不是會變紅的對照；`GIT_TRACE2_EVENT` 輸出已補收（`trace-proot.json`、`trace-native.json`）。計時（n=15、範圍不重疊）可信，**正確性不足以作採用依據**（Haiku H2R2、H4R2-02）。
 - **結論**：CA-2 的「原生側變更日誌」可以由 git 上游內建 daemon 提供，**不需要自製 daemon 程式**；需要的是 PRoot 內 git 升到 ≥ 2.55（套件決策）。R02 的影子 index（唯讀承諾）仍然需要；另注意內建 daemon 會在 `.git/fsmonitor--daemon/` 寫 cookie 檔，這也是一種對 `.git` 的寫入，須納入唯讀承諾的裁決。R02、R05 的自製 daemon 降為「git 2.43 的過渡橋接」或淘汰。
 - **原創性**：內建 daemon 是既有技術；本研究新增的只有「原生側 daemon 經 `.git` IPC 服務 PRoot 內 git、bind 不同路徑仍可用」的組合驗證。

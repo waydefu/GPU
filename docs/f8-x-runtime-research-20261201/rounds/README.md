@@ -23,3 +23,5 @@
 - [`HAIKU-R2-BRIEF.md`](HAIKU-R2-BRIEF.md)：Haiku 反證第二輪簡報（複核 Opus 處置、O9／O10、R07）
 - [`HAIKU-H3-round2.md`](HAIKU-H3-round2.md)：Haiku H3 第二輪原文（H1、H2、H4 第二輪以訊息交付，濃縮於 `04-HAIKU-COUNTER-EVIDENCE.md`）
 - [`FABLE-BRIEF.md`](FABLE-BRIEF.md)：交給 Fable 5.2 的最終獨立裁決簡報原文
+- [`HAIKU-H2-S4-review.md`](HAIKU-H2-S4-review.md)：Haiku H2 對補件 S4（DP-01 自旋臂、頻率、門檻統一）的複核原文（H2S4-1～18）
+- [`OPUS-POST-VERDICT.md`](OPUS-POST-VERDICT.md)：Opus 裁決後紀錄：O9 更正（daemon 自動重啟）、Claude 的 git 設定層雲端觀察、CA-3 計數方法在裝置失效、共用守護函式庫

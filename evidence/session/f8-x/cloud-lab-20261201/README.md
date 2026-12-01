@@ -28,6 +28,8 @@
 
 - [`S3/`](S3/README.md)：R01 修正後 daemon（`f8d-fixed.c`、`f8d-parserfix.c`）、黑箱 fuzz 腳本、修正版 0 報告的 sanitizer 輸出、修正前紅色對照日誌的計數與摘錄；R07 的覆蓋導向 fuzz 完成後另收於此。
 - [`S4/`](S4/README.md)：R03 的 mechbench 跨核自旋臂、逐格頻率記錄腳本、DP-01 門檻統一範本與雲端輸出。
+- [`S4b/`](S4b/README.md)：Haiku H2 對 S4 的複核全文與 R03 依此重寫的 DP-01 任務包（`device-packs/` 已改用此版）、離線測試。
+- [`OPUS-POST/`](OPUS-POST/README.md)：裁決後 Opus 的補充：O9 更正（`git status` 會自動重啟 fsmonitor daemon）、Claude 的 git 設定層雲端觀察、共用守護函式庫自測、DP-CA3 任務包雲端乾跑。
 - S1／S2（R01 的 v1.5 原型與 relay 模式）完成後另開子目錄。
 
 補件檔的雜湊**附加**在 `sha256sums.txt` 末尾，既有行不改。

@@ -24,23 +24,65 @@ F8X_CTX=proot-guest ./f8x-probe > probe-guest.jsonl
 
 雲端試跑（`CLOUD-x86_64-VM`，僅證明探針本身可用）：原生全部 ok；PRoot 內 `seccomp_ret_trap_sigsys` 的 handler 不執行（與裝置 Step 1 觀察一致，根因見 Opus 報告 O4）。aarch64 交叉編譯通過（glibc 標頭；Bionic 需在手機上編）。
 
-## DP-01 tracer／tracee 同核配置（`dp01-run.sh`）
+## DP-01 tracer／tracee 同核配置（`dp01-run.sh`＋`dp01-judge.py`）
 
-目的：驗證 H-O1「PRoot 每 stop 成本主要是跨 CPU 喚醒；把 tracer 與 tracee 放在同一顆 CPU 可大幅降低」。這是零程式碼改動、可完全回退的槓桿；雲端已量到 `git status` 1.58–1.70×（R03，`-r /` 無 `-l`）與 1.9–2.12×（Opus O1 與 Haiku H2 重跑，`-r / -l -w`）——兩種配置分開列——以及單 stop 約 7.3×，但 VM 的跨 vCPU 喚醒比裸機貴，**手機上的幅度未知**。
+目的：以**工具層牆鐘**（實驗副本 fast9+09c 的 `git status`，非回合端到端）判定「同核(S2) 對 未綁(U)」是否值得進 DP-E2E。判決只由此量決定；mech、`pipepp`、自旋臂、頻率、cpuidle 皆為診斷。雲端 `git status` 1.58–2.12×、單 stop 約 7.3× 只證明機制；VM 的跨 vCPU 喚醒比裸機貴，手機幅度未知。
 
-準備（全部在一個新的 job 目錄，例如 `~/f8x-dp01-<日期>/`，路徑須在 guest 內同路徑可見）：
+準備（新 job 目錄，例如 `~/f8x-dp01-<日期>-A1/`；guest 內同路徑可見）：
+1. 複製凍結基準 `~/build/proot-fast/baselines/fast9-09c-20261127/out8/` 到 `<job>/out8/`，`bin/proot-fast8` SHA256 = `4a6bc677…`。**不使用現役 `out8/`。**
+2. 複製 `evidence/session/proot/ptrace-step0-20261201/bench.py`、本目錄的 `f8x-pin.py`、`f8x-mechbench.c`（含自旋臂版）、`f8x-probe.c`、`f8x-guard.sh`、`dp01-freq.sh`、`dp01-run.sh` 到 `<job>/`；`dp01-judge.py` 與 `test-*.{py,sh}` 留在離線電腦。
+3. 在 PRoot guest 內 `python3 dp01-gen-runner.py <job>` 產生 `run-copy.sh`（含過濾後的環境，**不得發布**）。
+4. 依 `dp01-FREEZE.template.md` 寫 `<job>/FREEZE.md`：填 §A 執行參數（ROUNDS／REPS／NATIVE_RUNS 等；環境變數不得覆寫）、§0 的 `INPUT_SHA256=<hash>  <file>`（runner、輔助檔、`bench.py`、`run-copy.sh`、`out8/bin/proot-fast8` 都要）、§B–§G 門檻。算出 FREEZE.md 的 sha256，**記錄在 job 目錄之外**。
+5. 熱態穩定（沿用 `scripts/stage76_thermal_settle.py`）；設 `F8X_HOUSEKEEPING_CPU` 不需手動（由 FREEZE 的 `HOUSEKEEPING_CPU` 讀取，不得為 2、3、6、7）。
 
-1. 複製凍結基準 `~/build/proot-fast/baselines/fast9-09c-20261127/out8/` 到 `<job>/out8/`，核對 `bin/proot-fast8` SHA256 = `4a6bc677…`（腳本會再驗一次）。**不使用現役 `out8/`。**
-2. 複製 `evidence/session/proot/ptrace-step0-20261201/bench.py` 到 `<job>/bench.py`（沿用 Step 0 的工作負載與輸出雜湊比對）。
-3. 複製本目錄的 `f8x-pin.py`、`f8x-mechbench.c`、`f8x-probe.c`、`dp01-run.sh`。
-4. 在 PRoot guest 內執行 `python3 dp01-gen-runner.py <job>` 產生 `run-copy.sh`（只讀現役 tracer 的 cmdline／environ）。
-5. 依 [`dp01-FREEZE.template.md`](dp01-FREEZE.template.md) 寫 `<job>/FREEZE.md`（腳本會檢查 4 個門檻 key 是否存在，缺一即停）。
-6. 熱態：沿用 `scripts/stage76_thermal_settle.py` 的穩定條件後再開始。
+**兩段式：先導 → 凍結 ROUNDS → 正式。**（σ 未知時，預設 ROUNDS=4 幾乎必為 INCONCLUSIVE；所以先量噪音，再決定輪數。）
+1. **先導 attempt（`PILOT=1`）**：FREEZE 設 `PILOT=1`、`ROUNDS`≥6、`ROUNDS_CAP`（建議 12）。runner **只跑 U、U0、U2 與原生對照**，完全不跑 S2、S6、C23、X23、X23B、X23F、POSB、X26 與任何 mech／`pipepp` 格（先導看不到判決量）。離線 `python3 -I dp01-judge.py --pilot <job>` → `pilot.json`：σ_AA、σ_NAT、取大者 σ、`n_needed=ceil((1.96σ/h)²)`、建議 `ROUNDS=max(4, n_needed)`。若 `n_needed > ROUNDS_CAP`：輸出「DP-01 統計力不足：D3 維持預設關閉，除非使用者另行授權更長的量測」，**不開正式 attempt**。先導本身**不產生 D3 判決**（`d3_verdict: null`）；`--pilot` 會拒絕含任何 S2／mech 檔或格名的 job（rc=2）。
+2. **凍結正式 FREEZE**：`PILOT=0`；`ROUNDS`≥建議值；填 `PILOT_JOB=<先導 job 編號>`、`PILOT_SHA256=<sha256sum <先導 job>/sha256sums.txt>`、`PILOT_ROUNDS_REC=<建議值>`；其餘照 `dp01-FREEZE.template.md`。runner 的 `pilot_check` 缺任一項、或 `ROUNDS<PILOT_ROUNDS_REC`、或建議值超過 `ROUNDS_CAP` 即 `die 3`。
+3. **正式 attempt（`PILOT=0`）**：執行與離線判讀如下。
 
-執行（Termux 原生，非 PRoot 內）：`termux-bg-run bash <job>/dp01-run.sh <job>`。
+執行（Termux 原生，非 PRoot 內）：`F8X_FREEZE_SHA256=<雜湊> termux-bg-run bash <job>/dp01-run.sh <job>`（先導與正式相同指令，差別只在 FREEZE 的 `PILOT`）。正式判讀（離線）：`python3 -I dp01-judge.py <job>` → `verdict.json`；先導判讀：`python3 -I dp01-judge.py --pilot <job>`（對 `PILOT=1` 的 job 不加 `--pilot` 會被拒絕）。
 
-配置矩陣：mechbench（含 `pipepp` 純喚醒對照）`tracer,tracee` ∈ {未綁, 2,2, 2,3, 2,6, 6,6}；工作負載 ∈ {U 未綁, S2 全在 cpu2, S6 全在 cpu6, C23 全在 cpu2–3, X26 tracer 在 2／tracee 在 6（應紅：預期不快於 U）}；ABAB 兩輪；另有「不應變」對照：原生 `git status` 綁核與否應在 ±10% 內。
+格與順序：原生對照先跑（取得 σ_NAT）；每輪（ABAB，偶數輪反序）：mech（未綁、2,2、2,3、2,6、6,6；含 `ptrace-*-spin` 自旋臂，同核／未綁自動 UNAVAILABLE＝null）、`pipepp`(2,3) 無燒核／測試核燒核／freq-only 燒核、工作負載 U、U2（A/A）、S2、S6、C23、X23、X23B（X23＋雙核 nice-19 燒核）、POSB（S2＋cpu2 燒核，陽性對照）、X26（應紅）、X23F（freq-only 燒核；cpu2／cpu3 不同 cpufreq policy 或無非測試核則 NOT_RUN）。每格記 `scaling_cur_freq`（每 50 ms，取樣器以 bash 內建、綁 housekeeping 核）、cpuidle `usage/time` pre/post、`related_cpus`／`scaling_governor`。
 
-回退：無部署；刪除 job 目錄即可。中止：MemAvailable < 1500 MB、CPU ≥ 85 °C 或電池 ≥ 42 °C（溫度讀不到時停止，除非操作者以 `F8X_ALLOW_NO_THERMAL=1` 明示改用其他方式監看）、探針紅色對照未紅、mechbench 自測失敗、雜湊不符。綁核被拒（`f8x-pin` 退出碼 64／65）或輸出缺檔的格子記為 INVALID（`cells.tsv`），不補跑。預設 4 輪 ABAB（mech 與工作負載都交錯）。原生對照改在 job 目錄內的 repo 複本上以 `GIT_OPTIONAL_LOCKS=0` 執行。`run-copy.sh` 含現役 tracer 的（已過濾）環境變數，**不得發布**。
+守護：`f8x-guard.sh`（執行期每 2 s 監看 CPU ≥85 °C、電池 ≥42 °C、MemAvailable <1500 MB、STOP 檔、總時限；EXIT trap；每格 `run_cell` 逾時先送 SIGQUIT；只訊號自己登記且啟動時間相符的 pid）。**本包沒有 GUI 延遲量測與 5 分鐘持續熱測：該兩項否決條件為 NOT_MEASURED，留給 DP-E2E。**
 
-修訂紀錄：2026-12-01 第二次修補（Haiku 第二輪）：FREEZE 雜湊須於 job 外預先記錄並以 `F8X_FREEZE_SHA256` 傳入（N1）；任一溫度感測器讀不到即停（N3）；原生對照 18 輪（N4）；陽性對照 `wl-pos-burn`（N5）；總時限 `F8X_MAX_SECONDS`（預設 3600）與停止檔 `<job>/STOP`；Stable `:1` 的 PID 為不同 app UID，本包無法自動檢查，仍為 FREEZE 範本中的人工步驟。第一次修補：依 Haiku 反證 H2-03、H3 F-6／F-7／F-8（溫度閘、FREEZE 檢查、INVALID 標記、mech 交錯、原生對照不寫真 index、環境變數白名單）。
+判決：GO（≥3 輪 R=U/S2 ≥1.25 且 σ 允許）→ 進 DP-E2E；INCONCLUSIVE（含 1.10–1.25 灰區、σ 過大、原生對照受綁核影響）→ D3 預設關閉但不永久關閉，只能以新 attempt（新授權、依 FREEZE §C 的 n_needed）再量；NO（≥3 輪 <1.10 且 σ 允許）→ D3 永久關閉；INVALID（陽性對照看不到、應紅格未紅、感測器／原生對照失效）→ 不重判，只有基礎設施 INVALID 才可另開新 attempt，原判決保留。
+
+回退：無部署；刪除 job 目錄即可。綁核被拒（`f8x-pin` 64／65）、輸出缺檔或逾時的格記 INVALID，不補跑。`run-copy.sh` 與 `native-repo/` 不得發布。Stable `:1` 的 PID 為不同 app UID，本包無法自動檢查，仍是 FREEZE 的人工步驟。
+
+修訂紀錄：S4c（2026-12-01）加入先導 attempt（`PILOT`、`ROUNDS_CAP`、`PILOT_JOB`／`PILOT_SHA256`／`PILOT_ROUNDS_REC`、`--pilot`）。S4b（2026-12-01）依 Haiku H2S4-1～18 重寫：共用 `f8x-guard.sh`、灰區三態、燒核與 X23 交錯並升頻檢查、cpuidle／freq-only／`pipepp` 燒核對照、取樣器去 fork、判決量改名工具層牆鐘、離線判讀器與測試。
+
+舊版（S4 之前、S4、S4b）：雲端原始檔與差異保存在 `evidence/session/f8-x/cloud-lab-20261201/S4/`、`S4b/`、`S4c/`。
+
+## 共用守護函式庫（`f8x-guard.sh`）
+
+所有新任務包都 `source` 它（DP-01、DP-CA3，之後的 P-CA1）：執行期每 2 s 監看溫度、記憶體、STOP 檔與總時限；EXIT trap；每格 `run_cell` 逾時先送 SIGQUIT（PRoot 會清自己的 tracee，Opus O10）再 KILL；只訊號自己登記且啟動時間相符的 pid（防 pid 重用）；門檻一律由 `freeze_num` 從 FREEZE 讀取；`guard_init` 要求 FREEZE 以 `INPUT_SHA256=<hash>  <file>` 釘住 runner 與所有輔助檔。雲端離線自測見 `evidence/session/f8-x/cloud-lab-20261201/OPUS-POST/guard-selftest/`。
+
+## DP-CA3 link vs rename（`dp-ca3-run.sh`；ADR D2、V5）
+
+目的：裝置上 `core.createObject=rename` 是否值得採用（git add＋commit 快 ≥1.2×、不再產生 `.l2s`、`git fsck` 乾淨）。
+
+準備（新 job 目錄，guest 內同路徑可見）：
+1. 同 DP-01 第 1、3 步：`<job>/out8/`（雜湊核對）與 `run-copy.sh`（`dp01-gen-runner.py` 產生，**不得發布**）。
+2. 由 `run-copy.sh` 複製出 `run-copy-l2s.sh`，只把 `PROOT_L2S_DIR=…` 改成 `PROOT_L2S_DIR=<job>/l2s`（job 私有、同一 f2fs 卷）；runner 會檢查恰好一處且等於 `<job>/l2s`，並確認有 `--link2symlink`。**不在現役 L2S 目錄寫入任何東西。**
+3. 複製 `ca3-guest.sh`、`ca3-summary.py`、`f8x-guard.sh`、`dp-ca3-run.sh` 到 `<job>/`。
+4. 依 [`dp-ca3-FREEZE.template.md`](dp-ca3-FREEZE.template.md) 寫 `FREEZE.md`（含六個 `INPUT_SHA256`），雜湊記在 job 外。
+
+執行（Termux 原生）：`F8X_FREEZE_SHA256=<雜湊> termux-bg-run bash <job>/dp-ca3-run.sh <job>` → `ca3.tsv`、`ca3-summary.txt`。
+
+設計要點：`.l2s` 以 **job 私有 L2S 目錄的前後差值** 計（雲端腳本在 repo 內計，搬到裝置會兩臂都是 0，見 [`rounds/OPUS-POST-VERDICT.md`](../rounds/OPUS-POST-VERDICT.md) P3）；**陽性對照**：任何 link 次沒有產生 `.l2s` → 整包 INVALID。判決量是 guest 內 add＋commit 的毫秒；判讀四態 PASS／INCONCLUSIVE／ELIMINATED／INVALID，規則寫死在 FREEZE 範本與 `ca3-summary.py`。拋棄式 repo 都在 job 內；不碰真 repo、不做 `.l2s` 遷移、不動 F13–F15。回退：刪除 job 目錄。
+
+雲端乾跑（上游 PRoot 代替 fast9，n=2，只證明流程）與四個應紅對照：`evidence/session/f8-x/cloud-lab-20261201/OPUS-POST/ca3-dryrun/`。
+
+## DP-GITCFG Claude 的 git 讀哪些設定層（`dp-gitcfg-probe.py`；ET-11）
+
+目的：D2 的設定能否放在 guest `/etc/gitconfig`（不寫任何 `.git`）。若 Claude 寫物件的 git 呼叫帶 `GIT_CONFIG_NOSYSTEM=1`，system 層就到不了。
+
+執行（**PRoot guest 內**、唯讀；使用者照常使用 Claude Code 期間）：
+
+```sh
+python3 dp-gitcfg-probe.py --selftest                       # 應 PASS：同時看到帶與不帶 NOSYSTEM 的呼叫
+python3 dp-gitcfg-probe.py --seconds 300 --out gitcfg.jsonl
+```
+
+只記錄 git 子命令、祖先行程名稱、白名單 `GIT_*` 變數（`GIT_CONFIG_NOSYSTEM`、`GIT_OPTIONAL_LOCKS` 等的值，其餘只記 `set`），以及 `claude` 執行檔內的 `GIT_CONFIG_*` 字串與 system 層設定的**鍵名**；不記其他環境變數值、路徑或引數。判讀（先寫死）：Claude 衍生、且會建立物件的子命令（`add`、`commit`、`hash-object`、`write-tree`、`commit-tree`、`merge`、`rebase`、`cherry-pick`、`stash`）中有任何一筆帶 `GIT_CONFIG_NOSYSTEM=1` → system 層不可靠，D2 改為逐 repo 設定並需使用者逐一同意；觀察期間沒有任何建立物件的呼叫 → `null`，延長觀察，不得推論。雲端試跑見 `OPUS-POST/gitcfg-cloud.jsonl`。

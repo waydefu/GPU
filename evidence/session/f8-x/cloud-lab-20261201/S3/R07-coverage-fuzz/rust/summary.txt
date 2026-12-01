@@ -1,0 +1,6 @@
+mode=idiom seed=1 ok=1086 err=916 panic=0
+mode=idiom seed=2 ok=1063 err=939 panic=0
+mode=idiom seed=3 ok=1107 err=895 panic=0
+mode=naive seed=1 ok=1086 err=776 panic=140
+mode=naive seed=2 ok=1040 err=852 panic=110
+mode=naive seed=3 ok=1076 err=794 panic=132

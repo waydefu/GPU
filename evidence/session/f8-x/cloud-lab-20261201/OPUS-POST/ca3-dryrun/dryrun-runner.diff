@@ -1,0 +1,11 @@
+--- /home/user/GPU/docs/f8-x-runtime-research-20261201/device-packs/dp-ca3-run.sh	2026-12-01 09:56:05.468442350 +0000
++++ dp-ca3-run.sh	2026-12-01 09:56:58.659342328 +0000
+@@ -13,8 +13,6 @@
+ F8X_PACK=dp-ca3
+ . "$J/f8x-guard.sh"
+ guard_init dp-ca3-run.sh f8x-guard.sh ca3-guest.sh ca3-summary.py run-copy-l2s.sh out8/bin/proot-fast8
+-[ "$(sha256sum out8/bin/proot-fast8 | cut -d' ' -f1)" = 4a6bc67723d9517771ea602e61caa98a4ac7cb7cf75f932d85fa1a5038ae7660 ] \
+-  || die 4 "proot copy is not fast9+09c"
+ 
+ PAIRS=$(freeze_num CA3_PAIRS)
+ NFILES=$(freeze_num CA3_NFILES)

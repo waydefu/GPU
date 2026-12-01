@@ -1,0 +1,9 @@
+PASS rows for cpu2 in 1 s sampling (>=10 and <=30 at 50 ms)
+PASS unreadable cpu5 freq recorded as null (not 0)
+PASS unreadable cpuidle recorded as null
+PASS idle usage/time recorded for readable cpu
+PASS topology: related_cpus/governor recorded
+PASS EXIT trap killed burner (registered pid)
+PASS EXIT trap killed sampler (registered pid)
+PASS guard rejects a tampered helper (hash pin)
+PASS no command substitution (fork) in freq_snap/idle_snap/_rd/_now_us

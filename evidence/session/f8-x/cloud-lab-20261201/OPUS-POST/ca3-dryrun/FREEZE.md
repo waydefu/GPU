@@ -1,0 +1,13 @@
+CA3_PAIRS=2                 # PRoot 臂 link／rename 交錯對數（ABBA）；裁決要求 ≥8
+CA3_NFILES=200              # 每個拋棄式 repo 的檔案數（與雲端 R01／R05 相同）
+CA3_NATIVE_PAIRS=2          # 原生對照對數
+CELL_TIMEOUT_S=300          # 單格逾時；逾時先送 SIGQUIT（PRoot 會清自己的 tracee）
+CA3_SPEEDUP_MIN=1.2         # 裁決 §5.1 第 5 項：git add＋commit 的 median(link/rename) ≥ 1.2 才通過
+CA3_INCONCLUSIVE_MIN=1.10   # 1.10 ≤ median < 1.2：不採納、不淘汰（Haiku H2S4-5 的灰區原則，套用到 D2）
+CA3_NATIVE_TOL=0.10         # 不應變：原生 median(link/rename) 在 1±0.10 內；超出只記診斷
+INPUT_SHA256=01a1fd3647741646725ea1b5a793ecc41d3e4c7c74fa7718228725386bdab1f5  dp-ca3-run.sh
+INPUT_SHA256=1a4f9c24d3bf49099a83eee80887898c2ee14a46c2d62254f3361a6f73df68b5  f8x-guard.sh
+INPUT_SHA256=68c9e873f5bd80b684ccd75ab0ece67f95c725b4837ca05c5572dd5a6cc3323b  ca3-guest.sh
+INPUT_SHA256=91238e81790deb041278d297d23b641f5ccff5c6ce5a3c44e6b231ee2623b4f9  ca3-summary.py
+INPUT_SHA256=adc91be96fd43870007d5e9519bd92b530673eb324bd4132c45d700bca534c5a  run-copy-l2s.sh
+INPUT_SHA256=923d4d13f1acc8009d76504da5aa3e6150247bc333a75a855f17257ddb4334c3  out8/bin/proot-fast8

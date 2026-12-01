@@ -1,0 +1,2 @@
+direct 偽造 T=自身pid -> b'rc 125\n' | T=1 -> b'rc 125\n' | T=0 -> b'rc 125\n'
+relay 偽造 T=自身pid -> b'rc 125\n' | T=1 -> b'rc 125\n' | T=0 -> b'rc 125\n'

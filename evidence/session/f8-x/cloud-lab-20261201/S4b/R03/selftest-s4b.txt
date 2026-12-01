@@ -1,0 +1,13 @@
+  selftest native: PASS
+  selftest pipepp: PASS
+  selftest sigsys: PASS
+  selftest unotify-cont: PASS
+  selftest unotify-emul: PASS
+  selftest ptrace-sys: PASS
+  selftest ptrace-secc: PASS
+  selftest ptrace-secc2: PASS
+  selftest ptrace-xlat: PASS
+  selftest ptrace-secc-spin: PASS
+  selftest ptrace-secc2-spin: PASS
+  selftest ptrace-sys-spin: PASS
+selftest: PASS (0 failing modes)

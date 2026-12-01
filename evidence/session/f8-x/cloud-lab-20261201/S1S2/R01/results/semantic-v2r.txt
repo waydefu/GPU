@@ -1,0 +1,22 @@
+PASS v2r rc0
+PASS v2r rc7
+PASS v2r rc127
+x: line 1: 30834 Killed                  /bin/bash -c "$2" 3>&-
+INFO v2r kill-9-self rc=137 (原生 bash 為 137)
+PASS v2r 30萬行 stdout+stderr 合流 md5
+PASS v2r 30萬行 stdout md5
+PASS v2r env
+PASS v2r cwd
+PASS v2r stdin=/dev/null
+PASS v2r 獨立 tracer (30798 vs 30907)
+PASS v2r cmd& 不阻塞讀端 (40 ms)
+PASS v2r 背景工作未收 SIGPIPE
+semantic.sh: line 19: 31123 Killed                  ( pfxx "echo \$\$ > $M/p1; sleep 300" )
+PASS v2r client SIGKILL 後一般子行程已清除
+semantic.sh: line 21: 31290 Killed                  ( pfxx "setsid bash -c 'echo \$\$ > $M/ps$i; exec sleep 300' & sleep 300" )
+semantic.sh: line 21: 31466 Killed                  ( pfxx "setsid bash -c 'echo \$\$ > $M/ps$i; exec sleep 300' & sleep 300" )
+semantic.sh: line 21: 31649 Killed                  ( pfxx "setsid bash -c 'echo \$\$ > $M/ps$i; exec sleep 300' & sleep 300" )
+semantic.sh: line 21: 31822 Killed                  ( pfxx "setsid bash -c 'echo \$\$ > $M/ps$i; exec sleep 300' & sleep 300" )
+semantic.sh: line 21: 32019 Killed                  ( pfxx "setsid bash -c 'echo \$\$ > $M/ps$i; exec sleep 300' & sleep 300" )
+FAIL v2r setsid 子行程存活 3/5
+PASS v2r daemon 不在→in-place

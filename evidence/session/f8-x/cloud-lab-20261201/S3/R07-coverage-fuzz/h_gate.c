@@ -1,0 +1,60 @@
+// R07 S3：libFuzzer 解析層 harness。包住 R01 f8d 的 handle() 解析段，不改解析邏輯。
+// 只做五件事：recvmsg→由 fuzz 資料供應；/proc 讀取→合成 blob；_exit→longjmp；dprintf→空操作；getsockopt(SO_PEERCRED)→假值。
+#define _GNU_SOURCE
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+#include <fcntl.h>
+#include <signal.h>
+#include <errno.h>
+#include <poll.h>
+#include <setjmp.h>
+#include <stdarg.h>
+#include <stdint.h>
+#include <sys/signalfd.h>
+#include <sys/socket.h>
+#include <sys/un.h>
+#include <sys/wait.h>
+static jmp_buf fz_jb; static const uint8_t *fz_data; static size_t fz_size; static int fz_nenv; static unsigned long fz_reached_end_cnt, fz_calls;
+static void fz_exit(int rc){ (void)rc; longjmp(fz_jb,1); }
+static void fz_reached_end(void){ fz_reached_end_cnt++; }
+static int fz_dprintf(int c,const char*f,...){ (void)c;(void)f; return 0; }
+static ssize_t fz_recvmsg(int c,struct msghdr*m,int fl){ (void)c;(void)fl; size_t cap=m->msg_iov[0].iov_len; size_t n=fz_size<cap?fz_size:cap; if(n) memcpy(m->msg_iov[0].iov_base,fz_data,n); m->msg_controllen=0; m->msg_control=0; return (ssize_t)n; }
+static int fz_getsockopt(int s,int l,int o,void*v,socklen_t*len){ (void)s;(void)l;(void)o; struct ucred u={.pid=77,.uid=getuid(),.gid=getgid()}; memcpy(v,&u,sizeof u); *len=sizeof u; return 0; }
+static void *fz_allocs[8192]; static int fz_nalloc;
+static void *fz_malloc(size_t n){ void*p=malloc(n); if(p&&fz_nalloc<8192) fz_allocs[fz_nalloc++]=p; return p; }
+static void *fz_calloc(size_t a,size_t b){ void*p=calloc(a,b); if(p&&fz_nalloc<8192) fz_allocs[fz_nalloc++]=p; return p; }
+static void *fz_realloc(void*o,size_t n){ void*p=realloc(o,n); for(int i=0;i<fz_nalloc;i++) if(fz_allocs[i]==o){ fz_allocs[i]=p; return p; } if(p&&fz_nalloc<8192) fz_allocs[fz_nalloc++]=p; return p; }
+static void fz_free_all(void){ for(int i=0;i<fz_nalloc;i++) free(fz_allocs[i]); fz_nalloc=0; }
+static void fz_free(void*p){ for(int i=0;i<fz_nalloc;i++) if(fz_allocs[i]==p){ fz_allocs[i]=fz_allocs[--fz_nalloc]; break; } free(p); }
+static char *slurp(const char *p, size_t *n);
+#define malloc fz_malloc
+#define calloc fz_calloc
+#define realloc fz_realloc
+#define free fz_free
+#define _exit fz_exit
+#define dprintf fz_dprintf
+#define recvmsg fz_recvmsg
+#define getsockopt fz_getsockopt
+#define main f8d_orig_main
+#include "gen_gate_src.c"
+#undef main
+#undef malloc
+#undef calloc
+#undef realloc
+#undef free
+static char *slurp(const char *p, size_t *n){
+  char tmp[8192]; size_t len=0; char *blob;
+  if(strstr(p,"cmdline")){ static const char c[]="proot\0--a=1\0--b=2\0guestcmd\0"; blob=fz_malloc(1<<16); memcpy(blob,c,sizeof c-1); len=sizeof c-1; }
+  else if(strstr(p,"environ")){ blob=fz_malloc(1<<17); len=0; len+=sprintf(blob+len,"PROOT_L2S_DIR=/x/.l2s")+1; for(int i=0;i<fz_nenv;i++) len+=sprintf(blob+len,"V%d=yyyyyyyyyy",i)+1; }
+  else if(strstr(p,"status")){ blob=fz_malloc(1<<16); len=sprintf(blob,"Name:\tx\nTracerPid:\t1234\n"); }
+  else return 0;
+  (void)tmp; blob[len]=0; *n=len; return blob; }
+int LLVMFuzzerTestOneInput(const uint8_t *d,size_t n){
+  static int init=0; static int only_small=0; if(!init){ init=1; only_small=getenv("FZ_ONLY_SMALL")!=0; }
+  if(n<1) return 0; static const int sel[4]={5,70,400,4000}; fz_nenv=only_small?5:sel[d[0]&3]; fz_data=d+1; fz_size=n-1; fz_calls++;
+  if(setjmp(fz_jb)==0) handle(0);
+  fz_free_all();
+  return 0; }
+__attribute__((destructor)) static void fz_stats(void){ fprintf(stderr,"FZ_STATS calls=%lu reached_end=%lu\n",fz_calls,fz_reached_end_cnt); }

@@ -1,0 +1,5 @@
+v1       per-command stops: [660, 664, 663, 662, 663, 667, 660, 663]  median 663  top: [('newfstatat', 1902), ('openat', 825), ('brk', 376), ('access', 352)]
+v15      per-command stops: [444, 444, 442, 444, 444, 444, 446, 444]  median 444  top: [('newfstatat', 1080), ('openat', 704), ('brk', 232), ('access', 200)]
+v2d      per-command stops: [19, 19, 19, 19, 21, 19, 19, 19]  median 19  top: [('brk', 40), ('wait4', 17), ('openat', 9), ('clone', 8)]
+v2r      per-command stops: [19, 19, 19, 19, 19, 19, 19, 19]  median 19  top: [('brk', 40), ('wait4', 16), ('clone', 8), ('set_robust_list', 8)]
+inplace  per-command stops: [32, 32, 32, 32, 32, 32, 32, 32]  median 32  top: [('newfstatat', 104), ('openat', 32), ('brk', 24), ('wait4', 16)]

@@ -25,3 +25,4 @@
 | BS-19 | 社群已有不經 PRoot、以 glibc-runner 執行官方 Claude Code 的專案（二手） | Haiku H4-11 | 網路來源（未驗證） | CA-6 只做文件評估 | CA-6 補證據 | 待手機重現 |
 | BS-20 | CA-1 fd 直通會改變背景工作語意（`cmd &` 讓讀端阻塞到背景結束）；`setsid` 子行程在行程群組 TERM 後存活 | Haiku H3 F-1／F-2 | C（實測 3005 ms、孤兒） | R01 的紅色對照未涵蓋 | CA-1 規格修正 | 必須在原型修正 |
 | BS-21 | `core.checkStat=minimal` 會漏報同大小、同 mtime 的改寫（`touch -r`） | Haiku H3 F-3 | C | 被標為「零風險」 | CA-1N／CA-2 的前提 | 需風險接受或替代 |
+| BS-22 | **現行 f8-offload 鏈在 client 被 SIGKILL 時清不掉 `setsid` 子行程**（5/5 存活）：清理只靠行程群組 TERM，脫離行程群組的子行程不受影響；送 SIGQUIT 給該請求的 tracer（PRoot 既有 `kill_all_tracees`）可清（0/10 存活，不送則 6/6 存活） | R01（S2 附帶發現） | C（現行鏈的雲端複本） | 先前只驗一般子行程；`setsid` 與 zombie 計數需要專門的測試 | CA-1（清理規格）、O10 | 雲端成立；裝置未驗。CA-1 v2 的 SIGQUIT 清理已涵蓋；現役 v1 是否補，屬使用者另案決定 |

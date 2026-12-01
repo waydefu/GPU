@@ -1,0 +1,7 @@
+results/abba-run2-loaded.csv
+  v1       n=40 min 140.4 p50 194.7 p90 252.1 p99~max 285.0  loadavg1 8.4
+  v15      n=40 min 95.5 p50 146.6 p90 190.3 p99~max 199.0  loadavg1 8.4
+  v2d      n=40 min 17.3 p50 36.6 p90 51.6 p99~max 61.4  loadavg1 8.4
+  v2r      n=40 min 26.3 p50 39.5 p90 48.7 p99~max 55.6  loadavg1 8.4
+  inplace  n=40 min 2.1 p50 4.3 p90 7.1 p99~max 11.8  loadavg1 8.4
+  p50 比：v1/v15 1.33  v15/v2d 4.00  v15/v2r 3.71  v2r/v2d 1.08  v1/v2d 5.31

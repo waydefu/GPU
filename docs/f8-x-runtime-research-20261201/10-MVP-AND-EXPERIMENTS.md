@@ -37,10 +37,10 @@ V0 → V1 → V2 → V3 必須依序；V4、V5、V6 在 V1 之後各自獨立，
 
 | 補件 | 負責 | 驗收 | 狀態 |
 |---|---|---|---|
-| S1 v1.5 shell 瘦身版，與 v1、v2 交錯 ABBA | R01 | n≥20、持量測鎖、**保存逐次樣本**；另報每條指令在介面 tracer 上的 stop 數；語意測試同 v2 清單 | 進行中 |
-| S2 v2 relay 模式＋差異測試 | R01（Haiku H3 複核） | `cmd &` 不阻塞讀端；背景工作不收 SIGPIPE；30 萬行雜湊一致；`setsid` 子行程在 SIGQUIT 後 0 存活（n≥5）；relay 對直通的計時差 | 進行中 |
-| S3 `f8d-fixed.c` 與 fuzz 輸出補收；覆蓋導向 fuzz | Opus（歸檔）、R07（fuzz） | 新增檔案、更新雜湊；修正前版本為紅色對照且必須報 | 歸檔完成（[`S3/`](../../evidence/session/f8-x/cloud-lab-20261201/S3/README.md)）；覆蓋導向 fuzz 進行中 |
-| S4 mechbench 跨核自旋臂；DP-01 記錄 `scaling_cur_freq`；FREEZE 門檻統一 | R03（Haiku H2 複核） | 雲端自測通過；門檻單一版本 | 進行中 |
+| S1 v1.5 shell 瘦身版，與 v1、v2 交錯 ABBA | R01 | n≥20、持量測鎖、**保存逐次樣本**；另報每條指令在介面 tracer 上的 stop 數；語意測試同 v2 清單 | **完成**：v1.5 未達「v2 的 1.5 倍以內」（介面 tracer stop 444 對 19；p50 4.3×，NOISY）→ V3 比 v2 對 v1，v1.5 留作「使用者拒絕原生 daemon」時的保守選項（[`S1S2/`](../../evidence/session/f8-x/cloud-lab-20261201/S1S2/README.md)） |
+| S2 v2 relay 模式＋差異測試 | R01（Haiku H3 複核） | `cmd &` 不阻塞讀端；背景工作不收 SIGPIPE；30 萬行雜湊一致；`setsid` 子行程在 SIGQUIT 後 0 存活（n≥5）；relay 對直通的計時差 | **完成**：驗收全過；`setsid` 子行程 SIGQUIT 後 0/10 存活（紅色對照 6/6）；relay 比直通多約 3.8 ms；Haiku H3 複核中 |
+| S3 `f8d-fixed.c` 與 fuzz 輸出補收；覆蓋導向 fuzz | Opus（歸檔）、R07（fuzz） | 新增檔案、更新雜湊；修正前版本為紅色對照且必須報 | **完成**：紅色對照在乾淨語料下 120 s 內自行找到兩個缺陷；修正版（含身分閘）9 格 0 報告；限定解析層（[`S3/`](../../evidence/session/f8-x/cloud-lab-20261201/S3/README.md)） |
+| S4 mechbench 跨核自旋臂；DP-01 記錄 `scaling_cur_freq`；FREEZE 門檻統一 | R03（Haiku H2 複核） | 雲端自測通過；門檻單一版本 | **完成**：S4 → Haiku H2 複核 18 條 → S4b 重寫 → S4c 先導 attempt；三版皆已合併進任務包 |
 
 **V0 淘汰條件**：relay 無法同時滿足「不阻塞」與「背景不收 SIGPIPE」→ v2 退回設計，V3 只比 v1.5。
 
@@ -72,17 +72,21 @@ V0 → V1 → V2 → V3 必須依序；V4、V5、V6 在 V1 之後各自獨立，
 
 - 問題：CA-4 的去留；手機自旋矛盾；H-FREQ。
 - 操作：[`device-packs/README.md`](device-packs/README.md) 的 DP-01 段，加上 S4 的跨核自旋臂與逐格 `scaling_cur_freq`、實際落點（`sched_getcpu`）。
-- 主判準：實驗副本 `fast9+09c` 的 `git status`，同核對未綁 **≥ 1.25×** 才進 DP-E2E；`< 1.25×` → D3 永久關閉。
-- 陽性對照：`wl-pos-burn` 未使綁忙核變慢 ≥ 1.2× → 整包 `INVALID`。
+- 判決量：**工具層牆鐘**（實驗副本 `fast9+09c` 的 `git status`，不是整回合端到端），R = wall(U)/wall(S2)。
+- 判決（S4b，依 Haiku H2S4-5 修訂裁決的二元門檻）：≥3 輪 R ≥ **1.25** 且 σ 允許 → GO（進 DP-E2E）；1.10 ≤ R < 1.25、或 σ 過大 → **INCONCLUSIVE**：D3 維持預設關閉但**不永久關閉**，只能以新 attempt（新授權、依 σ 算出的輪數）再量；≥3 輪 R < 1.10 → NO（D3 永久關閉）。理由：裁決原寫「<1.25× 永久關閉」，Haiku 模擬顯示真實 1.15 時 4 輪通過率只有 0–12%，二元門檻會把「量不準」誤判成「沒效果」。D3 在 INCONCLUSIVE 下仍是關閉，所以這個修訂不放寬任何東西。
+- **先導 attempt（S4c）**：正式量測前先跑只含 A/A（U 對 U2）與原生對照的先導，估 σ 後才凍結 `ROUNDS`；先導看不到判決量。所需輪數超過 `ROUNDS_CAP` → DP-01 統計力不足，D3 維持關閉，除非使用者授權更長量測。
+- 陽性對照：`POSB`（S2＋cpu2 燒核）每輪量，有效輪數不足或未變慢 ≥ 1.2× → 整包 `INVALID`。
 - 紅色對照：跨叢集 X26 不應快於未綁。
 - 否決：GUI 延遲退步 > 5%；5 分鐘內單核 > 85 °C；頻率被砍 > 20%。
-- `DP-IPI`／`DP-PP`（`pipepp`）只作診斷，不作決策依據；H-O8 維持未證實。
+- `DP-IPI`／`DP-PP`（`pipepp`）、自旋臂、頻率、cpuidle 只作診斷，不作決策依據；H-O8 維持未證實。H-FREQ 與 H-IDLE 以燒核格（含升頻檢查）、cpuidle 計數與 freq-only 對照判別；拓撲不允許 freq-only 對照時只能結論「無法區分」。
+- 本包沒有 GUI 延遲與 5 分鐘持續熱測：這兩項否決條件為 `NOT_MEASURED`，留給 DP-E2E。
 
-### V5　CA-3 link vs rename，與 system 層設定核對（任務包待寫，ET-10、ET-11）
+### V5　CA-3 link vs rename，與 system 層設定核對（任務包：[`DP-CA3`、`DP-GITCFG`](device-packs/README.md)）
 
 - 問題：`.l2s` 成本取決於裝置 `PROOT_L2S_DIR` 佈局與 f2fs；Claude 的 git 是否讀 `/etc/gitconfig`。
 - 做法：副本 repo、實驗副本 PRoot，交錯 ≥ 8 對；另在同環境以 `git config --show-origin --get core.createObject` 核對設定來源，並讀 Claude 的 git 子程序 `/proc/<pid>/environ` 是否含 `GIT_CONFIG_NOSYSTEM`。
-- 判準：rename ≥ 1.2×，**且**新增 `.l2s` 為 0，**且** guest `git fsck` 乾淨；否則 D2 淘汰。system 層不生效 → 改為逐 repo 設定，需使用者逐一同意。
+- 判準：rename ≥ 1.2×，**且**新增 `.l2s` 為 0，**且** guest `git fsck` 乾淨 → PASS；1.10–1.2× → INCONCLUSIVE（同 V4 的灰區原則）；其餘 → D2 淘汰。link 次沒有產生 `.l2s` → 整包 INVALID（陽性對照）。system 層不生效 → 改為逐 repo 設定，需使用者逐一同意。
+- `.l2s` 以 job 私有 L2S 目錄的前後差值計，不在 repo 內計（裝置的 `PROOT_L2S_DIR` 佈局下 repo 內恆為 0；見 [`rounds/OPUS-POST-VERDICT.md`](rounds/OPUS-POST-VERDICT.md) P3）。雲端試跑：Claude Code 的部分內部呼叫帶 `GIT_CONFIG_NOSYSTEM=1`，但 Bash 工具（實際 add／commit）沒有；裝置須確認（同檔 P2）。
 
 ### V6　EXITKILL 回歸（任務包待寫，ET-12）
 

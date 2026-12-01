@@ -1,0 +1,8 @@
+git version 2.55.0
+after start : fsmonitor-daemon is watching '<X>/r'
+after stop  : fsmonitor-daemon is not watching '<X>/r'
+status      :  M a
+after status: fsmonitor-daemon is watching '<X>/r'
+leftover in .git: fsmonitor--daemon
+fsmonitor--daemon.ipc
+red (fsmonitor unset) after status: fsmonitor-daemon is not watching '<X>/r'

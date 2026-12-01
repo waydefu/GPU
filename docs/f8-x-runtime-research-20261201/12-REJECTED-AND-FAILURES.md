@@ -32,6 +32,7 @@
 | CA-1 以 fd 直通為核心 | 改預設 relay（直通讓 `cmd &` 阻塞 3005 ms） | Haiku H3 F-2；Fable §3 |
 | O10「tracer 死後孤兒 tracee 空轉吃滿 CPU」 | **未重現的單次觀察**，不引用 | [`OPUS-ROUND3.md`](rounds/OPUS-ROUND3.md)；Fable §2.8 |
 | O9「git 2.55 內建 fsmonitor 跨 PRoot 邊界 282 → 21 ms」作為強證據 | **降級**：用的是宿主建置的 git 2.55，不是 Ubuntu rootfs 的 git；單一情境 | Haiku 第二輪 |
+| O9「daemon 停止後 git 自動退回完整掃描且結果正確」（不應變對照） | **不成立**：`core.fsmonitor=true` 時 `git status` 會自動重啟 daemon，那一步其實有 daemon 在；正確性證據只剩 1 情境的一致性比對 | [`rounds/OPUS-POST-VERDICT.md`](rounds/OPUS-POST-VERDICT.md) P1 |
 | 「PRoot 吞 SIGSYS」稱根因 | 措辭改為「原始碼定位的機制＋雲端重現；裝置未驗」 | Haiku H4-07 |
 | 2.1× 的來源 | 與 R03 的 1.58–1.70× 分開列（兩種配置） | Haiku H2-02 |
 
@@ -61,9 +62,14 @@
 | Opus | O6 原跑 6 格中 2 格因中斷 `NOT_RUN` | 不補成 0；O6 只作上限交叉核對 |
 | Opus | O10 第一版把標記字串當 `sleep` 參數、`pgrep -f` 比對到自己；第二版 `pgrep -c` 把殭屍算成存活；空轉偵測比對到引數而非 pid | 前兩版作廢（`OPUS/o10-exitkill-first-attempt-INVALID.txt`），以排除殭屍的第三版每臂 n=5 重做 |
 | Opus | 比較矩陣中位數表誤貼逐人評分列 | Haiku H1R2-2 抓到；以 `aggregate_matrix.py` 輸出重寫並加更正註記 |
+| Opus | O9 腳本在「停止」對照後留下自動重啟的 fsmonitor daemon，常駐約 80 分鐘未被察覺 | 撰寫 ET-11 探針時發現；以 `fsmonitor--daemon stop` 正式停止並拿掉設定；重現存 `OPUS-POST/o9-respawn.*` |
+| Opus | 合併 S4b 後重跑 R03 的離線測試時漏複製 `f8x-guard.orig.sh`，測試卡住超過 120 s | 以工具停止背景工作；殘留的測試 shell（pid、指令列已記錄）收到 TERM 後自行結束；補檔後重跑 0 失敗 |
 | Opus | 第一輪 t1–t3 原始檔未收進證據 | Haiku H1R2 指出；補收 `OPUS/lab/` |
 | R01 | `strace -k` 普查漏處理 `<unfinished>`；noheap 把 filter 條目改成終止符；`strace -f` 無法追蹤 PRoot 的 tracee（計數作廢）；`setpriv` 實驗因目錄權限失敗；一次無作用的 `pkill -f` | 皆已修正或作廢並留痕；之後一律用明確 pid |
 | R01 | 第一版 fuzz 訊息組裝多一次切片 | 修正後才開始計數 |
+| R01 | S1／S2 第一版 `setsid` 測試以 `$!` 殺了背景 subshell 而非 client，且把 zombie 算成存活；socket 路徑超過 108 字元被截斷 | 第一版作廢，以 `setsid-test.sh` 重做；截斷兩端一致仍可用，偽造 T 測試改短路徑 |
+| R01 | S1 計時期間其他代理的 CPU 負載使 loadavg1 約 7–8（量測鎖擋不住沒持鎖的負載） | 毫秒值標 `NOISY`，只引排序與確定性的 stop 計數 |
+| R07 | S3 第一批修正版 9 格因 harness 自己的記憶體洩漏 OOM | 判 `INVALID` 並保留（`S3/R07-coverage-fuzz/v1/`），修 harness 後 12 組全部重跑；乾淨語料紅對照為事後增補並標明；雲端 FREEZE 未在 job 外記雜湊 |
 | R02 | `shadow.sh` 把函式命名為 `tr` 遮蔽系統指令，無限遞迴約 60 個程序 | 以明確路徑 `SIGSTOP`＋`SIGKILL` 清除，改名；第一輪曾誤寫入共用 `lab/repo` 後自行清除（Opus 確認乾淨） |
 | R02 | 未 refresh 的影子 49.8 ms 易誤讀為「影子較慢」；`uidtest.sh` 目錄權限失敗 | 前者重測為 28.7 ms；後者不採用，改 chown 模擬並標明 |
 | R03 | find 同核比較的兩組指令不同 | 作廢 |
@@ -79,7 +85,9 @@
 | proot-next 建置 | R07 嘗試建置 proot-next 被權限分類器拒絕 | **未繞過**；需使用者授權才做 |
 | R02 排序不一致 | R02 最終報告兩處排序不同 | 矩陣保留原文並註明，Borda 以最終回覆計 |
 | 語言政策編號 | LP-3／LP-4 在 R07 報告與假說庫、矩陣中相反 | 裁決與後續文件一律用描述性名稱 |
-| CA-4 門檻三處不一致 | 成本模型 >0.6、假說庫 >0.85、R03 <1.25× | S4 統一為單一判決量 `wall(U)/wall(S2) ≥ 1.25`（Haiku H2 複核中） |
+| CA-4 門檻三處不一致 | 成本模型 >0.6、假說庫 >0.85、R03 <1.25× | S4 統一為單一判決量；Haiku H2 複核（H2S4-1～18）後 S4b 改為三態：≥1.25 GO、1.10–1.25 INCONCLUSIVE（不永久關閉）、<1.10 NO，並加 σ 規則 |
+| S4 燒核格的判別力 | 燒核同時維持高頻與阻止閒置，無法區分 H-FREQ 與 H-IDLE；只量一次、排在最後；無升頻檢查 | Opus 審閱提出、Haiku H2S4-1～4 確認；S4b 加 cpuidle 計數、freq-only 對照、`pipepp` 燒核前後、升頻檢查、每輪交錯 |
+| 統計力 | 主判準 1.25 在 4 輪下，真實 1.15 的通過率 0–12%，卻會永久關閉 D3（Haiku 模擬） | 灰區＋先導 attempt 估 σ 後凍結 `ROUNDS`（S4c 完成） |
 | CA-1 計時只存彙總 | 五個計時檔只有一行 `n=20 min/p50/p90/max` | S1 要求保存逐次樣本 |
 | 修正後 daemon 未入證據 | 證據目錄只有修正前 `f8d.c` | 已以新檔案補收：[`S3/`](../../evidence/session/f8-x/cloud-lab-20261201/S3/README.md) |
 | 修正前 ASan 日誌過大 | 1.7 MB 與 2.0 MB，超過收錄上限 | 只收計數、原檔 sha256 與第一份報告摘錄；兩份日誌各對應哪個 seed 未留存 |

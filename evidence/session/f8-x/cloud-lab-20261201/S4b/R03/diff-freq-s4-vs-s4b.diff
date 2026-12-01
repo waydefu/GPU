@@ -1,0 +1,97 @@
+--- ../s4/dp01-freq.sh	2026-12-01 09:44:12.326055004 +0000
++++ dp01-freq.s4b.sh	2026-12-01 09:59:10.685768349 +0000
+@@ -1,40 +1,71 @@
+-# dp01-freq.sh — source from dp01-run.sh (R03 S4). Records scaling_cur_freq per cell. Pure read; creates files only under $J.
+-# F8X_SYSFS_CPU overrides the sysfs root for offline tests (default /sys/devices/system/cpu).
+-# Unreadable value => the literal string "null" (null != 0).
++# dp01-freq.s4b.sh — source AFTER f8x-guard.sh (needs $J, own, disown_pid, log). Read-only sysfs sampling; writes only under $J.
++# S4b (H2S4-9, -12): bash builtins only in the sample loop ($EPOCHREALTIME, read < file, printf), sampler pinned to the
++# housekeeping CPU, registered with own(); records related_cpus / scaling_governor / cpuinfo_max_freq and cpuidle usage+time.
++# Unreadable value => literal "null" (null != 0). F8X_SYSFS_CPU overrides the sysfs root for offline tests.
+ F8X_SYSFS_CPU=${F8X_SYSFS_CPU:-/sys/devices/system/cpu}
+-FREQ_INTERVAL=${FREQ_INTERVAL:-0.05}
+-# cpu_expand "2" | "2-3" | "all" | "-"  -> space separated cpu numbers ("-" and "all" = every cpu present)
+-cpu_expand() {
+-  case "$1" in
+-    ''|-|all) ls -d "$F8X_SYSFS_CPU"/cpu[0-9]* 2>/dev/null | sed 's/.*cpu//' | sort -n | tr '\n' ' ' ;;
++FREQ_INTERVAL_S=${FREQ_INTERVAL_S:-0.05}
++
++cpu_expand() {   # "2" | "2-3" | "2,6" | "all"/"-" -> space separated cpu numbers
++  local d; case "$1" in
++    ''|-|all) for d in "$F8X_SYSFS_CPU"/cpu[0-9]*; do [ -d "$d" ] && echo -n "${d##*cpu} "; done | tr ' ' '\n' | sort -n | tr '\n' ' ' ;;
+     *-*) seq "${1%-*}" "${1#*-}" | tr '\n' ' ' ;;
+     *,*) echo "${1//,/ }" ;;
+     *) echo "$1" ;;
+   esac
+ }
+-# freq_snap <cell> <phase> <cpus...>  -> one TSV row per cpu: epoch_ms cell phase cpu cur_khz|null
++# No command substitution anywhere in the sampling path (it forks): helpers return through the variable $REPLY.
++_rd() { REPLY=null; [ -r "$1" ] && { read -r REPLY < "$1" 2>/dev/null || REPLY=null; }; [ -n "$REPLY" ] || REPLY=null; }
++_now_us() { local t=${EPOCHREALTIME:-0}; REPLY=${t/./}; }
++
++# freq_snap CELL PHASE CPU...   -> freq.tsv: epoch_us cell phase cpu cur_khz
+ freq_snap() {
+-  local cell=$1 phase=$2 c v; shift 2
++  local cell=$1 phase=$2 c ts; shift 2
+   for c in "$@"; do
+-    v=$(cat "$F8X_SYSFS_CPU/cpu$c/cpufreq/scaling_cur_freq" 2>/dev/null) || v=null
+-    [ -n "$v" ] || v=null
+-    printf '%s\t%s\t%s\t%s\t%s\n' "$(( $(date +%s%N) / 1000000 ))" "$cell" "$phase" "$c" "$v" >> "$J/freq.tsv"
++    _now_us; ts=$REPLY; _rd "$F8X_SYSFS_CPU/cpu$c/cpufreq/scaling_cur_freq"
++    printf '%s\t%s\t%s\t%s\t%s\n' "$ts" "$cell" "$phase" "$c" "$REPLY" >> "$J/freq.tsv"
+   done
+ }
+-# freq_start <cell> <cpus...>: snapshot "pre", then sample every $FREQ_INTERVAL s until freq_stop. Sets FREQ_PID.
++# idle_snap CELL PHASE CPU...   -> idle.tsv: epoch_us cell phase cpu state name usage time_us  (pre/post only; judge takes deltas)
++idle_snap() {
++  local cell=$1 phase=$2 c s st ts nm us tm; shift 2
++  for c in "$@"; do
++    for s in "$F8X_SYSFS_CPU/cpu$c"/cpuidle/state[0-9]*; do
++      _now_us; ts=$REPLY
++      [ -d "$s" ] || { printf '%s\t%s\t%s\t%s\tnull\tnull\tnull\tnull\n' "$ts" "$cell" "$phase" "$c" >> "$J/idle.tsv"; break; }
++      st=${s##*state}; _rd "$s/name"; nm=$REPLY; _rd "$s/usage"; us=$REPLY; _rd "$s/time"; tm=$REPLY
++      printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$ts" "$cell" "$phase" "$c" "$st" "$nm" "$us" "$tm" >> "$J/idle.tsv"
++    done
++  done
++}
++# topo_snap CELL CPU...   -> topo.tsv: cell cpu related_cpus governor scaling_max cpuinfo_max   (H2S4-12; once per cell, not in the sample loop)
++topo_snap() {
++  local cell=$1 c p rc gv sm cm; shift
++  for c in "$@"; do
++    p="$F8X_SYSFS_CPU/cpu$c/cpufreq"
++    _rd "$p/related_cpus"; rc=${REPLY// /,}; _rd "$p/scaling_governor"; gv=$REPLY; _rd "$p/scaling_max_freq"; sm=$REPLY; _rd "$p/cpuinfo_max_freq"; cm=$REPLY
++    printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$cell" "$c" "$rc" "$gv" "$sm" "$cm" >> "$J/topo.tsv"
++  done
++}
++# freq_start CELL CPU... : pre snapshots, then a sampler (pinned to $F8X_HOUSEKEEPING_CPU, registered with own) until freq_stop.
+ freq_start() {
+   local cell=$1; shift
+   FREQ_CELL=$cell; FREQ_CPUS="$*"
+-  freq_snap "$cell" pre "$@"
+-  ( while :; do freq_snap "$cell" run "$@"; sleep "$FREQ_INTERVAL"; done ) &
++  topo_snap "$cell" "$@"; freq_snap "$cell" pre "$@"; idle_snap "$cell" pre "$@"
++  (
++    [ -n "${F8X_HOUSEKEEPING_CPU:-}" ] && command -v taskset >/dev/null && taskset -pc "$F8X_HOUSEKEEPING_CPU" "$BASHPID" >/dev/null 2>&1
++    exec {fd}<> <(:) 2>/dev/null || fd=      # a pipe we also hold open for writing: read -t is a pure timed wait (no fork)
++    while :; do
++      freq_snap "$cell" run "$@"
++      if [ -n "$fd" ]; then read -r -t "$FREQ_INTERVAL_S" -u "$fd" _ 2>/dev/null; else sleep "$FREQ_INTERVAL_S"; fi
++    done
++  ) &
+   FREQ_PID=$!
++  own "$FREQ_PID" TERM "freq sampler $cell"
+ }
+-# freq_stop: kill ONLY the sampler we started (explicit pid), snapshot "post".
+ freq_stop() {
+-  [ -n "${FREQ_PID:-}" ] && { kill "$FREQ_PID" 2>/dev/null; wait "$FREQ_PID" 2>/dev/null; FREQ_PID=; }
+-  freq_snap "$FREQ_CELL" post $FREQ_CPUS
+-}
+-# freq_summary <job>: mean cur_khz per (cell,cpu) over phase=run rows, nulls counted not averaged -> freq-summary.tsv
+-freq_summary() {
+-  awk -F'\t' '$3=="run"{k=$2"\t"$4; if($5=="null"){nn[k]++} else {s[k]+=$5; n[k]++}} END{print "cell\tcpu\tmean_khz\tsamples\tnull_samples"; for(k in n) printf "%s\t%.0f\t%d\t%d\n",k,s[k]/n[k],n[k],nn[k]+0; for(k in nn) if(!(k in n)) printf "%s\tnull\t0\t%d\n",k,nn[k]}' "$1/freq.tsv" | sort > "$1/freq-summary.tsv"
++  if [ -n "${FREQ_PID:-}" ]; then
++    kill "$FREQ_PID" 2>/dev/null; wait "$FREQ_PID" 2>/dev/null
++    disown_pid "$FREQ_PID"; FREQ_PID=
++  fi
++  freq_snap "$FREQ_CELL" post $FREQ_CPUS; idle_snap "$FREQ_CELL" post $FREQ_CPUS
+ }

@@ -1,0 +1,9 @@
+09:54:16 guard ok: FREEZE c3fe31d92fd70bc5ef87db8c6243cc419e34a010323e46f711d9afeac44f4514, pinned 2
+09:54:16 own pid=15014 start=810812 sig=QUIT desc=cell: sleep 5 cmdline=timeout -s QUIT -k 10 1 sleep 5 
+09:54:17 TIMEOUT 1s: sleep 5
+09:54:17 own pid=15045 start=810915 sig=QUIT desc=cell: sleep 20 cmdline=timeout -s QUIT -k 10 30 sleep 20 
+09:54:19 WATCH cpu 90000mC >= 85000: signalling own pids
+09:54:19 signalled QUIT pid=15045 (cell: sleep 20)
+09:54:19 own pid=15119 start=811046 sig=TERM desc=leftover sleeper cmdline=sleep 5 
+09:54:19 signalled TERM pid=15119 (leftover sleeper)
+09:54:19 exit rc=0

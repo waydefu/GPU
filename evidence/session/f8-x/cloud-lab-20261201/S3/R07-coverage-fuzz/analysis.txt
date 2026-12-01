@@ -1,0 +1,34 @@
+== 紅對照 crash 分類（逐一重放）
+redA-s1: crash檔=1 elapsed=0.3s execs=7
+    1 x stack-buffer-overflow READ @split0/handle
+redA-s2: crash檔=1 elapsed=0.3s execs=7
+    1 x stack-buffer-overflow READ @split0/handle
+redA-s3: crash檔=1 elapsed=0.2s execs=7
+    1 x stack-buffer-overflow READ @split0/handle
+redB-s1: crash檔=1 elapsed=0.2s execs=7
+    1 x stack-buffer-overflow READ @split0/handle
+redB-s2: crash檔=1 elapsed=0.3s execs=7
+    1 x stack-buffer-overflow READ @split0/handle
+redB-s3: crash檔=1 elapsed=0.3s execs=7
+    1 x stack-buffer-overflow READ @split0/handle
+redC-s1: crash檔=241 elapsed=120.1s execs=?
+    193 x heap-buffer-overflow WRITE @handle/LLVMFuzzerTestOneInput
+    48 x stack-buffer-overflow READ @split0/handle
+redC-s2: crash檔=237 elapsed=120.7s execs=?
+    204 x heap-buffer-overflow WRITE @handle/LLVMFuzzerTestOneInput
+    32 x stack-buffer-overflow READ @split0/handle
+    1 x no-report - @
+redC-s3: crash檔=262 elapsed=120.4s execs=?
+    235 x heap-buffer-overflow WRITE @handle/LLVMFuzzerTestOneInput
+    23 x stack-buffer-overflow READ @split0/handle
+    4 x no-report - @
+== 修正版統計
+fixedA-s1: rc=0 elapsed=121.2s errors=0 crash/timeout/oom檔=0 FZ_STATS calls=125132 reached_end=86528 | #125133	DONE   cov: 50 ft: 1870 corp: 400/63Kb lim: 497 exec/s: 1034 rss: 152Mb
+fixedA-s2: rc=0 elapsed=121.1s errors=0 crash/timeout/oom檔=0 FZ_STATS calls=98188 reached_end=68656 | #98189	DONE   cov: 50 ft: 1826 corp: 383/51Kb lim: 441 exec/s: 811 rss: 166Mb
+fixedA-s3: rc=0 elapsed=121.1s errors=0 crash/timeout/oom檔=0 FZ_STATS calls=119387 reached_end=84821 | #119388	DONE   cov: 50 ft: 1859 corp: 369/35Kb lim: 449 exec/s: 986 rss: 153Mb
+fixedC-s1: rc=0 elapsed=121.1s errors=0 crash/timeout/oom檔=0 FZ_STATS calls=301974 reached_end=206249 | #301975	DONE   cov: 50 ft: 1871 corp: 378/69Kb lim: 1186 exec/s: 2495 rss: 153Mb
+fixedC-s2: rc=0 elapsed=121.1s errors=0 crash/timeout/oom檔=0 FZ_STATS calls=183860 reached_end=131959 | #183861	DONE   cov: 50 ft: 1862 corp: 395/37Kb lim: 549 exec/s: 1519 rss: 168Mb
+fixedC-s3: rc=0 elapsed=121.1s errors=0 crash/timeout/oom檔=0 FZ_STATS calls=248858 reached_end=169430 | #248859	DONE   cov: 50 ft: 1908 corp: 414/73Kb lim: 900 exec/s: 2056 rss: 157Mb
+gateB-s1: rc=0 elapsed=121.2s errors=0 crash/timeout/oom檔=0 FZ_STATS calls=214335 reached_end=84573 | #214336	DONE   cov: 53 ft: 2009 corp: 461/64Kb lim: 747 exec/s: 1771 rss: 147Mb
+gateB-s2: rc=0 elapsed=121.1s errors=0 crash/timeout/oom檔=0 FZ_STATS calls=194358 reached_end=72316 | #194359	DONE   cov: 53 ft: 2008 corp: 461/63Kb lim: 666 exec/s: 1606 rss: 155Mb
+gateB-s3: rc=0 elapsed=121.1s errors=0 crash/timeout/oom檔=0 FZ_STATS calls=214281 reached_end=78463 | #214282	DONE   cov: 53 ft: 2019 corp: 433/63Kb lim: 783 exec/s: 1770 rss: 144Mb

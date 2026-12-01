@@ -1,0 +1,6 @@
+# red controls (outputs as observed 2026-12-01 ~09:57 UTC; CLOUD)
+red1 (PROOT_L2S_DIR not overridden): rc=5, ABORT run-copy-l2s.sh must set PROOT_L2S_DIR=<job>/l2s exactly once
+j2: VERDICT: INVALID (positive control: a link run created no .l2s; link2symlink not exercised)
+j3: VERDICT: D2 ELIMINATED (rename produced .l2s or fsck failed)
+j4: VERDICT: D2 INCONCLUSIVE (1.1 <= median 1.146 < 1.2): not adopted now, not eliminated
+j2 = link pair1 l2s_delta forced 0; j3 = rename pair2 l2s_delta forced 3; j4 = link git_ms forced to give median 1.146
