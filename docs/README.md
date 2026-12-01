@@ -10,6 +10,7 @@
 
 ## 研究與工程報告
 
+- [F8-X Experimental Runtime Research（12-01，雲端研究與架構裁決；非部署授權、無手機實測）](f8-x-runtime-research-20261201/README.md)
 - [全域原始碼深度研究（11-29）](F8-FULL-SOURCE-RESEARCH-20261129.md)
 - [PRoot P00/P01 與 Hybrid 2.0 隔離工程驗收（11-29）](HYBRID2-STANDALONE-ENGINEERING-20261129.md)
 - [工作站效能工程獨立架構審查（11-27）](F8-WORKSTATION-ARCHITECTURE-REVIEW-20261127.md)

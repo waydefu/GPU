@@ -1,0 +1,94 @@
+# F8-X 淘汰與失敗紀錄
+
+> 本檔把「沒有成立的東西」集中記錄：被淘汰的候選、被推翻或撤回的主張、工具錯誤與作廢的量測、流程上的失誤與限制。依專案證據紀律，錯誤版本**不抹除**：原檔保留在研究員報告、`rounds/` 與 [`evidence/session/f8-x/cloud-lab-20261201/`](../../evidence/session/f8-x/cloud-lab-20261201/README.md)。各條目的完整理由以原文為準。
+
+## 1. 淘汰、延後或 HOLD 的候選（Fable 裁決）
+
+完整表與重開條件見 [`08-FABLE-VERDICT.md`](08-FABLE-VERDICT.md) §6 與 [`09-ADR-F8X-001.md`](09-ADR-F8X-001.md) §4。摘要：
+
+| 狀態 | 方案 |
+|---|---|
+| **淘汰** | 自製 NCL inotify daemon（R02、R05 兩份）；影子 index＋同步戳＋白名單；CA-5 階段 2（路由器）與階段 3（libc 站點分派）；暖 tracer／shard 池（H-WARM）；ld.so 預連結／靜態連結（H-PRELINK）；NPU（H-NPU）；長任務遠端卸載作為架構（H-REMOTE） |
+| **永久關閉** | CA-6 AVF／Gunyah VM（韌體只開受保護 VM；重開條件：該 getprop 變 `true`） |
+| **維持 NO-GO** | USER_NOTIF 全面取代 ptrace、proot-next 移植 |
+| **HOLD** | CA-1N 原生簿記 git（拒絕清單式安全閘維護成本無界） |
+| **延後** | CA-2 作為建置項（git 內建 fsmonitor 只允許使用者自行 opt-in） |
+| **不在本決策** | CA-3 遷移器、F13 退場 |
+| **撤銷架構身分** | CA-7 顯示（上限約 0.04 核；顯示線已暫停） |
+| **降為雜項或縮限** | heap 模擬移除（H-NOHEAP，約 0.1%）；Python fork-server 泛化（5 個已驗證缺陷） |
+| **不列** | O10 上游投稿；sparse-checkout（改變使用者語意） |
+| **不採用為依據** | H-O8（Gunyah EL2 IPI）作為外推依據；七人 Borda 排序作為決策依據 |
+
+## 2. 被推翻或撤回的主張
+
+### 2.1 Opus（首席研究員）
+
+| 主張 | 結果 | 依據 |
+|---|---|---|
+| O1「同核配置可砍掉大半 stop 成本」，作為主槓桿 | **削弱為條件式**：雲端跨核成本主要是 IPI 虛擬化；綁忙核慢 1.38×；P1 後邊際 2.5–19% | R03 第二輪；[`OPUS-ROUND2.md`](rounds/OPUS-ROUND2.md) |
+| `wait_task_inactive()` 解釋自旋矛盾 | **部分推翻**：只多 0.3–1.3 µs | R03 第二輪 |
+| 「減少 stop 次數在 P1 後更值錢」；NCL 672 → 28.7 ms 可用於決策 | **基準錯置**：倍率是對沒有 fast path 的上游 PRoot 量的 | Fable §2.2 |
+| CA-2 第三順位、CA-1N 第 3′ | 兩者都移出建置集合 | Fable §8 |
+| CA-1 以 fd 直通為核心 | 改預設 relay（直通讓 `cmd &` 阻塞 3005 ms） | Haiku H3 F-2；Fable §3 |
+| O10「tracer 死後孤兒 tracee 空轉吃滿 CPU」 | **未重現的單次觀察**，不引用 | [`OPUS-ROUND3.md`](rounds/OPUS-ROUND3.md)；Fable §2.8 |
+| O9「git 2.55 內建 fsmonitor 跨 PRoot 邊界 282 → 21 ms」作為強證據 | **降級**：用的是宿主建置的 git 2.55，不是 Ubuntu rootfs 的 git；單一情境 | Haiku 第二輪 |
+| 「PRoot 吞 SIGSYS」稱根因 | 措辭改為「原始碼定位的機制＋雲端重現；裝置未驗」 | Haiku H4-07 |
+| 2.1× 的來源 | 與 R03 的 1.58–1.70× 分開列（兩種配置） | Haiku H2-02 |
+
+### 2.2 研究員
+
+| 來源 | 撤回或被推翻 | 原文 |
+|---|---|---|
+| R01 | heap 模擬移除降為雜項；暖 shard 池撤回；200 ms 原歸因於 stop 成本 → 實為編舞與輪詢；「靜態連結＝少 stop」撤回 | [`R01-FINAL.md`](reports/R01-FINAL.md) §7、[`R01-r07-cross.md`](rounds/R01-r07-cross.md) |
+| R02 | 負向 ENOENT 記憶化（推翻）；ld.so 預連結（推翻）；暖 tracer（推翻）；zygote 37×（降級）；`resolve()` <0.3 µs（撤回）；NCL 第一輪 12/12 PASS（部分作廢：沒走到增量路徑）；同核為 git 主槓桿（削弱） | [`R02-FINAL.md`](reports/R02-FINAL.md) §7 |
+| R03 | 同核手機預期 ≤0.6×（降級）；深層 C-state 假說（雲端無支持）；find 同核比較（作廢：兩組指令不同）；「同核縮短 200 ms」（撤回）；「`PTRACE_CONT` 8 µs 即 H-O8 證據」（撤回為弱證據）；「派送中喚醒成本 <1%」（Haiku H2-01：單位錯誤，未乘次數，實為 14–22%） | [`R03-FINAL.md`](reports/R03-FINAL.md) §6；`04` H2-01 |
+| R04 | 「PRoot glibc client 沒有 SysV shm 所以走 PutImage」（原始碼推翻）；「frame clock 由 RandR 決定」（雲端無法重現）；EGL kopper 立案（撤回）；Choreographer 重掛（降級） | [`R04-FINAL.md`](reports/R04-FINAL.md) §5 |
+| R05 | NCL 泛用（撤回，只對 git）；遠端卸載損益點 ≳60 s（撤回，更正為秒級公式）；F13 可退場（Fable 否決） | [`R05-FINAL.md`](reports/R05-FINAL.md) §5；Fable §8 |
+| R06 | libc 站點分派比 fast path 快（撤回）；H-IDLE（VM 上推翻）；`__xstat` 缺口影響日用程式（縮限）；透明層 NCL（撤回）；遠端卸載（無證據） | [`R06-FINAL.md`](reports/R06-FINAL.md) §6 |
+| R07 | 靜態連結少 stop（撤回）；`/proc/self/maps` 是唯一原因（撤回「唯一」）；LR-1 啟動 stop 預算（降為設計備註）；請求率低 ⇒ 非 GIL（撤回）；Rust 是 daemon 效能首選（推翻）；「19×」（無法重現，改引 6.8–8.2× 與 21.3×）；記憶體安全只防可靠性缺陷（Haiku H4R2-04 推翻） | [`R07-FINAL.md`](reports/R07-FINAL.md) §7 |
+
+### 2.3 原創性降級（Haiku H4、H6；Fable §9）
+
+沒有任何候選可主張全球首創。CA-1 從「原創組合（窄）」再降為「既有技術的工程整合」（tgcompatd 已是同模式）；CA-4 的原創性撤回（DroidDeck 在同 SoC 已記錄）；CA-2、CA-5、CA-6、CA-7、O10 為既有技術或其重現。保留為原創的只有診斷與量測：派送成本拆解、`.l2s` 歸因到 `core.createObject=link`、uid 翻轉導致全量重算的量測。
+
+## 3. 工具錯誤與作廢的量測
+
+| 誰 | 錯誤 | 處置 |
+|---|---|---|
+| Opus | mechbench 一組未持量測鎖（`flock` 放在迴圈之後） | 標 `NOISY` 保留（`OPUS/o2-mechbench-NOISY-unlocked.txt`），持鎖重跑 |
+| Opus | mechbench USER_NOTIF 監聽迴圈少算一次 `stat()`，造成卡住 | 改為輪詢＋完成旗標 |
+| Opus | 自送訊號測試的變數未宣告 `volatile`，產生錯誤結果 | 修正並保留紀錄 |
+| Opus | O6 原跑 6 格中 2 格因中斷 `NOT_RUN` | 不補成 0；O6 只作上限交叉核對 |
+| Opus | O10 第一版把標記字串當 `sleep` 參數、`pgrep -f` 比對到自己；第二版 `pgrep -c` 把殭屍算成存活；空轉偵測比對到引數而非 pid | 前兩版作廢（`OPUS/o10-exitkill-first-attempt-INVALID.txt`），以排除殭屍的第三版每臂 n=5 重做 |
+| Opus | 比較矩陣中位數表誤貼逐人評分列 | Haiku H1R2-2 抓到；以 `aggregate_matrix.py` 輸出重寫並加更正註記 |
+| Opus | 第一輪 t1–t3 原始檔未收進證據 | Haiku H1R2 指出；補收 `OPUS/lab/` |
+| R01 | `strace -k` 普查漏處理 `<unfinished>`；noheap 把 filter 條目改成終止符；`strace -f` 無法追蹤 PRoot 的 tracee（計數作廢）；`setpriv` 實驗因目錄權限失敗；一次無作用的 `pkill -f` | 皆已修正或作廢並留痕；之後一律用明確 pid |
+| R01 | 第一版 fuzz 訊息組裝多一次切片 | 修正後才開始計數 |
+| R02 | `shadow.sh` 把函式命名為 `tr` 遮蔽系統指令，無限遞迴約 60 個程序 | 以明確路徑 `SIGSTOP`＋`SIGKILL` 清除，改名；第一輪曾誤寫入共用 `lab/repo` 後自行清除（Opus 確認乾淨） |
+| R02 | 未 refresh 的影子 49.8 ms 易誤讀為「影子較慢」；`uidtest.sh` 目錄權限失敗 | 前者重測為 28.7 ms；後者不採用，改 chown 模擬並標明 |
+| R03 | find 同核比較的兩組指令不同 | 作廢 |
+| R04 | rAF 記錄器儀器成本實驗 `NOISY` | 不作證據 |
+| R06 | `cov_v1_missing64.c` 漏 `*64`；`stc.c` 緩衝重複排出造成 SIGSEGV；`svc_census.py` 只匹配 `w8`；`rg -c main` 無路徑引數卡住 | 皆在原檔或報告留痕 |
+
+## 4. 流程失誤與限制
+
+| 項目 | 說明 | 處置 |
+|---|---|---|
+| 獨立性 | Opus 的 t1–t3 放在共用 `lab/`，研究員可見 | 第一輪相同發現只算「可能的獨立重現」 |
+| 寫檔被拒 | Haiku H1、H2、H4 第一輪的寫檔被工具拒絕（Fable 的兩個檔案寫入成功） | 原文以訊息交付，由 Opus 收錄；收錄處註明 |
+| proot-next 建置 | R07 嘗試建置 proot-next 被權限分類器拒絕 | **未繞過**；需使用者授權才做 |
+| R02 排序不一致 | R02 最終報告兩處排序不同 | 矩陣保留原文並註明，Borda 以最終回覆計 |
+| 語言政策編號 | LP-3／LP-4 在 R07 報告與假說庫、矩陣中相反 | 裁決與後續文件一律用描述性名稱 |
+| CA-4 門檻三處不一致 | 成本模型 >0.6、假說庫 >0.85、R03 <1.25× | S4 統一為單一判決量 `wall(U)/wall(S2) ≥ 1.25`（Haiku H2 複核中） |
+| CA-1 計時只存彙總 | 五個計時檔只有一行 `n=20 min/p50/p90/max` | S1 要求保存逐次樣本 |
+| 修正後 daemon 未入證據 | 證據目錄只有修正前 `f8d.c` | 已以新檔案補收：[`S3/`](../../evidence/session/f8-x/cloud-lab-20261201/S3/README.md) |
+| 修正前 ASan 日誌過大 | 1.7 MB 與 2.0 MB，超過收錄上限 | 只收計數、原檔 sha256 與第一份報告摘錄；兩份日誌各對應哪個 seed 未留存 |
+| 治理 CI | PR #73 合併後 CI 報「checkout does not match the pull request base」 | 合併 `main` 後重跑通過 |
+| 斷鏈 | `rounds/`、證據目錄等連結多次寫錯 | 每次提交前以治理腳本檢查並修正 |
+
+## 5. 本研究**沒有**做的事（避免被誤讀為已驗證）
+
+- 沒有任何手機實測；沒有建過 `fast9+09c`、fast path 或任何 ARM64 版本；所有 PRoot 數字都是上游 x86_64 版。
+- 沒有部署、沒有改現役檔案、沒有碰 Stable `:1`、沒有重跑任何凍結 cell。
+- 沒有做斷電／crash 測試（`createObject=rename` 在 f2fs 上的原子性）。
+- 沒有量「工具時間占整個 agent 回合的比例」；CA-1 對使用者可感時間的改善可能只有個位數百分比（`null`）。

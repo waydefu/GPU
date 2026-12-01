@@ -1,0 +1,4 @@
+cell	cpu	mean_khz	samples	null_samples
+testcell	2	1200000	7	0
+testcell	3	1300000	6	0
+testcell	4	null	0	6

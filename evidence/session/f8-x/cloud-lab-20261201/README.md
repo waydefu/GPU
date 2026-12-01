@@ -24,4 +24,12 @@
 - `OPUS/o10-exitkill-first-attempt-INVALID.txt`：第一版 O10 測試把標記當 `sleep` 參數、`pgrep -f` 比對到自己的指令列，結論作廢。
 - 各研究員報告中的「工具出錯留痕」段落所指的錯誤版本檔（若被引用）亦原樣收錄。
 
+## 裁決後補件（Fable 裁決 §7，新增子目錄，不改上列既有檔）
+
+- [`S3/`](S3/README.md)：R01 修正後 daemon（`f8d-fixed.c`、`f8d-parserfix.c`）、黑箱 fuzz 腳本、修正版 0 報告的 sanitizer 輸出、修正前紅色對照日誌的計數與摘錄；R07 的覆蓋導向 fuzz 完成後另收於此。
+- [`S4/`](S4/README.md)：R03 的 mechbench 跨核自旋臂、逐格頻率記錄腳本、DP-01 門檻統一範本與雲端輸出。
+- S1／S2（R01 的 v1.5 原型與 relay 模式）完成後另開子目錄。
+
+補件檔的雜湊**附加**在 `sha256sums.txt` 末尾，既有行不改。
+
 雜湊：[`sha256sums.txt`](sha256sums.txt)（不含本 README 與 sha256sums.txt 本身）。
