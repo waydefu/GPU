@@ -1,0 +1,23 @@
+# F8-X 技術盲點總表（v1：第一輪後，2026-12-01）
+
+> 證據型態：`C` = 雲端實測（`CLOUD-x86_64-VM`，持量測鎖）；`S` = 原始碼／二進位靜態分析；`D` = 裝置既有證據；`推導`；`假說`。狀態欄在第二、三輪與 Fable 裁決後更新。
+
+| ID | 盲點 | 提出者 | 證據 | 為何前人沒看到 | 對應候選 | 狀態 |
+|---|---|---|---|---|---|---|
+| BS-01 | **PRoot 每 stop 成本的主導項是跨 CPU 會合，不是 tracer 的運算**；同核配置在雲端讓單 stop 降到約 1/7、真 PRoot `git status` 快 1.6–2.1× | Opus O1、R03 B2／H1（獨立得到） | C（mechbench、真 PRoot `c0b2d09`、R03 `ptdecomp` 分段） | 前輪把「同核／未綁核排序不同」當量測干擾，並建議不固定核心 | H-PLACE（同核配置） | 待手機 DP-01 |
+| BS-02 | 前人的單 stop 成本分解不閉合（CPU 加總 > 牆鐘、4×waitpid > 牆鐘），漏掉「通知延遲」與「喚醒延遲」兩段 | R03 B1 | D 推導＋C（ptdecomp） | 只量 tracer 自己發出的呼叫，用 tick 型 CPU 時間 | 實機 `ptdecomp` | 待手機 |
+| BS-03 | 手機「tracer 自旋無效」與 VM「自旋省一次喚醒」矛盾；可能機制：`ptrace_check_attach()`→`wait_task_inactive()` 在跨核時等 tracee 下 CPU | R03 §1.4、Opus（機制假說） | C＋核心原始碼／LKML 討論 | 自旋結果被解讀成「喚醒不是主因」 | 同上 | 第二輪 R03 驗證中 |
+| BS-04 | 多 agent 反覆對同一工作樹做 O(檔案數) 掃描從未被當成架構問題；原生側變更日誌可讓 PRoot 下 `git status` 約 22× | R05 B1／B2、R02 B2、Opus O6 | C（兩份獨立實作，差異測試全過，紅色對照會紅） | 優化單位是「一條命令更快」，不是「重複總量」 | H-NCL（原生變更日誌） | 第二輪合併設計中 |
+| BS-05 | `GIT_OPTIONAL_LOCKS=0` 會讓 fsmonitor token 不前進；Claude Code 2.1.333 同時有 `0` 與 `1` 兩種 git 呼叫，且部分呼叫忽略全域 git 設定 | R02 B3、Opus（二進位字串） | C＋S | 新發現 | H-NCL 的部署前提 | 手機版本待確認 |
+| BS-06 | `.l2s` 的大宗來源是 git 預設 `core.createObject=link`（每個 object 兩個 `.l2s` 產物）；pnpm 硬連結同理 | R01 B2、Opus O3 | C（含原生紅色對照） | 把 `.l2s` 當 PRoot 內部成本，沒追問誰在呼叫 `link()` | H-SRC（源頭消除） | 待手機 |
+| BS-07 | PRoot heap 模擬（brk/mremap）是 2015 年為舊 kernel 寫的 workaround | R01 B1 | S＋C（輸出相同、stop −5～−26%） | 把 brk 當要加速的 stop，不是不該存在的 stop | H-SRC | 小、待手機相容性 |
+| BS-08 | glibc 原生被 app seccomp 殺的確切 syscall 從未量過，可用 ptrace 取 SIGSYS `si_syscall` 直接定位 | R01 B3、R06 B6 | C（探針與紅色對照） | 被當成環境事實接受 | X04 閘門 | 待手機 |
+| BS-09 | LD_PRELOAD 名稱攔截漏掉 `__xstat`／`__lxstat`／`__fxstatat` 舊相容符號；`libf8fp.c` 沒有攔這組（Opus 已核對） | R06 B2 | C＋S | 事實表只列「靜態／Go／內部呼叫」未涵蓋 | H-COV（覆蓋補完）、R06 H1 | 影響範圍待手機（哪些日用二進位引用舊符號） |
+| BS-10 | 攔截面積其實很小：arm64 libc＋ld.so 路徑類 `svc` 約 62 站 | R06 B3 | S | 設計從「API 名稱」切入 | R06 H1（libc 站點分派） | 成本未知（`c_xlat`） |
+| BS-11 | AVF／pKVM 虛擬機路線在倉庫內從未評估 | R06 B1 | S（grep 0 筆）＋公開資料 | 前提「非 root＝沒有 VM」未查證 | R06 H3 | 待手機唯讀查 |
+| BS-12 | Python 單程序內 54–57% 路徑 syscall 是重複查詢；import 型負載可由 fork-server 吃掉 | R02 B4／B6 | C | 把整條命令搬位置，沒消除重算 | R02 H1（zygote）、H2 | 待手機 |
+| BS-13 | f8-offload 開 shard 約 200 ms 固定成本，在 P1 上線後已成為 Claude 簿記 git 的主導項 | 事實表更新（PR #71） | D | P1 刻意不處理（「常駐暖 tracer 另議」） | 暖 tracer／zygote | 第二輪 R01 研究中 |
+| BS-14 | PRoot 吞掉 tracee 自己的 seccomp SIGSYS（`event.c` 把所有 seccomp SIGSYS 當 Android 外層 filter 處理） | Opus O4 | S＋C | 只觀察到現象 | 相容性修補候選 | 根因已定位 |
+| BS-15 | timer slack 預設 50 µs 是未列入的短逾時成本 | R03 B4 | C | 不在 ptrace 路徑上 | R03 H3 | 小 |
+| BS-16 | agent 回合成本分母（LLM 等待、換出回填）完全未量；多 agent 的瓶頸可能是記憶體駐留而非 CPU | R05 B3／B4 | 推導 | PSI／mm_stat 不可讀 | R05 H2 | 假說 |
+| BS-17 | ld.so 預連結／靜態連結不是槓桿（負面結果） | R02 B5 | C | — | 淘汰 | 已否定 |
