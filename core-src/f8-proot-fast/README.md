@@ -25,6 +25,8 @@
 
 > **未採納項目備註**：`fast10`（patches `10`–`11`）、`hybrid/`（橋接原型）與 Mesa 27 經評估後**未採納**進入 `main`。
 
+> **另一條實驗線（2026-12-01，未部署）**：`patches/10`–`14-f8-fastpath-*.patch` 與 [`fastpath/`](fastpath/README.md) 是「熱路徑去 ptrace」快速通道的隔離原型（`proot-fp` ＋ LD_PRELOAD `libf8fp.so`），與上面的 `fast10` 無關；不影響現役 `out8/`。結果見 `evidence/session/proot/PTRACE-HOTPATH-STEP1-20261201.md`。
+
 > 部署腳本會建置含 `09c` 的候選版本。以下現役紀錄對應 `fast9 + 09b` 的部署快照。
 
 ## 目錄與現役部署對照（`proot-fast9 + 09b` live on `out8/`，2026-11-26）

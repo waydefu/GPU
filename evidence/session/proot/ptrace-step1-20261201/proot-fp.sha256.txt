@@ -1,0 +1,2 @@
+dd0df471a6c2444153e94b91a6b23371742938e14d3228186f774e506e0a58eb  /data/data/com.termux/files/home/build/proot-fastpath/out/bin/proot-fp
+ba9db6dbf93695b9e84961c54449438ed3f74f98cdc4a32da4e707ee3a0d9420  /data/data/com.termux/files/home/build/proot-fastpath/libf8fp.so

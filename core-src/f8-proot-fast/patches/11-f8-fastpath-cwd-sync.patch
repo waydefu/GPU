@@ -1,0 +1,59 @@
+diff -ruN p10/src/syscall/enter.c proot-5.1.107.92/src/syscall/enter.c
+--- a/src/syscall/enter.c	2026-12-01 00:49:57.700430090 +0800
++++ b/src/syscall/enter.c	2026-12-01 00:58:53.144429886 +0800
+@@ -2060,6 +2060,7 @@
+ 	case PR_chdir: {
+ 		struct stat statl;
+ 		char *tmp;
++		char host_cwd[PATH_MAX];
+ 
+ 		/* The ending "." ensures an error will be reported if
+ 		 * path does not exist or if it is not a directory.  */
+@@ -2091,6 +2092,9 @@
+ 		if ((statl.st_mode & S_IXUSR) == 0)
+ 			return -EACCES;
+ 
++		/* f8 fastpath (patch 11): the kernel's cwd follows the guest cwd (see below).  */
++		strcpy(host_cwd, path);
++
+ 		/* Sadly this method doesn't detranslate statefully,
+ 		 * this means that there's an ambiguity when several
+ 		 * bindings are from the same host path:
+@@ -2122,8 +2126,19 @@
+ 		tracee->fs->cwd = tmp;
+ 		talloc_set_name_const(tracee->fs->cwd, "$cwd");
+ 
+-		poke_reg(tracee, SYSARG_RESULT, 0);
+-		set_sysnum(tracee, PR_void);
++		/* f8 fastpath (patch 11): instead of voiding the call, let the kernel chdir to the host path
++		 * of the new guest cwd, so /proc/self/cwd names it and a guest-side preload can resolve
++		 * relative paths natively.  When the kernel could not follow (no search permission for the
++		 * real uid), park it on the host "/", which is outside the rootfs: the preload then takes
++		 * the slow path for relative paths.  The guest still sees 0 (exit.c), as before.  */
++		if (access(host_cwd, X_OK) != 0)
++			strcpy(host_cwd, "/");
++		set_sysnum(tracee, PR_chdir);
++		status = set_sysarg_path(tracee, host_cwd, SYSARG_1);
++		if (status < 0) {
++			poke_reg(tracee, SYSARG_RESULT, 0);
++			set_sysnum(tracee, PR_void);
++		}
+ 		status = 0;
+ 		break;
+ 	}
+diff -ruN p10/src/tracee/event.c proot-5.1.107.92/src/tracee/event.c
+--- a/src/tracee/event.c	2026-12-01 00:49:57.676430090 +0800
++++ b/src/tracee/event.c	2026-12-01 00:58:53.144429886 +0800
+@@ -116,6 +116,12 @@
+ 
+ 		/* Declare myself as ptraceable before executing the
+ 		 * requested program. */
++		/* f8 fastpath (patch 11): the kernel cwd of the first tracee is not yet the host path of its
++		 * guest cwd; park it outside the rootfs (see PR_chdir in enter.c).  Done before
++		 * PTRACE_TRACEME so it is not taken for a guest chdir(2).  */
++		if (chdir("/") < 0)
++			note(tracee, WARNING, SYSTEM, "chdir(\"/\")");
++
+ 		status = ptrace(PTRACE_TRACEME, 0, NULL, NULL);
+ 		if (status < 0) {
+ 			note(tracee, ERROR, SYSTEM, "ptrace(TRACEME)");

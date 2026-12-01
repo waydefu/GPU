@@ -1,0 +1,51 @@
+# fastpath — path calls without a ptrace stop (isolated prototype, 2026-12-01)
+
+Not deployed. Nothing here touches the live `out8/` tracer.
+
+- `../patches/10-f8-fastpath-trampoline-bpf.patch`: proot's seccomp filter lets openat/close/readlinkat/newfstatat/
+  fstat/statx/getuid/getgid through without a stop when they come from the trampoline libf8fp maps at a fixed address
+  (0x28f8f00000; the test is on the instruction pointer, so a signal handler or any other code cannot inherit it).
+- `../patches/11-f8-fastpath-cwd-sync.patch`: chdir/fchdir also move the kernel cwd to the host path of the new guest
+  cwd (proot used to void them), or park it on the host "/" when that is not possible; the first tracee starts parked.
+- `../patches/12-f8-fastpath-binding-gen.patch`: once the first tracee is about to start, every change of proot's
+  binding table (emulated mount/umount, pivot_root, chroot) bumps a counter in a sealed memfd (no shrink/grow/new
+  writer: the guest cannot truncate or write it; no disk; nothing left behind) that every guest process inherits as
+  fd 900; libf8fp maps it read-only and stops as soon as it is not 0. (A tracee cannot open the tracer's fds via
+  /proc, hence the inherited fd.)
+- `../patches/13-f8-fastpath-widened-list.patch`: fake_id0 widens permissions of path components for a traced call
+  and restores them at that tracee's next stop. The same page lists the objects widened right now ({dev, ino}
+  slots, an overflow count, a sequence); widen = take slot, bump, fence, chmod; restore = chmod, bump, free slot.
+  libf8fp drops a result whose object is listed, on overflow, or when the sequence moved during its lookup (order
+  checked against a counter-example from a protocol review).
+- `../patches/14-f8-fastpath-loader-tramp.patch`: proot's loader maps the trampoline page before the program runs
+  (Electron's allocator, reserving a large randomly placed pool from another library's constructor, took the address
+  now and then: the fast path then stayed off for the whole browser); unmapped again if it cannot be made executable.
+  libf8fp uses that page when it holds exactly the trampoline code, making it read+exec itself.
+- `libf8fp.c` (LD_PRELOAD, glibc/aarch64): stat/lstat/fstatat(64)/statx and `syscall(SYS_statx|SYS_newfstatat)`.
+  Slice 2: read-only open/openat/fortify variants and `fopen` "r" (validated O_PATH, reopened through
+  /proc/self/fd/N, moved into the lowest free descriptor; O_NOFOLLOW, writes and creates stay with proot), its own
+  directory streams (glibc's opendir opens and fstats through internal calls nothing can interpose; a magic word
+  tells ours from glibc's in every DIR function), fstat (".l2s", symlinks, deleted files and objects proot is widening
+  stay with proot), and trailing-slash paths (proot's rule: follow, must be a directory).
+  Resolves the guest path itself, opens it O_PATH natively and keeps the result only when the kernel reached exactly
+  that host path; applies fake_id0's uid/gid rewrite; leaves everything proot treats specially to proot.
+  Off for the whole proot instance once its binding table changes (patch 12 counter: covers mounts by processes
+  without the preload too); off for this process after chroot/unshare/setns/set*id, and after any mmap/munmap/mremap/
+  mprotect that touches the trampoline page. close/close_range/closefrom keep fd 900 (Python's subprocess and
+  Chromium close every fd before exec) until the program dup()s its own file onto 900. Relative paths only while
+  proot's cwd record matches the kernel cwd; slow path on a signal alternate stack, for host paths at the 1 KB
+  buffer limit, and for objects without owner permissions (proot's stat and statx disagree on them).
+- `build-fp.sh`: native build of fast9+09c + 10 + 11 + 12 + 13 + 14 into `~/build/proot-fastpath/out` (`proot-fp`).
+- `tests/`: `fptests.c` + `g-review.sh` (review cases: signal handler, chroot, bind mount by this or another
+  process, renamed cwd, setresuid via syscall, long dirfd, MAP_FIXED over the trampoline, alternate stack, m2),
+  `make-mutants.sh` (one guard removed each; must go red), `fpcompare.py`; `../fastpath/run-review.sh` drives
+  g-review with a fresh proot-fp instance per binding-changing case and exits 1 on any unexpected DIFF or blind red, `fpdiff.c` + `g-diff.sh` (field-by-field diff vs proot over a path corpus, git/node/python output equality,
+  red controls), `g-compat.sh` (npm, pip, apt, dpkg, find, tsc, headless Chromium), `perf.py` (interleaved A/B),
+  `gen-runners.py` (native runners with the live tracer's argv/env). Slice 2: `fpdiff-open.c` + `fpopen-corpus.txt` +
+  `mk-open-fixtures.sh` (written from the spec alone by a separate agent: open/fopen/DIR/fstat semantics, fd numbers,
+  F_GETFL/F_GETFD, listings, telldir/seekdir), `make-mutants-open.sh` (9 red controls), `probe-review2.c` (fork
+  while opening, fdopendir on O_PATH, pending cancel), `tblock.c` + `tblockmain.c` (a dependency's constructor takes
+  or reprotects the trampoline page first, or changes ids), `reg-all.sh` / `reg-rest.sh` (whole regression; red
+  controls rebuilt from the current source every run; heavy steps each behind their own memory gate).
+
+Results and verdict: `evidence/session/proot/PTRACE-HOTPATH-STEP1-20261201.md` in the GPU加速 project.

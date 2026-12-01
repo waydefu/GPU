@@ -1,0 +1,75 @@
+### open diff
+stats procs=1 hits=15045 falls=11750 off=0
+PASS new: 137 blocks, 0 differing []
+  [mem after: 3451 MB]
+### open mutants
+  stats procs=1 hits=15045 falls=11750 off=0
+  PASS mut-nolowfd: 137 blocks, 81 differing (must differ) ['[/root/fpopen-fixtures] file', '[/root/fpopen-fixtures] empty', '[/root/fpopen-fixtures] noperm', '[/root/fpopen-fixtures] noperm-dir', '[/root/fpopen-fixtures] big', '[/root/fpopen-fixtures] rel-file-link']
+  stats procs=1 hits=15045 falls=11750 off=0
+  PASS mut-onebatch: 137 blocks, 5 differing (must differ) ['[/root/fpopen-fixtures] big', '[/root/fpopen-fixtures] big/', '[/root/fpopen-fixtures/sub/deep] /root/fpopen-fixtures/big', '[/root/fpopen-fixtures/sub/deep] /root/fpopen-fixtures/big/', '[/root/fpopen-fixtures] /bin/']
+  stats procs=1 hits=15045 falls=11750 off=0
+  PASS mut-noseek: 137 blocks, 27 differing (must differ) ['[/root/fpopen-fixtures] big', '[/root/fpopen-fixtures] abs-dir-link', '[/root/fpopen-fixtures] sub', '[/root/fpopen-fixtures] sub/', '[/root/fpopen-fixtures] big/', '[/root/fpopen-fixtures] ./']
+  stats procs=1 hits=17313 falls=9482 off=0
+  PASS mut-nol2sfstat: 137 blocks, 16 differing (must differ) ['[/root/fpopen-fixtures] file', '[/root/fpopen-fixtures] rel-file-link', '[/root/fpopen-fixtures] abs-file-link', '[/root/fpopen-fixtures] hard', '[/root/fpopen-fixtures] sub/up-link', '[/root/fpopen-fixtures] ./file']
+  stats procs=1 hits=15589 falls=11206 off=0
+  PASS mut-nofstatwiden: 137 blocks, 4 differing (must differ) ['[/root/fpopen-fixtures] noperm', '[/root/fpopen-fixtures] noperm-dir', '[/root/fpopen-fixtures/sub/deep] /root/fpopen-fixtures/noperm', '[/root/fpopen-fixtures/sub/deep] /root/fpopen-fixtures/noperm-dir']
+  stats procs=1 hits=15045 falls=11750 off=0
+  PASS mut-nofstatuid: 137 blocks, 137 differing (must differ) ['[/root/fpopen-fixtures] file', '[/root/fpopen-fixtures] empty', '[/root/fpopen-fixtures] noperm', '[/root/fpopen-fixtures] noperm-dir', '[/root/fpopen-fixtures] big', '[/root/fpopen-fixtures] rel-file-link']
+  stats procs=1 hits=15045 falls=11750 off=0
+  PASS mut-nocloexecdir: 137 blocks, 37 differing (must differ) ['[/root/fpopen-fixtures] noperm-dir', '[/root/fpopen-fixtures] big', '[/root/fpopen-fixtures] rel-dir-link', '[/root/fpopen-fixtures] abs-dir-link', '[/root/fpopen-fixtures] sub', '[/root/fpopen-fixtures] sub/deep']
+  stats procs=1 hits=15859 falls=10936 off=0
+  PASS mut-nofollow: 137 blocks, 45 differing (must differ) ['[/root/fpopen-fixtures] empty', '[/root/fpopen-fixtures] noperm', '[/root/fpopen-fixtures] big', '[/root/fpopen-fixtures] sub', '[/root/fpopen-fixtures] sub/deep', '[/root/fpopen-fixtures] sub/deep/leaf']
+  stats procs=1 hits=15577 falls=11610 off=0
+  PASS mut-noslashdir: 137 blocks, 4 differing (must differ) ['[/root/fpopen-fixtures] empty/', '[/root/fpopen-fixtures] noperm/', '[/root/fpopen-fixtures] /etc/hostname/', '[/root/fpopen-fixtures] sub/deep/leaf/']
+  [mem after: 3393 MB]
+### review-2 probes
+-- fast
+fork-while-open: more than the one file being opened inherited: 0
+fdopendir(O_PATH): NULL errno=9
+open with pending cancel: canceled=1
+-- plain
+fork-while-open: more than the one file being opened inherited: 0
+fdopendir(O_PATH): NULL errno=9
+open with pending cancel: canceled=1
+PROBE-SAME
+8344 174731 1 on=1 huid=10365 hgid=10365 fsuid=0 fsgid=0 gate=99 gen=0
+-- RED: pre-review library (must differ)
+fork-while-open: more than the one file being opened inherited: 1
+fdopendir(O_PATH): DIR errno=0
+open with pending cancel: canceled=0
+RED-OK
+  [mem after: 3356 MB]
+### tramp blocker
+  patch14-loader TBLOCK=take: rc=0 blocker=-17 stat=0 | on=1 gate=99
+  patch14-loader TBLOCK=rw: rc=0 blocker=2 stat=0 | on=0 gate=11
+  patch14-loader TBLOCK=none: rc=0 blocker=3 stat=0 | on=0 gate=3
+  patch14-loader TBLOCK=setuid: rc=0 blocker=4 stat=0 | on=0 gate=11
+  RED-pre14-loader TBLOCK=take: rc=0 blocker=1 stat=0 | on=0 gate=3
+  RED-pre14-loader TBLOCK=rw: rc=0 blocker=-12 stat=0 | on=0 gate=11
+  RED-pre14-loader TBLOCK=none: rc=0 blocker=-12 stat=0 | on=0 gate=11
+  RED-pre14-loader TBLOCK=setuid: rc=0 blocker=4 stat=0 | on=0 gate=11
+  [mem after: 3336 MB]
+### live vs fp (no preload)
+PASS live fast9+09c vs proot-fp (no preload): 108 blocks, 0 differing []
+### compat
+SAME node-version rc=0
+SAME npm-version rc=0
+SAME pip-version rc=0
+SAME apt-policy rc=0
+SAME dpkg-list rc=0
+SAME git-log rc=0
+SAME find-count rc=0
+SAME ls-la rc=0
+SAME tsc-version rc=0
+chromium ok
+-rw-------. 1 root root 6642 Dec  1 09:47 /tmp/fp-shot/a.png
+git_status 708.8 727.5 0.97 True
+walk_lstat 1242.4 1242.5 1.0 True
+py_import 193.3 203.9 0.95 True
+node_require 664.7 676.9 0.98 True
+git_grep 1204.7 1210.0 1.0 True
+  [mem after: 3593 MB]
+### electron
+proot: rc=124 12211 ms; ; crash lines: 0
+fast: rc=124 12189 ms; 3 procs, fast 822, proot 2965; crash lines: 0
+  [mem after: 3746 MB]

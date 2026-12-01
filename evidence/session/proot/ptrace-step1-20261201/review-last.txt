@@ -1,0 +1,52 @@
+SAME renamecwd (fast 0): rel:x size=2 mode=100600 uid=0 rel:only errno=2 
+SAME setresuid (fast 1): before:D/mine size=1 mode=100600 uid=0 after:D/mine size=1 mode=100600 uid=1000 
+SAME dirfdlong (fast 0): dirfdlong: dot_is_self=1 dotdot_is_parent=1 x_enoent=1
+SAME mapfixed (fast 0): mapfixed: mmap=ok stat=0
+SAME altstack (fast 0): altstack: handler_ran=1 bytes_written_below_altstack=0
+SAME sig (fast 9430): sig: signals>=3000 handler_failures=0
+SAME m2 (fast 0): m2: d000 mode=40000
+RED-OK mut-nomapguard/mapfixed
+RED-OK mut-notrunc/dirfdlong
+RED-OK mut-nochmod/m2
+keepfd lib: keepfd: had=1 close_range=0 kept=1 close=0 kept_after_close=1
+keepfd RED mutant: keepfd: had=1 close_range=0 kept=0 close=-1 kept_after_close=0
+empty binds: on=0
+SAME chroot (fast n/a): before:/etc/hostname size=22 mode=100644 uid=0 after:/etc/hostname size=7 mode=100600 uid=0 child:/etc/hostname size=7 mode=100600 uid=0 
+keepfd lib: keepfd: had=1 close_range=0 kept=1 close=0 kept_after_close=1
+keepfd RED mutant: keepfd: had=1 close_range=0 kept=0 close=-1 kept_after_close=0
+SAME syschroot (fast n/a): syscall-chroot:/etc/hostname size=6 mode=100600 uid=0 
+keepfd lib: keepfd: had=1 close_range=0 kept=1 close=0 kept_after_close=1
+keepfd RED mutant: keepfd: had=1 close_range=0 kept=0 close=-1 kept_after_close=0
+SAME mount (fast 1): before:D/dst/marker size=4 mode=100600 uid=0 after:D/dst/marker size=12 mode=100600 uid=0 
+keepfd lib: keepfd: had=1 close_range=0 kept=1 close=0 kept_after_close=1
+keepfd RED mutant: keepfd: had=1 close_range=0 kept=0 close=-1 kept_after_close=0
+SAME othermount (fast 1): before:D/dst/marker size=4 mode=100600 uid=0 after-child-mount:D/dst/marker size=12 mode=100600 uid=0 
+keepfd lib: keepfd: had=1 close_range=0 kept=1 close=0 kept_after_close=1
+keepfd RED mutant: keepfd: had=1 close_range=0 kept=0 close=-1 kept_after_close=0
+SAME othermount-noenv (fast 1): before:D/dst/marker size=4 mode=100600 uid=0 after-noenv-mount:D/dst/marker size=12 mode=100600 uid=0 child=0
+keepfd lib: keepfd: had=1 close_range=0 kept=1 close=0 kept_after_close=1
+keepfd RED mutant: keepfd: had=1 close_range=0 kept=0 close=-1 kept_after_close=0
+SAME othermount-bindcwd (fast 1): before:D/dst/marker size=4 mode=100600 uid=0 after-bindcwd-mount:D/dst/marker size=12 mode=100600 uid=0 child=0
+keepfd lib: keepfd: had=1 close_range=0 kept=1 close=0 kept_after_close=1
+keepfd RED mutant: keepfd: had=1 close_range=0 kept=0 close=-1 kept_after_close=0
+SAME tamper (fast 1): tamper: memfd_found=1 trunc_errno=1 write_errno=1 files_truncated=0 before:D/dst/marker size=4 mode=100600 uid=0 after:D/dst/marker size=12 mode=100600 uid=0 still_traced=1
+keepfd lib: keepfd: had=1 close_range=0 kept=1 close=0 kept_after_close=1
+keepfd RED mutant: keepfd: had=1 close_range=0 kept=0 close=-1 kept_after_close=0
+RED-OK mut-noguards/chroot
+keepfd lib: keepfd: had=1 close_range=0 kept=1 close=0 kept_after_close=1
+keepfd RED mutant: keepfd: had=1 close_range=0 kept=0 close=-1 kept_after_close=0
+RED-OK mut-noguards/syschroot
+keepfd lib: keepfd: had=1 close_range=0 kept=1 close=0 kept_after_close=1
+keepfd RED mutant: keepfd: had=1 close_range=0 kept=0 close=-1 kept_after_close=0
+RED-OK mut-noguards/mount
+keepfd lib: keepfd: had=1 close_range=0 kept=1 close=0 kept_after_close=1
+keepfd RED mutant: keepfd: had=1 close_range=0 kept=0 close=-1 kept_after_close=0
+RED-OK mut-nogen/othermount
+keepfd lib: keepfd: had=1 close_range=0 kept=1 close=0 kept_after_close=1
+keepfd RED mutant: keepfd: had=1 close_range=0 kept=0 close=-1 kept_after_close=0
+RED-OK mut-nogen/othermount-noenv
+keepfd lib: keepfd: had=1 close_range=0 kept=1 close=0 kept_after_close=1
+keepfd RED mutant: keepfd: had=1 close_range=0 kept=0 close=-1 kept_after_close=0
+RED-OK mut-nogen/othermount-bindcwd
+keepfd lib: keepfd: had=1 close_range=0 kept=1 close=0 kept_after_close=1
+keepfd RED mutant: keepfd: had=1 close_range=0 kept=0 close=-1 kept_after_close=0

@@ -1,0 +1,2 @@
+export F8FP_ROOT=/data/data/com.termux/files/usr/var/lib/proot-distro/containers/ubuntu/rootfs F8FP_BINDS=$(cat /data/data/com.termux/files/home/build/proot-fastpath/job/binds.txt)
+cd /root && LD_PRELOAD=/data/data/com.termux/files/home/build/proot-fastpath/libf8fp.so python3 /data/data/com.termux/files/home/build/proot-fastpath/perf.py 3 /data/data/com.termux/files/home/build/proot-fastpath/count/perf.json
