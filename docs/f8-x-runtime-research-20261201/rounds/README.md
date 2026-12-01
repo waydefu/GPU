@@ -18,3 +18,4 @@
 - [`R07-BRIEF.md`](R07-BRIEF.md)：使用者追加的第七位研究員 R07（Rust 適用性與原創技術潛力）簡報原文；R07 與既有研究員另行三輪交叉研究
 - [`R07-round1.md`](R07-round1.md)：R07 第一輪原文（語言×架構分離、LR-1～LR-5）
 - [`R07-CROSS-BRIEF.md`](R07-CROSS-BRIEF.md)：R07 交叉研究簡報（六位既有研究員回應 R07）
+- 既有研究員對 R07 的回應：[R01](R01-r07-cross.md)（CA-1 daemon fuzz 找出記憶體錯誤與 confused deputy）、[R02](R02-r07-cross.md)、[R03](R03-r07-cross.md)、[R04](R04-r07-cross.md)、[R05](R05-r07-cross.md)、[R06](R06-r07-cross.md)（USER_NOTIF 執行緒池原型）
