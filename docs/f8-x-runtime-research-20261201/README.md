@@ -1,0 +1,21 @@
+# F8-X｜Experimental Runtime Research（2026-12-01，進行中）
+
+> 研究、討論與架構裁決紀錄。**不是部署授權、不是閘門驗收、不是手機實測**；雲端結果一律標 `CLOUD-x86_64-VM`。現況與紅線仍以 [`HANDOFF.md`](../../HANDOFF.md) 與 [`AGENTS.md`](../../AGENTS.md) 為準。
+
+## 狀態
+
+| 階段 | 狀態 |
+|---|---|
+| 章程、共用事實表、雲端實驗室 | 完成 |
+| Sonnet R01–R06 第一輪（獨立探索） | 進行中 |
+| 第二輪（交叉辯論）、第三輪（架構競爭） | 未開始 |
+| Haiku 反證 | 未開始 |
+| Fable 最終裁決與 ADR | 未開始 |
+
+## 文件
+
+- [`00-CHARTER.md`](00-CHARTER.md)：研究章程、角色、十項候選必備內容、紅線
+- [`01-FACT-SHEET.md`](01-FACT-SHEET.md)：既有證據濃縮（所有研究員的共同起點）
+- [`06-COST-MODEL.md`](06-COST-MODEL.md)：理論效能成本模型（Opus 草稿 v1）
+- [`device-packs/`](device-packs/README.md)：實機任務包（尚未執行）
+- 其餘交付物（技術盲點總表、六份研究報告、Opus 首席報告、三輪討論紀錄、Haiku 反證、假說資料庫、比較矩陣、Fable 裁決、ADR、原型與實驗規劃、工程任務、淘汰紀錄）完成後依序加入本目錄。
