@@ -1,0 +1,20 @@
+launcher signal state (inherited): SigBlk=0000000080001204 SigIgn=0000002000000001 
+runner signal state: SigBlk=0000000080000000 SigIgn=0000002000000001
+23:32:01 guard ok: FREEZE 5798ea5acac128cda260faccb064b972e31848a2ed74c1426bb4256c1a1367f8, pinned 18
+generated v1 plain  -> ca1/v1/bin
+generated v1 plain  -> ca1/v1b/bin
+generated v15 plain  -> ca1/v15/bin
+23:32:04 own pid=16871 start=253729040 sig=TERM desc=shard-daemon v1 cmdline=/data/data/com.termux/files/usr/bin/bash /data/data/com.termux/files/home/f8x-dp-ca1b-20261201-A2/ca1/v1/bin/shard-daemon.sh 
+23:32:04 own pid=16912 start=253729058 sig=TERM desc=shard-daemon v1b cmdline=/data/data/com.termux/files/usr/bin/bash /data/data/com.termux/files/home/f8x-dp-ca1b-20261201-A2/ca1/v1b/bin/shard-daemon.sh 
+23:32:04 own pid=16930 start=253729074 sig=TERM desc=shard-daemon v15 cmdline=/data/data/com.termux/files/usr/bin/bash /data/data/com.termux/files/home/f8x-dp-ca1b-20261201-A2/ca1/v15/bin/shard-daemon.sh 
+23:32:04 own pid=16947 start=253729090 sig=TERM desc=f8d4 /data/data/com.termux/files/usr/tmp/f8x-ca1b-16314.sock cmdline=
+23:32:04 ET-08 start: rounds=30 cells=5
+23:37:20 WATCH cpu 86500mC >= 85000: signalling own pids
+23:37:20 signalled TERM pid=16871 (shard-daemon v1)
+23:37:20 signalled TERM pid=16912 (shard-daemon v1b)
+23:37:20 signalled TERM pid=16930 (shard-daemon v15)
+23:37:20 signalled TERM pid=16947 (f8d4 /data/data/com.termux/files/usr/tmp/f8x-ca1b-16314.sock)
+23:37:20 signalled QUIT pid=1322 (cell: ./run-copy-l2s.sh /usr/bin/env F8X_ROOTFS=/data/data/com.termux/files/usr/var/lib/proot-distro/containers/ubuntu/rootfs /bin/bash /data/data/com.termux/files/home/f8x-dp-ca1b-20261201-A2/ca1b-semantic.sh /data/data/com.termux/files/home/f8x-dp-ca1b-20261201-A2 v2x /data/data/com.termux/files/home/f8x-dp-ca1b-20261201-A2/ca1b/semantic.tsv 5 1200 30 0)
+23:37:20 ABORT stop file: watcher: cpu 86500mC >= 85000
+23:37:20 exit rc=10
+runner rc=10

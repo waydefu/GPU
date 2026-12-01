@@ -1,0 +1,4 @@
+state=device device=myron
+getprop_rc=0 lines=17
+kill_server_rc=0
+server_exit=0
