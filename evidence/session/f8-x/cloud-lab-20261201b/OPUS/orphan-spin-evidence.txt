@@ -1,0 +1,57 @@
+# Orphaned PRoot tracees found spinning, 2026-12-01T10:38:51Z (CLOUD-x86_64-VM). Captured before cleanup.
+# loadavg: 16.09 14.34 10.62 17/153 6235
+pid=17962 ppid=1 tracer=0 state=R seccomp=2 start="Tue Dec  1 10:27:58 2026" cpu_ticks_per_s=24 syscall_samples=[running running running running running] exe=/tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/f8x/work/OPUS/ek9-base/src/loader/loader cwd=/home/user/GPU
+    cmdline: /bin/sh -c sleep 30323661 & sleep 31154661 & wait
+pid=18172 ppid=1 tracer=0 state=R seccomp=2 start="Tue Dec  1 10:28:00 2026" cpu_ticks_per_s=25 syscall_samples=[running running running running running] exe=/tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/f8x/work/OPUS/ek9-base/src/loader/loader cwd=/home/user/GPU
+    cmdline: /bin/sh -c sleep 3080392 & sleep 3164092 & wait
+pid=18426 ppid=1 tracer=0 state=R seccomp=2 start="Tue Dec  1 10:28:03 2026" cpu_ticks_per_s=26 syscall_samples=[running running running running running] exe=/tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/f8x/work/OPUS/ek9-base/src/loader/loader cwd=/home/user/GPU
+    cmdline: /bin/sh -c sleep 30262343 & sleep 31294923 & wait
+pid=18646 ppid=1 tracer=0 state=R seccomp=2 start="Tue Dec  1 10:28:05 2026" cpu_ticks_per_s=25 syscall_samples=[running running running running running] exe=/tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/f8x/work/OPUS/ek9-base/src/loader/loader cwd=/home/user/GPU
+    cmdline: /bin/sh -c sleep 30274174 & sleep 3134954 & wait
+pid=18872 ppid=1 tracer=0 state=R seccomp=2 start="Tue Dec  1 10:28:08 2026" cpu_ticks_per_s=27 syscall_samples=[running running running running running] exe=/tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/f8x/work/OPUS/ek9-base/src/loader/loader cwd=/home/user/GPU
+    cmdline: /bin/sh -c sleep 3054015 & sleep 31280385 & wait
+pid=2965 ppid=1 tracer=0 state=R seccomp=2 start="Tue Dec  1 10:32:00 2026" cpu_ticks_per_s=26 syscall_samples=[running running running running running] exe=/tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/f8x/work/OPUS/ek-dryrun/job/build-base/out/libexec/loader cwd=/tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/f8x/work/OPUS/ek-dryrun/job
+    cmdline: /bin/sh -c sleep 4021831 & sleep 41181571 & wait
+pid=3014 ppid=1 tracer=0 state=R seccomp=2 start="Tue Dec  1 10:32:02 2026" cpu_ticks_per_s=24 syscall_samples=[running running running running running] exe=/tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/f8x/work/OPUS/ek-dryrun/job/build-base/out/libexec/loader cwd=/tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/f8x/work/OPUS/ek-dryrun/job
+    cmdline: /bin/sh -c sleep 40308442 & sleep 41206302 & wait
+pid=3072 ppid=1 tracer=0 state=R seccomp=2 start="Tue Dec  1 10:32:04 2026" cpu_ticks_per_s=25 syscall_samples=[running running running running running] exe=/tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/f8x/work/OPUS/ek-dryrun/job/build-base/out/libexec/loader cwd=/tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/f8x/work/OPUS/ek-dryrun/job
+    cmdline: /bin/sh -c sleep 409913 & sleep 41268093 & wait
+pid=3134 ppid=1 tracer=0 state=R seccomp=2 start="Tue Dec  1 10:32:06 2026" cpu_ticks_per_s=26 syscall_samples=[running running running running running] exe=/tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/f8x/work/OPUS/ek-dryrun/job/build-base/out/libexec/loader cwd=/tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/f8x/work/OPUS/ek-dryrun/job
+    cmdline: /bin/sh -c sleep 40191544 & sleep 41199094 & wait
+pid=3199 ppid=1 tracer=0 state=R seccomp=2 start="Tue Dec  1 10:32:08 2026" cpu_ticks_per_s=26 syscall_samples=[running running running running running] exe=/tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/f8x/work/OPUS/ek-dryrun/job/build-base/out/libexec/loader cwd=/tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/f8x/work/OPUS/ek-dryrun/job
+    cmdline: /bin/sh -c sleep 40153765 & sleep 41282105 & wait
+pid=22116 ppid=1 tracer=0 state=R seccomp=2 start="Tue Dec  1 08:43:40 2026" cpu_ticks_per_s=126 syscall_samples=[running running running running running] exe=/tmp/prooted-22113-1rOrPT cwd=/tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/f8x/work/OPUS
+    cmdline: /bin/bash /tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/f8x/work/OPUS/ek.sh
+pid=30910 ppid=1 tracer=0 state=R seccomp=2 start="Tue Dec  1 09:28:25 2026" cpu_ticks_per_s=26 syscall_samples=[running running running running running] exe=/tmp/prooted-30907-kUsO4H cwd=/tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/f8x/work/OPUS
+    cmdline: /tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/f8x/work/OPUS/f8xsupKILL1 /tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/f8x/work/OPUS/w-up-KILL-1
+pid=30937 ppid=1 tracer=0 state=R seccomp=2 start="Tue Dec  1 09:28:28 2026" cpu_ticks_per_s=26 syscall_samples=[running running running running running] exe=/tmp/prooted-30934-Usr4rX cwd=/tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/f8x/work/OPUS
+    cmdline: /tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/f8x/work/OPUS/f8xsupKILL2 /tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/f8x/work/OPUS/w-up-KILL-2
+pid=30964 ppid=1 tracer=0 state=R seccomp=2 start="Tue Dec  1 09:28:31 2026" cpu_ticks_per_s=26 syscall_samples=[running running running running running] exe=/tmp/prooted-30961-FvaU3n cwd=/tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/f8x/work/OPUS
+    cmdline: /tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/f8x/work/OPUS/f8xsupKILL3 /tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/f8x/work/OPUS/w-up-KILL-3
+pid=30991 ppid=1 tracer=0 state=R seccomp=2 start="Tue Dec  1 09:28:34 2026" cpu_ticks_per_s=30 syscall_samples=[running running running running running] exe=/tmp/prooted-30988-MuqBa2 cwd=/tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/f8x/work/OPUS
+    cmdline: /tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/f8x/work/OPUS/f8xsupKILL4 /tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/f8x/work/OPUS/w-up-KILL-4
+pid=31018 ppid=1 tracer=0 state=R seccomp=2 start="Tue Dec  1 09:28:37 2026" cpu_ticks_per_s=26 syscall_samples=[running running running running running] exe=/tmp/prooted-31015-47Ix6H cwd=/tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/f8x/work/OPUS
+    cmdline: /tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/f8x/work/OPUS/f8xsupKILL5 /tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/f8x/work/OPUS/w-up-KILL-5
+
+# cleanup 2026-12-01T10:39:33Z: SIGTERM then SIGKILL to these explicit pids only, after re-checking start time
+pid=17962 start="Tue Dec  1 10:27:58 2026" -> ALIVE
+pid=18172 start="Tue Dec  1 10:28:00 2026" -> ALIVE
+pid=18426 start="Tue Dec  1 10:28:03 2026" -> ALIVE
+pid=18646 start="Tue Dec  1 10:28:05 2026" -> ALIVE
+pid=18872 start="Tue Dec  1 10:28:08 2026" -> ALIVE
+pid=2965 start="Tue Dec  1 10:32:00 2026" -> ALIVE
+pid=3014 start="Tue Dec  1 10:32:02 2026" -> ALIVE
+pid=3072 start="Tue Dec  1 10:32:04 2026" -> ALIVE
+pid=3134 start="Tue Dec  1 10:32:06 2026" -> ALIVE
+pid=3199 start="Tue Dec  1 10:32:08 2026" -> ALIVE
+pid=22116 start="Tue Dec  1 08:43:40 2026" -> ALIVE
+pid=30910 start="Tue Dec  1 09:28:25 2026" -> ALIVE
+pid=30937 start="Tue Dec  1 09:28:28 2026" -> ALIVE
+pid=30964 start="Tue Dec  1 09:28:31 2026" -> ALIVE
+pid=30991 start="Tue Dec  1 09:28:34 2026" -> ALIVE
+pid=31018 start="Tue Dec  1 09:28:37 2026" -> ALIVE
+# loadavg after: 15.15 14.42 10.85 1/124 6766
+# state check 2026-12-01T10:39:48Z:
+     16 pid=17962 state=gone
+# loadavg: 12.82 13.94 10.73 1/114 6812
+# note: 'ALIVE' above was kill -0 within 0.1 s of SIGKILL, before the kernel finished the exit; 2 s later all 16 are gone (not zombies). An earlier draft of this note wrongly said zombies.

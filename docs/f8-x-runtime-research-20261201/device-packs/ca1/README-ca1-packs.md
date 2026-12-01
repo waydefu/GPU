@@ -1,0 +1,33 @@
+# P-CA1 裝置任務包（ET-07 `dp-ca1a`、ET-08 `dp-ca1b`）
+
+> **倉庫版說明（Opus 收錄時加）**：本目錄不附 `src/` 與 `f8x-guard.sh` 副本，避免與正本分歧。準備 job 時：`mkdir -p <J>/src && cp core-src/f8-proot-fast/shard/{f8-offload,f8-shard,shard-daemon.sh,shard-run.sh} <J>/src/`（R01 的 `src/` 與這四個正本逐位元相同，已核對），`cp ../f8x-guard.sh <J>/`。雲端乾跑腳本（`cloud-dryrun.sh`、`cloud-run.sh`）、乾跑輸出與 `f8d3→f8d4` 差異在 `evidence/session/f8-x/cloud-lab-20261201b/CA1-PACKS/`；文中的 `../packs-report.md` 也在那裡。
+
+
+> **尚未在裝置上執行。** 本研究在雲端完成，沒有碰手機。執行前需使用者授權（實驗前綴 job 目錄；不改現役）。需要的授權種類：**在 Termux native 於 job 目錄內建置並執行實驗程式、在 job 內啟動 daemon 與 proot 副本**；不含任何現役替換（`f8-offload`、`f8-shard`、`shard-daemon`、`shard-run`、`out8/`、`shard2/`、`f8desk*`、`f8-git`、Hybrid 2.0 全部不碰）。`dp-ca1b` 另含 v2 原生 daemon 的**風險接受**（C 的殘餘記憶體安全風險，ADR D1/1c），須由使用者在授權中表態。
+
+## 共同步驟（兩包相同）
+1. 在 Termux 建 job 目錄 `<J>`（私有；與 `dp-ca3`、`dp01` 相同慣例）。把本目錄所有檔案複製進去；`src/` 是倉庫 `core-src/f8-proot-fast/shard/` 四個檔案的**原樣副本**（`f8-offload f8-shard shard-run.sh shard-daemon.sh`）；`f8x-guard.sh` 是 `device-packs/f8x-guard.sh` 的原樣副本。
+2. `<J>/out8/`：同 DP-01 第 1 步（雜湊核對的 fast9+09c 副本，`proot-fast8` sha256 `4a6bc677…`）。
+3. 在 PRoot guest 內 `python3 dp01-gen-runner.py <J>` 產生 `run-copy.sh`，再複製成 `run-copy-l2s.sh`，只把 `PROOT_L2S_DIR=…` 改成 `<J>/l2s`（job 私有）；**不得發布**。
+4. 填 FREEZE：`cp dp-ca1X-FREEZE.template.md <J>/FREEZE.template.md`，確認 §A 數值與日期／授權；`bash ca1-freeze-fill.sh <J> <J>/FREEZE.template.md` 會算出 §C 的所有 `INPUT_SHA256` 並寫 `<J>/FREEZE.md`。**把 `FREEZE.md` 的 sha256 記錄在 job 目錄之外**。
+5. 記錄現役 `f8-offload／f8-shard／shard-daemon／shard-run` 與 Stable `:1` 的 PID／sha256（結束時核對不變）。
+6. 執行：`F8X_FREEZE_SHA256=<雜湊> termux-bg-run bash <J>/dp-ca1a-run.sh <J>`（或 `dp-ca1b-run.sh`）。兩包**依序**執行（V2 → V3）；ET-07 判為 `HANDOFF_DOMINANT+ANDROID_AM_PATH` 時 ET-08 不開（D1 轉向）。
+7. 判讀：runner 末尾自動執行 `ca1a-judge.py`／`ca1b-judge.py`，產生 `ca1a-judge.json`／`ca1b-judge.json` 與 `sha256sums.txt`。判決狀態寫死在 FREEZE §B 與 judge。結果另存 append-only 的 `evidence/session/f8-x/dp-ca1{a,b}-YYYYMMDD/`（**不含** `run-copy*.sh`、`cloud.env`）。
+8. 失敗處理：guard 會在溫度（CPU≥85 °C、電池≥42 °C）、MemAvailable<1500 MB、STOP 檔、總時限時中止並只對**自己登記的 pid** 發訊號；`run_cell` 逾時先送 SIGQUIT（PRoot 清自己的 tracee）。**結束前 runner 檢查沒有留下失去 tracer 的孤兒**（它們會空轉）；有則 INVALID。
+9. 回退：無部署。刪除 job 目錄即可（先確認 `ps` 沒有 job 路徑的程序）。
+
+## dp-ca1a（ET-07）：派送分解
+- 量什麼：副本 f8-offload／f8-shard／shard-run 加時間戳，五段：S1 client 進入、S2 請求寫出（daemon FIFO 或 am）、S3 shard 端開始（新 tracer 內的 guest bash）、S4 指令結束、S5 輸出轉送完成；另記 SD（daemon 取件）、SE（新 tracer exec 前）、VIA（daemon／am）；另以 `--verbose=5` 的 caller tracer 與標記法量**介面 tracer 每條指令的 stop 數**。
+- 控制：`v1p`（未插時間戳的副本）量時間戳擾動；`v1x`（移除 S3）為**應紅對照**（judge 必須看到 0 個五段齊全樣本）；`monots` 檢查牆鐘跳動。
+- 判讀（見 FREEZE §B）：`INVALID`／`HANDOFF_DOMINANT+ANDROID_AM_PATH`（D1 轉向、v2 不進 V3）／`HANDOFF_DOMINANT`／`CHOREO_DOMINANT`／`MIXED`。
+
+## dp-ca1b（ET-08）：v1／v1.5／v2 同場 ABBA
+- 臂：`v1`（現行鏈的 job 副本）、`v1b`（第二份 v1 副本；**A/A 對照**）、`v15`（shell 瘦身版）、`v2`（`f8d4` relay＋`f8c3`；**只裝在 `<J>/ca1/v2`**）、`v2x`（`f8c3` 以 `-DF8C_TEST_BREAK_RC` 建置，把 rc 0 改成 1；**語意清單的應紅對照**）。
+- 量什麼：派送 p50（`true`）、介面 tracer stop 數、daemon 存活（`DAEMON_REQS` 次請求內被系統終止的次數）、語意差異清單（`ca1b-semantic.sh`）。
+- 語意清單（G＝門檻；R＝只記錄）：exit code 0／7／127、`kill -9 $$`、30 萬行雜湊（合流／單獨）、env、cwd、stdin=/dev/null、獨立 tracer、`CLAUDE_PROJECT_DIR` 原地、`F8_NO_OFFLOAD` 原地、daemon 不在退回（且只執行一次）、`cmd &` 不阻塞讀端、背景工作不收 SIGPIPE、`seq|head`／`yes|head` 管線語意、exactly-once、client SIGKILL 後一般子行程與 `setsid` 離群子行程清理（v2 必須 0 存活；v1／v1.5 為 R）、Claude Code 逾時（TERM 給 client 行程群組）。**R 類：** rc 後背景輸出（`late-output-after-rc`；v1／v1.5／relay 丟棄，直通與 in-place 保留）。G 類另含 `nohup-survives-rc`。
+- **`RESIDENT_TTL_S`＝0（不限）是 2026-12-01 使用者裁決的預設**：rc 後常駐背景程序不設時限（並行上限 `MAX_ACTIVE`=32 仍在，滿了回 `rc 125` 原地執行）；`nohup server &` 在 rc 後持續存活是**必須通過**的語意項（`nohup-survives-rc`）。
+- 判讀（FREEZE §B，優先序 INVALID > ELIMINATED_NATIVE_DAEMON > V15_PREFERRED > GO > CONDITIONAL_V15 > NOT_GO）：照 `10-MVP-AND-EXPERIMENTS.md` V3。
+- 先決條件：guest 內要有 `gcc`（f8c3 以靜態 glibc 建置）；沒有 → `PREREQ` 失敗、整包 INVALID。
+
+## 雲端乾跑（CLOUD-x86_64-VM；已完成，見 `../packs-report.md`）
+`cloud-dryrun.sh <ca1a|ca1b> <job>` 以上游 PRoot 代替 fast9+09c 建 job；`cloud-run.sh` 持量測鎖執行。與裝置包的**全部差異**：`cloud.env`（路徑）、雲端版 `run-copy-l2s.sh`、FREEZE 的 N 縮小與 `out8` 雜湊、`F8X_ALLOW_NO_THERMAL`／假感測器；差異以 `dry-overrides.txt` 與 `ca1/*.diff` 留存。

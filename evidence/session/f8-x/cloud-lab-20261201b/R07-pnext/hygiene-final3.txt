@@ -1,0 +1,2 @@
+pid=92 state=S tracer=0 seccomp=2 mine=0 seccomp_untraced=1 cwd=/ argv0..=sbx-telemetry-collector
+hygiene_total_listed=1

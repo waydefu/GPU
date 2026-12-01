@@ -1,0 +1,9 @@
+case,arm,block,pos,wall_ms,cpu_user_ms,cpu_sys_ms,loadavg1_start,rc,out_sha,sup_hwm_kb,sup_threads,n_sup,note,stderr_head
+stat4,UP,0,0,8200.57,1891.4,7792.9,0.26,0,,2428,1,1,statloop p=4 n=100000 mean_ns_per_op=61249 wall_ms=8193.5 agg_ns_per_op=20484,
+stat4,PN,0,1,7789.39,6063.7,15113.1,0.45,0,,3224,5,1,statloop p=4 n=100000 mean_ns_per_op=76742 wall_ms=7781.7 agg_ns_per_op=19454,
+stat4,PN,0,2,7745.83,5815.1,14835.1,1.37,0,,3088,5,1,statloop p=4 n=100000 mean_ns_per_op=76549 wall_ms=7738.3 agg_ns_per_op=19346,
+stat4,UP,0,3,8865.96,2220.1,8139.7,1.98,0,,2428,1,1,statloop p=4 n=100000 mean_ns_per_op=64735 wall_ms=8859.3 agg_ns_per_op=22148,
+stat4,UP,1,0,7986.1,2263.0,7032.4,0.97,0,,2428,1,1,statloop p=4 n=100000 mean_ns_per_op=59445 wall_ms=7976.6 agg_ns_per_op=19941,
+stat4,PN,1,1,7020.94,5183.2,14264.6,1.05,0,,3128,5,1,statloop p=4 n=100000 mean_ns_per_op=69348 wall_ms=7013.9 agg_ns_per_op=17535,
+stat4,PN,1,2,7160.79,4879.7,14811.2,2.19,0,,3140,5,1,statloop p=4 n=100000 mean_ns_per_op=71050 wall_ms=7153.7 agg_ns_per_op=17884,
+stat4,UP,1,3,8649.52,2097.1,8051.0,2.66,0,,2428,1,1,statloop p=4 n=100000 mean_ns_per_op=64485 wall_ms=8642.9 agg_ns_per_op=21607,

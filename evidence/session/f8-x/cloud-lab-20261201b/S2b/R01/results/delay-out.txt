@@ -1,0 +1,2 @@
+f8c: daemon closed the connection before reporting a status; NOT re-running the command (status unknown)
+client-rc=125

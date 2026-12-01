@@ -1,0 +1,2 @@
+v1p      per-command stops: [873, 870, 874, 870]  median 873  top: [('openat', 1888), ('newfstatat', 425), ('brk', 172), ('access', 172)]
+v1i      per-command stops: [872, 872, 874, 875]  median 874  top: [('openat', 1891), ('newfstatat', 425), ('brk', 172), ('access', 172)]

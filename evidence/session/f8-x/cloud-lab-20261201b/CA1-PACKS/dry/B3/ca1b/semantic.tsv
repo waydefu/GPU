@@ -1,0 +1,115 @@
+v1	rc0	G	PASS	
+v1	rc7	G	PASS	
+v1	rc127	G	PASS	
+v1	kill-self-rc	G	PASS	
+v1	md5-merged-300k	G	PASS	
+v1	md5-stdout-300k	G	PASS	
+v1	env	G	PASS	
+v1	cwd	G	PASS	
+v1	stdin-devnull	G	PASS	
+v1	own-tracer	G	PASS	7711 vs 8034
+v1	claude-project-dir-inplace	G	PASS	
+v1	f8-no-offload-inplace	G	PASS	
+v1	daemon-absent-fallback	G	PASS	
+v1	cmd-bg-nonblocking-reader	G	PASS	147ms
+v1	bg-no-sigpipe	G	PASS	
+v1	late-output-after-rc	R	RECORD	[started ]
+v1	pipe:seq 1 1000000 | head -1	G	PASS	
+v1	pipe:yes | head -1	G	PASS	
+v1	exactly-once	G	PASS	
+v1	cleanup-ordinary-child	R	RECORD	dead
+v1	cleanup-setsid-child	R	RECORD	2/2 alive
+v1	group-term-timeout	G	PASS	dead
+v1	nohup-survives-rc	G	PASS	alive 8s after rc
+v1b	rc0	G	PASS	
+v1b	rc7	G	PASS	
+v1b	rc127	G	PASS	
+v1b	kill-self-rc	G	PASS	
+v1b	md5-merged-300k	G	PASS	
+v1b	md5-stdout-300k	G	PASS	
+v1b	env	G	PASS	
+v1b	cwd	G	PASS	
+v1b	stdin-devnull	G	PASS	
+v1b	own-tracer	G	PASS	8643 vs 8967
+v1b	claude-project-dir-inplace	G	PASS	
+v1b	f8-no-offload-inplace	G	PASS	
+v1b	daemon-absent-fallback	G	PASS	
+v1b	cmd-bg-nonblocking-reader	G	PASS	151ms
+v1b	bg-no-sigpipe	G	PASS	
+v1b	late-output-after-rc	R	RECORD	[started ]
+v1b	pipe:seq 1 1000000 | head -1	G	PASS	
+v1b	pipe:yes | head -1	G	PASS	
+v1b	exactly-once	G	PASS	
+v1b	cleanup-ordinary-child	R	RECORD	dead
+v1b	cleanup-setsid-child	R	RECORD	2/2 alive
+v1b	group-term-timeout	G	PASS	dead
+v1b	nohup-survives-rc	G	PASS	alive 8s after rc
+v15	rc0	G	PASS	
+v15	rc7	G	PASS	
+v15	rc127	G	PASS	
+v15	kill-self-rc	G	PASS	
+v15	md5-merged-300k	G	PASS	
+v15	md5-stdout-300k	G	PASS	
+v15	env	G	PASS	
+v15	cwd	G	PASS	
+v15	stdin-devnull	G	PASS	
+v15	own-tracer	G	PASS	9572 vs 9806
+v15	claude-project-dir-inplace	G	PASS	
+v15	f8-no-offload-inplace	G	PASS	
+v15	daemon-absent-fallback	G	PASS	
+v15	cmd-bg-nonblocking-reader	G	PASS	109ms
+v15	bg-no-sigpipe	G	PASS	
+v15	late-output-after-rc	R	RECORD	[started ]
+v15	pipe:seq 1 1000000 | head -1	G	PASS	
+v15	pipe:yes | head -1	G	PASS	
+v15	exactly-once	G	PASS	
+v15	cleanup-ordinary-child	R	RECORD	dead
+v15	cleanup-setsid-child	R	RECORD	2/2 alive
+v15	group-term-timeout	G	PASS	dead
+v15	nohup-survives-rc	G	PASS	alive 8s after rc
+v2	rc0	G	PASS	
+v2	rc7	G	PASS	
+v2	rc127	G	PASS	
+v2	kill-self-rc	G	PASS	
+v2	md5-merged-300k	G	PASS	
+v2	md5-stdout-300k	G	PASS	
+v2	env	G	PASS	
+v2	cwd	G	PASS	
+v2	stdin-devnull	G	PASS	
+v2	own-tracer	G	PASS	10306 vs 10394
+v2	claude-project-dir-inplace	G	PASS	
+v2	f8-no-offload-inplace	G	PASS	
+v2	daemon-absent-fallback	G	PASS	
+v2	cmd-bg-nonblocking-reader	G	FAIL	2030ms>=1200ms
+v2	bg-no-sigpipe	G	PASS	
+v2	late-output-after-rc	R	RECORD	[started ]
+v2	pipe:seq 1 1000000 | head -1	G	PASS	
+v2	pipe:yes | head -1	G	PASS	
+v2	exactly-once	G	PASS	
+v2	cleanup-ordinary-child	G	PASS	dead
+v2	cleanup-setsid-child	G	PASS	0/2 alive
+v2	group-term-timeout	G	PASS	dead
+v2	nohup-survives-rc	G	PASS	alive 8s after rc
+v2x	rc0	G	FAIL	got='1' want='0'
+v2x	rc7	G	PASS	
+v2x	rc127	G	PASS	
+v2x	kill-self-rc	G	PASS	
+v2x	md5-merged-300k	G	PASS	
+v2x	md5-stdout-300k	G	PASS	
+v2x	env	G	PASS	
+v2x	cwd	G	PASS	
+v2x	stdin-devnull	G	PASS	
+v2x	own-tracer	G	PASS	10741 vs 10831
+v2x	claude-project-dir-inplace	G	PASS	
+v2x	f8-no-offload-inplace	G	PASS	
+v2x	daemon-absent-fallback	G	PASS	
+v2x	cmd-bg-nonblocking-reader	G	FAIL	2025ms>=1200ms
+v2x	bg-no-sigpipe	G	PASS	
+v2x	late-output-after-rc	R	RECORD	[started ]
+v2x	pipe:seq 1 1000000 | head -1	G	FAIL	native='1 rc=0' got='1 rc=1'
+v2x	pipe:yes | head -1	G	FAIL	native='y rc=0' got='y rc=1'
+v2x	exactly-once	G	PASS	
+v2x	cleanup-ordinary-child	G	PASS	dead
+v2x	cleanup-setsid-child	G	PASS	0/2 alive
+v2x	group-term-timeout	G	PASS	dead
+v2x	nohup-survives-rc	G	PASS	alive 8s after rc

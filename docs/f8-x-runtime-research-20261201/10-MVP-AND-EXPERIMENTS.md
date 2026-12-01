@@ -38,7 +38,7 @@ V0 → V1 → V2 → V3 必須依序；V4、V5、V6 在 V1 之後各自獨立，
 | 補件 | 負責 | 驗收 | 狀態 |
 |---|---|---|---|
 | S1 v1.5 shell 瘦身版，與 v1、v2 交錯 ABBA | R01 | n≥20、持量測鎖、**保存逐次樣本**；另報每條指令在介面 tracer 上的 stop 數；語意測試同 v2 清單 | **完成**：v1.5 未達「v2 的 1.5 倍以內」（介面 tracer stop 444 對 19；p50 4.3×，NOISY）→ V3 比 v2 對 v1，v1.5 留作「使用者拒絕原生 daemon」時的保守選項（[`S1S2/`](../../evidence/session/f8-x/cloud-lab-20261201/S1S2/README.md)） |
-| S2 v2 relay 模式＋差異測試 | R01（Haiku H3 複核） | `cmd &` 不阻塞讀端；背景工作不收 SIGPIPE；30 萬行雜湊一致；`setsid` 子行程在 SIGQUIT 後 0 存活（n≥5）；relay 對直通的計時差 | 驗收項全過（`setsid` 子行程 SIGQUIT 後 0/10 存活，紅色對照 6/6；relay 比直通多約 3.8 ms），但 **Haiku H3 找到阻擋性缺陷**：`fork()` 失敗未檢查，客戶端斷線時會 `kill(-1, SIGQUIT)`（裝置上等於對 Termux app UID 全部行程廣播）；另有無並行上限、子行程繼承 SIGPIPE 忽略、送 pid 前斷線會重跑腳本等。**S2b 修正中；修正並複核前不得進任何裝置實驗**（[`rounds/HAIKU-H3-S2-review.md`](rounds/HAIKU-H3-S2-review.md)） |
+| S2 v2 relay 模式＋差異測試 | R01（Haiku H3 複核） | `cmd &` 不阻塞讀端；背景工作不收 SIGPIPE；30 萬行雜湊一致；`setsid` 子行程在 SIGQUIT 後 0 存活（n≥5）；relay 對直通的計時差 | 驗收項全過（`setsid` 子行程 SIGQUIT 後 0/10 存活，紅色對照 6/6；relay 比直通多約 3.8 ms），但 **Haiku H3 找到阻擋性缺陷**：`fork()` 失敗未檢查，客戶端斷線時會 `kill(-1, SIGQUIT)`（裝置上等於對 Termux app UID 全部行程廣播）；另有無並行上限、子行程繼承 SIGPIPE 忽略、送 pid 前斷線會重跑腳本等。**S2b 已修正**（`f8d3`：fork 失敗回 125、kill 守衛、並行上限 32、常駐 TTL 3600 s、送 pid 前斷線不重跑、sun_path 檢查、SIGPIPE 重設、紅色對照改編譯期；實測 H3S2-1 的實際後果是「靜默成功」），常駐時限的政策題已由**使用者裁決（2026-12-01）：不限時間**——背景服務在指令回傳後可一直存活（與現行 v1 行為一致），只靠並行上限 32 控制記憶體（全滿約 130 MB，待 R01 實測），滿了改原地執行（[`rounds/HAIKU-H3-S2-review.md`](rounds/HAIKU-H3-S2-review.md)） |
 | S3 `f8d-fixed.c` 與 fuzz 輸出補收；覆蓋導向 fuzz | Opus（歸檔）、R07（fuzz） | 新增檔案、更新雜湊；修正前版本為紅色對照且必須報 | **完成**：紅色對照在乾淨語料下 120 s 內自行找到兩個缺陷；修正版（含身分閘）9 格 0 報告；限定解析層（[`S3/`](../../evidence/session/f8-x/cloud-lab-20261201/S3/README.md)） |
 | S4 mechbench 跨核自旋臂；DP-01 記錄 `scaling_cur_freq`；FREEZE 門檻統一 | R03（Haiku H2 複核） | 雲端自測通過；門檻單一版本 | **完成**：S4 → Haiku H2 複核 18 條 → S4b 重寫 → S4c 先導 attempt；三版皆已合併進任務包 |
 
@@ -51,14 +51,14 @@ V0 → V1 → V2 → V3 必須依序；V4、V5、V6 在 V1 之後各自獨立，
 - 判準：`--red` 必須出現 `killed`，否則整包 `INVALID`。
 - 輸出：`probe-native.jsonl`、`probe-guest.jsonl`。
 
-### V2　P-CA1(a) 派送分解（任務包待寫，見 [`11-ENGINEERING-TASKS.md`](11-ENGINEERING-TASKS.md) ET-07）
+### V2　P-CA1(a) 派送分解（任務包：[`device-packs/ca1/`](device-packs/ca1/README-ca1-packs.md) `dp-ca1a`）
 
 - 問題：裝置上約 200 ms 派送由哪幾段組成（雲端關掉了 `am` 後備路徑，數字不能外推）。
 - 做法：只在**副本**的 `f8-offload`／`f8-shard` 加時間戳（不改現役）；五段：client 進入 → 請求寫出 → shard 端開始 → 指令結束 → 輸出轉送完成。另報介面 tracer 的 stop 數（`-v` 或 seccomp 計數）。
 - 判準：五段皆有值，否則 `INVALID`；保存逐次樣本，n≥20。
 - 轉向條件：主體是 Android 專屬項（例如 `am` 或 binder）而不是編舞 → D1 改為針對該項，v2 不進 V3。
 
-### V3　P-CA1(b) v1.5／v2 對現行同場 ABBA（任務包待寫，ET-08）
+### V3　P-CA1(b) v1.5／v2 對現行同場 ABBA（任務包：[`device-packs/ca1/`](device-packs/ca1/README-ca1-packs.md) `dp-ca1b`；v2 為 `f8d4`）
 
 - 判準（凍結前定稿）：
   - **GO**：派送 p50 ≤ 現行 40%，**且**介面 tracer stop 數 ≤ 現行 10%，**且**語意差異清單全過。

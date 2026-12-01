@@ -1,0 +1,4 @@
++ case $arm in
++ F8C_SOCK=/tmp/r01s2b/dbg7.sock
++ /tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/f8x/work/R01/packs/dry/B3/ca1/v2/f8c3 '(sleep 1; echo late) & echo started'
+started

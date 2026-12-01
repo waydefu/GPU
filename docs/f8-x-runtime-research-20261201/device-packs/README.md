@@ -101,3 +101,7 @@ python3 dp-gitcfg-probe.py --seconds 300 --out gitcfg.jsonl
 
 紅線：不碰現役 `out8/`；所有 kill 都是 construction，目標是本任務剛啟動的 tracer 與以唯一標記辨識的存活者，pid 與指令列寫入 log。回退：刪除 job 目錄。雲端乾跑（基準 5／5 次各 2 個存活、EXITKILL 5／5 次 0 存活）：`evidence/session/f8-x/cloud-lab-20261201/OPUS-POST/exitkill-dryrun/`。
 
+## DP-CA1A／DP-CA1B 派送分解與 v1／v1.5／v2 同場比較（`ca1/`；ADR D1、V2、V3）
+
+R01 撰寫，完整說明見 [`ca1/README-ca1-packs.md`](ca1/README-ca1-packs.md)。`dp-ca1a` 在副本的 `f8-offload`／`f8-shard`／`shard-run` 加五段時間戳，量裝置上約 200 ms 的組成與介面 tracer stop 數；`dp-ca1b` 讓 v1、v1（A/A）、v1.5、v2（`f8d4` relay＋`f8c3`，只裝在 job 內）與語意應紅對照 `v2x` 同場 ABBA，依 `10-MVP-AND-EXPERIMENTS.md` V3 判 GO／條件式／淘汰。兩包都用 `f8x-guard.sh`；常駐時限 `RESIDENT_TTL_S=0`（使用者 2026-12-01 裁決：不限時間），`nohup server &` 在 rc 後存活為必過項。`dp-ca1b` 含原生 C daemon，殘餘記憶體安全風險的接受屬使用者（ADR D1）。雲端乾跑與判讀自測：`evidence/session/f8-x/cloud-lab-20261201b/CA1-PACKS/`。
+

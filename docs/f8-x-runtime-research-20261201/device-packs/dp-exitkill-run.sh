@@ -66,14 +66,30 @@ trials() {   # trials <name>: SIGKILL our own tracer, count surviving non-zombie
     sleep 1
     alive=""
     for c in /proc/[0-9]*; do
-      # whole NUL-separated argv (read -d '' would stop at the first NUL and never see the marker)
+      # whole NUL-separated argv (read -d '' would stop at the first NUL and never see the marker).
+      # Every process of the trial tree carries a marker in its argv: the `sh -c "... & wait"` parent
+      # as well as both sleeps. Counting (and later ending) only the sleeps left the parent shells
+      # spinning for hours in the cloud (rounds/OPUS-POST-VERDICT.md P5).
       mapfile -d '' -t A < "$c/cmdline" 2>/dev/null || continue
-      [ "${A[0]:-}" = sleep ] || continue
-      case "${A[1]:-}" in "$m1"|"$m2") s=$(awk '/^State:/{print $2}' "$c/status" 2>/dev/null); [ "$s" = Z ] || alive="$alive ${c#/proc/}";; esac
+      case " ${A[*]} " in *" $m1 "*|*" $m2 "*|*"sleep $m1 &"*) ;; *) continue ;; esac
+      s=$(awk '/^State:/{print $2}' "$c/status" 2>/dev/null); [ "$s" = Z ] || alive="$alive ${c#/proc/}"
     done
     printf '%s\t%s\t%s\t%s\n' "$1" "$i" "$(echo $alive | wc -w)" "${alive# }" >> exitkill-trials.tsv
-    for a in $alive; do log "construction: SIGKILL surviving tracee pid=$a cmdline=sleep (marker)"; kill -KILL "$a" 2>/dev/null; done
+    for a in $alive; do
+      log "construction: SIGKILL surviving tracee pid=$a cmdline=$(tr '\0' ' ' < /proc/$a/cmdline 2>/dev/null | head -c 120)"
+      kill -KILL "$a" 2>/dev/null
+    done
   done
+}
+
+orphan_check() {   # any process left from this job's builds that lost its tracer but kept seccomp => FAIL hygiene
+  local c n=0 t sc
+  for c in /proc/[0-9]*; do
+    t=$(awk '/^TracerPid:/{print $2}' "$c/status" 2>/dev/null); sc=$(awk '/^Seccomp:/{print $2}' "$c/status" 2>/dev/null)
+    [ "$t" = 0 ] && [ "$sc" = 2 ] || continue
+    case "$(readlink "$c/exe" 2>/dev/null)" in "$J"/*) n=$((n+1)); log "ORPHAN pid=${c#/proc/} exe=$(readlink "$c/exe")";; esac
+  done
+  if [ "$n" -eq 0 ]; then cell orphan-check ok ""; else cell orphan-check FAIL "$n orphans"; fi
 }
 
 mkdir -p bench
@@ -87,6 +103,7 @@ gate; regress base
 gate; regress ek
 trials base
 trials ek
+sleep 1; orphan_check
 watch_stop
 python3 - "$J" > exitkill-summary.txt <<'EOF'
 import sys, re
@@ -99,7 +116,9 @@ surv = {b: [int(r[2]) for r in rows if r[0] == b] for b in ("base", "ek")}
 print("regress:", {k: v for k, v in cells.items() if k.startswith("regress")})
 print("survivors per trial:", surv)
 n = int(num("EK_TRIALS"))
-if cells.get("regress-base") != "ok":
+if cells.get("orphan-check") != "ok":
+    v = "INVALID (orphaned tracees from this job are still running: clean them up by pid, then a new attempt)"
+elif cells.get("regress-base") != "ok":
     v = "INVALID (baseline copy fails fast9_regress: the harness, not patch 15, is broken)"
 elif len(surv["base"]) < n or len(surv["ek"]) < n:
     v = "INVALID (missing trials)"

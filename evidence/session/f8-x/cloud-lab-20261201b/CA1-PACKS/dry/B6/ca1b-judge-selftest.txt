@@ -1,0 +1,9 @@
+baseline (unmodified dry-run data)         -> GO (v2 meets p50, stop-count and semantic gates)
+red control v2x never FAILs                -> INVALID (red control: v2x (broken rc) produced no FAIL in the semantic list)
+A/A: v1b made 2x slower                    -> INVALID (A/A control out of tolerance: v1/v1b=0.556)
+v2 6x slower (ratio > COND)                -> ELIMINATED_NATIVE_DAEMON (p50 ratio > COND_P50_MAX, or daemon deaths > DAEMON_DEATH_MAX, o
+v2 3.2x slower (0.15 -> ~0.49)             -> CONDITIONAL_V15 (p50 between GO and ELIMINATE thresholds: adopt v1.5)
+v1.5 5x faster (within 1.5x of v2)         -> V15_PREFERRED (v1.5 within V15_VS_V2_MAX of v2: choose v1.5, no new native parser)
+v2 exactly-once FAIL                       -> ELIMINATED_NATIVE_DAEMON (p50 ratio > COND_P50_MAX, or daemon deaths > DAEMON_DEATH_MAX, o
+v2 env FAIL (p50 ok)                       -> NOT_GO (p50 ok but stop-count or semantic gate failed: fix first)
+daemon deaths 3 per 100                    -> ELIMINATED_NATIVE_DAEMON (p50 ratio > COND_P50_MAX, or daemon deaths > DAEMON_DEATH_MAX, o

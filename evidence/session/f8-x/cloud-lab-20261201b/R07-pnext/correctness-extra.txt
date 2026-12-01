@@ -1,0 +1,5 @@
+ls-files: native=41b1d091b45b UP=41b1d091b45b PN=41b1d091b45b
+find|lstat: native=ec05663305f8 UP=ec05663305f8 PN=ec05663305f8
+diff-tree(empty tree) names: native=e3b0c44298fc PN=e3b0c44298fc
+git status (dirty temp copy): 
+  native=5753275fe54d UP=5753275fe54d PN=5753275fe54d  (lines native: 2)

@@ -9,13 +9,13 @@
 | ID | 任務 | ADR | 負責 | 授權 | 依賴 | 狀態 |
 |---|---|---|---|---|---|---|
 | ET-01 | v1.5 shell 瘦身版原型與同場計時（S1） | D1 | R01 | 研究 | — | 完成（未達 1.5 倍準則） |
-| ET-02 | v2 relay 模式與差異測試（S2） | D1 | R01（Haiku H3 複核） | 研究 | — | 驗收項通過；Haiku H3 找到阻擋性缺陷（H3S2-1 `kill(-1)`），S2b 修正中 |
-| ET-03 | v2 規格硬化（身分閘、允許清單、准入、清理、建置旗標、親和性開關） | D1、D3 | R01（R07 複核） | 研究 | ET-02 | 待辦 |
+| ET-02 | v2 relay 模式與差異測試（S2） | D1 | R01（Haiku H3 複核） | 研究 | — | 完成：S2 → Haiku H3 → S2b（`f8d3`）修正 H3S2-1～8、11 並測過 |
+| ET-03 | v2 規格硬化（身分閘、允許清單、准入、清理、建置旗標、親和性開關） | D1、D3 | R01（R07 複核） | 研究 | ET-02 | 部分完成（S2b：准入上限、失敗路徑、身分閘提前；f8d4：client fd 不洩漏進 tracee、常駐不限時、SIGCHLD 臨界區）；`/proc/<T>/exe` 允許清單、硬化旗標、親和性開關待做 |
 | ET-04 | 覆蓋導向 fuzz 閘（S3） | D1、D5 | R07 | 研究 | ET-03 | 對現有修正版完成（9 格 0 報告、紅色對照會紅）；ET-03 硬化後須重跑 |
 | ET-05 | mechbench 跨核自旋臂、逐格頻率、FREEZE 統一（S4） | D3 | R03（Haiku H2 複核） | 研究 | — | 完成（S4、S4b、S4c） |
 | ET-06 | S3／S4 證據補收與雜湊 | — | Opus | 研究 | ET-04、ET-05 | 完成（S1S2、S3、S4、S4b、S4c、OPUS-POST） |
-| ET-07 | 撰寫 P-CA1(a) 派送分解任務包 | D1 | Opus／R01 | 研究 | ET-01 | 待辦 |
-| ET-08 | 撰寫 P-CA1(b) v1.5／v2 對現行 ABBA 任務包 | D1 | Opus／R01 | 研究 | ET-01～04、ET-07 | 待辦 |
+| ET-07 | 撰寫 P-CA1(a) 派送分解任務包 | D1 | R01 | 研究 | ET-01 | 完成（`device-packs/ca1/dp-ca1a`；雲端乾跑判 `CHOREO_DOMINANT`，應紅對照會紅） |
+| ET-08 | 撰寫 P-CA1(b) v1.5／v2 對現行 ABBA 任務包 | D1 | R01 | 研究 | ET-01～04、ET-07 | 完成（`device-packs/ca1/dp-ca1b`；判讀自測涵蓋每個分支；乾跑找到並修正 f8d3 fd 洩漏等 3 個缺陷） |
 | ET-09 | DP-01 任務包改版（納入 S4 與 Haiku 複核結果） | D3 | Opus | 研究 | ET-05 | 完成（S4b＋S4c 已合併，測試 61 項全過） |
 | ET-10 | 撰寫 CA-3 link vs rename 任務包 | D2 | Opus | 研究 | — | 完成（`dp-ca3-run.sh`；雲端乾跑＋4 個應紅對照） |
 | ET-11 | 撰寫 Claude git 設定來源核對任務包（唯讀） | D2 | Opus | 研究 | — | 完成（`dp-gitcfg-probe.py`；selftest PASS＋雲端試跑） |
@@ -54,6 +54,7 @@
 | 清理 | client 斷線或逾時 → 對該請求的 tracer 送 SIGQUIT → 有界等待 → 升級；不殺行程群組 |
 | 退路 | 連不上 daemon → v1 鏈 → 原地執行；保留 `CLAUDE_PROJECT_DIR` 原地執行與 `F8_NO_OFFLOAD`；故障注入（daemon 在 accept 前後、fork 前後被殺）下**不重複執行** |
 | 保護 | F14／F15、fake_id0 語意不放寬；並行上限、允許清單在規格中明列 |
+| 常駐時限（使用者裁決 2026-12-01） | relay 在 rc 後持有讀端的常駐子行程**不設時限**；只以並行上限 32 控制，滿了回 `rc 125` 讓 client 原地執行；「`nohup server &` 在 rc 後持續存活」列為語意清單的必過項 |
 | 失敗路徑（Haiku H3S2） | `fork` 失敗回 `rc 125` 且所有 `kill`／`waitpid` 前斷言 pid>0；送 pid 前斷線不重跑；子行程 SIGPIPE 回 SIG_DFL；sun_path ≥108 拒絕；rc 以 fd 3 為準；身分閘先於任何解析；紅色對照開關只能是編譯期選項；rc 後背景輸出的處理與 v1 對齊並列入語意清單 |
 | 建置 | 發行建置開 `-fstack-protector-strong`、`-D_FORTIFY_SOURCE=2`（或 3）、PIE、`-Wl,-z,relro,-z,now`；以 `readelf` 或 `checksec` 驗證並存檔 |
 | 親和性開關（D3） | 預設關閉；開啟時只用於 CLI shard、無閒核則不綁、預設不用 prime 核 |

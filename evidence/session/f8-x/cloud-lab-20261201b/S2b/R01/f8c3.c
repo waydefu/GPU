@@ -1,0 +1,44 @@
+// S2b client：H3S2-4（只有「確定尚未啟動」才 in-place；其餘未知狀態回 125 並報錯，不重跑）、H3S2-5（路徑過長拒絕）。
+#define _GNU_SOURCE
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+#include <fcntl.h>
+#include <signal.h>
+#include <sys/socket.h>
+#include <sys/un.h>
+extern char **environ;
+static void here(const char*sc){ execl("/bin/bash","bash","-c",sc,(char*)0); _exit(127); }
+int main(int argc,char**argv){
+  if(argc!=2){fprintf(stderr,"f8c: need exactly one script\n");return 2;}
+  const char*sc=argv[1]; const char*sock=getenv("F8C_SOCK"); if(!sock) sock="ctl.sock";
+  if(getenv("CLAUDE_PROJECT_DIR")||getenv("F8_NO_OFFLOAD")) here(sc);
+  int T=0; FILE*f=fopen("/proc/self/status","r"); char l[256]; while(f&&fgets(l,sizeof l,f)) if(!strncmp(l,"TracerPid:",10)) T=atoi(l+10); if(f) fclose(f);
+  if(!T) here(sc);
+  struct sockaddr_un a={.sun_family=AF_UNIX};
+  if(strlen(sock)>=sizeof a.sun_path){ fprintf(stderr,"f8c: socket path too long, running in place\n"); here(sc); }
+  strcpy(a.sun_path,sock);
+  int s=socket(AF_UNIX,SOCK_STREAM|SOCK_CLOEXEC,0);
+  if(connect(s,(void*)&a,sizeof a)) here(sc);                 // 連不上：確定沒有任何東西啟動
+  char cwd[4096]; if(!getcwd(cwd,sizeof cwd)) strcpy(cwd,"/");
+  static char buf[1<<17]; int n=0; n+=sprintf(buf+n,"%d",T)+1; n+=sprintf(buf+n,"%s",cwd)+1; n+=sprintf(buf+n,"%s",sc)+1;
+  char *eb=buf+n+32; size_t el=0; for(char**e=environ;*e;e++){ size_t k=strlen(*e)+1; if(eb+el+k>buf+sizeof buf-1) here(sc); memcpy(eb+el,*e,k); el+=k; }
+  n+=sprintf(buf+n,"%zu",el)+1; memmove(buf+n,eb,el); n+=el;
+  struct iovec iov={buf,n}; char cb[CMSG_SPACE(2*sizeof(int))]; memset(cb,0,sizeof cb);
+  struct msghdr m={.msg_iov=&iov,.msg_iovlen=1,.msg_control=cb,.msg_controllen=sizeof cb};
+  struct cmsghdr*c=CMSG_FIRSTHDR(&m); c->cmsg_level=SOL_SOCKET; c->cmsg_type=SCM_RIGHTS; c->cmsg_len=CMSG_LEN(2*sizeof(int)); int fds[2]={1,2}; memcpy(CMSG_DATA(c),fds,sizeof fds);
+  if(sendmsg(s,&m,0)<0) here(sc);                              // 送不出去：daemon 沒收到
+  char r[128]; int len=0, started=0;
+  for(;;){ ssize_t k=read(s,r+len,sizeof r-1-len);
+    if(k<=0){ fprintf(stderr,"f8c: daemon closed the connection %s; NOT re-running the command (status unknown)\n",started?"after start":"before reporting a status"); return 125; }
+    len+=k; r[len]=0; char*nl;
+    while((nl=memchr(r,'\n',len))){ *nl=0;
+      if(!strncmp(r,"pid ",4)) started=1;
+      else if(!strncmp(r,"rc ",3)||!strncmp(r,"rcx ",4)){ int x=!strncmp(r,"rcx ",4); int rc=atoi(r+(x?4:3));
+        if(x) fprintf(stderr,"f8c: exit status derived from the tracer (rc pipe gave none)\n");
+        if(rc==125&&!started&&!x) here(sc);                    // daemon 明確回報「尚未啟動」（閘門拒絕／上限／fork 失敗）
+        return rc; }
+      int rem=len-(nl-r)-1; memmove(r,nl+1,rem); len=rem; r[len]=0; }
+    if(len>=(int)sizeof r-1){ fprintf(stderr,"f8c: protocol error\n"); return 125; } }
+}

@@ -1,0 +1,26 @@
+== git1: 區塊 用=12 FLAGGED=1 每臂樣本=24; rc!=0 0 次; out_sha UP={'e3b0c44298fc'} PN={'e3b0c44298fc'}
+   中位 wall_ms UP=355.4 (p10-p90 336.5-421.2)  PN=253.6 (p10-p90 228.9-279.8)
+   比值 median(UP)/median(PN) 以全部樣本=1.402; 配對區塊比值中位=1.438 範圍 1.25-1.61; PN較快區塊 12/12=100%
+   CPU(user+sys) 中位 ms UP=410  PN=479; supervisor HWM kB UP=2456.0 PN=3320.0; 最大執行緒 UP=1.0 PN=5.0
+== git4s: 區塊 用=12 FLAGGED=4 每臂樣本=24; rc!=0 0 次; out_sha UP={'e3b0c44298fc'} PN={'e3b0c44298fc'}
+   中位 wall_ms UP=1229.0 (p10-p90 1185.6-1401.1)  PN=627.9 (p10-p90 602.6-754.6)
+   比值 median(UP)/median(PN) 以全部樣本=1.957; 配對區塊比值中位=1.985 範圍 1.54-2.22; PN較快區塊 12/12=100%
+   CPU(user+sys) 中位 ms UP=1552  PN=1647; supervisor HWM kB UP=2460.0 PN=3404.0; 最大執行緒 UP=1.0 PN=5.0
+== git4p: 區塊 用=12 FLAGGED=4 每臂樣本=24; rc!=0 0 次; out_sha UP={'e3b0c44298fc'} PN={'e3b0c44298fc'}
+   中位 wall_ms UP=567.4 (p10-p90 446.3-638.7)  PN=403.4 (p10-p90 351.6-450.7)
+   比值 median(UP)/median(PN) 以全部樣本=1.407; 配對區塊比值中位=1.366 範圍 1.13-1.61; PN較快區塊 12/12=100%
+   CPU(user+sys) 中位 ms UP=1649  PN=1161; supervisor HWM kB UP=2456.0 PN=3322.0; 最大執行緒 UP=1.0 PN=5.0
+== stat1: 區塊 用=12 FLAGGED=8 每臂樣本=24; rc!=0 0 次; out_sha UP={''} PN={''}
+   中位 wall_ms UP=4006.2 (p10-p90 3850.3-4452.4)  PN=4625.6 (p10-p90 4303.3-5108.0)
+   比值 median(UP)/median(PN) 以全部樣本=0.866; 配對區塊比值中位=0.872 範圍 0.80-0.95; PN較快區塊 0/12=0%
+   CPU(user+sys) 中位 ms UP=3393  PN=5475; supervisor HWM kB UP=2416.0 PN=3132.0; 最大執行緒 UP=1.0 PN=5.0
+   statloop mean_ns_per_op 中位 {'UP': 39991, 'PN': 46181}
+== stat4: 區塊 用=12 FLAGGED=12 每臂樣本=24; rc!=0 0 次; out_sha UP={''} PN={''}
+   中位 wall_ms UP=8566.3 (p10-p90 8013.1-9086.4)  PN=7547.7 (p10-p90 7160.8-7895.8)
+   比值 median(UP)/median(PN) 以全部樣本=1.135; 配對區塊比值中位=1.123 範圍 1.09-1.17; PN較快區塊 12/12=100%
+   CPU(user+sys) 中位 ms UP=10038  PN=20520; supervisor HWM kB UP=2428.0 PN=3140.0; 最大執行緒 UP=1.0 PN=5.0
+   statloop mean_ns_per_op 中位 {'UP': 63741, 'PN': 74872}
+== A-A git1: 區塊 用=8 FLAGGED=2 每臂樣本=16; rc!=0 0 次; out_sha UP={'e3b0c44298fc'} UP2={'e3b0c44298fc'}
+   中位 wall_ms UP=366.9 (p10-p90 343.4-397.9)  UP2=367.2 (p10-p90 347.4-451.5)
+   比值 median(UP)/median(UP2) 以全部樣本=0.999; 配對區塊比值中位=0.977 範圍 0.88-1.06; UP2較快區塊 2/8=25%
+   CPU(user+sys) 中位 ms UP=416  UP2=414; supervisor HWM kB UP=2456.0 UP2=2454.0; 最大執行緒 UP=1.0 UP2=1.0

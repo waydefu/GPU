@@ -1,0 +1,10 @@
+pid=10698 state=S tracer=0 seccomp=0 mine=1 seccomp_untraced=0 cwd=/tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/f8x/work/R07/pnext argv0..=/bin/bash -c source /root/.claude/shell-snapshots/snapshot-bash-1796110850918-ippz83.sh 2>/dev/null || true && \builtin export BUN_OPTIONS="
+pid=12287 state=S tracer=0 seccomp=0 mine=1 seccomp_untraced=0 cwd=/tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/f8x/work/R07/pnext argv0..=/bin/bash -c source /root/.claude/shell-snapshots/snapshot-bash-1796110850918-ippz83.sh 2>/dev/null || true && \builtin export BUN_OPTIONS="
+pid=21193 state=S tracer=0 seccomp=0 mine=1 seccomp_untraced=0 cwd=/tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/f8x/work/R07/pnext argv0..=/bin/bash ./run2.sh
+pid=23851 state=S tracer=0 seccomp=0 mine=1 seccomp_untraced=0 cwd=/tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/f8x/work/R07/pnext argv0..=/bin/bash -c source /root/.claude/shell-snapshots/snapshot-bash-1796110850918-ippz83.sh 2>/dev/null || true && \builtin export BUN_OPTIONS="
+pid=5617 state=S tracer=0 seccomp=0 mine=1 seccomp_untraced=0 cwd=/tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/f8x/work/R07/pnext argv0..=/bin/bash -c source /root/.claude/shell-snapshots/snapshot-bash-1796110850918-ippz83.sh 2>/dev/null || true && \builtin export BUN_OPTIONS="
+pid=5949 state=S tracer=0 seccomp=0 mine=1 seccomp_untraced=0 cwd=/tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/f8x/work/R07/pnext argv0..=sleep 15
+pid=6308 state=S tracer=0 seccomp=0 mine=1 seccomp_untraced=0 cwd=/tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/f8x/work/R07/pnext argv0..=sleep 15
+pid=6312 state=S tracer=0 seccomp=0 mine=1 seccomp_untraced=0 cwd=/tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/f8x/work/R07/pnext argv0..=sleep 15
+pid=92 state=S tracer=0 seccomp=2 mine=0 seccomp_untraced=1 cwd=/ argv0..=sbx-telemetry-collector
+hygiene_total_listed=9

@@ -1,0 +1,19 @@
+11:28:48 guard ok: FREEZE ae627320d8c9afe9a7e3f3cb282f5f9dc9b3cf1cfe2bd0bc5415624ad09ef916, pinned 18
+11:28:48 CLOUD_DRYRUN=1 (cloud.env sourced; results are CLOUD, not device)
+generated v1 plain  -> ca1/v1/bin
+generated v1 plain  -> ca1/v1b/bin
+generated v15 plain  -> ca1/v15/bin
+11:28:50 own pid=29066 start=1378152 sig=TERM desc=shard-daemon v1 cmdline=/bin/bash /tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/f8x/work/R01/packs/dry/B5/ca1/v1/bin/shard-daemon.sh 
+11:28:50 own pid=29078 start=1378153 sig=TERM desc=shard-daemon v1b cmdline=/bin/bash /tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/f8x/work/R01/packs/dry/B5/ca1/v1b/bin/shard-daemon.sh 
+11:28:50 own pid=29091 start=1378154 sig=TERM desc=shard-daemon v15 cmdline=/bin/bash /tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/f8x/work/R01/packs/dry/B5/ca1/v15/bin/shard-daemon.sh 
+11:28:50 own pid=29105 start=1378155 sig=TERM desc=f8d4 /tmp/r01s2b/f8x-ca1b-28790.sock cmdline=setsid ./ca1/v2/f8d4 /tmp/r01s2b/f8x-ca1b-28790.sock relay 32 0 /tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/f8x/work/R01/ca1/rt 
+11:28:50 ET-08 start: rounds=6 cells=2
+11:29:26 orphans left by this job: 0
+11:29:26 judge rc=0  VERDICT: INVALID (red control: v2x (broken rc) produced no FAIL in the semantic list)
+11:29:26 done
+11:29:26 signalled TERM pid=29066 (shard-daemon v1)
+11:29:26 signalled TERM pid=29078 (shard-daemon v1b)
+11:29:26 signalled TERM pid=29091 (shard-daemon v15)
+11:29:26 signalled TERM pid=29105 (f8d4 /tmp/r01s2b/f8x-ca1b-28790.sock)
+11:29:26 exit rc=0
+rc=0

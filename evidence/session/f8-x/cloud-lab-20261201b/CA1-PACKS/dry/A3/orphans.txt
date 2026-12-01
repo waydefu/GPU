@@ -1,0 +1,2 @@
+18508 /tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/f8x/work/R01/packs/dry/A3/out8/bin/proot-fast8 --rootfs=/tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/f8x/work/R01/ca1/rt --bind=/usr --bind=/bin --bind=/lib --bind=/lib64
+18537 /tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/f8x/work/R01/packs/dry/A3/out8/bin/proot-fast8 --rootfs=/tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/f8x/work/R01/ca1/rt --bind=/usr --bind=/bin --bind=/lib --bind=/lib64

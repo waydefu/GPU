@@ -1,0 +1,1 @@
+F8C_SOCK=/tmp/r01s2b/delay.sock /tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/f8x/work/R01/s2b/f8c3 'echo run >> /tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/f8x/work/R01/s2b/results/ctr-delay; sleep 20'; echo "client-rc=$?" 

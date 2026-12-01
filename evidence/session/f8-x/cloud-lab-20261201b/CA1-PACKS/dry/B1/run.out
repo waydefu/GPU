@@ -1,0 +1,19 @@
+10:51:23 guard ok: FREEZE f866231f1f74abf61d73c83c3122cc2e39b166711d9e1ccffd23c3f00ea88abe, pinned 19
+10:51:23 CLOUD_DRYRUN=1 (cloud.env sourced; results are CLOUD, not device)
+generated v1 plain  -> ca1/v1/bin
+generated v1 plain  -> ca1/v1b/bin
+generated v15 plain  -> ca1/v15/bin
+10:51:24 own pid=20471 start=1153603 sig=TERM desc=shard-daemon v1 cmdline=/bin/bash /tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/f8x/work/R01/packs/dry/B1/ca1/v1/bin/shard-daemon.sh 
+10:51:24 own pid=20488 start=1153615 sig=TERM desc=shard-daemon v1b cmdline=/bin/bash /tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/f8x/work/R01/packs/dry/B1/ca1/v1b/bin/shard-daemon.sh 
+10:51:24 own pid=20505 start=1153626 sig=TERM desc=shard-daemon v15 cmdline=/bin/bash /tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/f8x/work/R01/packs/dry/B1/ca1/v15/bin/shard-daemon.sh 
+10:51:25 own pid=20522 start=1153637 sig=TERM desc=f8d3 /tmp/r01s2b/f8x-ca1b-20187.sock cmdline=bash /tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/f8x/work/R01/packs/dry/B1/dp-ca1b-run.sh /tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/f8x/work/R01/packs/dry/B1 
+10:51:25 ET-08 start: rounds=6 cells=2
+10:55:52 WATCH stop file: superseded by f8d4 rerun (user ruling): signalling own pids
+10:55:52 signalled TERM pid=20471 (shard-daemon v1)
+10:55:52 signalled TERM pid=20488 (shard-daemon v1b)
+10:55:52 signalled TERM pid=20505 (shard-daemon v15)
+10:55:52 signalled TERM pid=20522 (f8d3 /tmp/r01s2b/f8x-ca1b-20187.sock)
+10:55:52 signalled QUIT pid=22840 (cell: ./run-copy-l2s.sh /usr/bin/env F8X_ROOTFS=/tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/f8x/work/R01/ca1/rt /bin/bash /tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/f8x/work/R01/packs/dry/B1/ca1b-semantic.sh /tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/f8x/work/R01/packs/dry/B1 v15 /tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/f8x/work/R01/packs/dry/B1/ca1b/semantic.tsv 2 1200)
+10:55:52 ABORT stop file: superseded by f8d4 rerun (user ruling)
+10:55:52 exit rc=10
+rc=10

@@ -1,0 +1,3 @@
+RESULT v2r setsid-alive=0/10 ordinary-alive=0/10
+RESULT v2d setsid-alive=0/6 ordinary-alive=0/6
+RESULT nq setsid-alive=6/6 ordinary-alive=0/6

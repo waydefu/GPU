@@ -1,0 +1,20 @@
+{
+ "n": {
+  "v1": 6,
+  "v1b": 6,
+  "v15": 6,
+  "v2": 6
+ },
+ "nonzero_rc_samples": {
+  "v1": 0,
+  "v1b": 0,
+  "v15": 0,
+  "v2": 0
+ },
+ "verdict": "INVALID (red control: v2x (broken rc) produced no FAIL in the semantic list)",
+ "records_for_user_decision": {
+  "v2": {
+   "late-output-after-rc": "[started ]"
+  }
+ }
+}

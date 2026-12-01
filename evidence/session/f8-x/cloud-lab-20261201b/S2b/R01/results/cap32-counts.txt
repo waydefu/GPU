@@ -1,0 +1,4 @@
+[cap32] handles=32 proot_tracers=32 sleep301=67
+[cap32] RSS handles KB: total 49792 avg 1556
+[cap32] RSS proot tracers KB: total 83228 avg 2600
+[cap32] daemon main RSS KB:  1688
