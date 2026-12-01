@@ -36,6 +36,7 @@
 | 10 | [`10-MVP-AND-EXPERIMENTS.md`](10-MVP-AND-EXPERIMENTS.md) | MVP 定義與實驗計畫（V0 雲端補件、V1～V6 實機） |
 | 11 | [`11-ENGINEERING-TASKS.md`](11-ENGINEERING-TASKS.md) | 工程任務與驗收標準（含授權類別） |
 | 12 | [`12-REJECTED-AND-FAILURES.md`](12-REJECTED-AND-FAILURES.md) | 淘汰候選、撤回主張、工具錯誤與流程限制 |
+| 13 | [`13-DEVICE-RUNBOOK.md`](13-DEVICE-RUNBOOK.md) | 手機實驗執行手冊（使用者 2026-12-01 授權「全部依序跑」；給手機本機的會話執行） |
 
 其他：
 
