@@ -1,0 +1,52 @@
+{
+ "rounds_run": 6,
+ "valid_AA_rounds": 6,
+ "sigma_AA": 0.22844488136047522,
+ "sigma_NAT": 0.20150896523115047,
+ "h": 0.0639166857549424,
+ "d3_verdict": null,
+ "sampler_ab_median_abs_ln_U_over_U0": 0.2157,
+ "rounds": [
+  {
+   "round": 1,
+   "U": 593.6,
+   "U2": 925.5,
+   "U0": 603.1
+  },
+  {
+   "round": 2,
+   "U": 962.1,
+   "U2": 892.6,
+   "U0": 821.8
+  },
+  {
+   "round": 3,
+   "U": 917.6,
+   "U2": 717.9,
+   "U0": 697.9
+  },
+  {
+   "round": 4,
+   "U": 988.7,
+   "U2": 978.4,
+   "U0": 700.5
+  },
+  {
+   "round": 5,
+   "U": 681.5,
+   "U2": 707.0,
+   "U0": 1054.5
+  },
+  {
+   "round": 6,
+   "U": 712.3,
+   "U2": 710.7,
+   "U0": 687.4
+  }
+ ],
+ "sigma_used": 0.22844488136047522,
+ "n_needed": 50,
+ "status": "UNDERPOWERED",
+ "message": "DP-01 \u7d71\u8a08\u529b\u4e0d\u8db3\uff1aD3 \u7dad\u6301\u9810\u8a2d\u95dc\u9589\uff0c\u9664\u975e\u4f7f\u7528\u8005\u53e6\u884c\u6388\u6b0a\u66f4\u9577\u7684\u91cf\u6e2c\uff1b\u6ce8\u610f\uff1a\u53d6\u6a23\u5668 A/B \u64fe\u52d5\u8d85\u9650\uff08\u6b63\u5f0f attempt \u7684 GO/NO \u6703\u88ab\u964d\u70ba INCONCLUSIVE\uff09",
+ "note": "\u5148\u5c0e attempt \u672c\u8eab\u4e0d\u7522\u751f D3 \u5224\u6c7a"
+}

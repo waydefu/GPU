@@ -1,0 +1,11 @@
+21:26:53 own pid=15815 start=252978003 sig=QUIT desc=cell: ./run-copy.sh /usr/bin/python3 /data/data/com.termux/files/home/f8x-dp01-20261201-P1/bench.py proot 5 /data/data/com.termux/files/home/f8x-dp01-20261201-P1/wl-r1-U2.json cmdline=timeout -s QUIT -k 10 900 ./run-copy.sh /usr/bin/python3 /data/data/com.termux/files/home/f8x-dp01-20261201-P1/bench.py proot 5 /data/data/com.termux/files/home/f8x-dp01-20261201-P1/wl-r1-U2.json 
+proot git_status 925.5 0 e3b0c44298fc
+proot git_grep 1499.9 0 b05ef99b9bff
+proot git_log_stat 640.5 0 265a0ca1130f
+proot walk_lstat 1233.0 0 1cf2046d4741
+proot py_import 310.0 0 dc51b8c96c2d
+proot spawn50 1789.5 0 dc51b8c96c2d
+proot ubu_py_import 175.8 0 dc51b8c96c2d
+proot ubu_spawn50 115.4 0 dc51b8c96c2d
+proot ubu_node_require 594.5 0 dc51b8c96c2d
+proot ubu_git_status 938.7 0 e3b0c44298fc
