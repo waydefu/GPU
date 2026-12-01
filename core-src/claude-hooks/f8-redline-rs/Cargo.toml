@@ -1,0 +1,15 @@
+[package]
+name = "f8-redline"
+version = "0.1.0"
+edition = "2021"
+
+# No dependencies: Python's re/json semantics are reproduced by hand (see src/).
+[dependencies]
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+# unwind so catch_unwind can turn a guard bug into "ask" like the Python hook does
+panic = "unwind"
+strip = true

@@ -1,0 +1,9 @@
+#!/bin/sh
+# PreToolUse entry for Codex / Hermes / AGY: f8-redline-client codex|hermes|agy  (stdin = that client's hook JSON)
+# A binary that exists but cannot run (126/127: half-installed, wrong arch) has not read stdin: fall back to Python.
+b=/root/.claude/hooks/bin/f8-redline
+if [ -x "$b" ]; then
+  "$b" --client "$1"; rc=$?
+  [ $rc -ne 126 ] && [ $rc -ne 127 ] && exit $rc
+fi
+exec python3 -I /root/.claude/hooks/f8-redline.py --client "$1"

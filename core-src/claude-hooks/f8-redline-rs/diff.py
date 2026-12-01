@@ -1,0 +1,406 @@
+#!/usr/bin/env python3
+"""Differential check: Python hook vs Rust port, byte-for-byte stdout + exit code.
+
+Usage: f8-heavy python3 -I diff.py [N_MUTATIONS] [SEED]   (SEED defaults to a random one, printed)
+Every hook run is capped at 1.5 GB of address space (lmkd kills all of Termux on OOM).
+Inputs: every case of ../f8-redline.cases.tsv, N random mutations of them (splice, quote,
+shell-operator/here-doc/non-ASCII insertion), other tools, non-string JSON values, malformed
+and edge-case JSON, invalid UTF-8 under two locales, and Agent/Task with odd meminfo files.
+"""
+import atexit, json, os, random, resource, shutil, subprocess, sys, tempfile
+from concurrent.futures import ThreadPoolExecutor
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+PY = ['python3', '-I', os.path.join(HERE, '..', 'f8-redline.py')]
+RS = os.environ.get('RS_HOOK', os.path.join(HERE, 'target', 'release', 'f8-redline')).split()  # override = red control
+N = int(sys.argv[1]) if len(sys.argv) > 1 else 1500
+SEED = int(sys.argv[2]) if len(sys.argv) > 2 else random.SystemRandom().randrange(2 ** 32)
+print('seed', SEED, flush=True)
+rnd = random.Random(SEED)
+
+cases = []
+with open(os.path.join(HERE, '..', 'f8-redline.cases.tsv'), encoding='utf-8') as f:
+    for line in f:
+        p = line.rstrip('\n').split('\t', 2)
+        if len(p) == 3 and p[0]:
+            cases.append((p[1], p[2].replace('\\n', '\n')))
+values = [v for _, v in cases]
+
+ATOMS = [';', '|', '||', '&&', '&', '|&', '(', ')', '$(', '`', '>', '>>', '2>&1', '<', '<(', '>(', '<<<', '\n',
+         ' <<EOF\nadb devices\nEOF\n', ' <<-\'X\'\n\tpkill x\n\tX\n', '<<"E"\nrm -rf evidence/session/gate-a-a1\nE',
+         '<<-\'Q', '<<- E\n E \n', '$((1<<2))', "'", '"', '\\', '\\\n', '#', ' # c', '\t', '\r', '\x1c', ' ',
+         '　', '\u0085', '/root/projects/GPU加速', '加速', '²', '٣', '́', '‿', 'é', '\U0001F600',
+         '${PREFIX}', '$PREFIX/bin/f8desk-x', '/usr/bin/f8-shard\n', '${X:-:1}', '${D-y}', '$ADB', 'ADB=adb ', 'x=$(pgrep a); kill $x',
+         'pids=`ps ax`; kill ${pids}', 'kill -9 $(pidof y)', 'DISPLAY=:1 ', 'DISPLAY=:3 ', 'DISPLAY=:1.٣ ', 'xdotool key a',
+         'com.termux.x11', 'com.termux.x11é', '_com.termux.x11', 'adb -P 5038 ', 'adb ', '-P5038', 'tcp:127.0.0.1:5038',
+         '5037', '50375', 'gate-a-a1', 'gate-a-a1\n', 'evidence/session/gate-a-*', 'evidence/session/x{a,b}',
+         'evidence/session\n', 'proot-fast/out8', 'proot-fast/shard2/', 'cd ', 'cd .. ', 'for f in gate-a-a1/*; do ', 'done',
+         'if true; then ', 'fi', 'bash -c ', 'sh -xc ', 'su -c ', 'eval ', 'env -u X ', 'timeout -k 1 5 ', 'xargs -n1 ',
+         'rtk bypass ', 'nice -n 5 ', 'sudo ', 'export ', 'unset X', 'find . -exec ', 'watch ', 'strace -f ', 'tee ',
+         'sort -o ', 'sort --output=', 'git -C x ', 'git commit -m ', 'gh pr create --body=', 'cp -t ', 'mv ', 'rm -rf ',
+         'ln -s ', 'install ', 'rsync ', 'sed -ni ', 'awk -i inplace ', 'xxd -r ', 'fuser -km ', 'kill -1', 'kill 0',
+         'killall5', 'am kill-all', 'pm install ', 'cmd package install ', 'f8desk-x stop', 'termux-x11 :1.0',
+         'adb shell ', 'adb exec-out ', 'adb -s x install ', 'printf "" > ', "> evidence/session/gate-a-a1/n ", 'X=1 > /usr/bin/f8desk ', 'export X=1 >> ', "kill '' ps", "kill '' ; ps", 'kill "" `pgrep x`', ')>evidence/session/gate-a-a1/x', ';>/usr/bin/f8desk', '\n>gate-a-a1/y', '>& evidence/session/gate-a-a1/z',
+         '>&2', '>&-', ' &>f ', '2>&1|', 'sort --output gate-a-a1/s ', 'sort --output', 'A=x; ' + 'A=$A$A; ' * 13 + 'echo $A',
+         'A=xy; ' + 'A=$A$A; ' * 14 + 'cat $A',
+         "apply_patch <<'EOF'\n*** Begin Patch\n*** Update File: evidence/session/gate-a-a1/x\n*** End Patch\nEOF\n",
+         'cat <<P | applypatch\n  ***  Add  File :  /usr/bin/f8desk-x \nP\n', "apply_patch '*** Move File: a -> /x/gate-a-a1/b' ",
+         'apply_patch "*** Add File: rel/f" ', 'bash', 'bash -l', 'sh -i ', 'su -', 'zsh --login', 'adb -P 5038 shell',
+         'adb -P 5038 shell -t', 'cd /x/evidence/session/gate-a-a1; ', 'cd /usr/local/bin && ', 'cd gate-a-a1; cd /root; ',
+         'cd ..; ', 'cd; ', 'echo ls | bash', 'bash < s.sh', 'sh -s < x', 'bash <<<"ls"', 'cat c | adb -P 5038 shell',
+         'adb -P 5038 shell < cmds', 'sh --version', 'bash --help', 'bash -l --version', 'pushd /x/evidence/session/gate-a-a1; ',
+         'pushd /usr/local/bin && popd; ', 'D=/x/evidence/session/gate-a-a1; ', 'export P=/usr/local/bin/f8desk; ',
+         'local X=proot-fast/out8 ', 'declare Y=/usr/bin; ', 'A=1 B=gate-a-a1/x; ', 'Q=/usr/local/bin/; ', 'A=x; ' + 'A=${A}$A; ' * 15 + 'kill ${A:-0}', '\ud800', '\udcff', "''", '""', '$', '{', '}', '*', '?', '[', ']']
+
+def mutate(v):
+    for _ in range(rnd.randint(1, 4)):
+        op = rnd.random()
+        i = rnd.randint(0, len(v))
+        if op < 0.45:
+            v = v[:i] + rnd.choice(ATOMS) + v[i:]
+        elif op < 0.6:
+            o = rnd.choice(values)
+            v = v[:i] + o[rnd.randint(0, len(o)):]
+        elif op < 0.7 and v:
+            j = rnd.randint(i, len(v))
+            v = v[:i] + v[j:]
+        elif op < 0.8:
+            w = v.split(' ')
+            k = rnd.randrange(len(w))
+            q = rnd.choice(["'", '"'])
+            w[k] = q + w[k] + q
+            v = ' '.join(w)
+        elif op < 0.9:
+            v = v.replace(rnd.choice(["'", '"', ' ', '/']), rnd.choice(['', ' ', '"', '\\ ', '\n']), 1)
+        else:
+            v = rnd.choice(values) + rnd.choice([' ; ', ' | ', ' && ', '\n', ' $(', ' `']) + v
+    return v
+
+CWDS = [None] * 6 + ['/x/evidence/session/gate-a-a1/R3', '/usr/local/bin', '/root/projects', '', 5, ['/gate-a-a1'],
+                     '/h/proot-fast/out8', 'evidence/session/gate-a-*', '/root/projects/GPU加速', {'cwd': '/usr/bin'}, 0, True]
+
+def js(obj):
+    c = rnd.choice(CWDS)
+    if c is not None and isinstance(obj, dict):
+        obj = dict(obj, cwd=c)
+    return json.dumps(obj, ensure_ascii=rnd.random() < 0.5).encode('utf-8', 'surrogatepass')
+
+inputs = []  # (label, stdin bytes, extra env)
+for tool, v in cases:
+    key = 'command' if tool == 'Bash' else 'file_path'
+    inputs.append(('case', js({'tool_name': tool, 'tool_input': {key: v}}), {}))
+for _ in range(N):
+    v = mutate(rnd.choice(values))
+    tool = rnd.choice(['Bash'] * 8 + ['Write', 'Edit', 'MultiEdit', 'NotebookEdit'])
+    key = 'command' if tool == 'Bash' else rnd.choice(['file_path', 'notebook_path'])
+    try:
+        b = js({'tool_name': tool, 'tool_input': {key: v}})
+    except UnicodeEncodeError:
+        continue
+    inputs.append(('mut', b, {}))
+
+# shell-special soup: stresses shlex states, here-doc/comment scanners and substs
+SOUP = list(';&|()<>`\'"\\#$={}*?[]-:/. \t\r\n\x1c\u00a0é加²') + ['kill', 'adb', 'pgrep', 'ps', 'EOF', 'x', 'bash', '-c']
+for _ in range(N // 3):
+    v = ''.join(rnd.choice(SOUP + ATOMS[:40]) for _ in range(rnd.randint(1, 30)))
+    inputs.append(('soup', js({'tool_name': 'Bash', 'tool_input': {'command': v}}), {}))
+
+# non-string / odd-shaped JSON values that the hook str()s or ignores
+odd_vals = [['/x/gate-a-a1/y'], {'a': 'adb devices'}, ['adb', 'devices'], 1, 0, -0.0, 1e16, 1.5e-7, float('nan'),
+            True, False, None, [], {}, '', ["it's", 'q"', '\x01é​'], {'k': ['/usr/bin/f8-shard']}, 5037,
+            ['com.termux.x11'], [1e300, -1e-5, 123456789012345678.0]]
+for v in odd_vals:
+    for tool, key in [('Bash', 'command'), ('Write', 'file_path'), ('NotebookEdit', 'notebook_path')]:
+        inputs.append(('odd', json.dumps({'tool_name': tool, 'tool_input': {key: v}}).encode(), {}))
+raw = [
+    b'', b'not json', b'{}', b'[]', b'null', b'"x"', b'1', b'{"tool_name":"Bash"}', b'{"tool_name":"Bash","tool_input":null}',
+    b'{"tool_name":"Bash","tool_input":"adb devices"}', b'{"tool_name":"Bash","tool_input":[]}',
+    b'{"tool_name":"Bash","tool_input":{"command":"adb devices"}}', b'{"tool_name":"Bash","tool_input":{"command":"adb devices"}} x',
+    b'{"tool_name":"Bash","tool_input":{"command":"adb devices"},}', b'\xef\xbb\xbf{"tool_name":"Bash","tool_input":{"command":"adb devices"}}',
+    b' \t\r\n{"tool_name":"Bash","tool_input":{"command":"adb devices"}}\n\n',
+    b'{"tool_name":"Bash","tool_input":{"command":"adb devices"},"tool_input":{"command":"ls"}}',
+    b'{"tool_name":"Bash","tool_input":{"command":"ls"},"tool_name":"Bash","tool_input":{"command":"adb devices"}}',
+    b'{"tool_name":["Bash"],"tool_input":{"command":"adb devices"}}', b'{"tool_name":"Bash","tool_input":{"command":"adb\\u0020devices"}}',
+    b'{"tool_name":"Bash","tool_input":{"command":"adb devices \\ud800"}}', b'{"tool_name":"Bash","tool_input":{"command":"adb \\ud800\\udc00 devices"}}',
+    b'{"tool_name":"Bash","tool_input":{"command":"adb devices \\ud800\\u0041"}}', b'{"tool_name":"Bash","tool_input":{"command":"adb devices \\ud800\\uZZZZ"}}',
+    b'{"tool_name":"Bash","tool_input":{"command":"adb\tdevices"}}', b'{"tool_name":"Bash","tool_input":{"command":"adb devices\\x"}}',
+    b'{"tool_name":"Bash","tool_input":{"command":"adb devices"},"n":NaN,"i":-Infinity}', b'{"tool_name":"Bash","tool_input":{"command":"adb devices"},"n":01}',
+    b'{"tool_name":"Bash","tool_input":{"command":"adb devices"},"n":1.}', b'{"tool_name":"Bash","tool_input":{"command":"adb devices"},"n":-}',
+    b'{"tool_name":"Bash","tool_input":{"command":"adb devices"},"n":1e5,"m":-0,"o":2E-3}',
+    b'{"tool_name":"Bash","tool_input":{"command":"adb devices"},"n":' + b'9' * 4300 + b'}',
+    b'{"tool_name":"Bash","tool_input":{"command":"adb devices"},"n":-' + b'9' * 4301 + b'}',
+    b'{"tool_name":"Bash","tool_input":{"command":"adb devices"},"z":' + b'[' * 9996 + b']' * 9996 + b'}',
+    b'{"tool_name":"Bash","tool_input":{"command":"adb devices"},"z":' + b'[' * 9997 + b']' * 9997 + b'}',
+    b'{"tool_name":"Bash","tool_input":{"command":' + b'[' * 9995 + b'"/gate-a-a1/"' + b']' * 9995 + b'}}',
+    b'{"tool_name":"Bash","tool_input":{"command":"adb devices \xff\xfe"}}', b'{"tool_name":"Bash","tool_input":{"command":"adb \xed\xa0\x80"}}',
+    b'{"tool_name":"Write","tool_input":{"file_path":"/x/gate-a-a1/\xc3"}}', b'{"tool_name":"Bash","tool_input":{"command":"ls \xe2\x82"}}',
+]
+for k in (300, 2000):
+    raw.append(json.dumps({'tool_name': 'Bash', 'tool_input': {'command': '${a-' * k + 'echo x > gate-a-a1/q'}}).encode())
+    raw.append(json.dumps({'tool_name': 'Bash', 'tool_input': {'command': 'cat <<X\n' * k + 'X\nadb devices'}}).encode())
+    raw.append(json.dumps({'tool_name': 'Bash', 'tool_input': {'command': 'bash <<-Y\n\t ' * k + ' Y \npkill a'}}).encode())
+for b in raw:
+    inputs.append(('raw', b, {}))
+    inputs.append(('raw-C', b, {'LC_ALL': 'C'}))
+# Agent/Task memory gate with odd meminfo files
+tmpd = tempfile.mkdtemp(prefix='f8rl-diff-')
+atexit.register(shutil.rmtree, tmpd, True)
+mems = {'lo': b'MemAvailable: 1000000 kB\n', 'hi': b'MemAvailable: 1600000 kB\n', 'edge': b'MemAvailable: 1535999 kB',
+        'cr': b'x\rMemAvailable:\t\t42 kB', 'crlf': b'MemTotal: 1\r\nMemAvailable:  7\r\n', 'nl': b'MemAvailable:\n\n 300',
+        'uni': 'MemAvailable: ١٢٣٤ kB'.encode(), 'nodig': b'MemAvailable: kB\nMemAvailable: 99', 'none': b'MemFree: 1',
+        'bad': b'MemAvailable: 1\xff', 'huge': b'MemAvailable: ' + b'1' * 4301, 'big': b'MemAvailable: 0000000000000000000000000000012',
+        'indent': b' MemAvailable: 5', 'fs': b'MemAvailable:\x1c5'}
+for name, content in mems.items():
+    p = os.path.join(tmpd, name)
+    with open(p, 'wb') as f:
+        f.write(content)
+    for tool in ('Agent', 'Task'):
+        inputs.append(('mem', json.dumps({'tool_name': tool, 'tool_input': {'prompt': 'x'}}).encode(), {'F8_MEMINFO': p}))
+inputs.append(('mem', b'{"tool_name":"Agent","tool_input":{}}', {'F8_MEMINFO': os.path.join(tmpd, 'missing')}))
+inputs.append(('mem', b'{"tool_name":"Agent","tool_input":"x"}', {'F8_MEMINFO': os.path.join(tmpd, 'lo')}))
+inputs.append(('mem', b'{"tool_name":"Agent","tool_input":{}}', {'F8_MEMINFO': ''}))
+inputs.append(('mem', b'{"tool_name":"Agent","tool_input":{}}', {'F8_MEMINFO': tmpd}))
+
+# ---------- --client codex|hermes|agy inputs ('_argv' in the env dict is the extra argv) ----------
+PATHS = ['/x/evidence/session/gate-a-a1/R3/v.json', 'gate-a-a1/n', 'v.json', '/usr/local/bin/f8-shard', '$PREFIX/bin/f8desk',
+         '/root/projects/x.py', '~/proot-fast/out8/bin/p', 'evidence/session/gate-a-*/x', '/tmp/a', 'rel/dir/', '加速/f', '']
+WD = ['..', '.', 'a/../..', 'evidence/session/gate-a-a1/', './gate-a-a1', '//usr/local/bin', '../../usr/local/bin/', 'x//y/',
+      '/x/evidence/session/gate-a-a1', '', 'proot-fast/out8/../out8']
+ODD = [None, 0, 1, '', [], {}, True, False, 2.5, ['a', 1, None], {'k': 'v'}, ['/x/gate-a-a1/q'], 'x\n']
+CLIENT_ARGV = [['--client', 'codex'], ['--client', 'hermes'], ['--client', 'agy']]
+WRONG_ARGV = [['--client', 'HERMES'], ['--client', 'agy '], ['--client', 'codex\n'], [b'--client', b'\xffagy'], ['--client', 'Codex'], ['--client', 'claude'], ['--client', ''], ['--client', 'x'], ['--client'], ['codex'],
+              ['--cli', 'hermes'], ['--client', 'agy', 'extra'], ['--client', 'hermes', '--client', 'codex'], ['-x', '--client', 'agy']]
+
+def odd(v):  # sometimes swap any value for a non-string / empty one
+    return rnd.choice(ODD) if rnd.random() < 0.12 else v
+
+def cmdv():
+    v = mutate(rnd.choice(values)) if rnd.random() < 0.7 else rnd.choice(values)
+    return v.split(' ') if rnd.random() < 0.15 else odd(v)
+
+def patch_text():
+    heads = ['*** Add File: ', '*** Update File: ', '*** Delete File: ', '*** Move to: ', '*** add file: ', '***  Update File: ',
+             '*** Update File:', '  *** Add File: ', '\t***\tDelete\tFile\t:\t', '***\u3000Update\u2000File : ', '***\n\nAdd File: ',
+             '*** Move File: ', '*** Move  to:', '***Update File:\n', '\r*** Add File: ']
+    lines = ['*** Begin Patch']
+    for _ in range(rnd.randint(1, 4)):
+        tgt = rnd.choice(PATHS)
+        if rnd.random() < 0.25:
+            tgt = rnd.choice(['', ' ', tgt]) + rnd.choice([' -> ', '->', ' ->', '-> ']) + rnd.choice(['', ' ', rnd.choice(PATHS)])
+        lines.append(rnd.choice(heads) + tgt + rnd.choice(['', ' ', '  \t', '\r', ' x', '\u2028', '\u3000']))
+        lines += rnd.choice([['@@', '-a', '+b'], [], [''], ['  '], ['+killall x']])
+    lines.append('*** End Patch')
+    t = '\n'.join(lines)
+    return t.split('\n') if rnd.random() < 0.08 else odd(t)
+
+def maybe(d, k, v, p=0.85):
+    if rnd.random() < p:
+        d[k] = v
+
+def codex_payload():
+    if rnd.random() < 0.2:
+        return {'cwd': odd(rnd.choice(PATHS + ['/root', '/x/evidence/session/gate-a-a1', '/usr/local/bin'])),
+                'tool_name': rnd.choice(CODE_NAMES_CODEX), 'tool_input': code_args()}
+    tn = rnd.choice(['Bash', 'exec_command', 'shell', 'local_shell', 'apply_patch', 'apply_patch', 'spawn_agent', 'Agent', 'WebSearch',
+                     'Write', 'mcp__fs__write_file', 'mcp__x__Edit', 'mcp__srv__read', 'mcp__a__MOVE_ITEM', 'mcp_fs_create'])
+    if tn.startswith('mcp'):
+        ti = {}
+        for _ in range(rnd.randint(0, 4)):
+            ti[rnd.choice(AGY_KEYS)] = odd(rnd.choice(PATHS + WD))
+        if rnd.random() < 0.4:
+            ti['Arguments'] = nested_args()
+        return {'cwd': odd(rnd.choice(PATHS + ['/root'])), 'tool_name': tn, 'tool_input': odd(ti)}
+    ti = {}
+    if tn == 'apply_patch':
+        maybe(ti, rnd.choice(['command', 'patch', 'input']), patch_text())
+        maybe(ti, rnd.choice(['command', 'patch', 'input']), odd(patch_text()), 0.2)
+    else:
+        maybe(ti, 'command', cmdv())
+    maybe(ti, 'workdir', odd(rnd.choice(PATHS + WD)), 0.4)
+    d = {'session_id': 's', 'turn_id': 't', 'hook_event_name': 'PreToolUse', 'model': 'm', 'permission_mode': 'default'}
+    maybe(d, 'cwd', odd(rnd.choice(PATHS + ['/root'])))
+    maybe(d, 'tool_name', odd(tn), 0.95)
+    maybe(d, 'tool_input', odd(ti), 0.95)
+    return d
+
+def hermes_payload():
+    if rnd.random() < 0.2:
+        return {'cwd': odd(rnd.choice(PATHS + ['/root', '/x/evidence/session/gate-a-a1'])),
+                'tool_name': rnd.choice(CODE_NAMES_HERMES), 'tool_input': code_args()}
+    tn = rnd.choice(['terminal', 'terminal', 'terminal', 'write_file', 'patch', 'patch', 'delegate_task', 'read_file', 'web_search',
+                     'process', 'process_manage', 'mcp_fs_write_file', 'mcp_x_search', 'mcp_y_RenameNode', 'mcp__a_edit'])
+    ti = {}
+    if tn == 'terminal':
+        c = cmdv()
+        if rnd.random() < 0.3 and isinstance(c, str):
+            c = rnd.choice(['cd /x/evidence/session/gate-a-a1; ', 'cd /usr/local/bin; ', 'cd /x/evidence/session/gate-a-a1 && cd /root; ',
+                            'cd ..; ', 'cd proot-fast/out8; ', 'pushd /tmp; ', 'pushd /x/evidence/session/gate-a-a1; ',
+                            'pushd /usr/local/bin; popd; ', 'D=/x/evidence/session/gate-a-a1; ', 'export P=/usr/local/bin/f8desk; ',
+                            'export A=1 B=/x/gate-a-a1/q; ', 'local L=proot-fast/out8; ', 'declare Y=/usr/bin; ', 'V=$PREFIX/bin; ',
+                            'E=x F=/usr/local/bin/ ', 'echo ok | bash; ', 'bash < s; ']) + c
+        maybe(ti, 'command', c)
+        maybe(ti, 'workdir', odd(rnd.choice(PATHS + WD)), 0.4)
+    elif tn.startswith('process'):
+        maybe(ti, 'action', odd(rnd.choice(['write', 'submit', 'kill', 'poll', 'Write'])))
+        maybe(ti, 'data', cmdv())
+    elif tn.startswith('mcp'):
+        for _ in range(rnd.randint(0, 4)):
+            ti[rnd.choice(AGY_KEYS)] = odd(rnd.choice(PATHS + WD))
+    elif tn == 'patch':
+        maybe(ti, 'path', odd(rnd.choice(PATHS)), 0.5)
+        maybe(ti, 'patch', patch_text(), 0.7)
+    else:
+        maybe(ti, 'path', odd(rnd.choice(PATHS)))
+        maybe(ti, 'content', 'x')
+    d = {'hook_event_name': 'pre_tool_call', 'session_id': 's', 'profile': 'default', 'extra': {}}
+    maybe(d, 'tool_name', odd(tn), 0.95)
+    maybe(d, 'tool_input', odd(ti), 0.95)
+    maybe(d, 'cwd', odd(rnd.choice(PATHS + ['/root'])))
+    return d
+
+AGY_NAMES = ['shell_exec', 'send_command_input', 'send_command_input', 'list_dir', 'mystery_tool', 'mcp_write', '', 'run_command', 'run_command', 'write_to_file', 'create_file', 'delete_file', 'replace_file_content',
+             'multi_replace_file_content', 'edit_file', 'edit_notebook', 'delete_directory', 'move', 'write_blob',
+             'file_change', 'invoke_subagent', 'browser_subagent', 'view_file', 'grep_search']
+AGY_KEYS = ['Source', 'TARGET', 'target\n', 'Source\n\n', 'ſource', 'TargetFileName', 'filename', 'SourceFile', 'FilePath', 'relative_path', 'TargetDirectory', 'Destination', 'outdir', 'path\n', 'DEST', 'ſrcFile', 'İnputDİR', 'Input', 'TargetFile', 'targetFile', 'AbsolutePath', 'SourcePath', 'DestinationPath', 'Directory', 'FİLE', 'ſource',
+            'PATH', 'DiR', 'CodeContent', 'Instruction', 'fiLe_x', 'Paths', 'target', 'dst']
+
+CODE_LIT = ['/x/evidence/session/gate-a-a1/v.json', 'evidence/session/gate-a-a1/n', 'gate-a-a1/x', '/usr/local/bin/f8-shard',
+            '$PREFIX/bin/f8desk', '/h/proot-fast/out8/bin/p', 'rel/file', '../x', '/tmp/ok', '~/f', '加速/f']
+CODE_API = ["fs.writeFileSync(%s, 'x')", "fs.appendFile(%s)", "require('child_process').execSync(%s)", "spawn(%s)", "xspawn(%s)",
+            "fs.rmSync(%s)", "arm(%s)", "fs.cp(%s, %s)", "fs.renameSync(%s, %s)", "os.remove(%s)", "shutil.copy(%s, %s)",
+            "subprocess.run([%s])", "os.system(%s)", "os.execv(%s)", "Path(%s).write_text('x')", "fork(%s)", "Popen(%s)",
+            "print(%s)", "fs.readFileSync(%s)", "open(%s)", "open(%s, 'w')", "open(%s, \"rb+\")", "open(%s, 'rt')",
+            "open(%s, mode='a')", "open(%s, 'x')", "open(%s, 'r')", "open(f(%s), 'w')", "open(%s, 'br')", "xopen(%s, 'w')"]
+
+def code_lit():
+    p = rnd.choice(CODE_LIT)
+    q = rnd.choice(["'", '"', '`', '`'])
+    body = p.replace('/', '\\/') if rnd.random() < 0.1 else p
+    if rnd.random() < 0.1:
+        body = body + rnd.choice(["\\'", '\\"', '\\n', '\\\\'])
+    if q == '`' and rnd.random() < 0.3:
+        body = body + '\n' + rnd.choice(['line2', '${x}'])
+    lit = q + body + q
+    if rnd.random() < 0.08:
+        lit = lit[:-1]  # unterminated
+    if rnd.random() < 0.05:
+        lit = lit.replace(q, q + '\n', 1)  # newline inside a ' or " literal
+    return lit
+
+def code_text():
+    lines = []
+    for _ in range(rnd.randint(1, 4)):
+        api = rnd.choice(CODE_API)
+        lines.append(api % tuple(code_lit() for _ in range(api.count('%s'))))
+    return rnd.choice(['\n', '; ', ' ']).join(lines)
+
+CODE_NAMES_CODEX = ['mcp__node_repl__js', 'mcp__cua_repl__js', 'mcp__x__replace', 'mcp__REPL', 'mcp__Repl_', 'mcp__a__js\n',
+                    'mcp__a__JS', 'mcp__javaſcript', 'mcp__execute_notebooK', 'mcp__execute_notebooK', 'mcp__xrepl',
+                    'mcp__repl1', 'mcp__s__execute_code', 'mcp__fs__write_file']
+CODE_NAMES_HERMES = ['execute_code', 'mcp_x_repl', 'mcp_y_javascript', 'mcp_REPL_edit', 'mcp_z__js', 'execute_Code']
+CODE_NAMES_AGY = ['run_extension_code', 'execute_notebook', 'my_repl', 'REPL', 'Repl_', 'replace_file_content', 'JavaScript_eval',
+                  'x__js', 'x__js\n', 'ſcript_repl', 'repl_view_file']
+
+def code_args():
+    a = {}
+    for k in rnd.sample(['code', 'Code', 'script', 'input', 'n', 'lang'], rnd.randint(1, 4)):
+        a[k] = code_text() if rnd.random() < 0.8 else odd(rnd.choice(['js', 1, None, ['x']]))
+    return a
+
+def nested_args():
+    # MCP-style `Arguments`: dict or JSON string at each level, sometimes invalid, NaN, or deeper than 8
+    v = {rnd.choice(AGY_KEYS): rnd.choice(PATHS)}
+    for _ in range(rnd.randint(0, 11)):
+        k = rnd.choice(['Arguments', 'args', 'params', 'x'])
+        v = {k: v, rnd.choice(['n', 'Query']): rnd.choice([1, 'q', None])}
+        r = rnd.random()
+        if r < 0.4:
+            v = json.dumps(v, allow_nan=True)
+            if rnd.random() < 0.15:
+                v = v[:rnd.randint(1, len(v))]  # truncated: invalid JSON
+            if rnd.random() < 0.15:
+                v = v.replace('1', 'NaN', 1)
+            if rnd.random() < 0.1:
+                v = ' ' + v  # does not start with '{'
+            v = {'Arguments': v}
+    return v
+
+def agy_payload():
+    if rnd.random() < 0.2:
+        d = {'toolCall': {'name': rnd.choice(CODE_NAMES_AGY), 'args': code_args()}}
+        maybe(d, 'cwd', odd(rnd.choice(PATHS + ['/root', '/usr/local/bin'])), 0.7)
+        return d
+    name = rnd.choice(AGY_NAMES)
+    args = {}
+    if name in ('run_command', 'shell_exec'):
+        maybe(args, 'CommandLine', cmdv(), 0.75)
+        if 'CommandLine' not in args:
+            for k in rnd.sample(['Command', 'Script', 'Input', 'Extra'], rnd.randint(0, 3)):
+                args[k] = cmdv()
+        maybe(args, 'Cwd', odd(rnd.choice(PATHS + WD)), 0.5)
+    elif name == 'send_command_input':
+        for k in rnd.sample(['CommandId', 'Input', 'Text', 'Extra'], rnd.randint(0, 4)):
+            args[k] = cmdv() if k != 'CommandId' else odd('1')
+    else:
+        for _ in range(rnd.randint(0, 4)):
+            args[rnd.choice(AGY_KEYS)] = odd(rnd.choice(PATHS))
+        if rnd.random() < 0.3:
+            args['Arguments'] = nested_args()
+            if rnd.random() < 0.3:
+                args['Arguments'] = json.dumps(args['Arguments'])
+    tc = {'id': '1'}
+    maybe(tc, 'name', odd(name), 0.95)
+    maybe(tc, 'args', odd(args), 0.95)
+    d = {'stepIdx': 1, 'conversationId': 'c', 'hookEventName': 'PreToolUse'}
+    maybe(d, 'toolCall', odd(tc), 0.95)
+    maybe(d, 'workspacePaths', rnd.choice([['/root'], [rnd.choice(PATHS)], [], 'not-a-list', [None], [3, '/x'], None]), 0.7)
+    maybe(d, 'cwd', odd(rnd.choice(PATHS + ['/root'])), 0.6)
+    return d
+
+for _ in range(N):
+    k = rnd.randrange(3)
+    payload = (codex_payload, hermes_payload, agy_payload)[k]()
+    if rnd.random() < 0.04:
+        payload = rnd.choice([[], 'x', 3, None, [payload]])
+    argv = CLIENT_ARGV[k] if rnd.random() < 0.9 else rnd.choice(WRONG_ARGV + [CLIENT_ARGV[k] + ['extra']])
+    try:
+        b = json.dumps(payload, ensure_ascii=rnd.random() < 0.5).encode('utf-8', 'surrogatepass')
+    except UnicodeEncodeError:
+        continue
+    inputs.append(('client', b, {'_argv': argv}))
+for _ in range(N // 10):  # Claude-shaped F8Code (the internal tool name also reaches decide() in Claude mode)
+    d = {'tool_name': 'F8Code', 'tool_input': {'code': odd(code_text())}}
+    maybe(d, 'cwd', odd(rnd.choice(PATHS + ['/root', '/x/evidence/session/gate-a-a1'])), 0.7)
+    inputs.append(('code-claude', json.dumps(d).encode(), {}))
+for line in open(os.path.join(HERE, '..', 'f8-redline.client-cases.tsv'), encoding='utf-8'):
+    p = line.rstrip('\n').split('\t', 2)
+    if len(p) == 3 and p[0]:
+        for argv in (['--client', p[1]], rnd.choice(WRONG_ARGV)):
+            inputs.append(('client-case', p[2].encode(), {'_argv': argv}))
+
+def cap():
+    resource.setrlimit(resource.RLIMIT_AS, (1500000 * 1024,) * 2)
+
+def run(cmd, b, extra):
+    extra = dict(extra)
+    cmd = cmd + extra.pop('_argv', [])
+    env = dict(os.environ, **extra)
+    r = subprocess.run(cmd, input=b, capture_output=True, env=env, timeout=60, preexec_fn=cap)
+    return r.stdout, r.returncode
+
+def check(item):
+    label, b, extra = item
+    return label, b, extra, run(PY, b, extra), run(RS, b, extra)
+
+bad, counts, decisions = [], {}, {}
+with ThreadPoolExecutor(3) as ex:
+    for label, b, extra, p, r in ex.map(check, inputs):
+        counts[label] = counts.get(label, 0) + 1
+        dec = p[0].split(b'ecision": "')[1].split(b'"')[0].decode() + ('/rc%d' % p[1] if p[1] else '') if p[0] else 'allow'
+        decisions[dec] = decisions.get(dec, 0) + 1
+        if p != r:
+            bad.append((label, b, extra, p, r))
+for label, b, extra, p, r in bad[:20]:
+    print('DIFF', label, extra, repr(b[:300]), '\n  py:', p, '\n  rs:', r)
+print('seed', SEED, 'inputs', len(inputs), counts, 'python decisions', decisions, 'differences', len(bad))
+sys.exit(1 if bad else 0)

@@ -7,7 +7,7 @@
 # Claude Code 2.1.330 runs `<prefix> '<whole script>'`: the script is the single argument.
 # Whatever keeps the shard from starting runs the script in place, exactly as without the prefix.
 # F8_NO_OFFLOAD=1 forces in-place; F8_OFFLOAD_SHARD replaces f8-shard (tests only).
-# Known differences from in place: stdin is /dev/null; death by a signal is reported as exit 128+n; output a
+# Known differences from in place (Bash-tool commands only): stdin is /dev/null; death by a signal is reported as exit 128+n; output a
 # background job writes after the script has ended is lost (redirect it to a file).
 # Costs on this tracer are kept to a few execs (mkdir, mkfifo, f8-shard, 2 tail, rm): the rest is bash builtins.
 set -u
@@ -15,6 +15,11 @@ set -u
 S=$1
 SHARD=${F8_OFFLOAD_SHARD:-/usr/local/bin/f8-shard}
 here() { exec /bin/bash -c "$S"; }
+# Hooks and CLI-started stdio MCP servers also run through this prefix and need their stdin: Claude Code
+# sets CLAUDE_PROJECT_DIR for them, never for Bash-tool commands (2.1.330). Before 2026-12-01 every hook
+# read /dev/null and stdio MCP (serena) could not connect. A CLI started from a hook/MCP child would
+# inherit the variable; its Bash commands then just run in place.
+[ -n "${CLAUDE_PROJECT_DIR:-}" ] && here
 [ -z "${F8_NO_OFFLOAD:-}" ] && [ -x "$SHARD" ] || here
 T=0; while read -r k v _; do [ "$k" = TracerPid: ] && { T=$v; break; }; done < /proc/self/status
 [ "$T" != 0 ] || here

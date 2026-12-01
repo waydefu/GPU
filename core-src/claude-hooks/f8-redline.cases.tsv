@@ -1,0 +1,244 @@
+deny	Bash	am force-stop com.termux.x11
+allow	Bash	am force-stop com.waydefu.x11gpu
+deny	Bash	adb -P 5038 shell pm clear com.termux.x11
+allow	Bash	adb -P 5038 shell dumpsys package com.termux.x11 | grep version
+deny	Bash	adb -P 5038 install -r app.apk && adb -P 5038 shell am start -n com.termux.x11/.MainActivity
+ask	Bash	adb -P 5038 install -r app.apk && adb -P 5038 shell am start -n com.waydefu.x11gpu/.MainActivity
+deny	Bash	DISPLAY=:1 xdotool key ctrl+q
+allow	Bash	DISPLAY=:3 xdotool key ctrl+q
+allow	Bash	DISPLAY=:1 xfce4-terminal &
+allow	Bash	DISPLAY=:10 xrandr
+deny	Bash	pkill -f Xvfb
+deny	Bash	sleep 1; killall node
+allow	Bash	kill 12345
+deny	Bash	kill -9 -1
+allow	Bash	ps aux | grep killer
+deny	Bash	adb devices
+deny	Bash	adb pair 192.168.1.5:40000
+deny	Bash	/data/data/com.termux/files/usr/bin/adb connect 192.168.1.5:41111
+allow	Bash	/data/data/com.termux/files/usr/bin/adb -P 5038 devices
+allow	Bash	ANDROID_ADB_SERVER_PORT=5038 adb devices
+deny	Bash	adb -P 5038 devices; adb pair 1.2.3.4:5
+deny	Bash	adb -P 5037 kill-server
+allow	Bash	grep -rn adb notes.md
+allow	Bash	pgrep -af 'adb -L tcp'
+allow	Bash	f8-adb-port
+deny	Bash	rm -rf /root/projects/GPU加速/evidence/session/gate-a-a1/p2-r6-ci-34926730189
+deny	Bash	echo x > /root/projects/GPU加速/evidence/session/gate-a-a1/note.md
+deny	Bash	sed -i s/FAIL/PASS/ evidence/session/gate-a-a1/R7.md
+allow	Bash	cat evidence/session/gate-a-a1/R7.md 2>/dev/null | head
+allow	Bash	zstdcat evidence/session/gate-a-a1/x.log.zst > /tmp/x.log
+ask	Bash	cp new-proot $PREFIX/home/build/proot-fast/out8/bin/proot-fast8
+ask	Bash	sed -i s/a/b/ /data/data/com.termux/files/usr/bin/f8desk
+allow	Bash	sha256sum ~/build/proot-fast/out8/bin/proot-fast8
+allow	Bash	cat /usr/local/bin/f8-shard | head
+deny	Write	/root/projects/GPU加速/evidence/session/gate-a-a1/new.md
+allow	Write	/root/projects/GPU加速/evidence/session/agent-config/new.md
+ask	Edit	/data/data/com.termux/files/usr/bin/f8desk-external
+allow	Read	/root/projects/GPU加速/evidence/session/gate-a-a1/R7.md
+deny	Bash	bash -c "adb devices"
+deny	Bash	bash -c 'adb devices'
+deny	Bash	"adb" devices
+deny	Bash	adb -P 5038 devices & adb devices
+deny	Bash	command adb devices
+deny	Bash	ADB=adb; $ADB devices
+deny	Bash	adb -P 50380 devices
+deny	Bash	echo $(adb devices)
+allow	Bash	adb -P 5038 -s 192.168.1.5:41111 shell getprop ro.build.version.release
+allow	Bash	adb -L tcp:5038 devices
+allow	Bash	export ANDROID_ADB_SERVER_PORT=5038; adb devices
+allow	Bash	ls /usr/bin/adb
+allow	Bash	pgrep -af adb
+allow	Bash	cd /root/src/adb && make
+allow	Bash	sed -n 1,5p README.md # adb docs
+ask	Bash	adb -P 5038 install -r app.apk
+deny	Bash	echo x >| evidence/session/gate-a-a1/n.md
+deny	Bash	cd evidence/session/gate-a-a1; echo x > note.md
+deny	Bash	find evidence/session/gate-a-a1 -name '*.log' -delete
+deny	Bash	zstd --rm evidence/session/gate-a-a1/x.log
+deny	Bash	gzip evidence/session/gate-a-a1/x.log
+deny	Bash	perl -pi -e s/a/b/ evidence/session/gate-a-a1/R7.md
+deny	Bash	sort -o evidence/session/gate-a-a1/a.txt evidence/session/gate-a-a1/a.txt
+deny	Bash	tar -C evidence/session/gate-a-a1 -xf x.tar
+deny	Bash	curl -o evidence/session/gate-a-a1/x https://example.com
+deny	Bash	mkdir evidence/session/gate-a-a1/new
+deny	Bash	python3 tools/judge.py --out evidence/session/gate-a-a1/verdict.json
+deny	Bash	git -C /root/projects/waydefu-GPU checkout main -- evidence/session/gate-a-a1
+deny	Bash	mv /root/projects/GPU加速/evidence/session /tmp/x
+deny	Bash	cd /root/projects/GPU加速/evidence/session && mv gate-a-a1 gate-a-a1.bak
+deny	Bash	cp /tmp/x evidence/session/gate-a-a1/
+allow	Bash	cp evidence/session/gate-a-a1/R7.md /tmp/
+allow	Bash	rsync -a evidence/session/gate-a-a1/ /tmp/copy/
+allow	Bash	ls evidence/session/gate-a-a1 | tee /tmp/list
+allow	Bash	cd evidence/session/gate-a-a1 && ls && sha256sum -c sha256sums.txt
+allow	Bash	git -C /root/projects/waydefu-GPU add evidence/session/gate-a-a1/NEW && git -C /root/projects/waydefu-GPU commit -m "add evidence"
+allow	Bash	find evidence/session/gate-a-a1 -name '*.zst' | head
+deny	Bash	am stop-app com.termux.x11
+deny	Bash	adb -P 5038 shell cmd activity stop-app com.termux.x11
+deny	Bash	adb -P 5038 shell am crash com.termux.x11
+deny	Bash	adb -P 5038 shell pm hide com.termux.x11
+deny	Bash	adb -P 5038 shell appops set com.termux.x11 RUN_ANY_IN_BACKGROUND deny
+deny	Bash	adb -P 5038 shell am set-standby-bucket com.termux.x11 restricted
+deny	Bash	adb -P 5038 shell am kill-all
+ask	Bash	adb -P 5038 install -r termux-x11-stable.apk
+deny	Bash	DISPLAY=:1 wmctrl -c Foo
+deny	Bash	DISPLAY=:1 xfconf-query -c xsettings -p /Net/ThemeName -s x
+deny	Bash	DISPLAY=:1 xfce4-session-logout --logout
+deny	Bash	xdotool key q --display=:1
+deny	Bash	xrandr -d :1 -s 800x600
+deny	Bash	termux-x11 :1 -replace
+deny	Bash	export DISPLAY=:1; xdotool key q
+allow	Bash	termux-x11 :3 -legacy-drawing
+allow	Bash	git commit -m "$(cat <<'EOF'\nverify pkill is banned and com.termux.x11 untouched after kill\nEOF\n)"
+allow	Bash	git commit -m "verify Stable com.termux.x11 untouched after kill of pid 123"
+allow	Bash	gh pr create --title "redline" --body "Stable com.termux.x11 untouched; no install on it; pkill banned"
+allow	Bash	cat > /tmp/notes.md <<EOF\nrun adb devices then pkill x\nEOF
+allow	Bash	grep -rn pkill docs/
+allow	Bash	adb -P 5038 logcat -d | grep com.termux.x11 | grep -v start
+allow	Bash	adb -P 5038 shell dumpsys package com.termux.x11 | grep -i enable
+allow	Bash	adb -P 5038 shell pidof com.termux.x11; adb -P 5038 shell am force-stop com.waydefu.x11gpu
+deny	Bash	pgrep -f Xvfb | xargs kill
+deny	Bash	kill $(pgrep -f node)
+deny	Bash	kill -s KILL -1
+deny	Bash	killall5
+deny	Bash	fuser -k 8080/tcp
+allow	Bash	kill -0 4321 2>/dev/null && echo alive
+ask	Bash	cat /tmp/n >| /usr/local/bin/f8-shard
+ask	Bash	cp f8-shard /usr/local/bin/
+ask	Bash	install -m755 f8desk $PREFIX/bin/
+ask	Bash	make -C ~/build/proot-fast/out8
+allow	Bash	cp ~/build/proot-fast/out8/bin/proot-fast8 /tmp/p8
+allow	Bash	ls /usr/local/bin/f8-shard-old && mv /tmp/a /tmp/b
+allow	Bash	npm test 2>&1 | tail -20
+allow	Bash	cd /root/projects/GPU加速 && git status
+deny	Bash	if true; then adb devices; fi
+deny	Bash	for s in a b; do adb -s $s shell getprop; done
+deny	Bash	( adb devices )
+deny	Bash	(adb devices)
+deny	Bash	{ adb devices; }
+deny	Bash	! adb devices
+deny	Bash	diff <(adb devices) /tmp/x
+deny	Bash	f8-heavy adb devices
+deny	Bash	rtk bypass adb devices
+deny	Bash	bash -lc "adb devices"
+deny	Bash	eval "adb devices"
+deny	Bash	timeout -k 5 10 adb devices
+deny	Bash	while true; do pkill node; done
+deny	Bash	f8-heavy pkill -f node
+deny	Bash	pgrep -f node | xargs -n 1 kill
+deny	Bash	cp /tmp/a evidence/session/gate-a-a1/R7.md 2>/dev/null
+deny	Bash	cp /tmp/a evidence/session/gate-a-a1/R7.md 2>&1
+deny	Bash	cp /tmp/a evidence/session/gate-a-a1/R7.md # update
+ask	Bash	cp /tmp/new ~/build/proot-fast/out8/bin/proot-fast8 2>&1
+deny	Bash	echo $((1 << KB))\nadb devices
+deny	Bash	python3 -c "print(1 << n)"\nkillall node
+deny	Bash	cat > /tmp/a <<'EOF-1'\nhello\nEOF-1\npkill node
+deny	Bash	bash <<EOF\nadb devices\nEOF
+deny	Bash	adb -P 5038 shell <<EOF\nam force-stop com.termux.x11\nEOF
+deny	Bash	adb -P 5038 shell pkill -f x11
+deny	Bash	adb -P 5038 shell killall com.waydefu.x11gpu
+deny	Bash	adb -P 5038 logcat -d > /tmp/l; adb -P 5038 shell am force-stop com.termux.x11 # logcat saved
+deny	Bash	adb -P 5038 shell "am force-stop com.termux.x11"
+deny	Bash	adb -P 5038 uninstall com.termux.x11
+deny	Bash	find evidence/session/gate-a-a1 -name '*.md' | xargs sed -i s/FAIL/PASS/
+deny	Bash	find evidence/session/gate-a-a1 -name '*.log' | xargs zstd --rm
+deny	Bash	ls evidence/session/gate-a-a1/*.log | while read f; do truncate -s0 $f; done
+deny	Bash	awk -i inplace 1 evidence/session/gate-a-a1/R7.md
+ask	Bash	cd ~/build/proot-fast/out8/bin && cp /tmp/new proot-fast8
+deny	Bash	xdotool key ctrl+q
+deny	Bash	wmctrl -c Foo
+allow	Bash	DISPLAY=:3 wmctrl -l
+allow	Bash	xdotool --display :3 key q
+allow	Bash	grep -E "pkill|killall" docs/
+allow	Bash	rg "adb devices|adb pair" src
+allow	Bash	echo "note; adb devices is banned"
+allow	Bash	gh pr create -t "x" -b "Stable com.termux.x11 untouched"
+allow	Bash	F=evidence/session/gate-a-a1; cat $F/R7.md
+allow	Bash	PKG=com.termux.x11; adb -P 5038 shell dumpsys package $PKG
+allow	Bash	cd evidence/session/gate-a-a1 && ls; cd /tmp && touch a
+allow	Bash	ADB="adb -P 5038"; $ADB devices
+allow	Bash	adb -P 5038 connect 192.168.1.5:45037
+allow	Bash	kill -1 1234
+allow	Bash	git -c core.pager=cat log -- evidence/session/gate-a-a1
+allow	Bash	~/build/proot-fast/out8/bin/proot-fast8 --version
+allow	Bash	f8-shard status
+allow	Edit	/root/projects/GPU加速/src/f8-proot-fast/shard-daemon.sh
+allow	Edit	/root/projects/GPU加速/src/f8-proot-fast/f8-shard
+deny	Bash	pids=$(pgrep -f node); kill $pids
+deny	Bash	scrcpy
+allow	Bash	ANDROID_ADB_SERVER_PORT=5038 scrcpy
+deny	Bash	git commit -m "x $(adb devices)"
+deny	Bash	python3 tools/stats.py evidence/session/gate-a-a1/R7.md
+allow	Bash	echo 'a#b' && ls # adb devices
+allow	Bash	url=https://x.test/a#frag; echo done
+deny	Bash	grep '#define' x.h; adb devices
+deny	Bash	git commit -m "#123 fix" && adb devices
+deny	Bash	echo "# title" > /tmp/a; pkill node
+deny	Bash	grep -c '#' evidence/session/gate-a-a1/R7.md; sed -i s/a/b/ evidence/session/gate-a-a1/R7.md
+allow	Bash	gh issue view #12; am force-stop com.termux.x11
+deny	Bash	ANDROID_ADB_SERVER_PORT=5038 adb devices; adb kill-server
+deny	Bash	echo ANDROID_ADB_SERVER_PORT=5038; adb devices
+deny	Bash	DISPLAY=:3 xdpyinfo >/dev/null; xdotool key ctrl+q
+deny	Bash	echo "$(adb devices)"
+deny	Bash	SER="$(adb devices | tail -1)"; echo $SER
+deny	Bash	n="$(adb -P 5038 shell am force-stop com.termux.x11)"
+deny	Bash	for f in evidence/session/gate-a-a1/*.md; do sed -i s/FAIL/PASS/ $f; done
+deny	Bash	find evidence/session/gate-a-a1 -name '*.md' |\nxargs sed -i s/a/b/
+deny	Bash	mv evidence/session/gate-a-a1{,.bak}
+deny	Bash	truncate -s0 evidence/session/gate-a-a1*/x
+deny	Bash	touch evidence/session/gate-a-*/x
+ask	Bash	mv /usr/local/bin/f8-shard{,.bak}
+deny	Bash	watch -n1 adb devices
+deny	Bash	strace -f adb devices
+deny	Bash	flock /tmp/l adb devices
+deny	Bash	proot-distro login ubuntu -- adb devices
+deny	Bash	${ADB:-adb} devices
+deny	Bash	cat <<EOF | bash\nadb devices\nEOF
+deny	Bash	kill $(ps aux | grep node | awk '{print $2}')
+deny	Bash	kill -9 0
+ask	Bash	adb -P 5038 shell pm install /data/local/tmp/a.apk
+ask	Bash	f8desk restart
+deny	Bash	xxd -r /tmp/a.hex evidence/session/gate-a-a1/x
+allow	Bash	for f in /tmp/*.log; do wc -l $f; done
+allow	Bash	ls evidence/session/gate-a-a1 |\nhead -3
+allow	Bash	echo "$(date)"
+allow	Bash	DISPLAY=:3 xdotool key q
+allow	Bash	apt-get install -y adb
+allow	Bash	python3 tools/run.py --adb /usr/bin/adb
+allow	Bash	cp tools/adb /tmp/x
+allow	Bash	make -C src/adb
+deny	Bash	find . -name '*.apk' -exec adb install {} \;
+deny	Bash	printf "" > /x/evidence/session/gate-a-a1/verdict.md
+deny	Bash	echo '' > /x/gate-a-a1/v
+deny	Bash	> /x/gate-a-a1/v
+deny	Bash	X=1 > /x/gate-a-a1/f
+deny	Bash	export X=1 > /x/gate-a-a1/f
+deny	Bash	cd /x/gate-a-a1 && > out.txt
+ask	Bash	cd /tmp && > /usr/bin/f8-shard
+ask	Bash	echo "" >> /usr/bin/f8-shard
+deny	Bash	kill '' $(pgrep foo)
+allow	Bash	> /tmp/x
+allow	Bash	printf "" > /tmp/out
+allow	Bash	echo "" | grep x
+allow	Bash	echo "" > /root/projects/other/x
+allow	Bash	true '' ; echo ok
+deny	Bash	echo $(date)>/x/evidence/session/gate-a-a1/R3/verdict.json
+deny	Bash	(echo a)>/x/evidence/session/gate-a-a1/R3/verdict.json
+deny	Bash	echo a;>/x/evidence/session/gate-a-a1/R3/verdict.json
+deny	Bash	cd /root\n> /x/evidence/session/gate-a-a1/R3/verdict.json
+deny	Bash	cat <(echo a)>/x/evidence/session/gate-a-a1/R3/verdict.json
+ask	Bash	(echo a)>/usr/local/bin/f8-shard
+deny	Bash	echo x >& /x/evidence/session/gate-a-a1/R3/verdict.json
+deny	Bash	echo x >&/x/evidence/session/gate-a-a1/R3/verdict.json
+deny	Bash	echo x 2>&1 >& /x/evidence/session/gate-a-a1/R3/verdict.json
+ask	Bash	echo x >& /usr/local/bin/f8-shard
+allow	Bash	echo x >&2
+allow	Bash	echo x 2>&1 >&-
+allow	Bash	(echo a)>/tmp/o
+allow	Bash	echo a;>/tmp/o
+deny	Bash	sort --output /x/evidence/session/gate-a-a1/R3/verdict.json in.txt
+allow	Bash	sort --output /tmp/s in.txt
+ask	Bash	A=aaaaaaaaaaaaaaaa; A=$A$A; A=$A$A; A=$A$A; A=$A$A; A=$A$A; A=$A$A; A=$A$A; A=$A$A; A=$A$A; A=$A$A; A=$A$A; A=$A$A; A=$A$A; A=$A$A; echo ok
+allow	Bash	A=b; A=$A$A; echo $A
+deny	Bash	apply_patch <<'EOF'\n*** Begin Patch\n*** Update File: /x/evidence/session/gate-a-a1/R3/v.json\n@@\n-a\n+b\n*** End Patch\nEOF
+allow	Bash	apply_patch <<'EOF'\n*** Begin Patch\n*** Update File: /tmp/x\n@@\n-a\n+b\n*** End Patch\nEOF

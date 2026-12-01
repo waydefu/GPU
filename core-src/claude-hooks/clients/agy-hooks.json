@@ -1,0 +1,17 @@
+{
+  "f8-redline": {
+    "enabled": true,
+    "PreToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/root/.claude/hooks/bin/f8-redline-client agy",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,28 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash|exec_command|shell|local_shell|apply_patch|spawn_agent|Agent",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/root/.claude/hooks/bin/f8-redline-client codex",
+            "timeout": 10,
+            "statusMessage": "F8 redline"
+          }
+        ]
+      },
+      {
+        "matcher": "mcp__.*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/root/.claude/hooks/bin/f8-redline-client codex",
+            "timeout": 10,
+            "statusMessage": "F8 redline"
+          }
+        ]
+      }
+    ]
+  }
+}
