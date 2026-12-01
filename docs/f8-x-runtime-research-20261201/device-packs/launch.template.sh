@@ -12,7 +12,8 @@
 # survives fork and exec. A guest started from such a runner gets EPIPE instead of SIGPIPE, so
 # `seq 1 1000000 | head -1` prints "write error: Broken pipe" with PIPESTATUS "1 0". Daily Claude Bash calls
 # do not block SIGPIPE (SigBlk 0000000000000002). The first DP-CA1B semantic diffs came from this mask, not
-# from PRoot. So the runner is started with an EMPTY mask and SIGPIPE at its default action.
+# from PRoot. So the runner is started with an EMPTY mask and SIGPIPE at its default action (on the device the
+# runner still shows SigBlk 0000000080000000: Bionic keeps signal 32 blocked and pthread_sigmask cannot clear it).
 # python3 is used because bash cannot unblock a signal. Python itself sets SIGPIPE and SIGXFSZ to SIG_IGN at
 # start-up and an ignored signal survives exec, so both are reset to SIG_DFL before execv; a red check
 # below refuses to start the runner if SIGPIPE is still blocked or ignored.
@@ -32,7 +33,8 @@ os.execv(sys.argv[1], [sys.argv[1], "-c", sys.argv[2], "launch", sys.argv[3], sy
 ' "$BASH" '
 b=$(sed -n "s/^SigBlk:[[:space:]]*//p" /proc/self/status); i=$(sed -n "s/^SigIgn:[[:space:]]*//p" /proc/self/status)
 echo "runner signal state: SigBlk=$b SigIgn=$i"
-if (( (0x$b >> 12) & 1 )) || (( (0x$i >> 12) & 1 )); then echo "SIGPIPE still blocked or ignored: refusing to start"; exit 2; fi
+[ -n "$b" ] && [ -n "$i" ] || { echo "cannot read the signal state: refusing to start"; exit 2; }   # fail closed (Fable review, 2026-12-01)
+if (((0x$b >> 12) & 1 )) || (( (0x$i >> 12) & 1 )); then echo "SIGPIPE still blocked or ignored: refusing to start"; exit 2; fi
 exec "$BASH" "$1/$2" "$1"
 ' "$J" "$RUNNER" >> "$J/launch.out" 2>&1
 rc=$?
