@@ -1,0 +1,41 @@
+{
+ "settled": true,
+ "windows": [
+  {
+   "t": 61,
+   "cpu_median": 40100.0,
+   "cpu_max": 48600,
+   "battery": 34400
+  },
+  {
+   "t": 121,
+   "cpu_median": 37400.0,
+   "cpu_max": 43200,
+   "battery": 34100
+  },
+  {
+   "t": 182,
+   "cpu_median": 37400.0,
+   "cpu_max": 52500,
+   "battery": 33800
+  },
+  {
+   "t": 243,
+   "cpu_median": 35900.0,
+   "cpu_max": 38200,
+   "battery": 33400
+  },
+  {
+   "t": 303,
+   "cpu_median": 35900.0,
+   "cpu_max": 43600,
+   "battery": 33200
+  },
+  {
+   "t": 364,
+   "cpu_median": 35300.0,
+   "cpu_max": 38200,
+   "battery": 32900
+  }
+ ]
+}
