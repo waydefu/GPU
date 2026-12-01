@@ -1,0 +1,145 @@
+mutants ok: 8
+mutants ok: 13
+### review
+SAME chroot (fast n/a): before:/etc/hostname size=22 mode=100644 uid=0 after:/etc/hostname size=7 mode=100600 uid=0 child:/etc/hostname size=7 mode=100600 uid=0 
+keepfd lib: keepfd: had=1 close_range=0 kept=1 close=0 kept_after_close=1
+keepfd RED mutant: keepfd: had=1 close_range=0 kept=0 close=-1 kept_after_close=0
+SAME syschroot (fast n/a): syscall-chroot:/etc/hostname size=6 mode=100600 uid=0 
+keepfd lib: keepfd: had=1 close_range=0 kept=1 close=0 kept_after_close=1
+keepfd RED mutant: keepfd: had=1 close_range=0 kept=0 close=-1 kept_after_close=0
+SAME mount (fast 1): before:D/dst/marker size=4 mode=100600 uid=0 after:D/dst/marker size=12 mode=100600 uid=0 
+keepfd lib: keepfd: had=1 close_range=0 kept=1 close=0 kept_after_close=1
+keepfd RED mutant: keepfd: had=1 close_range=0 kept=0 close=-1 kept_after_close=0
+SAME othermount (fast 1): before:D/dst/marker size=4 mode=100600 uid=0 after-child-mount:D/dst/marker size=12 mode=100600 uid=0 
+keepfd lib: keepfd: had=1 close_range=0 kept=1 close=0 kept_after_close=1
+keepfd RED mutant: keepfd: had=1 close_range=0 kept=0 close=-1 kept_after_close=0
+SAME othermount-noenv (fast 1): before:D/dst/marker size=4 mode=100600 uid=0 after-noenv-mount:D/dst/marker size=12 mode=100600 uid=0 child=0
+keepfd lib: keepfd: had=1 close_range=0 kept=1 close=0 kept_after_close=1
+keepfd RED mutant: keepfd: had=1 close_range=0 kept=0 close=-1 kept_after_close=0
+SAME othermount-bindcwd (fast 1): before:D/dst/marker size=4 mode=100600 uid=0 after-bindcwd-mount:D/dst/marker size=12 mode=100600 uid=0 child=0
+keepfd lib: keepfd: had=1 close_range=0 kept=1 close=0 kept_after_close=1
+keepfd RED mutant: keepfd: had=1 close_range=0 kept=0 close=-1 kept_after_close=0
+SAME tamper (fast 1): tamper: memfd_found=1 trunc_errno=1 write_errno=1 files_truncated=0 before:D/dst/marker size=4 mode=100600 uid=0 after:D/dst/marker size=12 mode=100600 uid=0 still_traced=1
+keepfd lib: keepfd: had=1 close_range=0 kept=1 close=0 kept_after_close=1
+keepfd RED mutant: keepfd: had=1 close_range=0 kept=0 close=-1 kept_after_close=0
+RED-OK mut-noguards/chroot
+keepfd lib: keepfd: had=1 close_range=0 kept=1 close=0 kept_after_close=1
+keepfd RED mutant: keepfd: had=1 close_range=0 kept=0 close=-1 kept_after_close=0
+RED-OK mut-noguards/syschroot
+keepfd lib: keepfd: had=1 close_range=0 kept=1 close=0 kept_after_close=1
+keepfd RED mutant: keepfd: had=1 close_range=0 kept=0 close=-1 kept_after_close=0
+RED-OK mut-noguards/mount
+keepfd lib: keepfd: had=1 close_range=0 kept=1 close=0 kept_after_close=1
+keepfd RED mutant: keepfd: had=1 close_range=0 kept=0 close=-1 kept_after_close=0
+RED-OK mut-nogen/othermount
+keepfd lib: keepfd: had=1 close_range=0 kept=1 close=0 kept_after_close=1
+keepfd RED mutant: keepfd: had=1 close_range=0 kept=0 close=-1 kept_after_close=0
+RED-OK mut-nogen/othermount-noenv
+keepfd lib: keepfd: had=1 close_range=0 kept=1 close=0 kept_after_close=1
+keepfd RED mutant: keepfd: had=1 close_range=0 kept=0 close=-1 kept_after_close=0
+RED-OK mut-nogen/othermount-bindcwd
+keepfd lib: keepfd: had=1 close_range=0 kept=1 close=0 kept_after_close=1
+keepfd RED mutant: keepfd: had=1 close_range=0 kept=0 close=-1 kept_after_close=0
+REVIEW_RESULT unexpected=0
+### stat diff
+corpus 125
+fpdiff stats(pid hits falls): 26297 849 1027 on=1 huid=10365 hgid=10365 fsuid=0 fsgid=0 gate=99 gen=0
+R mutant(dots collapsed) diff lines: 644
+PASS fpdiff fast vs proot: 124 blocks, 0 differing []
+PASS RED mut-nouid: 124 blocks, 44 differing (must differ) ['[/] /', '[/] /usr', '[/] /usr/bin/git', '[/] /usr/bin/python3', '[/] /etc/alternatives/editor', '[/] /lib']
+PASS RED mut-dots: 124 blocks, 8 differing (must differ) ['[/] /bin/..', '[/] /lib/../etc/hostname', '[/] /etc/hostname/.', '[/] /etc/hostname/..', '[/] /nonexistent/../etc/hostname', '[/] /root/fp-fixture/d/symshare/..']
+PASS RED mut-noslashdir: 124 blocks, 10 differing (must differ) ['[/] /usr/bin/git/', '[/] /bin/', '[/] /lib/', '[/] /etc/hostname/', '[/root/fp-fixture/d] sub/up/', '[/root/fp-fixture/d] tobinddir/']
+PASS RED mut-noenoentparent: 124 blocks, 2 differing (must differ) ['[/root/fp-fixture/d] toroot/usr', '[/root/fp-fixture/d] toroot/etc/hostname']
+PASS RED mut-noenoentleaf: 124 blocks, 6 differing (must differ) ['[/] /etc/alternatives/editor', '[/root/fp-fixture/d] tobinddir/', '[/root/fp-fixture/d] abs', '[/root/fp-fixture/d] tobind', '[/root/fp-fixture/d] tobinddir', '[/root/fp-fixture/d] tousr']
+vforktest: VFORK_OK pid>0=1 exit=7 canary=0x1234567 enosys=1
+libf8fp rev-parse: .git
+v-O1 rev-parse: .git
+v-O0 rev-parse: .git
+git status SAME (4 lines) stats: 26730 10224 36 on=1 huid=10365 hgid=10365 fsuid=0 fsgid=0 gate=99 gen=0
+node SAME: node ok 202 stats: 26955 1603 1175 on=1 huid=10365 hgid=10365 fsuid=0 fsgid=0 gate=99 gen=0 
+python SAME: py ok 202 stats: 26988 1018 11 on=1 huid=10365 hgid=10365 fsuid=0 fsgid=0 gate=99 gen=0
+### open diff
+stats procs=1 hits=17870 falls=9795 off=0
+PASS new: 146 blocks, 0 differing []
+  [mem after: 3063 MB]
+### open mutants
+  stats procs=1 hits=17870 falls=9795 off=0
+  PASS mut-nolowfd: 146 blocks, 81 differing (must differ) ['[/root/fpopen-fixtures] file', '[/root/fpopen-fixtures] empty', '[/root/fpopen-fixtures] noperm', '[/root/fpopen-fixtures] noperm-dir', '[/root/fpopen-fixtures] big', '[/root/fpopen-fixtures] rel-file-link']
+  stats procs=1 hits=17870 falls=9795 off=0
+  PASS mut-onebatch: 146 blocks, 5 differing (must differ) ['[/root/fpopen-fixtures] big', '[/root/fpopen-fixtures] big/', '[/root/fpopen-fixtures/sub/deep] /root/fpopen-fixtures/big', '[/root/fpopen-fixtures/sub/deep] /root/fpopen-fixtures/big/', '[/root/fpopen-fixtures] /bin/']
+  stats procs=1 hits=17870 falls=9795 off=0
+  PASS mut-noseek: 146 blocks, 27 differing (must differ) ['[/root/fpopen-fixtures] big', '[/root/fpopen-fixtures] abs-dir-link', '[/root/fpopen-fixtures] sub', '[/root/fpopen-fixtures] sub/', '[/root/fpopen-fixtures] big/', '[/root/fpopen-fixtures] ./']
+  stats procs=1 hits=20138 falls=7527 off=0
+  PASS mut-nol2sfstat: 146 blocks, 16 differing (must differ) ['[/root/fpopen-fixtures] file', '[/root/fpopen-fixtures] rel-file-link', '[/root/fpopen-fixtures] abs-file-link', '[/root/fpopen-fixtures] hard', '[/root/fpopen-fixtures] sub/up-link', '[/root/fpopen-fixtures] ./file']
+  stats procs=1 hits=18414 falls=9251 off=0
+  PASS mut-nofstatwiden: 146 blocks, 4 differing (must differ) ['[/root/fpopen-fixtures] noperm', '[/root/fpopen-fixtures] noperm-dir', '[/root/fpopen-fixtures/sub/deep] /root/fpopen-fixtures/noperm', '[/root/fpopen-fixtures/sub/deep] /root/fpopen-fixtures/noperm-dir']
+  stats procs=1 hits=17870 falls=9795 off=0
+  PASS mut-nofstatuid: 146 blocks, 146 differing (must differ) ['[/root/fpopen-fixtures] file', '[/root/fpopen-fixtures] empty', '[/root/fpopen-fixtures] noperm', '[/root/fpopen-fixtures] noperm-dir', '[/root/fpopen-fixtures] big', '[/root/fpopen-fixtures] rel-file-link']
+  stats procs=1 hits=17870 falls=9795 off=0
+  PASS mut-nocloexecdir: 146 blocks, 37 differing (must differ) ['[/root/fpopen-fixtures] noperm-dir', '[/root/fpopen-fixtures] big', '[/root/fpopen-fixtures] rel-dir-link', '[/root/fpopen-fixtures] abs-dir-link', '[/root/fpopen-fixtures] sub', '[/root/fpopen-fixtures] sub/deep']
+  stats procs=1 hits=18684 falls=8981 off=0
+  PASS mut-nofollow: 146 blocks, 45 differing (must differ) ['[/root/fpopen-fixtures] empty', '[/root/fpopen-fixtures] noperm', '[/root/fpopen-fixtures] big', '[/root/fpopen-fixtures] sub', '[/root/fpopen-fixtures] sub/deep', '[/root/fpopen-fixtures] sub/deep/leaf']
+  stats procs=1 hits=18402 falls=9655 off=0
+  PASS mut-noslashdir: 146 blocks, 4 differing (must differ) ['[/root/fpopen-fixtures] empty/', '[/root/fpopen-fixtures] noperm/', '[/root/fpopen-fixtures] /etc/hostname/', '[/root/fpopen-fixtures] sub/deep/leaf/']
+  stats procs=1 hits=18009 falls=9094 off=0
+  PASS mut-noenoentleaf: 146 blocks, 4 differing (must differ) ['[/root/fpopen-fixtures] abs-file-link', '[/root/fpopen-fixtures] abs-dir-link', '[/root/fpopen-fixtures/sub/deep] /root/fpopen-fixtures/abs-file-link', '[/root/fpopen-fixtures/sub/deep] /root/fpopen-fixtures/abs-dir-link']
+  [mem after: 3025 MB]
+### review-2 probes
+-- fast
+fork-while-open: more than the one file being opened inherited: 0
+fdopendir(O_PATH): NULL errno=9
+open with pending cancel: canceled=1
+-- plain
+fork-while-open: more than the one file being opened inherited: 0
+fdopendir(O_PATH): NULL errno=9
+open with pending cancel: canceled=1
+PROBE-SAME
+675 247917 1 on=1 huid=10365 hgid=10365 fsuid=0 fsgid=0 gate=99 gen=0
+-- RED: pre-review library (must differ)
+fork-while-open: more than the one file being opened inherited: 1
+fdopendir(O_PATH): DIR errno=0
+open with pending cancel: canceled=0
+RED-OK
+  [mem after: 3034 MB]
+### glue (missing bind ancestors)
+  stats procs=2 hits=3524 falls=774 off=0
+  PASS glue stat new: 16 blocks, 0 differing []
+  PASS glue open new: 16 blocks, 0 differing []
+  stats procs=2 hits=3164 falls=468 off=0
+  PASS glue stat mut-noglue: 16 blocks, 3 differing (must differ) ['[/] /fpro/a', '[/] /fpro/a/', '[/] fpro/a']
+  PASS glue open mut-noglue: 16 blocks, 5 differing (must differ) ['[/root] /fpglue/a/b', '[/] /fpro/a', '[/] /fpro/a/', '[/] /fpro/a/b', '[/] fpro/a']
+  [mem after: 2991 MB]
+### tramp blocker
+  patch14-loader TBLOCK=take: rc=0 blocker=-17 stat=0 | on=1 gate=99
+  patch14-loader TBLOCK=rw: rc=0 blocker=2 stat=0 | on=0 gate=11
+  patch14-loader TBLOCK=none: rc=0 blocker=3 stat=0 | on=0 gate=3
+  patch14-loader TBLOCK=setuid: rc=0 blocker=4 stat=0 | on=0 gate=11
+  RED-pre14-loader TBLOCK=take: rc=0 blocker=1 stat=0 | on=0 gate=3
+  RED-pre14-loader TBLOCK=rw: rc=0 blocker=-12 stat=0 | on=0 gate=11
+  RED-pre14-loader TBLOCK=none: rc=0 blocker=-12 stat=0 | on=0 gate=11
+  RED-pre14-loader TBLOCK=setuid: rc=0 blocker=4 stat=0 | on=0 gate=11
+  [mem after: 3039 MB]
+### live vs fp (no preload)
+PASS live fast9+09c vs proot-fp (no preload): 124 blocks, 0 differing []
+### compat
+SAME node-version rc=0
+SAME npm-version rc=0
+SAME pip-version rc=0
+SAME apt-policy rc=0
+SAME dpkg-list rc=0
+SAME git-log rc=0
+SAME find-count rc=0
+SAME ls-la rc=0
+SAME tsc-version rc=0
+chromium ok
+-rw-------. 1 root root 6642 Dec  1 10:44 /tmp/fp-shot/a.png
+git_status 448.7 466.4 0.96 True
+walk_lstat 942.0 846.1 1.11 True
+py_import 176.8 114.9 1.54 True
+node_require 607.3 594.7 1.02 True
+git_grep 914.4 746.7 1.22 True
+  [mem after: 2780 MB]
+### electron
+f8-heavy: MemAvailable 2418 MB < 2500 MB, refused
+  [mem after: 2414 MB]
+electron rerun (memory gate 2500 MB had refused it): fast: rc=124 12191 ms; 3 procs, fast 1435, proot 2427; crash lines: 0

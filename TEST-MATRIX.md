@@ -1,8 +1,8 @@
 # TEST-MATRIX.md — POCO F8 Ultra Termux:X11 GPU 與 PRoot 效能研究（歷史測試矩陣）
 
-最新現況總表請見 [`HANDOFF.md`](HANDOFF.md)（2026-11-27：PRoot `fast9+09c`（路徑 `proot-fast8`）+ `auto-shard` 為現役主力並已收斂至 工作站的 `src/f8-proot-fast/`；Gate A 2D GPU 加速為 **RESEARCH COMPLETE / PAUSED**；主線 #3 GL/VK 上屏為 **FEASIBILITY COMPLETE / PAUSED**；歷史凍結台帳保存在工作站的 `docs/archive/handoffs/`）。
+最新現況總表請見 [`HANDOFF.md`](HANDOFF.md)（2026-11-27：PRoot `fast9+09c`（路徑 `proot-fast8`）+ `auto-shard` 為現役主力正本在 [`core-src/f8-proot-fast/`](core-src/f8-proot-fast/README.md)；Gate A 2D GPU 加速為 **RESEARCH COMPLETE / PAUSED**；主線 #3 GL/VK 上屏為 **FEASIBILITY COMPLETE / PAUSED**；歷史凍結台帳保存在工作站的 `docs/archive/handoffs/`）。
 
-以下保留 P0／P1／P2／Gate A 研究階段之歷史對照矩陣與基準紀錄（凍結證據不可覆寫）：
+以下保留 P0／P1／P2／Gate A 研究階段之歷史對照矩陣與基準紀錄（凍結證據不可覆寫）。文中 `evidence/baseline/`、`patches/p_*.c` 等部分路徑只在手機本機：
 
 2026-09-19 的原始矩陣另見 [Git 歷史快照](https://github.com/waydefu/GPU/blob/134e2f42f7c6719f7f4eaab61ed7a9e4112242e6/TEST-MATRIX.md)。
 
@@ -18,7 +18,7 @@
 
 ## Stable 凍結（2026-09-07 01:16 CST，歷史紀錄，`evidence/baseline/freeze-phase0.txt`）
 
-以下是 09-07 的凍結紀錄，不代表目前 PID。**現況 PID／包名以 `HANDOFF.md` 為準**（Gate A 輪 2026-09-14：`:1` **16085**，`com.termux.x11` `1.03.01-11b82d9-06.09.26`；09-08 歷史 snapshot 曾為 **26474**）。
+以下是 09-07 的凍結紀錄，不代表目前 PID。**現況 PID／包名需當次重探，紅線見 `HANDOFF.md`**（Gate A 輪 2026-09-14：`:1` **16085**，`com.termux.x11` `1.03.01-11b82d9-06.09.26`；09-08 歷史 snapshot 曾為 **26474**）。
 
 歷史覆核（09-07 19:39）：PID **10718** / XFCE **18844** / xfwm **18871**；不可當作目前 PID。
 
@@ -79,7 +79,7 @@
 - Flight last request：`op=138.8` **RENDER Composite** PictOpOver，phase **ENTER**
 - 最小重現（無 WM）：`patches/p_render_last.c 1x1` — 兩個 1×1 pixmap picture → Composite Over → 同上 SIGSEGV
 - 對照：同一 1×1 的 DRI3/Solid/Copy **不**殺 X
-- 當時 experimental `:3` **DOWN**；crash instance 不重啟。這是歷史事故狀態，不覆蓋目前 `HANDOFF.md` 的 `:3` snapshot。
+- 當時 experimental `:3` **DOWN**；crash instance 不重啟。這是歷史事故狀態，現況需當次重探。
 
 ## 失敗紀錄（重現 2 次才立案，一次一變數）
 

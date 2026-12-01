@@ -1,0 +1,32 @@
+--- a/src/loader/loader.c
++++ b/src/loader/loader.c
+@@ -117,6 +117,29 @@
+ 	word_t fd = -1;
+ 	word_t status;
+ 
++#if defined(ARCH_ARM64)
++	/* proot-fp (f8 fast path, patch 14): map the trampoline libf8fp.so calls through (patch 10 lets exactly the
++	 * syscalls made from FP_TRAMP + 8 pass without a stop) before the program or anything it loads runs: an
++	 * allocator reserving a large randomly placed pool from another library's constructor (Electron's
++	 * PartitionAlloc) took the address now and then, and the fast path then stayed off for the whole browser.
++	 * "mov x8, x6; svc #0; ret".  A failure (the address taken, or the page not made executable) only leaves the fast path off.  */
++	{
++		const word_t page = 0x28f8f00000UL;
++		status = SYSCALL(MMAP, 6, page, 4096, 1 | 2 /* PROT_READ | PROT_WRITE */,
++				 0x02 | 0x20 | 0x100000 /* MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE */, -1, 0);
++		if (status == page) {
++			volatile unsigned int *code = (volatile unsigned int *) page;
++			code[0] = 0xaa0603e8;
++			code[1] = 0xd4000001;
++			code[2] = 0xd65f03c0;
++			__asm__ volatile ("dc cvau, %0\n\tdsb ish\n\tic ivau, %0\n\tdsb ish\n\tisb" : : "r" (page) : "memory");
++			/* left writable it would pass libf8fp's content check and fault on the first call: unmap it */
++			if (SYSCALL(MPROTECT, 3, page, 4096, 1 | 4 /* PROT_READ | PROT_EXEC */) != 0)
++				SYSCALL(215 /* munmap */, 3, page, 4096, 0);
++		}
++	}
++#endif
++
+ 	while(1) {
+ 		LoadStatement *stmt = cursor;
+ 

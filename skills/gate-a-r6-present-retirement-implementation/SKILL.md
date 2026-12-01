@@ -1,16 +1,15 @@
 ---
 name: gate-a-r6-present-retirement-implementation
-description: Implement R6 Present retirement under frozen contracts.
+description: HISTORICAL (R6 closed). Implement R6 Present retirement under frozen contracts.
 paths:
-  - "AGENTS.md"
-  - "HANDOFF.md"
-  - "TEST-MATRIX.md"
   - "evidence/session/gate-a-a1/p2-r6-design/**"
   - "evidence/session/gate-a-a1/p2-r3-xpump-runtime/**"
   - "src/f8-ahb-gatea-r6-retire/lorie/src/main/cpp/**"
 ---
 
 # Gate A R6 Present Retirement — Cursor Luna Writer
+
+> **HISTORICAL — R6 已結案（`0f1e546`）。** 不得依本 skill 開新的 CI、安裝或裝置 cell；文中路徑多指手機本機樹，僅供查閱。現況與紅線見 `HANDOFF.md`、`AGENTS.md`。
 
 **STATUS: IMPLEMENTATION COMPLETE** on `0f1e546`. Do not re-implement this
 helper. Do not open a second writer session against this worktree for the

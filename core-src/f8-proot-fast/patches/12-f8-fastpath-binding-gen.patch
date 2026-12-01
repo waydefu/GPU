@@ -1,0 +1,130 @@
+diff -ruN p11/src/path/binding.c proot-5.1.107.92/src/path/binding.c
+--- a/src/path/binding.c	2026-08-23 06:32:39.000000000 +0800
++++ b/src/path/binding.c	2026-12-01 02:38:47.836427599 +0800
+@@ -37,6 +37,73 @@
+ 
+ #include "compat.h"
+ 
++#include <fcntl.h>       /* fcntl(2), */
++#include <sys/mman.h>    /* mmap(2), */
++#include <sys/syscall.h> /* SYS_memfd_create, */
++
++/* f8 fastpath (patch 12): a guest-side preload (libf8fp.so) resolves paths with its own copy of the binding list,
++ * so it must learn when that list changes (emulated mount/umount, pivot_root, chroot, ...).  Once the first tracee
++ * is about to start, every insertion or removal bumps a counter in a sealed memfd (no shrink, no grow, no new
++ * writer: the guest cannot truncate it or write it, it takes no disk, and nothing is left behind).  The first tracee
++ * gets it as fd FP_GEN_FD (no close-on-exec), so every guest process inherits it; libf8fp checks that fd is the
++ * memfd "f8fp-gen", maps it read-only and stops using its copy as soon as the counter is not 0.  A process that
++ * closed it, or anything else failing: libf8fp stays off.  (A tracee cannot open the tracer's fds through /proc.)  */
++#ifndef MFD_CLOEXEC
++#define MFD_CLOEXEC 0x0001U
++#endif
++#ifndef MFD_ALLOW_SEALING
++#define MFD_ALLOW_SEALING 0x0002U
++#endif
++#ifndef F_ADD_SEALS
++#define F_ADD_SEALS 1033
++#endif
++#ifndef F_SEAL_SHRINK
++#define F_SEAL_SHRINK 0x0002
++#endif
++#ifndef F_SEAL_GROW
++#define F_SEAL_GROW 0x0004
++#endif
++#ifndef F_SEAL_FUTURE_WRITE
++#define F_SEAL_FUTURE_WRITE 0x0010
++#endif
++static volatile uint64_t *fp_gen;
++int fp_gen_fd = -1;
++
++void fp_gen_create(const char *root)
++{
++	void *map;
++	int fd;
++
++	(void) root;
++	if (fp_gen != NULL)
++		return;
++
++	fd = (int) syscall(__NR_memfd_create, "f8fp-gen", MFD_CLOEXEC | MFD_ALLOW_SEALING);
++	if (fd < 0)
++		return;
++	if (ftruncate(fd, 4096) < 0)
++		goto fail;
++	map = mmap(NULL, 4096, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
++	if (map == MAP_FAILED)
++		goto fail;
++	*(volatile uint64_t *) map = 0;           /* touch it now: a memfd page cannot be refused later */
++	if (fcntl(fd, F_ADD_SEALS, F_SEAL_SHRINK | F_SEAL_GROW | F_SEAL_FUTURE_WRITE) < 0) {
++		munmap(map, 4096);
++		goto fail;
++	}
++	fp_gen_fd = fd;                           /* close-on-exec here; launch_process dup2()s it for the tracee */
++	fp_gen = map;
++	return;
++fail:
++	close(fd);
++}
++
++static void fp_gen_bump(void)
++{
++	if (fp_gen != NULL)
++		__atomic_add_fetch(fp_gen, 1, __ATOMIC_SEQ_CST);
++}
++
+ #define HEAD(tracee, side)						\
+ 	(side == GUEST							\
+ 		? (tracee)->fs->bindings.guest				\
+@@ -276,6 +343,7 @@
+  */
+ void remove_binding_from_all_lists(const Tracee *tracee, Binding *binding)
+ {
++       fp_gen_bump();
+        if (IS_LINKED(binding, link.pending))
+ 	       CIRCLEQ_REMOVE_(tracee, binding, pending);
+ 
+@@ -380,6 +448,7 @@
+  */
+ static void insort_binding2(const Tracee *tracee, Binding *binding)
+ {
++	fp_gen_bump();
+ 	binding->need_substitution =
+ 		compare_paths(binding->host.path, binding->guest.path) != PATHS_ARE_EQUAL;
+ 
+diff -ruN p11/src/path/binding.h proot-5.1.107.92/src/path/binding.h
+--- a/src/path/binding.h	2026-08-23 06:32:39.000000000 +0800
++++ b/src/path/binding.h	2026-12-01 02:38:47.836427599 +0800
+@@ -52,6 +52,9 @@
+ extern const char *get_path_binding(const Tracee* tracee, Side side, const char path[PATH_MAX]);
+ extern Binding *get_binding(const Tracee *tracee, Side side, const char path[PATH_MAX]);
+ extern const char *get_root(const Tracee* tracee);
++extern void fp_gen_create(const char *root);
++extern int fp_gen_fd;
++#define FP_GEN_FD 900
+ extern int substitute_binding(const Tracee* tracee, Side side, char path[PATH_MAX]);
+ extern void remove_binding_from_all_lists(const Tracee *tracee, Binding *binding);
+ 
+diff -ruN p11/src/tracee/event.c proot-5.1.107.92/src/tracee/event.c
+--- a/src/tracee/event.c	2026-12-01 00:58:53.144429886 +0800
++++ b/src/tracee/event.c	2026-12-01 02:38:47.840427599 +0800
+@@ -95,6 +95,9 @@
+ 	if (status < 0)
+ 		return status;
+ 
++	/* f8 fastpath (patch 12): from here on, binding changes are visible to libf8fp.  */
++	fp_gen_create(get_root(tracee));
++
+ 	pid = fork();
+ 	switch(pid) {
+ 	case -1:
+@@ -122,6 +125,10 @@
+ 		if (chdir("/") < 0)
+ 			note(tracee, WARNING, SYSTEM, "chdir(\"/\")");
+ 
++		/* f8 fastpath (patch 12): the binding-change counter, inherited by every guest process.  */
++		if (fp_gen_fd >= 0 && dup2(fp_gen_fd, FP_GEN_FD) < 0)
++			note(tracee, WARNING, SYSTEM, "dup2(f8fp-gen)");
++
+ 		status = ptrace(PTRACE_TRACEME, 0, NULL, NULL);
+ 		if (status < 0) {
+ 			note(tracee, ERROR, SYSTEM, "ptrace(TRACEME)");

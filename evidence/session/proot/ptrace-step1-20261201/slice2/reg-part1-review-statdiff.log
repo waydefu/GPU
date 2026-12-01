@@ -1,0 +1,59 @@
+mutants ok: 8
+mutants ok: 10
+### review
+SAME chroot (fast n/a): before:/etc/hostname size=22 mode=100644 uid=0 after:/etc/hostname size=7 mode=100600 uid=0 child:/etc/hostname size=7 mode=100600 uid=0 
+keepfd lib: keepfd: had=1 close_range=0 kept=1 close=0 kept_after_close=1
+keepfd RED mutant: keepfd: had=1 close_range=0 kept=0 close=-1 kept_after_close=0
+SAME syschroot (fast n/a): syscall-chroot:/etc/hostname size=6 mode=100600 uid=0 
+keepfd lib: keepfd: had=1 close_range=0 kept=1 close=0 kept_after_close=1
+keepfd RED mutant: keepfd: had=1 close_range=0 kept=0 close=-1 kept_after_close=0
+SAME mount (fast 1): before:D/dst/marker size=4 mode=100600 uid=0 after:D/dst/marker size=12 mode=100600 uid=0 
+keepfd lib: keepfd: had=1 close_range=0 kept=1 close=0 kept_after_close=1
+keepfd RED mutant: keepfd: had=1 close_range=0 kept=0 close=-1 kept_after_close=0
+SAME othermount (fast 1): before:D/dst/marker size=4 mode=100600 uid=0 after-child-mount:D/dst/marker size=12 mode=100600 uid=0 
+keepfd lib: keepfd: had=1 close_range=0 kept=1 close=0 kept_after_close=1
+keepfd RED mutant: keepfd: had=1 close_range=0 kept=0 close=-1 kept_after_close=0
+SAME othermount-noenv (fast 1): before:D/dst/marker size=4 mode=100600 uid=0 after-noenv-mount:D/dst/marker size=12 mode=100600 uid=0 child=0
+keepfd lib: keepfd: had=1 close_range=0 kept=1 close=0 kept_after_close=1
+keepfd RED mutant: keepfd: had=1 close_range=0 kept=0 close=-1 kept_after_close=0
+SAME othermount-bindcwd (fast 1): before:D/dst/marker size=4 mode=100600 uid=0 after-bindcwd-mount:D/dst/marker size=12 mode=100600 uid=0 child=0
+keepfd lib: keepfd: had=1 close_range=0 kept=1 close=0 kept_after_close=1
+keepfd RED mutant: keepfd: had=1 close_range=0 kept=0 close=-1 kept_after_close=0
+SAME tamper (fast 1): tamper: memfd_found=1 trunc_errno=1 write_errno=1 files_truncated=0 before:D/dst/marker size=4 mode=100600 uid=0 after:D/dst/marker size=12 mode=100600 uid=0 still_traced=1
+keepfd lib: keepfd: had=1 close_range=0 kept=1 close=0 kept_after_close=1
+keepfd RED mutant: keepfd: had=1 close_range=0 kept=0 close=-1 kept_after_close=0
+RED-OK mut-noguards/chroot
+keepfd lib: keepfd: had=1 close_range=0 kept=1 close=0 kept_after_close=1
+keepfd RED mutant: keepfd: had=1 close_range=0 kept=0 close=-1 kept_after_close=0
+RED-OK mut-noguards/syschroot
+keepfd lib: keepfd: had=1 close_range=0 kept=1 close=0 kept_after_close=1
+keepfd RED mutant: keepfd: had=1 close_range=0 kept=0 close=-1 kept_after_close=0
+RED-OK mut-noguards/mount
+keepfd lib: keepfd: had=1 close_range=0 kept=1 close=0 kept_after_close=1
+keepfd RED mutant: keepfd: had=1 close_range=0 kept=0 close=-1 kept_after_close=0
+RED-OK mut-nogen/othermount
+keepfd lib: keepfd: had=1 close_range=0 kept=1 close=0 kept_after_close=1
+keepfd RED mutant: keepfd: had=1 close_range=0 kept=0 close=-1 kept_after_close=0
+RED-OK mut-nogen/othermount-noenv
+keepfd lib: keepfd: had=1 close_range=0 kept=1 close=0 kept_after_close=1
+keepfd RED mutant: keepfd: had=1 close_range=0 kept=0 close=-1 kept_after_close=0
+RED-OK mut-nogen/othermount-bindcwd
+keepfd lib: keepfd: had=1 close_range=0 kept=1 close=0 kept_after_close=1
+keepfd RED mutant: keepfd: had=1 close_range=0 kept=0 close=-1 kept_after_close=0
+REVIEW_RESULT unexpected=0
+### stat diff
+corpus 109
+fpdiff stats(pid hits falls): 963 623 1013 on=1 huid=10365 hgid=10365 fsuid=0 fsgid=0 gate=99 gen=0
+R mutant(dots collapsed) diff lines: 644
+PASS fpdiff fast vs proot: 108 blocks, 0 differing []
+PASS RED mut-nouid: 108 blocks, 44 differing (must differ) ['[/] /', '[/] /usr', '[/] /usr/bin/git', '[/] /usr/bin/python3', '[/] /etc/alternatives/editor', '[/] /lib']
+PASS RED mut-dots: 108 blocks, 8 differing (must differ) ['[/] /bin/..', '[/] /lib/../etc/hostname', '[/] /etc/hostname/.', '[/] /etc/hostname/..', '[/] /nonexistent/../etc/hostname', '[/] /root/fp-fixture/d/symshare/..']
+PASS RED mut-noslashdir: 108 blocks, 12 differing (must differ) ['[/] /usr/bin/git/', '[/] /bin/', '[/] /lib/', '[/] /etc/hostname/', '[/root/fp-fixture/d] rel/', '[/root/fp-fixture/d] tousr/']
+vforktest: VFORK_OK pid>0=1 exit=7 canary=0x1234567 enosys=1
+libf8fp rev-parse: .git
+v-O1 rev-parse: .git
+v-O0 rev-parse: .git
+git status SAME (4 lines) stats: 1830 9997 241 on=1 huid=10365 hgid=10365 fsuid=0 fsgid=0 gate=99 gen=0
+node SAME: node ok 202 stats: 3886 825 1953 on=1 huid=10365 hgid=10365 fsuid=0 fsgid=0 gate=99 gen=0 
+python SAME: py ok 202 stats: 4675 961 68 on=1 huid=10365 hgid=10365 fsuid=0 fsgid=0 gate=99 gen=0
+### compat

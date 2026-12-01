@@ -1,0 +1,54 @@
+diff -ruN base/src/syscall/seccomp.c p10/src/syscall/seccomp.c
+--- a/src/syscall/seccomp.c	2026-12-01 00:49:57.684430090 +0800
++++ b/src/syscall/seccomp.c	2026-12-01 02:09:15.908428275 +0800
+@@ -307,6 +307,50 @@
+ 		if (status < 0)
+ 			goto end;
+ 	}
++
++	/* f8 fastpath (2026-12-01, isolated prototype): a guest-side preload (libf8fp.so) that has already translated
++	 * the path itself, and checked that the kernel resolves it to exactly that host path, makes these calls from a
++	 * trampoline it maps at the fixed address FP_TRAMP ("mov x8, x6; svc #0; ret"): let exactly those calls
++	 * through without a stop.  The test is on the instruction pointer (the instruction after that svc), not on
++	 * an argument: a signal handler or any other code cannot inherit it by accident.  Nothing else changes.  */
++	{
++		static const uint32_t fp_nrs[] = {
++			__NR_openat, __NR_close, __NR_readlinkat, __NR_newfstatat, __NR_fstat, __NR_statx,
++			__NR_getuid, __NR_getgid,
++		};
++		const uint64_t fp_ip = 0x28f8f00000ULL + 8;	/* FP_TRAMP + 8, see libf8fp.c */
++		const size_t nb_nrs = sizeof(fp_nrs) / sizeof(fp_nrs[0]);
++		const size_t len = 9 + nb_nrs;
++		const size_t check = 4 + nb_nrs;
++		struct sock_filter fp_filter[9 + sizeof(fp_nrs) / sizeof(fp_nrs[0])];
++		size_t at = 0;
++
++		fp_filter[at++] = (struct sock_filter) BPF_STMT(BPF_LD + BPF_W + BPF_ABS,
++						offsetof(struct seccomp_data, arch));
++		fp_filter[at] = (struct sock_filter) BPF_JUMP(BPF_JMP + BPF_JEQ + BPF_K,
++						AUDIT_ARCH_AARCH64, 0, len - at - 1); at++;
++		fp_filter[at++] = (struct sock_filter) BPF_STMT(BPF_LD + BPF_W + BPF_ABS,
++						offsetof(struct seccomp_data, nr));
++		for (k = 0; k < nb_nrs; k++, at++)
++			fp_filter[at] = (struct sock_filter) BPF_JUMP(BPF_JMP + BPF_JEQ + BPF_K,
++						fp_nrs[k], check - at - 1, 0);
++		fp_filter[at] = (struct sock_filter) BPF_STMT(BPF_JMP + BPF_JA + BPF_K, len - at - 1); at++;
++		assert(at == check);
++		fp_filter[at++] = (struct sock_filter) BPF_STMT(BPF_LD + BPF_W + BPF_ABS,
++						offsetof(struct seccomp_data, instruction_pointer));
++		fp_filter[at] = (struct sock_filter) BPF_JUMP(BPF_JMP + BPF_JEQ + BPF_K,
++						(uint32_t) fp_ip, 0, len - at - 1); at++;
++		fp_filter[at++] = (struct sock_filter) BPF_STMT(BPF_LD + BPF_W + BPF_ABS,
++						offsetof(struct seccomp_data, instruction_pointer) + 4);
++		fp_filter[at] = (struct sock_filter) BPF_JUMP(BPF_JMP + BPF_JEQ + BPF_K,
++						(uint32_t) (fp_ip >> 32), 0, len - at - 1); at++;
++		fp_filter[at++] = (struct sock_filter) BPF_STMT(BPF_RET + BPF_K, SECCOMP_RET_ALLOW);
++		assert(at == len);
++
++		status = add_statements(&program, len, fp_filter);
++		if (status < 0)
++			goto end;
++	}
+ #endif
+ 
+ 	/* For each handled architectures */

@@ -1,5 +1,7 @@
 # Serena 專案環境（2026-09-08）
 
+> **2026-09-08 快照。** 文中「目前」指當時；工作樹現況以 [`WORKTREE-MAP.md`](WORKTREE-MAP.md) 為準。
+
 這份文件記錄本工作區目前的 Serena 設定與已驗證的限制。`sersna` 依官方專案名稱校正為 **Serena**；它是透過 MCP 連接 coding agent、以 LSP 做符號級程式碼理解的工具。
 
 ## 已完成

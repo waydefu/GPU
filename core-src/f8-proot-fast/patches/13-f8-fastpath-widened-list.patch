@@ -1,0 +1,99 @@
+diff -ruN p12/src/extension/fake_id0/fake_id0.c proot-5.1.107.92/src/extension/fake_id0/fake_id0.c
+--- a/src/extension/fake_id0/fake_id0.c	2026-12-01 00:49:57.692430090 +0800
++++ b/src/extension/fake_id0/fake_id0.c	2026-12-01 02:49:49.732427346 +0800
+@@ -293,6 +293,7 @@
+ typedef struct {
+ 	char *path;
+ 	mode_t mode;
++	int fp_slot;	/* f8 fastpath (patch 13): slot in libf8fp's list of widened objects */
+ } ModifiedNode;
+ 
+ /* List of syscalls handled by this extensions.  */
+@@ -392,6 +393,7 @@
+ static int restore_mode(ModifiedNode *node)
+ {
+ 	(void) chmod(node->path, node->mode);
++	fp_widen_end(node->fp_slot);	/* f8 fastpath (patch 13), after the restoration */
+ 	return 0;
+ }
+ 
+@@ -478,6 +480,7 @@
+ 
+ 	/* The mode restoration works because Talloc destructors are
+ 	 * called in reverse order.  */
++	node->fp_slot = fp_widen_begin(perms.st_dev, perms.st_ino);	/* f8 fastpath (patch 13), before the widening */
+ 	talloc_set_destructor(node, restore_mode);
+ 
+ 	(void) chmod(path, new_mode);
+diff -ruN p12/src/path/binding.c proot-5.1.107.92/src/path/binding.c
+--- a/src/path/binding.c	2026-12-01 02:38:47.836427599 +0800
++++ b/src/path/binding.c	2026-12-01 02:56:09.064427202 +0800
+@@ -104,6 +104,48 @@
+ 		__atomic_add_fetch(fp_gen, 1, __ATOMIC_SEQ_CST);
+ }
+ 
++/* f8 fastpath (patch 13): fake_id0 widens the permissions of path components for a traced call and restores them
++ * only at that tracee's next stop.  A native stat of such an object in between would see the widened mode, so the
++ * same memfd page lists the objects widened right now: fp_gen[1] = widenings that found no free slot, fp_gen[2] =
++ * a sequence bumped at every widening and restoration, then FP_SLOTS pairs {dev, ino} (dev 0 = free).  Order:
++ * widen = take slot, bump, fence, chmod; restore = chmod, bump, free slot.  libf8fp drops a result when its object
++ * is listed, when anything overflowed, or when the sequence moved during its lookup: a stat that saw a widened
++ * mode either still finds the slot, or the restoration bumped the sequence before freeing it (protocol checked
++ * against a reviewer's counter-example, 2026-12-01: freeing the slot before the bump let a widened mode through).  */
++#define FP_SLOTS 254
++int fp_widen_begin(uint64_t dev, uint64_t ino)
++{
++	int i;
++
++	if (fp_gen == NULL || dev == 0)
++		return -2;
++	for (i = 0; i < FP_SLOTS; i++) {
++		if (__atomic_load_n(&fp_gen[3 + 2 * i], __ATOMIC_RELAXED) == 0) {
++			__atomic_store_n(&fp_gen[4 + 2 * i], ino, __ATOMIC_RELAXED);
++			__atomic_store_n(&fp_gen[3 + 2 * i], dev, __ATOMIC_RELEASE);
++			__atomic_add_fetch(&fp_gen[2], 1, __ATOMIC_SEQ_CST);
++			__atomic_thread_fence(__ATOMIC_SEQ_CST);	/* before the chmod that widens */
++			return i;
++		}
++	}
++	__atomic_add_fetch(&fp_gen[1], 1, __ATOMIC_SEQ_CST);
++	__atomic_add_fetch(&fp_gen[2], 1, __ATOMIC_SEQ_CST);
++	__atomic_thread_fence(__ATOMIC_SEQ_CST);
++	return -1;
++}
++
++void fp_widen_end(int slot)
++{
++	if (fp_gen == NULL || slot == -2)
++		return;
++	/* called after the chmod that restores: bump first, then free */
++	__atomic_add_fetch(&fp_gen[2], 1, __ATOMIC_SEQ_CST);
++	if (slot >= 0)
++		__atomic_store_n(&fp_gen[3 + 2 * slot], 0, __ATOMIC_RELEASE);
++	else
++		__atomic_sub_fetch(&fp_gen[1], 1, __ATOMIC_SEQ_CST);
++}
++
+ #define HEAD(tracee, side)						\
+ 	(side == GUEST							\
+ 		? (tracee)->fs->bindings.guest				\
+diff -ruN p12/src/path/binding.h proot-5.1.107.92/src/path/binding.h
+--- a/src/path/binding.h	2026-12-01 02:38:47.836427599 +0800
++++ b/src/path/binding.h	2026-12-01 02:49:42.920427349 +0800
+@@ -23,6 +23,7 @@
+ #ifndef BINDING_H
+ #define BINDING_H
+ 
++#include <stdint.h>
+ #include <limits.h> /* PATH_MAX, */
+ #include <stdbool.h>
+ 
+@@ -54,6 +55,8 @@
+ extern const char *get_root(const Tracee* tracee);
+ extern void fp_gen_create(const char *root);
+ extern int fp_gen_fd;
++extern int fp_widen_begin(uint64_t dev, uint64_t ino);
++extern void fp_widen_end(int slot);
+ #define FP_GEN_FD 900
+ extern int substitute_binding(const Tracee* tracee, Side side, char path[PATH_MAX]);
+ extern void remove_binding_from_all_lists(const Tracee *tracee, Binding *binding);

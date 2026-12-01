@@ -1,0 +1,92 @@
+[
+    {
+        "color": "f143ab",
+        "description": "Barrier affecting people with disabilities",
+        "name": "accessibility"
+    },
+    {
+        "color": "b60205",
+        "description": "Waiting on a decision or external dependency",
+        "name": "blocked"
+    },
+    {
+        "color": "d73a4a",
+        "description": "Something isn't working",
+        "name": "bug"
+    },
+    {
+        "color": "0075ca",
+        "description": "Improvements or additions to documentation",
+        "name": "documentation"
+    },
+    {
+        "color": "cfd3d7",
+        "description": "This issue or pull request already exists",
+        "name": "duplicate"
+    },
+    {
+        "color": "a2eeef",
+        "description": "New feature or request",
+        "name": "enhancement"
+    },
+    {
+        "color": "0e8a16",
+        "description": "Evidence records and judges",
+        "name": "evidence"
+    },
+    {
+        "color": "7057ff",
+        "description": "Good for newcomers",
+        "name": "good first issue"
+    },
+    {
+        "color": "5319e7",
+        "description": "CI, ruleset, repo rules",
+        "name": "governance"
+    },
+    {
+        "color": "008672",
+        "description": "Extra attention is needed",
+        "name": "help wanted"
+    },
+    {
+        "color": "e4e669",
+        "description": "This doesn't seem right",
+        "name": "invalid"
+    },
+    {
+        "color": "d93f0b",
+        "description": "Requires authorized device work",
+        "name": "needs-device"
+    },
+    {
+        "color": "d876e3",
+        "description": "Further information is requested",
+        "name": "question"
+    },
+    {
+        "color": "fbca04",
+        "description": "Agent rules and client configuration",
+        "name": "track:agent-config"
+    },
+    {
+        "color": "c5def5",
+        "description": "Gate A and GL/VK present research (paused)",
+        "name": "track:gpu"
+    },
+    {
+        "color": "bfdadc",
+        "description": "Native Hybrid 2.0 MCP tools",
+        "name": "track:hybrid2"
+    },
+    {
+        "color": "1d76db",
+        "description": "PRoot performance and auto-shard",
+        "name": "track:proot"
+    },
+    {
+        "color": "ffffff",
+        "description": "This will not be worked on",
+        "name": "wontfix"
+    }
+]

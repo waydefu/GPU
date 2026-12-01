@@ -1,5 +1,7 @@
 # F8 本機環境盤點（2026-09-08 16:59 CST）
 
+> **2026-09-08 快照。** 文中「目前」指當時；工作樹現況以 [`WORKTREE-MAP.md`](WORKTREE-MAP.md) 為準。
+
 這是對目前可讀取的本機 F8/Termux/Ubuntu PRoot 環境所做的檔案與套件盤點。它描述本機環境，不取代 `HANDOFF.md` 的 runtime snapshot，也不把歷史 log 當成目前手機狀態。
 
 ## 目錄與工作樹

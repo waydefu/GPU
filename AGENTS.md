@@ -9,12 +9,12 @@ Project root `/root/projects/GPU加速` is a plain folder holding source trees (
 3. Read [`TEST-MATRIX.md`](TEST-MATRIX.md) and historical ledgers in `docs/archive/handoffs/` only when touching historical Gate A / GL / PRoot artifacts.
 4. F8 workstation redlines: `/root/.serena/memories/global/f8-workstation.md`.
 
-## Current Track Boundary (2026-11-26)
+## Current Track Boundary (2026-12-01)
 
-- **PRoot Performance & Auto-Shard (LIVE `fast9+09c`)**: the live `out8/bin/proot-fast8` is fast9+09c; source of record is GitHub `waydefu/GPU` `core-src/f8-proot-fast/` (`d5ddc73`), and the local `src/f8-proot-fast` (`main` `ab18e49`) is the 09b history. Together they hold `proot-fast8` patches, `f8-shard` v2, `shard-daemon.sh` fix 4, and offline tests. Do not mutate live `$PREFIX/home/build/proot-fast/out8/`, `shard2/`, `$PREFIX/bin/f8desk*`, or `/usr/local/bin/f8-shard` without explicit authorization.
+- **PRoot Performance & Auto-Shard (LIVE `fast9+09c`)**: the live `out8/bin/proot-fast8` is fast9+09c; source of record is GitHub `waydefu/GPU` `core-src/f8-proot-fast/` (`d5ddc73`), and the local `src/f8-proot-fast` (`main` `ab18e49`) is the 09b history. Together they hold `proot-fast8` patches, `f8-shard` v2, `shard-daemon.sh` fix 4, and offline tests. Do not mutate live `$PREFIX/home/build/proot-fast/out8/`, `shard2/`, `$PREFIX/bin/f8desk*`, `/usr/local/bin/f8-shard`, `/root/.local/bin/f8-offload`, `/root/.local/bin/git` (`f8-git`), or the deployed Hybrid 2.0 pilot without explicit authorization. The `core-src/f8-proot-fast/fastpath/` prototype is not deployed; deployment is the user's decision.
 - **Gate A 2D GPU Acceleration (RESEARCH COMPLETE / PAUSED)**: R6 (`0f1e546`), R7 (13/13), R8–R10 technical qualification completed as research assets; `XFCE-NOTEL-01` proved daily 2D GPU yields no net gain over CPU once `GATEA_TELEMETRY` is disabled. Do not reopen closed gates (P0/P1/P2-A/P2-B.1/P2-B.2), do not overwrite or retry any frozen cells under `evidence/session/gate-a-a1/`, and do not enable Production Gate A.
 - **Track #3 GL/VK Present (FEASIBILITY COMPLETE / PAUSED)**: `GL-PRESENT-03` + `X3-DIRECT-FEAS` completed; X3 Vulkan copy yields too little net gain for its complexity. "EGL black-screen / no-present" remains conditional TODO.
-- **Historical Gate A ledger**: Archived verbatim at `docs/archive/handoffs/HANDOFF-LEDGER-20260919.md` (plus `STATUS-HANDOFF-20260921.md`, `HANDOFF-NEXT-SESSION-20260923..27.md`). All historical `do not retry` / `frozen` constraints on consumed device cells remain permanently in force.
+- **Historical Gate A ledger**: Archived verbatim at `docs/archive/handoffs/HANDOFF-LEDGER-20260919.md` (plus `STATUS-HANDOFF-20260921.md`, `HANDOFF-NEXT-SESSION-20260923..27.md`). `docs/archive/handoffs/` is phone-local and absent from the GitHub clone: if you cannot read the ledger, treat every consumed cell as do-not-retry. All historical `do not retry` / `frozen` constraints on consumed device cells remain permanently in force.
 
 ## ART JIT 偶發當機（0x4800xxxx / dalvik-jit 類）
 
@@ -31,7 +31,7 @@ Project root `/root/projects/GPU加速` is a plain folder holding source trees (
 
 ## Done means
 
-For gate qualification: update the gate doc under `evidence/session/`, run the authorized stress in `TEST-MATRIX.md`, check current track boundaries in `HANDOFF.md`, and verify Stable untouched. For other work, meet its stated scope and acceptance criteria; a read-only result or docs-only change is not gate qualification and does not authorize stress or device work.
+For gate qualification: add a dated gate record under an open `evidence/session/<area>/` (published evidence is append-only and closed directories reject new files), run the stress the authorization names against thresholds frozen beforehand, check current track boundaries in `HANDOFF.md`, and verify Stable untouched. For other work, meet its stated scope and acceptance criteria; a read-only result or docs-only change is not gate qualification and does not authorize stress or device work.
 
 ## 子代理分工（本專案）
 
