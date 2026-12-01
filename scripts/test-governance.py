@@ -75,6 +75,9 @@ class ContentTest(unittest.TestCase):
             "glpat-" + "A" * 22,
             "npm_" + "A" * 32,
             "-----BEGIN " + "OPENSSH PRIVATE KEY-----",
+            ".".join(("eyJ" + "A" * 20, "eyJ" + "B" * 20, "C" * 20)),
+            '"refresh_' + 'token": "' + "1//0g" + "A" * 30 + '"',
+            "client_" + "secret=GOCSPX-" + "A" * 28,
         ):
             self.assertEqual(governance.content_flags(marker), ["credential pattern"])
         self.assertEqual(governance.content_flags("/root/" + ".gemini/session"), ["local session path"])
@@ -150,6 +153,18 @@ class FrozenTest(unittest.TestCase):
         self.write("other.txt", "sibling")
         sibling = self.commit("sibling")
         self.assertEqual(self.guard(first, sibling, "push").returncode, 2)
+
+    def test_push_keeps_closed_gate_records_in_docs_frozen(self):
+        record = self.write("docs/r8-run-1/report.md", "verdict")
+        base = self.commit("record")
+        record.write_text("rewritten")
+        self.write("docs/r9-later/new.md", "late addition")
+        self.write("docs/readme-note.md", "ordinary doc")
+        failure = self.guard(base, self.commit("rewrite"), "push")
+        self.assertEqual(failure.returncode, 1)
+        self.assertIn("r8-run-1/report.md", failure.stderr)
+        self.assertIn("r9-later/new.md", failure.stderr)
+        self.assertNotIn("readme-note.md", failure.stderr)
 
     def test_push_rejects_new_runs_of_a_closed_ladder(self):
         self.write("evidence/session/tiny-pixmap-ab12/run.txt", "new capture")

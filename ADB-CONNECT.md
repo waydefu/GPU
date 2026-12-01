@@ -1,6 +1,6 @@
 # ADB 標準連線 SOP（F8 本機無線偵錯）
 
-來源：`ROLLBACK.md §4` 實戰踩坑＋`F8-LOCAL-ENV.md`＋`HANDOFF.md` 安全規則。IP 與 port 都會變，一律當次現抓，勿寫死。
+來源：2026-09 實戰踩坑＋`F8-LOCAL-ENV.md`＋`HANDOFF.md` 安全規則。IP 與 port 都會變，一律當次現抓，勿寫死。
 
 ## 0. 手機端前置
 

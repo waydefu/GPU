@@ -23,10 +23,11 @@
 6. `CLOSED` 的 `tiny-pixmap/` 漏掉腳本實際建立的 `tiny-pixmap-XXXX/`。
 7. 沒有連結檢查；Action 釘版沒有檢查；job 沒有 timeout。
 8. 11-26 稽核寫「新腳本硬編 `/root/projects/` 警示」沒有實作。
+9. `docs/r8-*`、`docs/r9-*` 的判決紀錄沒有凍結保護；JWT 與 OAuth token 欄位不在憑證樣式內。
 
-**改動**：見 [治理檢查](../../../docs/governance-checks.md)。1–7 已修；8 不補（`core-src` 本來就記錄手機路徑），在治理文件寫明。
+**改動**：見 [治理檢查](../../../docs/governance-checks.md)。1–7 與 9 已修；8 不補（`core-src` 本來就記錄手機路徑），在治理文件寫明。
 
-**對照（必須紅）**：`scripts/test-governance.py` 16 項，含新增內容的憑證／端點／拒收檔名／ELF／超大檔、壓縮檔內容、豁免檔仍擋憑證、失效連結、未釘版 Action、壞掉的 Python 與無副檔名 shell、已關閉 ladder 的新 capture。
+**對照（必須紅）**：`scripts/test-governance.py` 19 項（治理 16、ADB 3），含新增內容的憑證（含 JWT／OAuth token）／端點／拒收檔名／ELF／LFS 指標／超大檔、壓縮檔內容、敏感檔名不回顯、豁免檔仍擋憑證、比對範圍不符、失效連結、未釘版 Action、壞掉的 Python 與無副檔名 shell、已關閉 ladder 與 R8／R9 紀錄。
 
 **沒做**：`test_shard_judge.py`（缺 `xfce_v6_judge.py`，不在 `core-src`）；`test_f8_git.sh`、`test_f8_offload.sh`、`test_shard.sh` 等需要 PRoot tracer 或裝置；PR 仍可修改 workflow 本身（個人帳號沒有 required workflow ruleset），靠審查 diff。
 
@@ -73,11 +74,53 @@
 
 ## GitHub 設定變更與驗證
 
-<!-- 套用後填入 -->
+2026-12-01 10:41（UTC+8）套用，早於 PR #67 合併。
+
+| 設定 | 前 | 後 |
+|---|---|---|
+| ruleset `allowed_merge_methods` | `merge, squash, rebase` | `merge` |
+| ruleset `required_review_thread_resolution` | `false` | `true` |
+| ruleset `strict_required_status_checks_policy` | `false` | `true` |
+| repo `allow_squash_merge` | `true` | `false` |
+| repo `allow_rebase_merge` | `true` | `false` |
+| repo `allow_auto_merge` | `true` | `false` |
+
+其餘欄位未變（`bypass_actors` 仍為空）。套用後快照：[`ruleset-28137355.after.json`](github-settings-20261201/ruleset-28137355.after.json)、[`rules-branches-main.after.json`](github-settings-20261201/rules-branches-main.after.json)、[`repo-merge-settings.after.json`](github-settings-20261201/repo-merge-settings.after.json)。
+
+**實測**：
+
+| 情境 | 結果 |
+|---|---|
+| 直推空提交到 `main` | 被拒 `GH013`（需要 PR、缺 `governance`）；`main` 仍是 `7f373e9` |
+| 探測 PR [#68](https://github.com/waydefu/GPU/pull/68)（新增合成區網端點） | CI 只在新增內容檢查步驟失敗：`Blocked change 'docs/zz-ruleset-probe.md': private LAN endpoint`（[run](https://github.com/waydefu/GPU/actions/runs/46563032549)） |
+| #68 `gh pr merge` squash／rebase／merge | 全部被拒（`base branch policy prohibits the merge`） |
+| #68 API `merge_method=squash`／`rebase` | 405 `... merges are not allowed on this repository` |
+| #68 API `merge_method=merge` | 405 `Required status check "governance" is failing` |
+| #68 `--auto` | `Auto merge is not allowed for this repository` |
+| strict | 套用後落後 `main` 的 PR #65 由 `CLEAN` 變 `BEHIND` |
+| review thread（#67） | 未解決時 `BLOCKED`，resolve 後 `CLEAN` |
+
+#68 已關閉、分支已刪，未合併。
+
+**還原**（在含本檔的 checkout 根目錄）：
+
+```bash
+gh api -X PUT repos/waydefu/GPU/rulesets/28137355 --input evidence/session/governance/github-settings-20261201/ruleset-28137355.restore-payload.json
+```
+
+```bash
+gh api -X PATCH repos/waydefu/GPU -F allow_squash_merge=true -F allow_rebase_merge=true -F allow_auto_merge=true
+```
+
+Label 還原：`gh label delete <名稱> -R waydefu/GPU`。CI、範本與文件的還原是 revert 本 PR 的 merge commit（本檔與設定快照在 `evidence/` 下，要保留）。
 
 ## 交叉審查
 
-<!-- 審查後填入 -->
+**子代理稽核（sonnet ×2，唯讀）**：文件一致性 23 項、代理規則 15 項；採納項目見第 5、6 節。未採納：歷史文件逐行修訂、`HANDOFF.md` 的 `f8-offload` 現役雜湊（屬 PR #65 範圍）。
+
+**opus 中途審查**：無 blocker，6 項全部處理——換副檔名或雙層壓縮可繞過（改看檔頭）、Git LFS 指標放行（拒收）、base 版步驟的文件措辭過度（改寫）、缺 3 個反例測試（補上）、範本本機指令在多提交時失敗（改 `push` 模式）、LAN 豁免需單獨合併（寫入文件）。補測試時另找到端點後接句點或副檔名時漏抓（已修，全樹比對沒有其他檔案判定改變）。
+
+**fable 最終審查**：可合併，無 blocker；程式邏輯未找到繞過，GitHub 設定與快照一致、不鎖擁有者、未放寬，文件與代理規則未放寬紅線。3 項小修已在合併前處理：JWT／OAuth token 樣式（全部追蹤檔 0 命中）、`docs/r8-*`／`r9-*` 納入凍結、本檔測試數更正；另修 `ADB-CONNECT.md` 的循環引用與 bzip2 檔頭判斷。
 
 ## 不在本次授權、建議另行處理
 

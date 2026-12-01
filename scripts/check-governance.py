@@ -21,7 +21,10 @@ CLOSED = (
     "docs/archive/handoffs/", "evidence/baseline/", "evidence/control/", "evidence/nonlegacy/",
     "evidence/session/gate-a-a1/", "evidence/session/gl/", "evidence/session/p2-",
     "evidence/session/s3/", "evidence/session/tiny-pixmap", "evidence/session/xfce-v6/",
+    "docs/r8-", "docs/r9-",
 )
+# Trees whose published files never change; new files are refused only under CLOSED.
+FROZEN_ROOTS = ("evidence/", "docs/archive/handoffs/", "docs/r8-*", "docs/r9-*")
 # Synthetic private addresses that a tool under test must handle. Only the endpoint check is skipped.
 LAN_FIXTURES = ("core-src/claude-hooks/f8-redline.cases.tsv",)
 # Records that are never rewritten, and trees that stay on the phone: their links are not checked.
@@ -29,7 +32,7 @@ UNCHECKED_DOCS = ("evidence/", "docs/archive/")
 LOCAL_ONLY = ("src/", "docs/archive/handoffs/")
 MAX_ADDED_BYTES = 5 * 1024 * 1024
 # Detected by content, so renaming a file does not hide it.
-UNREADABLE_MAGIC = (b"PK\x03\x04", b"\xfd7zXZ\x00", b"7z\xbc\xaf\x27\x1c", b"Rar!\x1a\x07", b"BZh9", b"\x7fELF")
+UNREADABLE_MAGIC = (b"PK\x03\x04", b"\xfd7zXZ\x00", b"7z\xbc\xaf\x27\x1c", b"Rar!\x1a\x07", b"BZh", b"\x7fELF")
 GZIP_MAGIC, ZSTD_MAGIC = b"\x1f\x8b", b"\x28\xb5\x2f\xfd"
 LFS_POINTER = b"version https://git-lfs.github.com/spec/"
 BLOCKED_NAME = re.compile(
@@ -46,6 +49,8 @@ CREDENTIAL = re.compile(
     r"|glpat-[A-Za-z0-9_-]{20,}|xox[baprs]-[0-9A-Za-z-]{20,}|hf_[A-Za-z0-9]{30,}"
     r"|(?:sk|rk)_live_[A-Za-z0-9]{20,}|sk-[A-Za-z0-9_-]{32,}|npm_[A-Za-z0-9]{30,})\b"
     r"|-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----"
+    r"|\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}"
+    r"|(?i:(?:refresh|access|id)_token|client_secret)[\"']?\s*[:=]\s*[\"']?[A-Za-z0-9/+=_.-]{24,}"
     r"|(?i:aws_secret_access_key|authorization\s*:\s*bearer)\s*[:=]?\s*['\"]?[A-Za-z0-9/+=_.-]{24,}"
 )
 ENDPOINT = re.compile(
@@ -87,7 +92,7 @@ def check_range(base, head, event):
 
 def guard_frozen(base, head):
     return [
-        (status, path) for status, path in name_status(base, head, "evidence/", "docs/archive/handoffs/")
+        (status, path) for status, path in name_status(base, head, *FROZEN_ROOTS)
         if status != "A" or path.startswith(CLOSED)
     ]
 

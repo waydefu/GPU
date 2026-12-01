@@ -35,8 +35,8 @@ CI 只回報路徑與類別，不印出命中的值。`pull_request` 事件包�
 ## `freeze`：這次變更帶進什麼
 
 - PR 使用事件的 base SHA 和 checkout 的合併結果。推送到 `main` 時，使用事件的前一個 SHA 和實際 checkout 的提交。資料缺失或歷史無法比對時，檢查失敗。
-- 已發布的 `evidence/` 檔案採僅新增原則，禁止修改、刪除或改名。已關閉的 Gate A、GL/VK、P2 與其他登記目錄也拒絕新增檔案。凍結根目錄由[治理程式](../scripts/check-governance.py)的 `CLOSED` 定義。舊紀錄的後續說明寫在 `docs/`。
-- 所有目錄的新增內容都會掃描：新檔與 gzip／zstd 內容（看檔頭，不看副檔名）掃全文，修改過的檔案只掃新增行。命中憑證、私鑰、帶 port 的私有端點或本機 session 路徑就擋下。
+- 已發布的 `evidence/`、`docs/archive/handoffs/`、`docs/r8-*` 與 `docs/r9-*` 檔案採僅新增原則，禁止修改、刪除或改名。已關閉的 Gate A、GL/VK、P2、R8／R9 紀錄與其他登記目錄也拒絕新增檔案。凍結根目錄由[治理程式](../scripts/check-governance.py)的 `CLOSED` 定義。舊紀錄的後續說明寫在 `docs/`。
+- 所有目錄的新增內容都會掃描：新檔與 gzip／zstd 內容（看檔頭，不看副檔名）掃全文，修改過的檔案只掃新增行。命中憑證（含 JWT 與 OAuth token 欄位）、私鑰、帶 port 的私有端點或本機 session 路徑就擋下。
 - 新增檔案依名稱拒收：`raw-logcat*`、`collect-input.txt`、`x3.maps`、`.env*`、金鑰與憑證檔名、`adbkey`、`hosts.yml`、APK 與壓縮包。依內容拒收（新增或修改）：zip／xz／7z／rar／bzip2、ELF、Git LFS 指標、超過 5 MiB 的檔案。
 - `LAN_FIXTURES` 列出的合成測試檔只略過私有端點檢查，憑證檢查照舊。新增豁免（或修正掃描誤判）要先單獨合併：base 版檢查還看不到同一個 PR 裡的新規則。
 - 掃描只辨識已知格式；裸 IP（沒有 port）、UTF-16、其他編碼與改寫過的秘密抓不到。GitHub secret scanning 與 push protection 另外開著。
