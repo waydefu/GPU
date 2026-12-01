@@ -12,7 +12,8 @@
 | 第三輪（架構競爭） | 完成 |
 | R07（Rust，使用者追加）三輪交叉研究 | 完成 |
 | Haiku 反證 | 第一輪完成（4 位）；使用者試算表特派研究 H5–H8 完成；第二輪完成 |
-| Fable 最終裁決與 ADR | 進行中 |
+| Fable 最終裁決與 ADR | **完成：`ARCHITECTURE-DECISION`（待驗證架構）** |
+| 原型凍結前雲端補件 S1–S4（裁決 §7） | 進行中 |
 
 ## 文件
 
@@ -22,6 +23,8 @@
 - [`04-HAIKU-COUNTER-EVIDENCE.md`](04-HAIKU-COUNTER-EVIDENCE.md)：Haiku 反證第一輪（逐條反證與 Opus 處置）
 - [`05-HYPOTHESIS-DB.md`](05-HYPOTHESIS-DB.md)：原創假說資料庫（性質標記與狀態）
 - [`06-COST-MODEL.md`](06-COST-MODEL.md)：理論效能成本模型（含第三輪與 Haiku 後的修正）
+- [`08-FABLE-VERDICT.md`](08-FABLE-VERDICT.md)：**Fable 5.2 最終獨立裁決**（`ARCHITECTURE-DECISION`，待驗證架構）
+- [`09-ADR-F8X-001.md`](09-ADR-F8X-001.md)：正式架構決策紀錄 ADR-F8X-001
 - [`07-CANDIDATE-MATRIX.md`](07-CANDIDATE-MATRIX.md)：候選架構比較矩陣（六位研究員評分彙整、Borda 排序、關鍵量測）
 - [`rounds/`](rounds/README.md)：三輪交叉研究原文紀錄
 - [`reports/`](reports/README.md)：六位 Sonnet 研究員的獨立研究報告最終版與評分
