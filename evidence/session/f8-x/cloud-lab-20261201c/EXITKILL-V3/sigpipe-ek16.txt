@@ -1,0 +1,5 @@
+14:23:24 own pid=7702 start=64446 sig=QUIT desc=cell: bash -c trap "" PIPE; exec env PROOT_LOADER="$1" "$2" -0 -l -r "$3" -w / -b /proc -b /dev \
+      /usr/bin/env -i PATH=/usr/bin:/bin /bin/sh -c "awk \"/^SigIgn/{print \\\$2}\" /proc/self/status; { yes | head -1; } 2>&1" _ /tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/f8x/work/OPUS/ek-dryrun3/job/build-ek16/out/libexec/loader /tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/f8x/work/OPUS/ek-dryrun3/job/build-ek16/out/bin/proot-fast8 / cmdline=timeout -s QUIT -k 10 900 bash -c trap "" PIPE; exec env PROOT_LOADER="$1" "$2" -0 -l -r "$3" -w / -b /proc -b /dev \
+      /usr/bin/env -i PATH=/usr/bin:/bin /bin/sh -c "awk \"/^SigIgn/{print \\\$2}\" /proc/self/status; { yes | head -1; } 2>&1" _ /tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5
+0000000000000000
+y

@@ -25,14 +25,29 @@ memavail_mb() { awk '/MemAvailable/ {print int($2/1024)}' "$F8X_MEMINFO"; }
 cpu_temp_mc() {
   local best=-1 z t n
   for z in "$F8X_THERMAL_ROOT"/thermal_zone*; do
-    read -r n < "$z/type" 2>/dev/null || continue
-    case "$n" in cpu*|*cpuss*|*cpu-*) ;; *) continue ;; esac
-    read -r t < "$z/temp" 2>/dev/null || continue
+    { read -r n < "$z/type"; } 2>/dev/null || continue
+    case "$n" in
+      *trip*) continue ;;   # v2 (device 2026-12-01): cpu-hw-trip-* report a constant 95000 trip point, not a temperature
+      cpu*|*cpuss*|*cpu-*) ;;
+      *) continue ;;
+    esac
+    { read -r t < "$z/temp"; } 2>/dev/null || continue
     [ "$t" -gt "$best" ] 2>/dev/null && best=$t
   done
   echo "$best"
 }
-bat_temp_dc() { local t; read -r t < "$F8X_BATTERY_TEMP" 2>/dev/null && echo "$t" || echo -1; }
+# Battery in deci-degC. v2 (device 2026-12-01): power_supply/battery/temp is Permission denied for the app UID,
+# so fall back to the thermal zone whose type is "battery" (milli-degC / 100). Same 42 C threshold either way.
+bat_temp_dc() {
+  local t z n
+  if { read -r t < "$F8X_BATTERY_TEMP"; } 2>/dev/null && [ -n "$t" ]; then echo "$t"; return; fi
+  for z in "$F8X_THERMAL_ROOT"/thermal_zone*; do
+    { read -r n < "$z/type"; } 2>/dev/null || continue
+    [ "$n" = battery ] || continue
+    { read -r t < "$z/temp"; } 2>/dev/null && [ -n "$t" ] && { echo $(( t / 100 )); return; }
+  done
+  echo -1
+}
 
 # check_env: prints "" when fine, otherwise the reason. Used by gate (before cells) and the watcher (during).
 check_env() {
@@ -52,7 +67,7 @@ check_env() {
 gate() { local why; why=$(check_env); [ -z "$why" ] || die 10 "$why"; }
 
 # ---- ownership: only pids registered here are ever signalled ----
-proc_start() { local s; read -r s < "/proc/$1/stat" 2>/dev/null || return 1; s=${s##*) }; set -- $s; echo "${20}"; }
+proc_start() { local s; { read -r s < "/proc/$1/stat"; } 2>/dev/null || return 1; s=${s##*) }; set -- $s; echo "${20}"; }
 own() {   # own PID SIGNAL DESCRIPTION
   local st; st=$(proc_start "$1") || { log "WARN own: pid $1 already gone"; return 0; }
   printf '%s\t%s\t%s\t%s\n' "$1" "$st" "$2" "$3" >> "$F8X_OWN"

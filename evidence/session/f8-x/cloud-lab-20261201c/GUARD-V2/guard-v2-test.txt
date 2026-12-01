@@ -1,0 +1,3 @@
+1 trip zone 95000 + cpu 44000, battery node missing -> zone fallback; expect cpu=44000 bat=335 why=[]: cpu=44000 bat=335 why=[]
+2 RED real cpu zone at 90000; expect abort reason:                              cpu=90000 bat=335 why=[cpu 90000mC >= 85000]
+3 RED battery node and zone both missing; expect unreadable abort:              cpu=41000 bat=-1 why=[thermal sensor unreadable cpu=41000 bat=-1]

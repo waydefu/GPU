@@ -5,6 +5,16 @@
 
 各包的優先順序與裁決依 Fable 裁決後的 [`10-MVP-AND-EXPERIMENTS.md`](../10-MVP-AND-EXPERIMENTS.md)；尚待撰寫的任務包（P-CA1(a)／(b)、CA-3 link vs rename、git 設定來源核對、EXITKILL 回歸）見 [`11-ENGINEERING-TASKS.md`](../11-ENGINEERING-TASKS.md)；凍結門檻寫在各包的 FREEZE 範本。本頁只列操作。
 
+## 修訂紀錄：v2（2026-12-01，手機首輪實驗後）
+
+手機首輪（`evidence/session/f8-x/DEVICE-RUN-20261201.md`）找到 5 個任務包工具缺陷，雲端乾跑沒有抓到。當時手機端以寫入各 FREEZE §E 的暫時解法繞過，凍結檔沒有修改。v2 修正如下（新 attempt 才適用；已凍結的 attempt 不重判）：
+
+1. `f8x-guard.sh`：CPU 溫度略過 `*trip*` zone（`cpu-hw-trip-*` 恆為 95000 的跳脫門檻，不是溫度）。
+2. `f8x-guard.sh`：電池節點 `power_supply/battery/temp` 讀不到時，改讀 type 為 `battery` 的 thermal zone（m°C ÷ 100）；42 °C 門檻不變。讀不到檔案時不再往 stderr 噴錯。
+3. `dp-exitkill-run.sh`：`fast9_regress` 改在 guest 內用 `gcc` 編譯（透過剛建好的基準版 PRoot），不再用 Termux clang（後者產出 Bionic 執行檔，guest 無法執行）。
+4. `dp-gitcfg-probe.py`：改以環境中是否有 `CLAUDECODE`（只記有無）判定是否為 Claude 衍生的呼叫。`f8-offload` 之後祖先鏈看不到 claude，但環境變數會被轉送。selftest 加了應紅對照。
+5. `termux-bg-run` 只接受一個腳本路徑，所以改用 [`launch.template.sh`](launch.template.sh) 包一層。
+
 ## DP-00 能力探針（`f8x-probe.c`）
 
 目的：一次回答「非 Root app 程序在這台手機上能用哪些核心機制」，取代散落的間接證據（事實表 A 節的「無證據」項）。
@@ -40,7 +50,7 @@ F8X_CTX=proot-guest ./f8x-probe > probe-guest.jsonl
 2. **凍結正式 FREEZE**：`PILOT=0`；`ROUNDS`≥建議值；填 `PILOT_JOB=<先導 job 編號>`、`PILOT_SHA256=<sha256sum <先導 job>/sha256sums.txt>`、`PILOT_ROUNDS_REC=<建議值>`；其餘照 `dp01-FREEZE.template.md`。runner 的 `pilot_check` 缺任一項、或 `ROUNDS<PILOT_ROUNDS_REC`、或建議值超過 `ROUNDS_CAP` 即 `die 3`。
 3. **正式 attempt（`PILOT=0`）**：執行與離線判讀如下。
 
-執行（Termux 原生，非 PRoot 內）：`F8X_FREEZE_SHA256=<雜湊> termux-bg-run bash <job>/dp01-run.sh <job>`（先導與正式相同指令，差別只在 FREEZE 的 `PILOT`）。正式判讀（離線）：`python3 -I dp01-judge.py <job>` → `verdict.json`；先導判讀：`python3 -I dp01-judge.py --pilot <job>`（對 `PILOT=1` 的 job 不加 `--pilot` 會被拒絕）。
+執行（Termux 原生，非 PRoot 內）：把 [`launch.template.sh`](launch.template.sh) 複製成 `<job>/launch.sh`、填入 job、`dp01-run.sh` 與 FREEZE 雜湊後執行 `termux-bg-run <job>/launch.sh`（`termux-bg-run` 只接受一個腳本路徑、不帶參數）（先導與正式相同指令，差別只在 FREEZE 的 `PILOT`）。正式判讀（離線）：`python3 -I dp01-judge.py <job>` → `verdict.json`；先導判讀：`python3 -I dp01-judge.py --pilot <job>`（對 `PILOT=1` 的 job 不加 `--pilot` 會被拒絕）。
 
 格與順序：原生對照先跑（取得 σ_NAT）；每輪（ABAB，偶數輪反序）：mech（未綁、2,2、2,3、2,6、6,6；含 `ptrace-*-spin` 自旋臂，同核／未綁自動 UNAVAILABLE＝null）、`pipepp`(2,3) 無燒核／測試核燒核／freq-only 燒核、工作負載 U、U2（A/A）、S2、S6、C23、X23、X23B（X23＋雙核 nice-19 燒核）、POSB（S2＋cpu2 燒核，陽性對照）、X26（應紅）、X23F（freq-only 燒核；cpu2／cpu3 不同 cpufreq policy 或無非測試核則 NOT_RUN）。每格記 `scaling_cur_freq`（每 50 ms，取樣器以 bash 內建、綁 housekeeping 核）、cpuidle `usage/time` pre/post、`related_cpus`／`scaling_governor`。
 
@@ -68,7 +78,7 @@ F8X_CTX=proot-guest ./f8x-probe > probe-guest.jsonl
 3. 複製 `ca3-guest.sh`、`ca3-summary.py`、`f8x-guard.sh`、`dp-ca3-run.sh` 到 `<job>/`。
 4. 依 [`dp-ca3-FREEZE.template.md`](dp-ca3-FREEZE.template.md) 寫 `FREEZE.md`（含六個 `INPUT_SHA256`），雜湊記在 job 外。
 
-執行（Termux 原生）：`F8X_FREEZE_SHA256=<雜湊> termux-bg-run bash <job>/dp-ca3-run.sh <job>` → `ca3.tsv`、`ca3-summary.txt`。
+執行（Termux 原生）：把 [`launch.template.sh`](launch.template.sh) 複製成 `<job>/launch.sh`、填入 job、`dp-ca3-run.sh` 與 FREEZE 雜湊後執行 `termux-bg-run <job>/launch.sh`（`termux-bg-run` 只接受一個腳本路徑、不帶參數） → `ca3.tsv`、`ca3-summary.txt`。
 
 設計要點：`.l2s` 以 **job 私有 L2S 目錄的前後差值** 計（雲端腳本在 repo 內計，搬到裝置會兩臂都是 0，見 [`rounds/OPUS-POST-VERDICT.md`](../rounds/OPUS-POST-VERDICT.md) P3）；**陽性對照**：任何 link 次沒有產生 `.l2s` → 整包 INVALID。判決量是 guest 內 add＋commit 的毫秒；判讀四態 PASS／INCONCLUSIVE／ELIMINATED／INVALID，規則寫死在 FREEZE 範本與 `ca3-summary.py`。拋棄式 repo 都在 job 內；不碰真 repo、不做 `.l2s` 遷移、不動 F13–F15。回退：刪除 job 目錄。
 
@@ -87,21 +97,27 @@ python3 dp-gitcfg-probe.py --seconds 300 --out gitcfg.jsonl
 
 只記錄 git 子命令、祖先行程名稱、白名單 `GIT_*` 變數（`GIT_CONFIG_NOSYSTEM`、`GIT_OPTIONAL_LOCKS` 等的值，其餘只記 `set`），以及 `claude` 執行檔內的 `GIT_CONFIG_*` 字串與 system 層設定的**鍵名**；不記其他環境變數值、路徑或引數。判讀（先寫死）：Claude 衍生、且會建立物件的子命令（`add`、`commit`、`hash-object`、`write-tree`、`commit-tree`、`merge`、`rebase`、`cherry-pick`、`stash`）中有任何一筆帶 `GIT_CONFIG_NOSYSTEM=1` → system 層不可靠，D2 改為逐 repo 設定並需使用者逐一同意；觀察期間沒有任何建立物件的呼叫 → `null`，延長觀察，不得推論。雲端試跑見 `OPUS-POST/gitcfg-cloud.jsonl`。
 
-## DP-EXITKILL 實驗副本＋`PTRACE_O_EXITKILL` 回歸（`dp-exitkill-run.sh`；ADR D4、V6）
+## DP-EXITKILL v3：補丁 15（EXITKILL）＋ 16（SIGPIPE 重設）回歸（`dp-exitkill-run.sh`；ADR D4、V6）
 
-目的：在 `fast9+09c` 的實驗副本加一行 `PTRACE_O_EXITKILL`（[`15-f8x-exitkill.patch`](15-f8x-exitkill.patch)），確認既有回歸不壞、tracer 被 SIGKILL 時 tracee 一起結束。
+目的：由**現役部署所用的同一份** `proot-5.1.107.92.zip` 建三版：base（01–09c）、ek（+[`15-f8x-exitkill.patch`](15-f8x-exitkill.patch)）、ek16（+[`16-f8x-sigpipe-reset.patch`](16-f8x-sigpipe-reset.patch)，即上游 `6c8b9ad`）。三版都跑原 `fast9_regress`，各做 `EK_TRIALS` 次「SIGKILL 自己的 tracer → 數存活 tracee」，並在父行程忽略 SIGPIPE 時檢查 guest 是否繼承「忽略」、`yes | head -1` 是否印出 `Broken pipe`。
+
+為什麼是 v3：v1／v2 由 git 標籤 `v5.1.107.92` 重建，但該標籤已含 `6c8b9ad` 等現役 zip 沒有的提交，所以「基準版」不是現役（[`rounds/OPUS-POST-VERDICT.md`](../rounds/OPUS-POST-VERDICT.md) P7）。v3 加了紅色對照：基準版的 guest 必須洩漏 SIGPIPE，否則判 `S16 INVALID`。
 
 準備（Termux 原生，新 job 目錄）：
-1. `git clone https://github.com/termux/proot <job>/proot-src && git -C <job>/proot-src checkout v5.1.107.92`（runner 檢查 commit `7266fb3e8516535682f5a9c8f3a7e70f6506eddb` 且工作樹乾淨）。
-2. `<job>/patches/`：`core-src/f8-proot-fast/patches/` 的 01–09c 共 11 個，加本目錄的 `15-f8x-exitkill.patch`。
-3. `<job>/fast9_regress.c`（`core-src/f8-proot-fast/tests/`，原檔）、`f8x-guard.sh`、`dp-exitkill-run.sh`。
-4. 依 [`dp-exitkill-FREEZE.template.md`](dp-exitkill-FREEZE.template.md) 寫 `FREEZE.md`（15 個 `INPUT_SHA256`），雜湊記在 job 外。
+1. `<job>/proot-5.1.107.92.zip`：複製 `deploy-proot-candidate.sh` 的 `BASE_ZIP`（預設 `${PROOT_ROOT}/proot-5.1.107.92.zip`）。
+2. `<job>/patches/`：`core-src/f8-proot-fast/patches/` 的 01–09c 共 11 個，加本目錄的 15、16。
+3. `<job>/fast9_regress.c`（`core-src/f8-proot-fast/tests/`，原檔；runner 會用基準版 PRoot 在 proot-distro `ubuntu` rootfs 內以 `gcc` 編譯，所以該 rootfs 要有 `gcc`）、`f8x-guard.sh`、`dp-exitkill-run.sh`、`launch.sh`（由 [`launch.template.sh`](launch.template.sh) 填入）。
+4. 依 [`dp-exitkill-FREEZE.template.md`](dp-exitkill-FREEZE.template.md) 寫 `FREEZE.md`（17 個 `INPUT_SHA256`，含 zip），雜湊記在 job 外。
 
-執行：`F8X_FREEZE_SHA256=<雜湊> termux-bg-run bash <job>/dp-exitkill-run.sh <job>`。runner 在 job 內以 `git worktree` 重建**兩版**（只差補丁 15；建置旗標同 `build8.sh`、loader 目錄在 job 內），兩版都跑原 `fast9_regress`，再各做 `EK_TRIALS` 次「SIGKILL 自己啟動的 tracer → 以唯一標記數存活 tracee」。判讀四態寫死在 FREEZE 範本與 runner：基準版回歸失敗或沒有存活者（紅色對照沒紅）→ INVALID；EXITKILL 版回歸失敗或有存活者 → D4 淘汰；其餘 → PASS（只代表實驗副本可行，套用到現役是另案授權）。
+執行：`termux-bg-run <job>/launch.sh`。判讀分兩個（寫死在 FREEZE 範本與 runner）：
+- `D4`：PASS／ELIMINATED／INVALID，同 v1。
+- `S16`：PASS／ELIMINATED／INVALID。
 
-紅線：不碰現役 `out8/`；所有 kill 都是 construction，目標是本任務剛啟動的 tracer 與以唯一標記辨識的存活者，pid 與指令列寫入 log。回退：刪除 job 目錄。雲端乾跑（基準 5／5 次各 2 個存活、EXITKILL 5／5 次 0 存活）：`evidence/session/f8-x/cloud-lab-20261201/OPUS-POST/exitkill-dryrun/`。
+PASS 只代表實驗副本可行，套用到現役是部署提案 A（[`14-DEPLOYMENT-PROPOSAL.md`](../14-DEPLOYMENT-PROPOSAL.md)），需另行授權。
+
+紅線：不碰現役 `out8/`；所有 kill 都是 construction（目標是本任務剛啟動的 tracer，與以唯一標記辨識的整棵試驗程序樹），pid 與指令列寫入 log；結束時若本 job 留下 seccomp 孤兒，整包判 INVALID。回退：刪除 job 目錄。雲端乾跑（base 3×5 存活、ek 與 ek16 0×5；base 洩漏、ek16 不洩漏；兩個應紅對照）：`evidence/session/f8-x/cloud-lab-20261201c/EXITKILL-V3/`。手機首輪（v2，標籤來源）：`evidence/session/f8-x/dp-exitkill-20261201/`。
 
 ## DP-CA1A／DP-CA1B 派送分解與 v1／v1.5／v2 同場比較（`ca1/`；ADR D1、V2、V3）
 
-R01 撰寫，完整說明見 [`ca1/README-ca1-packs.md`](ca1/README-ca1-packs.md)。`dp-ca1a` 在副本的 `f8-offload`／`f8-shard`／`shard-run` 加五段時間戳，量裝置上約 200 ms 的組成與介面 tracer stop 數；`dp-ca1b` 讓 v1、v1（A/A）、v1.5、v2（`f8d4` relay＋`f8c3`，只裝在 job 內）與語意應紅對照 `v2x` 同場 ABBA，依 `10-MVP-AND-EXPERIMENTS.md` V3 判 GO／條件式／淘汰。兩包都用 `f8x-guard.sh`；常駐時限 `RESIDENT_TTL_S=0`（使用者 2026-12-01 裁決：不限時間），`nohup server &` 在 rc 後存活為必過項。`dp-ca1b` 含原生 C daemon，殘餘記憶體安全風險的接受屬使用者（ADR D1）。雲端乾跑與判讀自測：`evidence/session/f8-x/cloud-lab-20261201b/CA1-PACKS/`。
+R01 撰寫，完整說明見 [`ca1/README-ca1-packs.md`](ca1/README-ca1-packs.md)。`dp-ca1a` 在副本的 `f8-offload`／`f8-shard`／`shard-run` 加五段時間戳，量裝置上約 200 ms 的組成與介面 tracer stop 數；`dp-ca1b` 讓 v1、v1（A/A）、v1.5、v2（首輪 `f8d4`；第二輪起為 `f8d5`，照抄呼叫端的 SIGPIPE 處置；relay＋`f8c3`，只裝在 job 內）與語意應紅對照 `v2x` 同場 ABBA，依 `10-MVP-AND-EXPERIMENTS.md` V3 判 GO／條件式／淘汰。兩包都用 `f8x-guard.sh`；常駐時限 `RESIDENT_TTL_S=0`（使用者 2026-12-01 裁決：不限時間），`nohup server &` 在 rc 後存活為必過項。`dp-ca1b` 含原生 C daemon，殘餘記憶體安全風險的接受屬使用者（ADR D1）。雲端乾跑與判讀自測：`evidence/session/f8-x/cloud-lab-20261201b/CA1-PACKS/`。
 

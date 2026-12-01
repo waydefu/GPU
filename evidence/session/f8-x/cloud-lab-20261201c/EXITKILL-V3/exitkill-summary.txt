@@ -1,0 +1,5 @@
+regress: {'regress-base': 'ok', 'regress-ek': 'ok', 'regress-ek16': 'ok'}
+survivors per trial: {'base': [3, 3, 3, 3, 3], 'ek': [0, 0, 0, 0, 0], 'ek16': [0, 0, 0, 0, 0]}
+sigpipe (guest_ignores, broken_pipe_message): {'base': ('1', '1'), 'ek16': ('0', '0')}
+VERDICT D4: D4 PASS (regress ok; 0 survivors in every EXITKILL trial; red control survived)
+VERDICT S16: S16 PASS (regress ok; guest starts with default SIGPIPE; EXITKILL still holds)

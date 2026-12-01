@@ -45,3 +45,20 @@ MemAvailable < 1500 MB；CPU ≥ 85 °C 或電池 ≥ 42 °C；溫度讀不到�
 - 每包一個新的 append-only 目錄：`evidence/session/f8-x/<pack>-YYYYMMDD/`，只放判決依據子集（**不含** raw logcat、`run-copy*.sh`），附 `sha256sums.txt` 與 `PUBLISHED-SUBSET.md`。
 - 判決回填 [`09-ADR-F8X-001.md`](09-ADR-F8X-001.md) 第 7 節對應階段與 [`05-HYPOTHESIS-DB.md`](05-HYPOTHESIS-DB.md)；以新的文件 PR 提交。**文件 PR 合併不等於資格認定，也不是部署授權。**
 - 任何 GO 判決之後的部署（例如替換現役 `f8-offload`、套用 EXITKILL 到 `out8/`、設定 `createObject=rename`）都需要使用者**另行**授權。
+
+## 5. 第二輪（手機首輪之後；2026-12-01 新增）
+
+首輪結果見 `evidence/session/f8-x/DEVICE-RUN-20261201.md`；使用者同意的決定見 [`09-ADR-F8X-001.md`](09-ADR-F8X-001.md) §7.2。**每一項開跑前都先向使用者確認一次**：首輪授權涵蓋的是首輪，第二輪是新的 attempt。首輪 attempt 與判決保留，不重判。
+
+共同變更（任務包 v2／v3，見 [`device-packs/README.md`](device-packs/README.md) 修訂紀錄）：
+- `f8x-guard.sh` v2 已內建首輪的兩個溫度暫時解法（略過 `cpu-hw-trip-*`、電池改讀 `battery` zone）。**不要再用首輪 `launch.sh` 裡的溫度鏡像與電池換算小迴圈。**
+- 一律用 [`device-packs/launch.template.sh`](device-packs/launch.template.sh) 包一層再 `termux-bg-run <job>/launch.sh`。
+
+| 序 | 包 | 內容 | 判讀 |
+|---|---|---|---|
+| 1 | **DP-CA1B 新 attempt**（`ca1/dp-ca1b-run.sh`，v2 臂改用 `f8d5`） | 首輪 DP-CA1A 的 `CHOREO_DOMINANT` 仍然有效，不必重跑 DP-CA1A | FREEZE §B 不變；若 SIGPIPE 兩項轉為 PASS、其餘照首輪，預期判 GO |
+| 2 | **DP-EXITKILL v3**（由現役 zip 建置 base／+15／+15+16） | job 內放 `proot-5.1.107.92.zip`，必須是 `deploy-proot-candidate.sh` 的 `BASE_ZIP` 那一份，並在 FREEZE 釘雜湊 | `D4` 與 `S16` 兩個判決；基準版若不洩漏 SIGPIPE，判 `S16 INVALID`，表示 zip 不對 |
+| 3 | DP-GITCFG v2（選做，唯讀） | 以 `CLAUDECODE` 判定 Claude 衍生的 git 呼叫 | 為部署提案 B 確認 system 層可用 |
+| 4 | DP-00 的 ADB `getprop`（選做，唯讀） | 需要使用者先開無線偵錯；lane 5038；測完 `kill-server` | 只補 H-O8 的旁證 |
+
+第 2 項的結果是部署提案 A（[`14-DEPLOYMENT-PROPOSAL.md`](14-DEPLOYMENT-PROPOSAL.md)）的前提。**任何部署仍需使用者另行授權。**

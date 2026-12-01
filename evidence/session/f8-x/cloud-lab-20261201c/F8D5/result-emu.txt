@@ -1,0 +1,30 @@
+== emu-PRoot(no 6c8b9ad) daemon=f8d4 caller=DFL
+caller TracerPid=4703
+guest TracerPid=4709
+caller SigIgn bit13=0
+guest-via-v2 SigIgn bit13=0
+PASS  seq 1 1000000 | head -1
+PASS  yes | head -1
+== emu-PRoot(no 6c8b9ad) daemon=f8d4 caller=IGN
+caller TracerPid=4751
+guest TracerPid=4757
+caller SigIgn bit13=1
+guest-via-v2 SigIgn bit13=0
+FAIL  seq 1 1000000 | head -1  native=[1 seq: write error: Broken pipe rc=0] v2=[1 rc=0]
+FAIL  yes | head -1  native=[y yes: standard output: Broken pipe rc=0] v2=[y rc=0]
+daemon f8d4 stopped (pid 4699)
+== emu-PRoot(no 6c8b9ad) daemon=f8d5 caller=DFL
+caller TracerPid=4805
+guest TracerPid=4811
+caller SigIgn bit13=0
+guest-via-v2 SigIgn bit13=0
+PASS  seq 1 1000000 | head -1
+PASS  yes | head -1
+== emu-PRoot(no 6c8b9ad) daemon=f8d5 caller=IGN
+caller TracerPid=4853
+guest TracerPid=4859
+caller SigIgn bit13=1
+guest-via-v2 SigIgn bit13=1
+PASS  seq 1 1000000 | head -1
+PASS  yes | head -1
+daemon f8d5 stopped (pid 4801)

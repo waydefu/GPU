@@ -45,3 +45,21 @@ R01 回報 S2b 的安靜時段重跑等不到 loadavg < 1.5（實測 15.6、16.0
 ## P6　H3S2-1 的實際後果是「靜默成功」，不是「廣播訊號」（Opus 推論更正）
 
 Opus 依程式碼推論 fork 失敗時客戶端斷線會走到 `kill(-1, SIGQUIT)`。R01 以編譯期故障注入實測修正前邏輯：client 收到 `rc 0`、命令 0 次執行（`waitpid(-1)` 在沒有子行程時回 −1，恰與 `ch=-1` 相等，被當成子行程已結束）；kill 路徑在觀察中沒有走到。兩者是同一個缺陷，實測後果更隱蔽。修正版 `f8d3` 回 `rc 125` 並以守衛拒絕對 −1／0／1 送訊號（[`cloud-lab-20261201b/S2b/`](../../../evidence/session/f8-x/cloud-lab-20261201b/S2b/s2b-report.md)）。
+
+## P7　任務包重建的「fast9+09c」不是現役那一份原始碼（手機首輪後發現）
+
+追查手機 DP-CA1B 的 SIGPIPE 差異時發現：上游 termux/proot 的 `6c8b9ad`（2026-07-28，"tracee: don't leak an ignored SIGPIPE into the guest"）已經在 git 標籤 `v5.1.107.88` 以後的每個標籤裡，**包括 `v5.1.107.92`**。但現役 fast9+09c 是由 termux-packages 的 `proot-5.1.107.92.zip`（`deploy-proot-candidate.sh` 的 `BASE_ZIP`）加補丁 01–09c 建出來的，手機上的 guest 會繼承被忽略的 SIGPIPE，表示那份 zip 沒有 `6c8b9ad`。版本號相同，內容不同。
+
+- **影響**：`dp-exitkill-run.sh` v1／v2 用 git 標籤重建，所以手機首輪 `D4 PASS` 的「基準版」已含 `6c8b9ad` 等現役沒有的提交。D4 的結論（同一來源加不加 15 的差別）仍然成立，但不能當成「對現役直接加 15」的證據。
+- **處置**：任務包 v3 改由同一份 zip 建置，並加上紅色對照：基準版必須洩漏 SIGPIPE，否則判 INVALID，表示來源不是現役。部署提案也改為走 `deploy-proot-candidate.sh` 從 zip 建置。
+
+## P8　`f8d5`：照抄呼叫端的 SIGPIPE 處置
+
+手機首輪 DP-CA1B 判 `NOT_GO`，唯一原因是 `f8d4` 依 Haiku H3S2-3 一律把 SIGPIPE 重設為預設值，而手機上的呼叫端（Android app → Termux → PRoot）是忽略的。`f8d5` 改成從 peer（`f8c3`）的 `/proc/<pid>/status` 讀 `SigIgn`，照抄給新 tracer。雲端驗證必須使用會洩漏的 PRoot（標籤移除 `6c8b9ad` 後加 01–09c）：呼叫端忽略時，`f8d4` 2 項 FAIL（重現手機）、`f8d5` 全過；呼叫端預設時兩者都過（`cloud-lab-20261201c/F8D5/result-emu.txt`）。若日後部署補丁 16，呼叫端的 guest 會變成預設值，`f8d5` 照抄的結果也會跟著正確。
+
+## P9　本輪 Opus 的測試錯誤（留痕）
+
+1. `f8d5` 第一輪測試其實都在原地執行：本雲端會話的環境有 `CLAUDE_PROJECT_DIR`，`f8c3` 依設計原地執行。判斷依據是 guest 的 TracerPid 等於呼叫端。結果作廢（`result-INVALID-inplace.txt`）。
+2. 第二、三輪仍在原地執行：PRoot 內相對路徑的 `AF_UNIX` 連線失敗（`ENOENT`），而絕對路徑又超過 108 字元；呼叫端 tracer 沒有 `PROOT_L2S_DIR`，daemon 依規格拒絕（`rc 125`）。兩者都作廢。最後改用 `/tmp/f8x5`（只放 socket，測完刪除），並用與手機相同的 tracer 環境。
+3. 一次以 `setsid` 啟動 daemon，`$!` 指到已經結束的 `setsid` 父行程，`kill $!` 沒有結束 daemon。之後改為直接以子行程啟動，並以 pid 結束殘留者（一個 `f8d5` 收到訊號後成為殭屍，不吃 CPU）。
+4. 一次在模擬來源樹上誤用 `git stash`，把已套用的 01–09c 收起，導致補丁 15＋16 的第一次套用測試其實是對乾淨來源做的。已還原後重測。

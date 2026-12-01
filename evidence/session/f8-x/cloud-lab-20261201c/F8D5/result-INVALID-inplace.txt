@@ -1,0 +1,20 @@
+== daemon=f8d4 caller=DFL
+caller SigIgn bit13=0
+guest-via-v2 SigIgn bit13=0
+PASS  seq 1 1000000 | head -1
+PASS  yes | head -1
+== daemon=f8d4 caller=IGN
+caller SigIgn bit13=1
+guest-via-v2 SigIgn bit13=1
+PASS  seq 1 1000000 | head -1
+PASS  yes | head -1
+== daemon=f8d5 caller=DFL
+caller SigIgn bit13=0
+guest-via-v2 SigIgn bit13=0
+PASS  seq 1 1000000 | head -1
+PASS  yes | head -1
+== daemon=f8d5 caller=IGN
+caller SigIgn bit13=1
+guest-via-v2 SigIgn bit13=1
+PASS  seq 1 1000000 | head -1
+PASS  yes | head -1

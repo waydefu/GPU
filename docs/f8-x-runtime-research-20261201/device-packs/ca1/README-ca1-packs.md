@@ -5,13 +5,16 @@
 
 > **尚未在裝置上執行。** 本研究在雲端完成，沒有碰手機。執行前需使用者授權（實驗前綴 job 目錄；不改現役）。需要的授權種類：**在 Termux native 於 job 目錄內建置並執行實驗程式、在 job 內啟動 daemon 與 proot 副本**；不含任何現役替換（`f8-offload`、`f8-shard`、`shard-daemon`、`shard-run`、`out8/`、`shard2/`、`f8desk*`、`f8-git`、Hybrid 2.0 全部不碰）。`dp-ca1b` 另含 v2 原生 daemon 的**風險接受**（C 的殘餘記憶體安全風險，ADR D1/1c），須由使用者在授權中表態。
 
+
+> **v2（2026-12-01，手機首輪後）**：v2 臂改用 `f8d5`（`f8d4-to-f8d5.diff`）。手機首輪 DP-CA1B 判 `NOT_GO`，原因只有 SIGPIPE 語意：手機上的 guest 繼承呼叫端「忽略 SIGPIPE」，`f8d4` 卻一律重設為預設值。`f8d5` 改為照抄呼叫端（peer＝`f8c3`）`/proc/<pid>/status` 的 `SigIgn` 位元。雲端以「移除上游 `6c8b9ad`、行為同手機」的 PRoot 驗證：呼叫端忽略時 `f8d4` 2 項 FAIL（重現手機）、`f8d5` 全過；呼叫端預設時兩者都過（`evidence/session/f8-x/cloud-lab-20261201c/F8D5/`）。新 attempt 需要新授權；首輪 `NOT_GO` 保留不改判。
+
 ## 共同步驟（兩包相同）
 1. 在 Termux 建 job 目錄 `<J>`（私有；與 `dp-ca3`、`dp01` 相同慣例）。把本目錄所有檔案複製進去；`src/` 是倉庫 `core-src/f8-proot-fast/shard/` 四個檔案的**原樣副本**（`f8-offload f8-shard shard-run.sh shard-daemon.sh`）；`f8x-guard.sh` 是 `device-packs/f8x-guard.sh` 的原樣副本。
 2. `<J>/out8/`：同 DP-01 第 1 步（雜湊核對的 fast9+09c 副本，`proot-fast8` sha256 `4a6bc677…`）。
 3. 在 PRoot guest 內 `python3 dp01-gen-runner.py <J>` 產生 `run-copy.sh`，再複製成 `run-copy-l2s.sh`，只把 `PROOT_L2S_DIR=…` 改成 `<J>/l2s`（job 私有）；**不得發布**。
 4. 填 FREEZE：`cp dp-ca1X-FREEZE.template.md <J>/FREEZE.template.md`，確認 §A 數值與日期／授權；`bash ca1-freeze-fill.sh <J> <J>/FREEZE.template.md` 會算出 §C 的所有 `INPUT_SHA256` 並寫 `<J>/FREEZE.md`。**把 `FREEZE.md` 的 sha256 記錄在 job 目錄之外**。
 5. 記錄現役 `f8-offload／f8-shard／shard-daemon／shard-run` 與 Stable `:1` 的 PID／sha256（結束時核對不變）。
-6. 執行：`F8X_FREEZE_SHA256=<雜湊> termux-bg-run bash <J>/dp-ca1a-run.sh <J>`（或 `dp-ca1b-run.sh`）。兩包**依序**執行（V2 → V3）；ET-07 判為 `HANDOFF_DOMINANT+ANDROID_AM_PATH` 時 ET-08 不開（D1 轉向）。
+6. 執行：把 [`launch.template.sh`](../launch.template.sh) 複製成 `<J>/launch.sh`、填入 job、`dp-ca1a-run.sh` 與 FREEZE 雜湊後執行 `termux-bg-run <J>/launch.sh`（`termux-bg-run` 只接受一個腳本路徑、不帶參數）（或 `dp-ca1b-run.sh`）。兩包**依序**執行（V2 → V3）；ET-07 判為 `HANDOFF_DOMINANT+ANDROID_AM_PATH` 時 ET-08 不開（D1 轉向）。
 7. 判讀：runner 末尾自動執行 `ca1a-judge.py`／`ca1b-judge.py`，產生 `ca1a-judge.json`／`ca1b-judge.json` 與 `sha256sums.txt`。判決狀態寫死在 FREEZE §B 與 judge。結果另存 append-only 的 `evidence/session/f8-x/dp-ca1{a,b}-YYYYMMDD/`（**不含** `run-copy*.sh`、`cloud.env`）。
 8. 失敗處理：guard 會在溫度（CPU≥85 °C、電池≥42 °C）、MemAvailable<1500 MB、STOP 檔、總時限時中止並只對**自己登記的 pid** 發訊號；`run_cell` 逾時先送 SIGQUIT（PRoot 清自己的 tracee）。**結束前 runner 檢查沒有留下失去 tracer 的孤兒**（它們會空轉）；有則 INVALID。
 9. 回退：無部署。刪除 job 目錄即可（先確認 `ps` 沒有 job 路徑的程序）。
@@ -22,7 +25,7 @@
 - 判讀（見 FREEZE §B）：`INVALID`／`HANDOFF_DOMINANT+ANDROID_AM_PATH`（D1 轉向、v2 不進 V3）／`HANDOFF_DOMINANT`／`CHOREO_DOMINANT`／`MIXED`。
 
 ## dp-ca1b（ET-08）：v1／v1.5／v2 同場 ABBA
-- 臂：`v1`（現行鏈的 job 副本）、`v1b`（第二份 v1 副本；**A/A 對照**）、`v15`（shell 瘦身版）、`v2`（`f8d4` relay＋`f8c3`；**只裝在 `<J>/ca1/v2`**）、`v2x`（`f8c3` 以 `-DF8C_TEST_BREAK_RC` 建置，把 rc 0 改成 1；**語意清單的應紅對照**）。
+- 臂：`v1`（現行鏈的 job 副本）、`v1b`（第二份 v1 副本；**A/A 對照**）、`v15`（shell 瘦身版）、`v2`（`f8d5` relay＋`f8c3`；**只裝在 `<J>/ca1/v2`**）、`v2x`（`f8c3` 以 `-DF8C_TEST_BREAK_RC` 建置，把 rc 0 改成 1；**語意清單的應紅對照**）。
 - 量什麼：派送 p50（`true`）、介面 tracer stop 數、daemon 存活（`DAEMON_REQS` 次請求內被系統終止的次數）、語意差異清單（`ca1b-semantic.sh`）。
 - 語意清單（G＝門檻；R＝只記錄）：exit code 0／7／127、`kill -9 $$`、30 萬行雜湊（合流／單獨）、env、cwd、stdin=/dev/null、獨立 tracer、`CLAUDE_PROJECT_DIR` 原地、`F8_NO_OFFLOAD` 原地、daemon 不在退回（且只執行一次）、`cmd &` 不阻塞讀端、背景工作不收 SIGPIPE、`seq|head`／`yes|head` 管線語意、exactly-once、client SIGKILL 後一般子行程與 `setsid` 離群子行程清理（v2 必須 0 存活；v1／v1.5 為 R）、Claude Code 逾時（TERM 給 client 行程群組）。**R 類：** rc 後背景輸出（`late-output-after-rc`；v1／v1.5／relay 丟棄，直通與 in-place 保留）。G 類另含 `nohup-survives-rc`。
 - **`RESIDENT_TTL_S`＝0（不限）是 2026-12-01 使用者裁決的預設**：rc 後常駐背景程序不設時限（並行上限 `MAX_ACTIVE`=32 仍在，滿了回 `rc 125` 原地執行）；`nohup server &` 在 rc 後持續存活是**必須通過**的語意項（`nohup-survives-rc`）。

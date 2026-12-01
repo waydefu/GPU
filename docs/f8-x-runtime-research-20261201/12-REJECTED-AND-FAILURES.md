@@ -81,6 +81,10 @@
 | R03 | find 同核比較的兩組指令不同 | 作廢 |
 | R04 | rAF 記錄器儀器成本實驗 `NOISY` | 不作證據 |
 | R06 | `cov_v1_missing64.c` 漏 `*64`；`stc.c` 緩衝重複排出造成 SIGSEGV；`svc_census.py` 只匹配 `w8`；`rg -c main` 無路徑引數卡住 | 皆在原檔或報告留痕 |
+| Opus | **任務包來源錯誤**：DP-EXITKILL v1／v2 由 git 標籤 `v5.1.107.92` 重建，但現役是由 `proot-5.1.107.92.zip` 建的，標籤多了上游 `6c8b9ad`（SIGPIPE 重設）等提交。雲端研究與任務包一直假設兩者相同；手機 DP-CA1B 的 SIGPIPE 差異才讓它浮現 | 手機首輪 `D4 PASS` 保留，但不當部署依據；v3 改由 zip 建置，並加「基準版必須洩漏 SIGPIPE」的紅色對照（[`rounds/OPUS-POST-VERDICT.md`](rounds/OPUS-POST-VERDICT.md) P7） |
+| Opus | 任務包 v1 在手機上的工具缺陷 1–5（溫度 trip 點、電池路徑、DP-GITCFG 以祖先行程辨識 Claude、`read` 錯誤訊息、`termux-bg-run` 只收一個路徑；見 `evidence/session/f8-x/DEVICE-RUN-20261201.md`），雲端乾跑都沒抓到 | 首輪判決不改；修進任務包 v2（[`device-packs/README.md`](device-packs/README.md) 修訂紀錄），各附離線測試 |
+| Opus | `f8d5` 雲端驗證前三輪其實都在原地執行（`CLAUDE_PROJECT_DIR`、PRoot 內相對 `AF_UNIX` 路徑、tracer 缺 `PROOT_L2S_DIR` 被 daemon 依規格拒絕） | 以「guest 的 TracerPid 不等於呼叫端」判定；三份結果標 `INVALID` 保留（`cloud-lab-20261201c/F8D5/`），修正環境後重做 |
+| Opus | 以 `setsid` 啟動 daemon 時 `$!` 指到已結束的父行程，`kill $!` 沒結束 daemon；模擬來源樹上誤用 `git stash`，讓補丁 15＋16 的第一次套用測試對到乾淨來源 | daemon 以 pid 結束（留下一個不吃 CPU 的殭屍）；來源樹還原後重測（P9） |
 
 ## 4. 流程失誤與限制
 
@@ -100,10 +104,12 @@
 | 修正前 ASan 日誌過大 | 1.7 MB 與 2.0 MB，超過收錄上限 | 只收計數、原檔 sha256 與第一份報告摘錄；兩份日誌各對應哪個 seed 未留存 |
 | 治理 CI | PR #73 合併後 CI 報「checkout does not match the pull request base」 | 合併 `main` 後重跑通過 |
 | 斷鏈 | `rounds/`、證據目錄等連結多次寫錯 | 每次提交前以治理腳本檢查並修正 |
+| 雲端驗證的前提 | 標籤版 PRoot 已重設 SIGPIPE，無法重現手機的洩漏，`f8d5` 在它上面驗不出差別 | 以「標籤移除 `6c8b9ad` 再加 01–09c」的模擬來源驗證，並確認它和手機一樣洩漏；只代表雲端模擬，不是手機實測 |
 
 ## 5. 本研究**沒有**做的事（避免被誤讀為已驗證）
 
 - 沒有任何手機實測；沒有建過 `fast9+09c`、fast path 或任何 ARM64 版本；所有 PRoot 數字都是上游 x86_64 版。
+  - **2026-12-01 更新**：上面一句描述的是雲端研究結束時的狀態。之後手機已依使用者授權跑完首輪任務包（`evidence/session/f8-x/DEVICE-RUN-20261201.md`）；雲端數字仍然只是雲端數字。
 - 沒有部署、沒有改現役檔案、沒有碰 Stable `:1`、沒有重跑任何凍結 cell。
 - 沒有做斷電／crash 測試（`createObject=rename` 在 f2fs 上的原子性）。
 - 沒有量「工具時間占整個 agent 回合的比例」；CA-1 對使用者可感時間的改善可能只有個位數百分比（`null`）。

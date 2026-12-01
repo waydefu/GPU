@@ -14,10 +14,11 @@
 | Haiku 反證 | 第一輪完成（4 位）；使用者試算表特派研究 H5–H8 完成；第二輪完成 |
 | Fable 最終裁決與 ADR | **完成：`ARCHITECTURE-DECISION`（待驗證架構）** |
 | 原型凍結前雲端補件 S1–S4（裁決 §7） | **完成**：S1 v1.5 未達 1.5 倍準則；S2 relay 驗收項全過，Haiku H3 找到阻擋性缺陷，S2b 已修正並測過；S3 覆蓋導向 fuzz 修正版 0 報告、紅色對照會紅；S4 經 Haiku H2 複核後改寫為 S4b＋S4c 並合併進任務包 |
-| 實機任務包 | DP-00、DP-01（S4b＋S4c 先導）、DP-CA3、DP-GITCFG、DP-EXITKILL、P-CA1(a)／(b)（`ca1/`）**全部已寫並雲端乾跑**；全部未在裝置執行 |
+| 實機任務包 | DP-00、DP-01（S4b＋S4c 先導）、DP-CA3、DP-GITCFG、DP-EXITKILL、P-CA1(a)／(b)（`ca1/`）**全部已寫並雲端乾跑**；首輪已在手機執行（見下一列），v2／v3 修正版待第二輪 |
 | proot-next 雲端量測（使用者授權） | 完成：單 tracee 1.40×（未達 1.5×），NO-GO 維持；只在多 tracee 有優勢 |
 | 交付文件 03、10、11、12 | 完成 |
-| 實機任務（V1～V6） | **未授權、未執行** |
+| 實機任務（手機首輪） | **完成**（使用者授權「全部依序跑」，手機本機會話執行；`evidence/session/f8-x/DEVICE-RUN-20261201.md`、ADR §7.1） |
+| 首輪後的決定與修正 | 使用者同意（ADR §7.2）：D3 不追；D1 以 `f8d5` 新 attempt 重跑 DP-CA1B；任務包 v2（EXITKILL v3 加補丁 16）已雲端驗證（`cloud-lab-20261201c/`）；部署提案 A、B 待授權 |
 
 ## 文件
 
@@ -37,10 +38,12 @@
 | 11 | [`11-ENGINEERING-TASKS.md`](11-ENGINEERING-TASKS.md) | 工程任務與驗收標準（含授權類別） |
 | 12 | [`12-REJECTED-AND-FAILURES.md`](12-REJECTED-AND-FAILURES.md) | 淘汰候選、撤回主張、工具錯誤與流程限制 |
 | 13 | [`13-DEVICE-RUNBOOK.md`](13-DEVICE-RUNBOOK.md) | 手機實驗執行手冊（使用者 2026-12-01 授權「全部依序跑」；給手機本機的會話執行） |
+| 14 | [`14-DEPLOYMENT-PROPOSAL.md`](14-DEPLOYMENT-PROPOSAL.md) | 部署提案（A：PRoot 補丁 15＋16；B：`core.createObject=rename`）；**只是提案，未授權、未執行** |
 
 其他：
 
 - [`reports/`](reports/README.md)：七位 Sonnet 研究員的最終報告與評分；[`reports/OPUS-CHIEF-REPORT.md`](reports/OPUS-CHIEF-REPORT.md) 為 Opus 首席研究員報告（提交 Fable 前版本，§7 為第三輪後更新）
 - [`rounds/`](rounds/README.md)：三輪交叉研究、R07 交叉輪、Haiku 與 Fable 簡報原文
-- [`device-packs/`](device-packs/README.md)：實機任務包（**尚未執行**，每包需使用者另行授權）
+- [`device-packs/`](device-packs/README.md)：實機任務包（首輪已在手機執行；v2／v3 為首輪後修正版，第二輪每項開跑前需使用者確認）
 - 雲端原始資料：[`evidence/session/f8-x/cloud-lab-20261201/`](../../evidence/session/f8-x/cloud-lab-20261201/README.md)（`CLOUD-x86_64-VM`，報告引用的子集；裁決後補件在 `S3/`、`S4/`）
+- 首輪後的雲端補件：[`evidence/session/f8-x/cloud-lab-20261201c/`](../../evidence/session/f8-x/cloud-lab-20261201c/README.md)（`f8d5` 模擬驗證、EXITKILL v3 乾跑、guard v2 離線測試）；手機首輪：[`evidence/session/f8-x/DEVICE-RUN-20261201.md`](../../evidence/session/f8-x/DEVICE-RUN-20261201.md)
