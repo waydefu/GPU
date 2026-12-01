@@ -14,7 +14,7 @@
 4. [`TEST-MATRIX.md`](TEST-MATRIX.md) — 歷史測試矩陣與凍結結果。
 5. [`STATUS-HANDOFF-20260921.md`](STATUS-HANDOFF-20260921.md) 與 [V1-Core 計畫書](V1-CORE-EXECUTOR-MASTER-PLAN-V2.3.md) — Gate A 研究期交接與計畫。
 
-## 現況（2026-11-26）
+## 現況
 
 現役工作站使用 `fast9+09c`（沿用 `out8/bin/proot-fast8` 路徑）與 `f8-shard` v2。Gate A 2D GPU 加速已完成研究並暫停，GL/VK 上屏已完成可行性研究並暫停。各戰線詳見 [`HANDOFF.md`](HANDOFF.md)。
 
@@ -51,6 +51,18 @@ dc94485   R9 / R10 / D-02 的權威。CI 35673085569
 R8 還有一條 claim-scope：10/10 是在 **沒有 `-noreset`** 的歷史啟動設定下取得的，
 其 claim 不包含 same-process DE_RESET continuity。R8 與 R9/R10 的證據在這個軸上
 **configuration-distinct**，同樣不可混判。
+
+## 目錄
+
+| 路徑 | 內容 |
+|---|---|
+| [`core-src/`](core-src/f8-proot-fast/README.md) | 原始碼紀錄；現役工具鏈在 `f8-proot-fast/` |
+| [`docs/`](docs/README.md) | 研究報告、凍結門檻與[治理檢查](docs/governance-checks.md) |
+| `evidence/`、`planning/` | 證據（只能新增）與計畫 |
+| `scripts/`、`skills/` | CI 與量測腳本；代理 skill（R6 三份為歷史） |
+| [`ROLLBACK.md`](ROLLBACK.md) | Stable 被誤裝時的回退（需當次授權） |
+| [`CONTINUATION.md`](CONTINUATION.md)、[`PLANNER-BRIEF-20260915.md`](PLANNER-BRIEF-20260915.md)、[`handoff-kit/`](handoff-kit/README.md) | 歷史接續包，指令不得執行 |
+| [`SERENA-SETUP.md`](SERENA-SETUP.md)、[`F8-LOCAL-ENV.md`](F8-LOCAL-ENV.md) | 2026-09-08 環境快照 |
 
 ## 三條紅線
 
@@ -94,7 +106,7 @@ runner evidence/session/gate-a-a1/p2-r9-runtime/run-r9-one-cell-dc94485.sh
 
 不含：完整 git worktree、xserver submodule、APK、unstripped ELF、`.gradle`。
 
-## Docs PR 圖
+## Docs PR 圖（歷史，只到 #14）
 
 ```
 #1  R6 PASS 0f1e546                                   merged

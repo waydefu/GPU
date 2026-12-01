@@ -5,7 +5,7 @@
 ## 0. 手機端前置
 
 - 設定 → 開發人員選項 → 無線偵錯 → 開啟。
-- 本機與手機在同一網路（歷史 IP：`10.129.215.219`、`10.56.180.219`、`192.168.1.100`，僅供認網段參考；2026-09-14 Gate A 輪曾用 `192.168.1.100:46385`，resume 必須現抓 IP/port）。
+- 本機與手機在同一網路。舊的區網位址不記在這份現役 SOP（公開 repo），resume 必須現抓 IP/port。
 
 ## 1. 連線（native adb，isolated 5038）
 
@@ -46,13 +46,13 @@ TADB=/data/data/com.termux/files/usr/bin/adb
 | `f8-adb-port` exit 1 | 手機無線偵錯沒開，或不在同網段 |
 | PRoot 下 adb 起不來 | PRoot 勿加 `fakeroot`（libc 預載衝突）；直接用 native 絕對路徑，不用 `exit` 離開 PRoot prompt |
 | `connect` 失敗但 TCP 通（`</dev/tcp/IP/PORT` 能開） | 先確認是否連到 5037 舊 server；改用 isolated `-L tcp:5038` lane 後重連，不 kill 5037 |
-| adb 35.0.2 `mdns check`／`track-services`／`services` 不支援 | 此 client 無 mDNS discovery；改由手機無線偵錯主頁拿 fresh connect endpoint，不掃 port、不猜 port |
+| adb 35.0.2 `mdns check`／`track-services`／`services` 不支援 | 此 client 無 mDNS discovery；用 Termux `$PREFIX/bin/f8-adb-port` 重抓（掃本機 port 並做協定驗證），再以 `get-state` 確認；抓不到才看手機無線偵錯主頁。不手動猜 port |
 | `SSLV3_ALERT_CERTIFICATE_UNKNOWN`／transport offline | DEVICE AUTH FAILURE：endpoint 拒收，不重試同一 endpoint；回手機重配對 |
 | 配對 port vs 連線 port | `adb pair` 只能用 pairing port；連線必須用配對完成後主頁的新 connect port，兩者不可混用；配對碼只在本機互動提示輸入，禁貼聊天、禁寫檔 |
 | 重連仍不行 | 手機要重配對：無線偵錯 → 使用配對碼配對裝置，取配對 port＋6 位碼跑 `adb pair <IP:配對port>`（碼只打在本機提示），再回 §1 |
 | port 對不上 | port 每次會變（曾見 46415／35859／42761），每次重抓 |
 
-## 4. 安全鐵律（HANDOFF.md §Runtime，連上後任何操作前重讀一次）
+## 4. 安全鐵律（[`HANDOFF.md`](HANDOFF.md)「三條不可逾越的紅線」，連上後任何操作前重讀一次）
 
 - 實驗／CI APK 只准裝進 `com.waydefu.x11gpu`，永禁覆蓋 `com.termux.x11`（Stable `:1` 日用，不碰）。
 - Kill 實驗 X 只認 cmdline 前綴 `termux-x11gpu com.waydefu.x11gpu :3`。
@@ -61,4 +61,4 @@ TADB=/data/data/com.termux/files/usr/bin/adb
 
 ## 5. 事後
 
-- 連線參數（IP／port／device 狀態／兩包版號）寫入當次 `evidence/session/<area>/`，勿改寫 `F8-LOCAL-ENV.md` 的歷史時間戳。
+- device 狀態與兩包版號寫入當次 `evidence/session/<area>/` 的新檔案；端點寫 `<redacted>`（公開 repo，CI 會擋帶 port 的區網端點）。勿改寫 `F8-LOCAL-ENV.md` 的歷史時間戳。
