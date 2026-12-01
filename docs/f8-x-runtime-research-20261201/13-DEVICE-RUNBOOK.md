@@ -52,7 +52,7 @@ MemAvailable < 1500 MB；CPU ≥ 85 °C 或電池 ≥ 42 °C；溫度讀不到�
 
 共同變更（任務包 v2、啟動器 v3、EXITKILL v4，見 [`device-packs/README.md`](device-packs/README.md) 修訂紀錄）：
 - `f8x-guard.sh` v2 已內建首輪的兩個溫度暫時解法（略過 `cpu-hw-trip-*`、電池改讀 `battery` zone）。**不要再用首輪 `launch.sh` 裡的溫度鏡像與電池換算小迴圈。**
-- 一律用 [`device-packs/launch.template.sh`](device-packs/launch.template.sh)（v3）包一層，再 `termux-bg-run <job>/launch.sh`。v3 會讓 runner 回到空訊號遮罩，SIGPIPE 為預設，與日常 Claude Bash 一致。開跑後先看 `launch.out` 前兩行：第二行的 `SigBlk`／`SigIgn` 都不該含 bit 12。
+- 一律用 [`device-packs/launch.template.sh`](device-packs/launch.template.sh)（v3）包一層，再 `termux-bg-run <job>/launch.sh`。v3 會清空 runner 的訊號遮罩並把 SIGPIPE 設回預設，SIGPIPE 的行為因此與日常 Claude Bash 一致。開跑後先看 `launch.out` 前兩行：第二行的 `SigBlk`／`SigIgn` 都不該含 bit 12。手機上第二行預期是 `SigBlk=0000000080000000`：bit 31（signal 32）是 Bionic 保留、`pthread_sigmask` 清不掉的，不算失敗（2026-12-01 手機實測）。
 
 | 序 | 包 | 內容 | 判讀 |
 |---|---|---|---|

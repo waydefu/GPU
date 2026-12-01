@@ -28,7 +28,7 @@
 - 判讀（見 FREEZE §B）：`INVALID`／`HANDOFF_DOMINANT+ANDROID_AM_PATH`（D1 轉向、v2 不進 V3）／`HANDOFF_DOMINANT`／`CHOREO_DOMINANT`／`MIXED`。
 
 ## dp-ca1b（ET-08）：v1／v1.5／v2 同場 ABBA
-- 臂：`v1`（現行鏈的 job 副本）、`v1b`（第二份 v1 副本；**A/A 對照**）、`v15`（shell 瘦身版）、`v2`（`f8d5` relay＋`f8c3`；**只裝在 `<J>/ca1/v2`**）、`v2x`（`f8c3` 以 `-DF8C_TEST_BREAK_RC` 建置，把 rc 0 改成 1；**語意清單的應紅對照**）。
+- 臂：`v1`（現行鏈的 job 副本）、`v1b`（第二份 v1 副本；**A/A 對照**）、`v15`（shell 瘦身版）、`v2`（`f8d4` relay＋`f8c3`；**只裝在 `<J>/ca1/v2`**）、`v2x`（`f8c3` 以 `-DF8C_TEST_BREAK_RC` 建置，把 rc 0 改成 1；**語意清單的應紅對照**）。
 - 量什麼：派送 p50（`true`）、介面 tracer stop 數、daemon 存活（`DAEMON_REQS` 次請求內被系統終止的次數）、語意差異清單（`ca1b-semantic.sh`）。
 - 語意清單（G＝門檻；R＝只記錄）：exit code 0／7／127、`kill -9 $$`、30 萬行雜湊（合流／單獨）、env、cwd、stdin=/dev/null、獨立 tracer、`CLAUDE_PROJECT_DIR` 原地、`F8_NO_OFFLOAD` 原地、daemon 不在退回（且只執行一次）、`cmd &` 不阻塞讀端、背景工作不收 SIGPIPE、`seq|head`／`yes|head` 管線語意、exactly-once、client SIGKILL 後一般子行程與 `setsid` 離群子行程清理（v2 必須 0 存活；v1／v1.5 為 R）、Claude Code 逾時（TERM 給 client 行程群組）。**R 類：** rc 後背景輸出（`late-output-after-rc`；v1／v1.5／relay 丟棄，直通與 in-place 保留）。G 類另含 `nohup-survives-rc`。
 - **`RESIDENT_TTL_S`＝0（不限）是 2026-12-01 使用者裁決的預設**：rc 後常駐背景程序不設時限（並行上限 `MAX_ACTIVE`=32 仍在，滿了回 `rc 125` 原地執行）；`nohup server &` 在 rc 後持續存活是**必須通過**的語意項（`nohup-survives-rc`）。
