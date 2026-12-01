@@ -1,0 +1,61 @@
+{
+ "n": {
+  "v1": 30,
+  "v1b": 30,
+  "v15": 30,
+  "v2": 30
+ },
+ "nonzero_rc_samples": {
+  "v1": 0,
+  "v1b": 0,
+  "v15": 0,
+  "v2": 0
+ },
+ "p50_ms": {
+  "v1": 210.55,
+  "v15": 162.63,
+  "v2": 41.87
+ },
+ "p50_ratio_v2_over_v1": 0.199,
+ "stops_ratio_v2_over_v1": 0.015,
+ "stops_median": {
+  "v1": 1280.0,
+  "v15": 817.5,
+  "v2": 19.0
+ },
+ "v15_over_v2": 3.88,
+ "daemon_deaths_per_100": 0,
+ "semantic_G_fail": {
+  "v1": [],
+  "v15": [],
+  "v2": [
+   "pipe:seq 1 1000000 | head -1",
+   "pipe:yes | head -1"
+  ]
+ },
+ "verdict": "NOT_GO (p50 ok but stop-count or semantic gate failed: fix first)",
+ "records_for_user_decision": {
+  "v1": {
+   "late-output-after-rc": "[started ]",
+   "cleanup-ordinary-child": "dead",
+   "cleanup-setsid-child": "5/5 alive"
+  },
+  "v1b": {
+   "late-output-after-rc": "[started ]",
+   "cleanup-ordinary-child": "dead",
+   "cleanup-setsid-child": "1/5 never started"
+  },
+  "v15": {
+   "late-output-after-rc": "[started ]",
+   "cleanup-ordinary-child": "dead",
+   "cleanup-setsid-child": "5/5 alive"
+  },
+  "v2": {
+   "late-output-after-rc": "[started ]"
+  },
+  "v2x": {
+   "late-output-after-rc": "[started ]"
+  }
+ }
+}
+VERDICT: NOT_GO (p50 ok but stop-count or semantic gate failed: fix first)

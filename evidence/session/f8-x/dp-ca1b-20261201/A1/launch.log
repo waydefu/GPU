@@ -1,0 +1,22 @@
+excluded thermal_zone67 cpu-hw-trip-0
+excluded thermal_zone68 cpu-hw-trip-1
+thermal mirror zones: 21
+sidecar pid=29177 zone=/sys/class/thermal/thermal_zone69 bat_dC=303
+21:16:57 guard ok: FREEZE d4923fe94937efa20b04e281f03440eddb61f266a434141b54b7a6e858828000, pinned 18
+generated v1 plain  -> ca1/v1/bin
+generated v1 plain  -> ca1/v1b/bin
+generated v15 plain  -> ca1/v15/bin
+21:16:59 own pid=29727 start=252918525 sig=TERM desc=shard-daemon v1 cmdline=/data/data/com.termux/files/usr/bin/bash /data/data/com.termux/files/home/f8x-dp-ca1b-20261201-A1/ca1/v1/bin/shard-daemon.sh 
+21:16:59 own pid=29746 start=252918540 sig=TERM desc=shard-daemon v1b cmdline=/data/data/com.termux/files/usr/bin/bash /data/data/com.termux/files/home/f8x-dp-ca1b-20261201-A1/ca1/v1b/bin/shard-daemon.sh 
+21:16:59 own pid=29762 start=252918554 sig=TERM desc=shard-daemon v15 cmdline=/data/data/com.termux/files/usr/bin/bash /data/data/com.termux/files/home/f8x-dp-ca1b-20261201-A1/ca1/v15/bin/shard-daemon.sh 
+21:16:59 own pid=29779 start=252918569 sig=TERM desc=f8d4 /data/data/com.termux/files/usr/tmp/f8x-ca1b-29182.sock cmdline=bash /data/data/com.termux/files/home/f8x-dp-ca1b-20261201-A1/dp-ca1b-run.sh /data/data/com.termux/files/home/f8x-dp-ca1b-20261201-A1 
+21:16:59 ET-08 start: rounds=30 cells=5
+21:22:35 orphans left by this job: 0
+21:22:35 judge rc=0  VERDICT: NOT_GO (p50 ok but stop-count or semantic gate failed: fix first)
+21:22:35 done
+21:22:35 signalled TERM pid=29727 (shard-daemon v1)
+21:22:35 signalled TERM pid=29746 (shard-daemon v1b)
+21:22:35 signalled TERM pid=29762 (shard-daemon v15)
+21:22:35 signalled TERM pid=29779 (f8d4 /data/data/com.termux/files/usr/tmp/f8x-ca1b-29182.sock)
+21:22:35 exit rc=0
+runner rc=0; sidecar 29177 stopped
