@@ -53,5 +53,15 @@ Not deployed. Nothing here touches the live `out8/` tracer.
   `g-glue.sh` (an instance with extra binds under a missing `/fpglue` and a read-only `/fpro`: placeholder and
   temporary-glue ancestors), `perf3.py` (no preload / previous library / current one interleaved under one load).
 
+- P1 (deployed 2026-12-01 15:08, git only): `../shard/f8-git` runs the read-only git that Claude Desktop / Claude Code
+  start under a `proot-fp` tracer (f8-shard's `F8_SHARD_PROOT`) with this library preloaded for that git alone; every
+  other program stays on `out8/`. For that the library gained three guards: it stays off unless the running glibc is
+  the one it was built against (gate 12); `F8FP_STRIP_PRELOAD` drops `LD_PRELOAD` from the environment git's children
+  inherit (bionic's linker refuses a glibc preload: Termux tools, textconv); the bypass probe reads `/proc/self/exe`
+  instead of the cwd (an identity bind or "/" as cwd made both answers equal and kept it off). Tests:
+  `../tests/test_f8_git_fp.sh` (offline, stub f8-offload), `p1/e2e.sh` (the real chain on two repositories),
+  `tests/fpstress.c` + `g-stress.sh` (threads, forks and a signal timer against libc-vs-raw answers),
+  `g-glibclock.sh`, `g-strip.sh`, `g-probe.sh`, `g-widenrace.sh`.
+
 Results and verdict: `evidence/session/proot/PTRACE-HOTPATH-STEP1-20261201.md` (slices 1–2) and
-`PTRACE-HOTPATH-STEP1C-20261201.md` (slice 3) in the GPU加速 project.
+`PTRACE-HOTPATH-STEP1C-20261201.md` (slice 3), `FASTPATH-P1-LIVE-20261201.md` (P1 go-live) in the GPU加速 project.

@@ -3,6 +3,7 @@
 # needs one). A fake git reports its own TracerPid, so "offloaded" is observed, not assumed.
 # R cases are the red-on-purpose controls: they must show what the wrapper changes.
 set -u
+export F8FP_CONF=/nonexistent   # keep the live fast-path switch (/root/.config/f8fp) out of these old-path cases
 HERE=$(cd "$(dirname "$0")/.." && pwd); WRAP=${F8_GIT_WRAP:-$HERE/shard/f8-git}
 W=$(mktemp -d /tmp/t-f8git-XXXX); n=0; fails=0
 # check <name> <1 if ok> [info]; an empty, unquoted $(...) shifts info into $2, so print whatever came after the name
