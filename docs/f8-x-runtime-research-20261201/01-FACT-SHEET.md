@@ -29,6 +29,7 @@
 - 跨會話推導（非 A/B）：fast path 上的 Ubuntu glibc `git status` 49.6 ms vs Termux 原生 26.8 ms；`git grep` 85.5 vs 72.1 ms。
 - 前一輪審查裁決：「沒有比延伸 LD_PRELOAD fast path 更好的路」；in-process SIGSYS 模擬器＝數週工程，陷阱：execve 後 handler 消失、SIGSYS 被 block 會被殺、Chromium 自帶 seccomp、vfork；PRoot 透傳 SIGSYS 仍需 38.6 µs signal-delivery-stop。（`STEP1-20261201.md:177-199`）
 - 未涵蓋：靜態執行檔、Go、glibc 內部呼叫（無 PLT，如 `opendir` 的 `__open_nocancel`）、Bionic 程式；bind 變動會關閉整個實例。
+- **更新（12-01 15:08，PR #71 合併後）**：fast path **P1 LIVE，但只給 Claude Desktop／Claude Code 自己的唯讀 git**（`f8-git` 開關讓 f8-shard 改用 `proot-fp` 並只對該 git 預載；其他程式照舊走 `out8/`）。保護：tracer 非 proot-fp 即自動關閉、約 1/50 抽樣三方比對、glibc 版本鎖（gate 12）、子程序移除 `LD_PRELOAD`。端到端（含 f8-offload 開 shard）：waydefu-GPU `git status` 舊路 742–1851 ms → 252–309 ms；clinic 285–698 → 244–251 ms。**每次呼叫仍有 f8-offload 開 shard 約 200 ms 的固定成本**（proot-fp 下 git status 本身只要 78–84 ms），「常駐暖 tracer」未處理。另記：PRoot 下帶計時器的多執行緒程式吞吐量大跌（與快速通道無關的既有問題）。（`evidence/session/proot/FASTPATH-P1-LIVE-20261201.md`）
 
 ## D. 原生分流（Hybrid 2.0）與 Agent 工作負載
 
