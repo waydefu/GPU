@@ -1,0 +1,3 @@
+real=0 new_parse=0 old_parse=12345 exe_allowed=1 parent_exe_allowed=0
+PASS
+rc=0

@@ -6,14 +6,16 @@
 #                           executables allowed to call the daemon, e.g. the live out8/bin/proot-fast8.
 #   [host-env]              host-side env binary (default: Termux's /data/data/com.termux/files/usr/bin/env)
 # CC defaults to clang (Termux). Nothing is installed or started; this only builds and checks.
-set -eu
+set -eu -o pipefail   # pipefail + the PASS count below: a truncated report must not exit 0 (PR #81 review)
 OUT=${1:?out}; ALLOW=${2:?tracer exe allowlist}; HOSTENV=${3:-/data/data/com.termux/files/usr/bin/env}
 CC=${CC:-clang}
 SRC="$(cd "$(dirname "$0")" && pwd)/f8d6.c"
+case "$HOSTENV" in /*) [ -x "$HOSTENV" ] || { echo "host env not executable: $HOSTENV"; exit 2; } ;; *) echo "host env not absolute: $HOSTENV"; exit 2 ;; esac
+case "$ALLOW" in :*|*:|*::*) echo "empty allowlist entry: $ALLOW"; exit 2 ;; esac
 IFS=: read -r -a E <<< "$ALLOW"
 for e in "${E[@]}"; do
   case "$e" in /*) ;; *) echo "allowlist entry not absolute: $e"; exit 2 ;; esac
-  [ -x "$e" ] || { echo "allowlist entry is not an executable here: $e"; exit 2; }
+  [ -f "$e" ] && [ -x "$e" ] || { echo "allowlist entry is not an executable file here: $e"; exit 2; }
   [ "$(readlink -f "$e")" = "$e" ] || { echo "allowlist entry not canonical: $e (use: readlink -f)"; exit 2; }
 done
 FLAGS=(-O2 -Wall -Wextra -fstack-protector-strong -D_FORTIFY_SOURCE=2 -fPIE -pie -Wl,-z,relro,-z,now)
@@ -21,8 +23,7 @@ FLAGS=(-O2 -Wall -Wextra -fstack-protector-strong -D_FORTIFY_SOURCE=2 -fPIE -pie
 RE=$(command -v readelf || command -v llvm-readelf || true)
 [ -n "$RE" ] || { echo "no readelf/llvm-readelf: cannot verify, refusing"; exit 3; }
 h=$("$RE" -hW "$OUT"); l=$("$RE" -lW "$OUT"); d=$("$RE" -dW "$OUT"); s=$("$RE" -sW --dyn-syms "$OUT")
-fail=0
-check() { if [ "$2" = 1 ]; then echo "PASS  $1"; else echo "FAIL  $1"; fail=1; fi; }
+check() { if [ "$2" = 1 ]; then echo "PASS  $1"; else echo "FAIL  $1"; fi; }
 {
   echo "f8d6 hardening check: $OUT"
   echo "cc: $("$CC" --version | head -n 1)"
@@ -38,5 +39,6 @@ check() { if [ "$2" = 1 ]; then echo "PASS  $1"; else echo "FAIL  $1"; fail=1; f
   check "non-executable stack (GNU_STACK RW)" "$(grep 'GNU_STACK' <<< "$l" | grep -vq 'RWE' && echo 1 || echo 0)"
   echo "fortified symbols: $(grep -Eo '__[A-Za-z0-9_]+_chk\b' <<< "$s" | grep -v '^__stack_chk' | sort -u | tr '\n' ' ')"
 } | tee "$OUT.hardening.txt"
-grep -q '^FAIL' "$OUT.hardening.txt" && exit 5
+# Gate on the report itself: exactly 6 PASS lines and no FAIL line (a missing or truncated report fails closed).
+[ "$(grep -c '^PASS' "$OUT.hardening.txt" || true)" = 6 ] && ! grep -q '^FAIL' "$OUT.hardening.txt" || { echo "hardening gate: FAIL"; exit 5; }
 exit 0
