@@ -1,0 +1,47 @@
+# F8-X 手機實驗執行手冊（給手機上的 Claude Code 會話）
+
+> 本檔給**在手機上執行**的代理使用。雲端研究會話無法連上手機（Remote Control 的 `projects` 資料夾不對雲端會話開放），所以實機實驗必須在手機本機的會話執行。
+> 任務包本身的操作細節在 [`device-packs/README.md`](device-packs/README.md) 與 [`device-packs/ca1/README-ca1-packs.md`](device-packs/ca1/README-ca1-packs.md)；判準在各包的 FREEZE 範本；順序與理由在 [`10-MVP-AND-EXPERIMENTS.md`](10-MVP-AND-EXPERIMENTS.md)。
+
+## 0. 授權紀錄
+
+- **2026-12-01，使用者在雲端研究會話中選擇「手機實驗：全部依序跑」**。範圍：
+  - 依本檔順序執行 DP-00、DP-CA1A、DP-CA1B、DP-01（先導＋正式）、DP-GITCFG、DP-CA3、DP-EXITKILL。
+  - 只在各包自己的 job 目錄內使用實驗副本：在 job 內建置與執行實驗程式（含 `f8d4`／`f8c3`、proot 實驗副本、`f8x-mechbench`、`f8x-probe`），並以 `termux-bg-run` 啟動。
+  - DP-CA1B 含原生 C daemon，其殘餘記憶體安全風險由使用者在選擇時接受（ADR D1）。這只涵蓋**實驗**，不涵蓋部署。
+- **不在授權內**：任何現役變更（`out8/`、`shard2/`、`f8desk*`、`/usr/local/bin/f8-shard`、`/root/.local/bin/f8-offload`、`/root/.local/bin/git`、Hybrid 2.0、Production Gate A），碰 Stable `com.termux.x11`／`:1`，重跑任何凍結 cell，部署。
+- 若手機上的 `AGENTS.md`、`HANDOFF.md` 或 `mem:global/f8-workstation` 與本檔衝突，**以它們為準並停下來問使用者**。
+
+## 1. 開始前（每次、每包）
+
+1. 讀 `AGENTS.md`、`HANDOFF.md`、`mem:global/f8-workstation`；確認本檔與任務包都在你手上的 `waydefu/GPU` main（含 PR #72、#74）。
+2. 記錄 Stable `:1` 的 PID 與現役 `f8-offload`／`f8-shard`／`shard-daemon.sh`／`shard-run.sh`／`out8/bin/proot-fast8` 的 sha256；每包結束時再核對一次，**不一致就停**。
+3. 資源閘：MemAvailable ≥ 1500 MB；CPU < 85 °C、電池 < 42 °C；任一溫度讀不到就停（除非使用者明示改用其他方式監看）。熱態穩定後才開始（`scripts/stage76_thermal_settle.py`）。
+4. 需要 ADB 時（只有 DP-00 的 `getprop` 查詢）：endpoint 每次用 `$PREFIX/bin/f8-adb-port` 重探，只用 lane 5038，從 Termux 那側執行，結束 `adb -P 5038 kill-server`。
+5. FREEZE：照範本填好，算 sha256，**把雜湊記在 job 目錄之外**（例如先 commit 到證據 PR，或貼給使用者），再以 `F8X_FREEZE_SHA256` 執行。看到資料後不得改 FREEZE。
+6. 不用 broad `pkill`／`killall`。任務包裡的 kill 都是 construction，目標 pid 與指令列會寫進 log。
+
+## 2. 執行順序
+
+| 步 | 包 | 前提 | 通過 → | 否則 |
+|---|---|---|---|---|
+| 1 | **DP-00** 能力探針（`f8x-probe.c`） | — | 進第 2、4、5、6 步 | 紅色對照沒出現 `killed` → 整包 INVALID，停下來問使用者 |
+| 2 | **DP-CA1A** 派送分解（`ca1/dp-ca1a-run.sh`） | 第 1 步完成 | 判 `CHOREO_DOMINANT`／`MIXED`／`HANDOFF_DOMINANT` → 進第 3 步 | 判 `HANDOFF_DOMINANT+ANDROID_AM_PATH` → D1 轉向，**不跑第 3 步**，回報 |
+| 3 | **DP-CA1B** v1／v1.5／v2 同場（`ca1/dp-ca1b-run.sh`） | 第 2 步允許 | 依判讀：GO／條件式（改採 v1.5）／淘汰原生 daemon | INVALID → 只在基礎設施原因下另開新 attempt |
+| 4a | **DP-01 先導**（`PILOT=1`） | 第 1 步完成 | `dp01-judge.py --pilot` 給出建議 `ROUNDS` | 建議值 > `ROUNDS_CAP` → DP-01 統計力不足，D3 維持關閉，**不跑 4b**，回報 |
+| 4b | **DP-01 正式** | 4a 的 `PILOT_JOB`／`PILOT_SHA256`／`PILOT_ROUNDS_REC` 填入 FREEZE | 三態判決（GO／INCONCLUSIVE／NO） | — |
+| 5a | **DP-GITCFG**（唯讀，PRoot guest 內） | — | 使用者照常用 Claude Code 期間觀察 300 s | 沒抓到會建立物件的 git 呼叫 → `null`，延長觀察 |
+| 5b | **DP-CA3** link vs rename | 第 1 步完成 | PASS／INCONCLUSIVE／ELIMINATED | link 次沒有產生 `.l2s` → INVALID |
+| 6 | **DP-EXITKILL** | 第 1 步完成 | D4 PASS | 回歸失敗或有存活者 → D4 淘汰；本 job 留下孤兒 → INVALID |
+
+第 2→3 必須依序；第 4、5、6 在第 1 步之後各自獨立，可以分批。**一次只跑一包**（它們會互相干擾計時，也共用熱預算）。
+
+## 3. 停止條件（任何一包、任何時候）
+
+MemAvailable < 1500 MB；CPU ≥ 85 °C 或電池 ≥ 42 °C；溫度讀不到；雜湊不符；紅色對照沒紅；Stable `:1` 的 PID 或現役檔案雜湊改變；未授權的啟動當機（依 `AGENTS.md` 的 ART JIT 處置：先停、不得靜默重試）；任何需要碰現役或 Stable 才能繼續的情況。
+
+## 4. 結果
+
+- 每包一個新的 append-only 目錄：`evidence/session/f8-x/<pack>-YYYYMMDD/`，只放判決依據子集（**不含** raw logcat、`run-copy*.sh`），附 `sha256sums.txt` 與 `PUBLISHED-SUBSET.md`。
+- 判決回填 [`09-ADR-F8X-001.md`](09-ADR-F8X-001.md) 第 7 節對應階段與 [`05-HYPOTHESIS-DB.md`](05-HYPOTHESIS-DB.md)；以新的文件 PR 提交。**文件 PR 合併不等於資格認定，也不是部署授權。**
+- 任何 GO 判決之後的部署（例如替換現役 `f8-offload`、套用 EXITKILL 到 `out8/`、設定 `createObject=rename`）都需要使用者**另行**授權。
