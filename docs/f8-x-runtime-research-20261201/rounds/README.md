@@ -4,5 +4,6 @@
 
 - [`ROUND1-BRIEF.md`](ROUND1-BRIEF.md)：第一輪（獨立探索）共用簡報，六位 Sonnet 研究員收到的原文
 - [`LAB-MANUAL.md`](LAB-MANUAL.md)：雲端實驗室手冊（含量測鎖規則）
+- [`OPUS-ROUND1.md`](OPUS-ROUND1.md)：首席研究員第一輪發現（第二輪交給所有研究員攻擊）
 
 已知的獨立性限制：Opus 在第一輪開始前做的 t1–t3 雲端實驗檔放在共用 `lab/` 目錄，研究員可以看到（R05 報告明確引用 `lab/t2`）。因此第一輪中與 Opus 結果相同的發現，只能算「可能的獨立重現」，不能算完全獨立。
