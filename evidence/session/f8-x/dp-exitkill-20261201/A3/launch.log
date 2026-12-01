@@ -1,0 +1,50 @@
+excluded thermal_zone67 cpu-hw-trip-0
+excluded thermal_zone68 cpu-hw-trip-1
+thermal mirror zones: 21
+sidecar pid=26367 zone=/sys/class/thermal/thermal_zone69 bat_dC=292
+21:49:27 guard ok: FREEZE 027f5444ead41fbd97ca88b2151d3c7cbbb71486c0d6ea78bed8c9cd311da38b, pinned 15
+21:49:34 built base (patch15=0)
+21:49:41 built ek (patch15=1)
+21:49:41 own pid=28303 start=253114777 sig=KILL desc=trial tracer base/1 cmdline=/data/data/com.termux/files/home/f8x-dp-exitkill-20261201-A3/build-base/out/bin/proot-fast8 -0 -l -r /data/data/com.termux/files/usr/var/lib/proot-distro/containers/ubuntu/rootfs -w / -b /proc -b /dev /usr/bin/env -i PATH=/usr/bin:/bin /bin/sh -c sleep 40299361 & sleep 4178291 & wait 
+21:49:42 construction: SIGKILL tracer pid=28303 (base trial 1)
+21:49:43 construction: SIGKILL surviving tracee pid=28339 cmdline=/bin/sh -c sleep 40299361 & sleep 4178291 & wait 
+21:49:43 construction: SIGKILL surviving tracee pid=28351 cmdline=sleep 40299361 
+21:49:43 construction: SIGKILL surviving tracee pid=28352 cmdline=sleep 4178291 
+21:49:43 own pid=28535 start=253115005 sig=KILL desc=trial tracer base/2 cmdline=/data/data/com.termux/files/home/f8x-dp-exitkill-20261201-A3/build-base/out/bin/proot-fast8 -0 -l -r /data/data/com.termux/files/usr/var/lib/proot-distro/containers/ubuntu/rootfs -w / -b /proc -b /dev /usr/bin/env -i PATH=/usr/bin:/bin /bin/sh -c sleep 409512 & sleep 4115202 & wait 
+21:49:44 construction: SIGKILL tracer pid=28535 (base trial 2)
+/data/data/com.termux/files/home/f8x-dp-exitkill-20261201-A3/dp-exitkill-run.sh: line 73: /proc/28575/cmdline: No such file or directory
+21:49:46 construction: SIGKILL surviving tracee pid=28543 cmdline=/bin/sh -c sleep 409512 & sleep 4115202 & wait 
+21:49:46 construction: SIGKILL surviving tracee pid=28547 cmdline=sleep 409512 
+21:49:46 construction: SIGKILL surviving tracee pid=28548 cmdline=sleep 4115202 
+21:49:46 own pid=28645 start=253115238 sig=KILL desc=trial tracer base/3 cmdline=/data/data/com.termux/files/home/f8x-dp-exitkill-20261201-A3/build-base/out/bin/proot-fast8 -0 -l -r /data/data/com.termux/files/usr/var/lib/proot-distro/containers/ubuntu/rootfs -w / -b /proc -b /dev /usr/bin/env -i PATH=/usr/bin:/bin /bin/sh -c sleep 40272203 & sleep 4167403 & wait 
+21:49:47 construction: SIGKILL tracer pid=28645 (base trial 3)
+/data/data/com.termux/files/home/f8x-dp-exitkill-20261201-A3/dp-exitkill-run.sh: line 73: /proc/28700/cmdline: No such file or directory
+21:49:48 construction: SIGKILL surviving tracee pid=28651 cmdline=/bin/sh -c sleep 40272203 & sleep 4167403 & wait 
+21:49:48 construction: SIGKILL surviving tracee pid=28655 cmdline=sleep 40272203 
+21:49:48 construction: SIGKILL surviving tracee pid=28656 cmdline=sleep 4167403 
+21:49:48 own pid=28797 start=253115476 sig=KILL desc=trial tracer base/4 cmdline=/data/data/com.termux/files/home/f8x-dp-exitkill-20261201-A3/build-base/out/bin/proot-fast8 -0 -l -r /data/data/com.termux/files/usr/var/lib/proot-distro/containers/ubuntu/rootfs -w / -b /proc -b /dev /usr/bin/env -i PATH=/usr/bin:/bin /bin/sh -c sleep 4026044 & sleep 4184324 & wait 
+21:49:49 construction: SIGKILL tracer pid=28797 (base trial 4)
+/data/data/com.termux/files/home/f8x-dp-exitkill-20261201-A3/dp-exitkill-run.sh: line 73: /proc/28818/cmdline: No such file or directory
+21:49:50 construction: SIGKILL surviving tracee pid=28803 cmdline=/bin/sh -c sleep 4026044 & sleep 4184324 & wait 
+21:49:50 construction: SIGKILL surviving tracee pid=28807 cmdline=sleep 4026044 
+21:49:50 construction: SIGKILL surviving tracee pid=28808 cmdline=sleep 4184324 
+21:49:50 own pid=28923 start=253115699 sig=KILL desc=trial tracer base/5 cmdline=/data/data/com.termux/files/home/f8x-dp-exitkill-20261201-A3/build-base/out/bin/proot-fast8 -0 -l -r /data/data/com.termux/files/usr/var/lib/proot-distro/containers/ubuntu/rootfs -w / -b /proc -b /dev /usr/bin/env -i PATH=/usr/bin:/bin /bin/sh -c sleep 40164785 & sleep 41318615 & wait 
+21:49:51 construction: SIGKILL tracer pid=28923 (base trial 5)
+/data/data/com.termux/files/home/f8x-dp-exitkill-20261201-A3/dp-exitkill-run.sh: line 73: /proc/29002/cmdline: No such file or directory
+21:49:53 construction: SIGKILL surviving tracee pid=28933 cmdline=/bin/sh -c sleep 40164785 & sleep 41318615 & wait 
+21:49:53 construction: SIGKILL surviving tracee pid=28937 cmdline=sleep 40164785 
+21:49:53 construction: SIGKILL surviving tracee pid=28938 cmdline=sleep 41318615 
+21:49:53 own pid=29101 start=253115935 sig=KILL desc=trial tracer ek/1 cmdline=/data/data/com.termux/files/home/f8x-dp-exitkill-20261201-A3/build-ek/out/bin/proot-fast8 -0 -l -r /data/data/com.termux/files/usr/var/lib/proot-distro/containers/ubuntu/rootfs -w / -b /proc -b /dev /usr/bin/env -i PATH=/usr/bin:/bin /bin/sh -c sleep 40241561 & sleep 41181461 & wait 
+21:49:54 construction: SIGKILL tracer pid=29101 (ek trial 1)
+21:49:55 own pid=29185 start=253116156 sig=KILL desc=trial tracer ek/2 cmdline=/data/data/com.termux/files/home/f8x-dp-exitkill-20261201-A3/build-ek/out/bin/proot-fast8 -0 -l -r /data/data/com.termux/files/usr/var/lib/proot-distro/containers/ubuntu/rootfs -w / -b /proc -b /dev /usr/bin/env -i PATH=/usr/bin:/bin /bin/sh -c sleep 4085242 & sleep 41286182 & wait 
+21:49:56 construction: SIGKILL tracer pid=29185 (ek trial 2)
+21:49:57 own pid=29263 start=253116379 sig=KILL desc=trial tracer ek/3 cmdline=/data/data/com.termux/files/home/f8x-dp-exitkill-20261201-A3/build-ek/out/bin/proot-fast8 -0 -l -r /data/data/com.termux/files/usr/var/lib/proot-distro/containers/ubuntu/rootfs -w / -b /proc -b /dev /usr/bin/env -i PATH=/usr/bin:/bin /bin/sh -c sleep 40186813 & sleep 41274433 & wait 
+21:49:58 construction: SIGKILL tracer pid=29263 (ek trial 3)
+21:49:59 own pid=29332 start=253116602 sig=KILL desc=trial tracer ek/4 cmdline=/data/data/com.termux/files/home/f8x-dp-exitkill-20261201-A3/build-ek/out/bin/proot-fast8 -0 -l -r /data/data/com.termux/files/usr/var/lib/proot-distro/containers/ubuntu/rootfs -w / -b /proc -b /dev /usr/bin/env -i PATH=/usr/bin:/bin /bin/sh -c sleep 40222524 & sleep 41172234 & wait 
+21:50:00 construction: SIGKILL tracer pid=29332 (ek trial 4)
+21:50:02 own pid=29396 start=253116825 sig=KILL desc=trial tracer ek/5 cmdline=/data/data/com.termux/files/home/f8x-dp-exitkill-20261201-A3/build-ek/out/bin/proot-fast8 -0 -l -r /data/data/com.termux/files/usr/var/lib/proot-distro/containers/ubuntu/rootfs -w / -b /proc -b /dev /usr/bin/env -i PATH=/usr/bin:/bin /bin/sh -c sleep 4010865 & sleep 41168555 & wait 
+21:50:03 construction: SIGKILL tracer pid=29396 (ek trial 5)
+21:50:09 VERDICT: D4 PASS (regress ok; 0 survivors in every EXITKILL trial; red control survived)
+21:50:09 done
+21:50:09 exit rc=0
+runner rc=0; sidecar 26367 stopped

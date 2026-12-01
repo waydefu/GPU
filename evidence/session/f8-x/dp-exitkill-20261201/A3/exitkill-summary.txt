@@ -1,0 +1,3 @@
+regress: {'regress-base': 'ok', 'regress-ek': 'ok'}
+survivors per trial: {'base': [3, 3, 3, 3, 3], 'ek': [0, 0, 0, 0, 0]}
+VERDICT: D4 PASS (regress ok; 0 survivors in every EXITKILL trial; red control survived)
