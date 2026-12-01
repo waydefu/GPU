@@ -3,7 +3,7 @@
 > 這些任務包**尚未執行**。本研究在雲端完成，沒有碰手機。每個任務包須在使用者授權後，由手機上的代理依 [`AGENTS.md`](../../../AGENTS.md)、`HANDOFF.md` 與 `mem:global/f8-workstation` 執行；結果另存 append-only 的 `evidence/session/f8-x/<pack>-YYYYMMDD/`（含 `sha256sums.txt`，不含 raw logcat）。
 > 共通紅線：不碰 Stable `com.termux.x11`／`:1`；不殺任何非本任務建立的程序；不改現役 `out8/`、`shard2/`、`f8desk*`、`f8-shard`、`f8-offload`、`f8-git`、Hybrid 2.0；MemAvailable < 1500 MB 即停；CPU > 85 °C 或電池 > 42 °C 即停；門檻先寫進 `FREEZE.md` 並雜湊後才跑。
 
-各包的優先順序、凍結門檻與裁決將收錄於本研究的 `10-MVP-AND-EXPERIMENTS.md`（撰寫中）。本頁只列操作。
+各包的優先順序與裁決依 Fable 裁決後的 `10-MVP-AND-EXPERIMENTS.md`；凍結門檻寫在各包的 FREEZE 範本。本頁只列操作。
 
 ## DP-00 能力探針（`f8x-probe.c`）
 
@@ -26,7 +26,7 @@ F8X_CTX=proot-guest ./f8x-probe > probe-guest.jsonl
 
 ## DP-01 tracer／tracee 同核配置（`dp01-run.sh`）
 
-目的：驗證 H-O1「PRoot 每 stop 成本主要是跨 CPU 喚醒；把 tracer 與 tracee 放在同一顆 CPU 可大幅降低」。這是零程式碼改動、可完全回退的槓桿；雲端已量到 2.1×（`git status`）與 7.3×（單 stop），但 VM 的跨 vCPU 喚醒比裸機貴，**手機上的幅度未知**。
+目的：驗證 H-O1「PRoot 每 stop 成本主要是跨 CPU 喚醒；把 tracer 與 tracee 放在同一顆 CPU 可大幅降低」。這是零程式碼改動、可完全回退的槓桿；雲端已量到 `git status` 1.58–1.70×（R03，`-r /` 無 `-l`）與 1.9–2.12×（Opus O1 與 Haiku H2 重跑，`-r / -l -w`）——兩種配置分開列——以及單 stop 約 7.3×，但 VM 的跨 vCPU 喚醒比裸機貴，**手機上的幅度未知**。
 
 準備（全部在一個新的 job 目錄，例如 `~/f8x-dp01-<日期>/`，路徑須在 guest 內同路徑可見）：
 
@@ -43,4 +43,4 @@ F8X_CTX=proot-guest ./f8x-probe > probe-guest.jsonl
 
 回退：無部署；刪除 job 目錄即可。中止：MemAvailable < 1500 MB、CPU ≥ 85 °C 或電池 ≥ 42 °C（溫度讀不到時停止，除非操作者以 `F8X_ALLOW_NO_THERMAL=1` 明示改用其他方式監看）、探針紅色對照未紅、mechbench 自測失敗、雜湊不符。綁核被拒（`f8x-pin` 退出碼 64／65）或輸出缺檔的格子記為 INVALID（`cells.tsv`），不補跑。預設 4 輪 ABAB（mech 與工作負載都交錯）。原生對照改在 job 目錄內的 repo 複本上以 `GIT_OPTIONAL_LOCKS=0` 執行。`run-copy.sh` 含現役 tracer 的（已過濾）環境變數，**不得發布**。
 
-修訂紀錄：2026-12-01 依 Haiku 反證 H2-03、H3 F-6／F-7／F-8 修補（溫度閘、FREEZE 檢查、INVALID 標記、mech 交錯、原生對照不寫真 index、環境變數白名單）。
+修訂紀錄：2026-12-01 第二次修補（Haiku 第二輪）：FREEZE 雜湊須於 job 外預先記錄並以 `F8X_FREEZE_SHA256` 傳入（N1）；任一溫度感測器讀不到即停（N3）；原生對照 18 輪（N4）；陽性對照 `wl-pos-burn`（N5）；總時限 `F8X_MAX_SECONDS`（預設 3600）與停止檔 `<job>/STOP`；Stable `:1` 的 PID 為不同 app UID，本包無法自動檢查，仍為 FREEZE 範本中的人工步驟。第一次修補：依 Haiku 反證 H2-03、H3 F-6／F-7／F-8（溫度閘、FREEZE 檢查、INVALID 標記、mech 交錯、原生對照不寫真 index、環境變數白名單）。

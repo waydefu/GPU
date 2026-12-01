@@ -121,6 +121,33 @@ H2 確認成立：Step 0 比值可由原始 JSON 重算；R03 E11 spawn 迴圈�
 | H8-N | 「下一步」與 F8-X 未對齊：CA-3 讓 F13 退場，試算表把 F13 列為現役保護項（衝突）；H8 認為 CA-1 會重寫已部署的 7.6 daemon 派送層 | 重大 | **部分反駁**：CA-1 改的是 f8-offload／f8-shard 的指令派送（Claude Bash 與簿記 git），不是 Hybrid 2.0 MCP daemon；兩者可共用准入與 frame 上限設計（見 H5-5）。F13 去留列為裁決題 |
 | H8-Q | 未找到 `~/.local/bin/git` 改由 proot-fp 執行的明確授權句 | 需確認 | **已解答**：`evidence/session/proot/FASTPATH-P1-LIVE-20261201.md:3` 記錄使用者授權原話「完成後沒問題就上線，我用診所專案體驗」 |
 
+## Haiku 第二輪（H1–H4；複核 Opus 處置、O9、O10、R07）
+
+> H3 原文：[`rounds/HAIKU-H3-round2.md`](rounds/HAIKU-H3-round2.md)；H1、H2、H4 寫檔被拒，以訊息交付，以下為濃縮與處置。致命：0。
+
+| ID | 反證 | 嚴重度 | Opus 處置 |
+|---|---|---|---|
+| H1R2-1／H2R2／H4R2-03c | O10「SIGKILL 後孤兒以 ENOSYS 空轉」在存檔中沒有證據；`o10b` 的空轉偵測器比對 args 而非 pid，不可能命中 | 重大 | **接受**：O10 改做 n=5／臂重複（`o10c-repeat.txt`：TERM 0/5 清除、QUIT 5/5、KILL 0/5、EXITKILL-KILL 5/5）；空轉降為未重現的單次觀察，不得作結論引用（`rounds/OPUS-ROUND3.md` 已改） |
+| H1R2-2 | `07-CANDIDATE-MATRIX.md` §2 中位數表與彙整腳本輸出不符 | 重大 | **接受，Opus 操作錯誤**：上一版以正則替換時誤把逐人評分表的列貼成中位數表；已以 `aggregate_matrix.py` 輸出重寫並加更正註記 |
+| H1R2-3／H2R2 | R07 的 f8-redline「約 19×（扣基線）」不可由原始檔重現；PRoot 原始比值 8.2×（未硬化）／6.8×（硬化），原生 21.3×；扣基線的結果對基線極敏感（15.7–27×） | 重大 | **接受**：LP-1 只引 6.8–8.2×（PRoot）與 21.3×（原生），「19×」不得作點估計；R02 的空程式比值 4.2× 只作下限 |
+| H1R2-4～6 | simdjson vs serde 在小 payload 只差約 1.4×（300 鍵約 7×）；E1b 的統計量應註明三輪中位數；R05「6–19×」與「13–19×」同檔不一致 | 中／輕微 | **接受**，記錄於此 |
+| H1R2-7 | R07 Rust fuzz 的 panic 數沒有存檔輸出 | 無法判定 | **接受**：LP-3 標「輸出未存檔」 |
+| H1R2-8／H2R2／H4R2-02 | O9 正確性只有 1 個情境；PRoot 端執行的是宿主自建 git 2.55 而非 Ubuntu rootfs 內的 git；daemon 停止的對照不是會變紅的對照；trace 輸出未收錄 | 重大（證據強度） | **接受**：O9 降為「計時可信、正確性不足以採用」；trace 輸出已補收；Ubuntu rootfs 內實測與 ≥9 情境差異測試列為採用前提 |
+| H2R2（H2-02 複核） | Opus 的部分反駁成立：O1 的 2.1× 可重現；H2 持鎖 ABBA／BAAB 重跑得 1.90／1.95×（同 O1 配置）；但 README 與第二輪簡報未註明配置 | — | **接受**：DP-01 README 已分列兩種配置（R03 無 `-l` 1.58–1.70×；O1 `-l` 1.9–2.12×） |
+| H2R2 N1 | DP-01 在 job 內對 FREEZE 取雜湊，無法證明先凍結 | 重大 | **接受**：改為執行前在 job 外記錄雜湊，以 `F8X_FREEZE_SHA256` 傳入並比對 |
+| H2R2 N3／H3R2 | CPU 溫度讀不到、電池讀得到時靜默放行 | 重大 | **接受**：任一感測器讀不到即停，除非操作者明示 |
+| H2R2 N4 | 原生對照 n=6 檢定力不足 | 中 | **接受**：改 18 輪，FREEZE 範本要求 bootstrap 信賴區間 |
+| H2R2 N5 | X26「應紅」只是單邊條件，沒有會變慢的陽性對照 | 中 | **接受**：新增 `wl-pos-burn`（自己的燒核程序佔用同核），未達 1.2× 變慢則整包 INVALID |
+| H3R2 | DP-01 無執行時限與停止機制；仍用 prime 核且無 Stable 閘 | 中 | **部分接受**：已加 `F8X_MAX_SECONDS` 與 `<job>/STOP`；Stable `:1` 屬不同 app UID，本包無法自動檢查，維持 FREEZE 範本的人工步驟；prime 核是 H-PLACE 的測試配置，保留 |
+| H3R2 | EXITKILL 的生命週期取捨（tracer 被殺時長駐程序一併被殺）；SIGTERM 仍不清 tracee | 重大（決策） | **接受**：列為 Fable／使用者裁決題 |
+| H3R2 | O9 內建 daemon 在 `.git` 內建 socket 與 cookies，停止後殘留；與 CA-1N 閘門需允許 `core.fsmonitor=true`、拒絕路徑值 | 重大 | **接受**：列為 `.git` 寫入政策裁決題 |
+| H3R2 | CA-1 新閘門封住「自報 T」，但仍缺 F14／F15 與允許清單的明列要求、並行上限；背景管道語意（F-2）仍未處理 | 重大 | **接受**：CA-1 規格待 Fable 裁決 |
+| H4R2-01 | Opus 對 H4-07 的部分反駁成立（H4 自行在雲端重現 `handler_ran=0`，3/3；原始碼核對；行號約偏移 10–20 行） | 輕微（已解） | 記錄；DP-00 雲端輸出建議收錄 |
+| H4R2-03a | H-EXITKILL 不應標「原創診斷」 | 輕微 | **接受**：改標既有技術 |
+| H4R2-04 | R07「記憶體安全只防可靠性缺陷」不成立：daemon 以原生身分處理 guest 可控輸入，記憶體錯誤即沙箱外程式碼執行；威脅來源包括 agent 執行的不可信碼（惡意 repo、prompt injection）；Google 2025 年 Android 記憶體安全報告 | 重大 | **接受**：LP-3 改寫為「C＋fuzz 是帶殘餘風險的承受決策，須使用者裁決；Rust 解析層是替代方案」 |
+| H4R2-05 | R07 未提 `proot-me/proot-rs`（WIP）；Termux 上 Rust 需 NDK 交叉編譯，維護成本被低估 | 輕微／中 | **接受**，記錄 |
+| H4R2-06 | 矩陣與假說庫未同步 O9、社群 glibc 路線、R07 語言政策；遺漏替代方案未登記 | 重大 | **接受**：`07` 新增 §6 原創性與先前技術；`05` 新增 LP-1～LP-4、H-GLIBC-PIN、H-NEST、ALT-SPARSE、ALT-MANYFILES |
+
 ## 未涵蓋（第一輪）
 
 R04 第三輪最終報告、Opus 首席報告草稿、O9／O10、R07（Rust）——併入 Haiku 第二輪。

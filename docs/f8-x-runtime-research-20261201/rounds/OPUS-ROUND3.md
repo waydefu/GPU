@@ -15,6 +15,7 @@
 | **PRoot（bind），內建 daemon** | **21.3 ms** |
 
 - **正確性**：修改一檔＋新增一檔後，原生 fsmonitor、原生完整掃描、PRoot 側 fsmonitor 三者輸出一致；`GIT_TRACE2_EVENT` 確認 PRoot 側為 `fsm_client`。daemon 停止後 `core.fsmonitor=true` 仍在，git 自動退回完整掃描且結果正確（不應變對照）。
+- **證據強度（Haiku 第二輪後降級）**：PRoot 端跑的是宿主自建的 git 2.55（`proot -r /`＋bind），**不是 Ubuntu rootfs 內的 git**，跨 rootfs／libc 邊界未測；正確性只驗 1 個情境（改 1 檔＋新增 1 檔），daemon 停止的對照只比對輸出、不是會變紅的對照；`GIT_TRACE2_EVENT` 輸出已補收（`trace-proot.json`、`trace-native.json`）。計時（n=15、範圍不重疊）可信，**正確性不足以作採用依據**（Haiku H2R2、H4R2-02）。
 - **結論**：CA-2 的「原生側變更日誌」可以由 git 上游內建 daemon 提供，**不需要自製 daemon 程式**；需要的是 PRoot 內 git 升到 ≥ 2.55（套件決策）。R02 的影子 index（唯讀承諾）仍然需要；另注意內建 daemon 會在 `.git/fsmonitor--daemon/` 寫 cookie 檔，這也是一種對 `.git` 的寫入，須納入唯讀承諾的裁決。R02、R05 的自製 daemon 降為「git 2.43 的過渡橋接」或淘汰。
 - **原創性**：內建 daemon 是既有技術；本研究新增的只有「原生側 daemon 經 `.git` IPC 服務 PRoot 內 git、bind 不同路徑仍可用」的組合驗證。
 
@@ -27,12 +28,16 @@
 |---|---|
 | SIGTERM | 2 → 2（全部存活） |
 | **SIGQUIT** | 2 → **0** |
-| SIGKILL（上游） | 2 → 2；另觀察到孤兒 bash 以 R 狀態空轉，`strace` 顯示 `wait4(...) = -1 ENOSYS` 無限迴圈（seccomp `RET_TRACE` 在沒有 tracer 時回 ENOSYS） |
+| SIGKILL（上游） | 2 → 2（**孤兒空轉：見下方降級說明**） |
 | SIGKILL（加 `PTRACE_O_EXITKILL` 的副本） | 2 → **0**；基本冒煙測試正常 |
 
+- **n=5 重複（Haiku 第二輪要求，`o10c-repeat.txt`）**：上游 SIGTERM 5/5 存活、SIGQUIT 5/5 清除、SIGKILL 5/5 存活；EXITKILL 副本 SIGKILL 5/5 清除。清理行為的結論因此成立。
+- **「孤兒空轉」降級為未重現的單次觀察**：第一次 O10 時 Opus 在會話主控台看到孤兒 bash `State: R`、`TracerPid: 0`，`strace -p` 顯示 `wait4(-1, …) = -1 ENOSYS` 反覆出現；但當時沒有存檔，之後 `o10b` 的空轉偵測器比對的是 args 而不是 pid（偵測器本身錯誤，Haiku H4R2-03），`o10c` 的 5 次重複中孤兒腳本都沒有存活。因此「SIGKILL 後 tracee 會以 ENOSYS 空轉吃滿 CPU」**不得作為結論引用**，只保留為機制假說（seccomp `RET_TRACE` 在沒有 tracer 時回 ENOSYS 是核心既有語意）。
+- **EXITKILL 的回歸只有 3 行冒煙測試**，不足以主張「無回歸」；需跑 fast9+09c 既有的回歸與 gate（Haiku H2R2）。
+- **生命週期取捨（Haiku H3R2）**：EXITKILL 讓 tracer 被殺時使用者的長駐程序一併被殺；SIGTERM 仍清不掉 tracee，可另補 tracer 的 SIGTERM 處理器（未測）。
 - **結論與影響**：
   1. CA-1 的清理應對 shard 的 tracer 送 **SIGQUIT**（或 tracer 設 EXITKILL 後直接殺 tracer），而不是殺行程群組。
-  2. **現役潛在風險（新盲點）**：任何讓 PRoot tracer 被 SIGKILL 的情形（Android phantom process killer、LMK、手動 `kill -9`），其 tracee 會脫離並繼續執行；凡是被 seccomp 送去 tracer 的 syscall 都回 ENOSYS，程式可能以 100% CPU 空轉。Stage 6 紀錄 UID 可見程序 83–89 個、phantom 上限 32，只是測試期間未觀察到被殺。
+  2. **現役潛在風險（新盲點，已依第二輪反證降級）**：任何讓 PRoot tracer 被 SIGKILL 的情形（手動 `kill -9`；phantom process killer 已由使用者關閉、lmkd 會殺整個 Termux），其 tracee 會脫離並繼續執行（n=5 確認）；之後被 seccomp 送去 tracer 的 syscall 回 ENOSYS 是核心語意，但「空轉吃滿 CPU」未重現。Stage 6 紀錄 UID 可見程序 83–89 個、phantom 上限 32，只是測試期間未觀察到被殺。
   3. **候選修補**：在 `default_ptrace_options` 加 `PTRACE_O_EXITKILL`（Linux ≥ 3.8），tracer 不論怎麼死，tracee 都一起結束（fail-closed）。需另行授權建置與驗證。**是否投稿上游另案依投稿政策決定，本研究不列為投稿候選**（Haiku H7-01）；觸發情境已因使用者關閉 phantom process killer 而縮小（本機總表）。
 - **工具錯誤留痕**：第一次測試把標記字串當成 `sleep` 參數，且 `pgrep -f` 比對到自己的指令列；第二次 `pgrep -c` 把殭屍算成存活。兩次結論都作廢，只採用排除殭屍的第三版。
 

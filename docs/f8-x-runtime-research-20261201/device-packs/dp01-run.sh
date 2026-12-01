@@ -34,13 +34,16 @@ cpu_temp_mc() {
   echo "$best"
 }
 bat_temp_dc() { cat /sys/class/power_supply/battery/temp 2>/dev/null || echo -1; }
+START=$(date +%s); MAX_S=${F8X_MAX_SECONDS:-3600}
 gate() {
   local m c b; m=$(memavail_mb)
+  [ -e "$J/STOP" ] && { log "ABORT stop file present"; exit 14; }
+  [ $(( $(date +%s) - START )) -lt "$MAX_S" ] || { log "ABORT time limit ${MAX_S}s"; exit 15; }
   if [ "$m" -lt 1500 ]; then log "ABORT MemAvailable=${m}MB <1500"; exit 10; fi
   c=$(cpu_temp_mc); b=$(bat_temp_dc)
-  if [ "$c" -lt 0 ] && [ "$b" -lt 0 ]; then
-    [ "${F8X_ALLOW_NO_THERMAL:-0}" = 1 ] || { log "ABORT thermal unreadable (set F8X_ALLOW_NO_THERMAL=1 only if watched another way)"; exit 11; }
-    log "WARN thermal unreadable: cpu=null bat=null (operator accepted)"
+  if [ "$c" -lt 0 ] || [ "$b" -lt 0 ]; then   # either sensor unreadable (Haiku H2 N3)
+    [ "${F8X_ALLOW_NO_THERMAL:-0}" = 1 ] || { log "ABORT thermal sensor unreadable cpu=$c bat=$b (set F8X_ALLOW_NO_THERMAL=1 only if watched another way)"; exit 11; }
+    log "WARN thermal sensor unreadable cpu=$c bat=$b (operator accepted)"
   fi
   if [ "$c" -ge "$CPU_MAX_MC" ]; then log "ABORT cpu ${c}mC >= ${CPU_MAX_MC}"; exit 12; fi
   if [ "$b" -ge "$BAT_MAX_DC" ]; then log "ABORT battery ${b}dC >= ${BAT_MAX_DC}"; exit 13; fi
@@ -49,6 +52,11 @@ gate() {
 cell() { printf '%s\t%s\t%s\n' "$1" "$2" "$3" >> "$J/cells.tsv"; }   # name, status, note
 
 [ -s FREEZE.md ] || { echo "FREEZE.md missing: freeze thresholds first"; exit 3; }
+# The FREEZE hash must have been recorded OUTSIDE the job dir before this run (e.g. in a
+# git commit or the governance record) and passed in; a hash taken here proves nothing
+# (Haiku H2 N1).
+[ -n "${F8X_FREEZE_SHA256:-}" ] || { echo "set F8X_FREEZE_SHA256 to the hash you recorded before the run"; exit 3; }
+[ "$(sha256sum FREEZE.md | cut -d' ' -f1)" = "$F8X_FREEZE_SHA256" ] || { echo "FREEZE.md changed since it was frozen"; exit 3; }
 # FREEZE.md must state every threshold before any data exists (Haiku H2-03).
 for k in SAME_VS_UNPINNED_STOP_RATIO_MAX SAME_VS_UNPINNED_WALL_RATIO_MAX CROSS_CLUSTER_RED_MIN NATIVE_CONTROL_TOLERANCE; do
   grep -q "^$k=" FREEZE.md || { echo "FREEZE.md lacks $k=: freeze it first"; exit 3; }
@@ -109,6 +117,19 @@ for r in $(seq 1 "$ROUNDS"); do
     fi
   done
 done
+# Positive control (Haiku H2 N5): tracer and tracee on cpu2 while our own nice-19 burner
+# also runs there. Cloud R03 measured ~1.38x slower; if this cell is not >= 1.2x slower
+# than S2 the harness cannot see a regression and the pack is INVALID (judged offline).
+gate
+$PY -c 'import os; os.sched_setaffinity(0, {2}); os.nice(19)
+while True: pass' &
+BURN=$!
+log "positive control: burner pid=$BURN on cpu2 (killed by explicit pid below)"
+$PIN 2 ./run-copy.sh /usr/bin/python3 "$J/bench.py" proot "$REPS" "$J/wl-pos-burn.json" > wl-pos-burn.log 2>&1
+rc=$?
+kill "$BURN"; wait "$BURN" 2>/dev/null
+if [ "$rc" -eq 0 ] && [ -s "$J/wl-pos-burn.json" ]; then cell wl-pos-burn ok "burner"; else cell wl-pos-burn INVALID "rc=$rc"; fi
+
 # Should-not-change control: native git status pinned vs unpinned (no tracer at all).
 # Runs on a private COPY of the repo (owned by this app uid, so no safe.directory
 # override) with GIT_OPTIONAL_LOCKS=0 so the real index is never rewritten (Haiku H3 F-7).
@@ -116,7 +137,7 @@ G=/data/data/com.termux/files/usr/bin/git
 SRC=/data/data/com.termux/files/usr/var/lib/proot-distro/containers/ubuntu/rootfs/root/projects/waydefu-GPU
 REPO=$J/native-repo
 [ -d "$REPO" ] || cp -a "$SRC" "$REPO"
-for i in 1 2 3 4 5 6; do            # ABBA-style rotation of the three placements
+for i in $(seq 1 18); do            # rotation of the three placements; 18 x 3 runs (Haiku H2 N4)
   case $((i % 3)) in 0) order="- 2 6" ;; 1) order="2 6 -" ;; 2) order="6 - 2" ;; esac
   for p in $order; do
     gate

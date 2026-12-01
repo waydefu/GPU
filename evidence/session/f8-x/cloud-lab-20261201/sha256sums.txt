@@ -1,3 +1,7 @@
+70da6e99473303efbec45770df62a61ca7f35f5e32caa9e724c773c72ebc9856  ./HAIKU-H2/chk-step0.py
+27424fa08e3ff87b1eac4990e80da5c34228bf4e6c17ea933b9932073d34d2e1  ./HAIKU-H2/o1-abba-ABBA-10.json
+00a9ef99bb9cd8e52601e29e40020ececc4ccf0ac0c42ce23f4ac99976384521  ./HAIKU-H2/o1-abba-BAAB-10.json
+dd260ffc04ffb2d8dc205fb8a5d693664ba17ccfe072c8ae1a2001ac4d202dc0  ./HAIKU-H2/o1-abba.py
 a46458c3cab08ab098f22dee9c151e6a44f2ee2b2651a7e3ef8680b0922cec4b  ./OPUS/ek-KILL.sh
 528a76d86e4583e9aca630c612b9840fdb3df7dfc0e59ec2dcb8d437c39406cd  ./OPUS/ek-QUIT.sh
 11d2f058c186a5208bcbc5c009083460f4d762d4611f24125523bc83c8580d1d  ./OPUS/ek-TERM.sh
@@ -7,6 +11,13 @@ ef9c1f617a5acafda1964bcb58760eac05ae5c0e878d2b09d5e57721cfe52ad3  ./OPUS/ekb-ups
 ee9c7037f886ebea2866056805aa6c67f68e2bc4b2d33e9c06f680a7d4feb1e4  ./OPUS/f8x-mechbench-v1.c
 b0496669264f9bb87f3ddeeb0a398ca5f7de30d53eae5139bee03fb20f784ce4  ./OPUS/f8x-mechbench-v2.c
 ee9c7037f886ebea2866056805aa6c67f68e2bc4b2d33e9c06f680a7d4feb1e4  ./OPUS/f8x-mechbench.c
+1b21efd33eb823083e4f78f29c88ab2bc1167c5a27bd1b504150a6d160a5eca2  ./OPUS/lab/fsmon-all.sh
+b0aa4b634cb10636ad21e1a823ec08a916b8b46427319dc9e46b8a7db705c710  ./OPUS/lab/fsmon-null.sh
+e6337a6855a4f3ef51f451de4aef21d379e4fc1da42fe166dfdf85f0dfda31d1  ./OPUS/lab/t1-colocate.sh
+8e6519574db54de987c3c6ed403ebdc9d1d6bf459d6d6510869b657b729ecb58  ./OPUS/lab/t1.json
+26414bb9349ad4ed49c1f5a2b007f43daad16ef2b74152b71489b0987532ce69  ./OPUS/lab/t2-fsmonitor.sh
+11e11f31aef662ed2829ef7dbac765c916cd8e1207a3f6b0627d5dda1dd8cc9a  ./OPUS/lab/t2.json
+2437f62a6f0c9bb6e70f25a4fbe394b2458cefb313140a4b07b3e98ca55a52b7  ./OPUS/lab/t3-createobject.sh
 598ca7ae8d668f50b593f0b7d51cedd656fde0ffde9ac7c126e035abbddce9c0  ./OPUS/o1-placement.json
 1fbc3037cbc0d0c10e7fef6c95bfe5a1aa4a9a9d6850a45cca7aab7d2b7bdce7  ./OPUS/o1-placement.sh
 8eaed88bd462c90103b8344224c85f8dc0ffb1739fdc6d65da3b33506a8d2dce  ./OPUS/o10-exitkill-first-attempt-INVALID.txt
@@ -14,6 +25,8 @@ ee9c7037f886ebea2866056805aa6c67f68e2bc4b2d33e9c06f680a7d4feb1e4  ./OPUS/f8x-mec
 68cb50f22f30d9eb5e9841be153d82c71b8798b61ebb0b896c3a5aae977ee331  ./OPUS/o10-signals.txt
 8a7d166ef057995b2380ff31a1d86d45c7db67b18ca933dad82097d4b2c8a6e0  ./OPUS/o10b-exitkill.sh
 60aaf0a8dd81a9ea56b66c0dca4f5196a4c15b2fe5b6427efd26b03141673f40  ./OPUS/o10b-exitkill.txt
+c5ebb48e4f92b1eee209951238f4296925b818f280368b1ca383a8de052d6271  ./OPUS/o10c-repeat.sh
+25a8ab4cf58fdca607bb75d90e7233a0251b8ee2f5d4b9284015446a1f4345ee  ./OPUS/o10c-repeat.txt
 fa3953249f8da9b398b2309871d43d8a9dee089467b28f83a35c49d219470060  ./OPUS/o2-mechbench-NOISY-unlocked.txt
 5066d78a5b07f30f8f0fc5287611c45a0873b13b4817996964e05521ad68c28a  ./OPUS/o2-mechbench.sh
 992770de71caab2a05548d15cca344b7a476626d1756731ac873f17ceda89be9  ./OPUS/o2-mechbench.txt
@@ -21,6 +34,8 @@ fa3953249f8da9b398b2309871d43d8a9dee089467b28f83a35c49d219470060  ./OPUS/o2-mech
 8dc1502cc2b54022490abfa552fbdb435cce2a61f03e4b2be50cf008ccda6d54  ./OPUS/o9.json
 b08caa779eec0b4252c32704b0ac33924efdf38e6bf26c96cdb522d1b0d46334  ./OPUS/select_evidence.py
 e3bb6a869d5156872f9797a6a1ae8f39f08c924d3e9a1d35117d7927e79ef1f7  ./OPUS/selfsig.c
+fb043f85a061d5dd61842f22c451dc1cf60c1050f577d6170f05adb59200d643  ./OPUS/trace-native.json
+62a976dc7df17d98fb3cca44bfeae563e3f029507025214e8788ab89b6ae24eb  ./OPUS/trace-proot.json
 2dc24acd697c3e11866ab43af4695e15e135500455e26c0fe10047d1a14307d7  ./R01/ca1-results/baseline-chain.txt
 e42f085808eb006800d11e565fc67102d2143f131b02b95b8a247b28d0933c98  ./R01/ca1-results/baseline-chain2.txt
 62de8ce8fe14baa43780ab7291adbc8d9fc3de64f50ee6cb27738cdf7249e42f  ./R01/ca1-results/inplace.txt

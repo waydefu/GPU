@@ -6,7 +6,7 @@
 |---|---|---|---|---|---|---|
 | H-DISP | f8-offload 的約 200 ms 主要是 shell 編舞與輪詢，不是 PRoot 啟動；事件驅動派送可把派送降到「新 tracer＋exec」的下限 | R01、R02（Opus 整合） | 組合＋實作 | 支持（雲端，151 → 16.8 ms） | 裝置時間戳分解顯示主體是 Android 專屬項，v2 仍 ≥100 ms | R01 final §2 |
 | H-NATGIT | 合格 repo 的唯讀簿記 git 直通原生 git，可同時移除派送與 ptrace；`checkStat=minimal` 可消除 uid 翻轉重算 | Opus 提出、R01 評估 | 組合 | 部分支持（雲端）；安全閘未實作 | 安全閘紅色對照失敗、或原生 git 執行 repo 內程式 | R01 final §3 |
-| H-NCL | 原生 inotify 變更日誌＋fsmonitor v2＋untrackedCache 讓 PRoot 內 `git status` lstat 降到 <3% 且輸出逐字相同 | R05、R02 | 組合＋實作 | 支持（雲端，約 22–25×） | 任一差異測試漏報；`max_user_watches` 不足；手機 <3× | R02 final §2、R05 round1 |
+| H-NCL | 原生 inotify 變更日誌＋fsmonitor v2＋untrackedCache 讓 PRoot 內 `git status` lstat 降到 <3% 且輸出逐字相同 | R05、R02 | 組合＋實作（自製 daemon **已被 H-BUILTIN-FSM 部分取代**，降為 git 2.43 的過渡橋接） | 支持（雲端，約 22–25×） | 任一差異測試漏報；`max_user_watches` 不足；手機 <3× | R02 final §2、R05 round1 |
 | H-SHADOW | 影子 index＋檔尾 SHA-1 同步戳＋子命令白名單可在不寫真 index 下維持 fsmonitor token | R02 | 組合＋實作 | 支持（雲端，真 index 20 次讀取前後 sha256 不變；兩個紅色對照變紅） | split-index／racy／多寫入者競態下出錯 | R02 final §2.5.1 |
 | H-RENAME | `.l2s` 大宗來自 git `core.createObject=link`；改 rename 消除 `.l2s` 且 PRoot 內寫入更快 | Opus O3、R01、R05 | 既有設定＋組合診斷 | 支持（雲端，1.61×，原生對照 1.05×） | 手機 link vs rename 無差，或 rename 造成任何 git 異常 | R05 final |
 | H-L2SMIG | 既有 repo 的兩跳 `.l2s` loose object 可安全轉回真檔，fsck 乾淨、HEAD 不變 | R05 | 實作 | 支持（雲端，339 物件） | 斷電原子性、pack 內物件、裝置 rootfs 差異 | R05 final |
@@ -31,5 +31,13 @@
 | H-REMOTE | 長任務遠端卸載有損益點 `W* = (RTT + D/B) / (1 − 1/k)` | R06、R05 | 既有 | 公式成立；RTT、k 皆 `null` | — | R05 final |
 | H-SIGSYS | PRoot 吞掉 tracee 自己的 seccomp SIGSYS | Opus O4 | 根因分析 | 根因已定位（原始碼＋雲端重現） | — | OPUS-ROUND1 |
 | H-SELFSIG | 自送訊號 handler 在 PRoot 下不執行 | 既有開放問題 | — | 上游 x86 不重現；縮小到 arm64／fast 補丁 | — | OPUS-ROUND1 |
-| H-EXITKILL | PRoot 未設 `PTRACE_O_EXITKILL`：tracer 被 SIGKILL 時 tracee 脫離並可能以 ENOSYS 空轉；加上後 tracee 一起結束 | Opus O10 | 既有 ptrace 選項＋原創診斷（未見 PRoot 先例） | 支持（雲端，n=1）；觸發情境因 phantom killer 關閉而縮小；**不列上游投稿**（Haiku H7-01） | 手機上 tracer 被殺仍無孤兒 | OPUS-ROUND3 |
-| H-BUILTIN-FSM | git 2.55 內建 fsmonitor daemon（原生側）可經 `.git` IPC 服務 PRoot 內 git 2.55 | Opus O9（Haiku H4-03 觸發） | 既有技術＋組合驗證 | 支持（雲端，282.4 → 21.3 ms）；**與「不得自動寫 `.git`」紅線衝突待裁決**（Haiku H5-6） | 手機 inotify 上限不足或漏事件 | OPUS-ROUND3 |
+| H-EXITKILL | PRoot 未設 `PTRACE_O_EXITKILL`：tracer 被 SIGKILL 時 tracee 脫離；加上後 tracee 一起結束 | Opus O10 | **既有技術**（ptrace 選項，Linux 3.8 起）＋對 PRoot 上游未設此選項的觀察 | 支持（雲端，n=5／臂）；「孤兒以 ENOSYS 空轉」降為未重現的單次觀察；回歸僅冒煙測試；觸發情境因 phantom killer 關閉而縮小；**不列上游投稿**（Haiku H7-01） | 手機上 tracer 被殺仍無孤兒 | OPUS-ROUND3 |
+| H-BUILTIN-FSM | git 2.55 內建 fsmonitor daemon（原生側）可經 `.git` IPC 服務 PRoot 內 git 2.55 | Opus O9（Haiku H4-03 觸發） | 既有技術（上游功能）＋組合驗證（單情境） | 計時支持（雲端，282.4 → 21.3 ms，n=15）；**正確性只 1 情境、未在 Ubuntu rootfs 內測**；**與「不得自動寫 `.git`」紅線衝突待裁決**（Haiku H5-6） | 手機 inotify 上限不足或漏事件 | OPUS-ROUND3 |
+| LP-1 | 熱路徑短命 Python 工具依「實際工具、雙方硬化旗標、扣除啟動基線的端到端比值」逐個編譯化 | R07（Opus 裁決判準） | 既有手段的決策規則 | f8-redline 一例：PRoot 原始比值 8.2×（未硬化）／6.8×（硬化），原生 21.3×；**R07 的「19×」點估計不可重現且對基線極敏感，不得引用**（Haiku H1R2-3、H2R2）；R02：空程式比值 4.2× | 手機實際工具比值 < 5× | R07 final、R02 r07-cross |
+| LP-2 | 常駐 daemon：先定信任邊界與並行模型（多行程 vs 多執行緒），最後才選語言 | R07、R05 | 決策規則 | R05 雲端：同行程 4 執行緒 vs 4 行程慢 6.4–13.5×（GIL 足以造成 0.608× 量級，但未證就是成因） | — | R07 final、R05 r07-cross |
+| LP-3 | 常駐 daemon 的記憶體安全閘：sanitizer fuzz＋`SO_PEERCRED`／`TracerPid` 身分閘；C 加 fuzz 是**帶殘餘風險的承受決策**（daemon 以原生身分處理 guest 可控輸入，記憶體錯誤即沙箱外程式碼執行），Rust 解析層是替代方案 | R07、R01、Haiku H4R2-04 | 既有技術組合 | 雲端：C 版 `f8d` fuzz 899／1074 筆 sanitizer 報告（修正後 0）；Rust 慣用寫法 0 panic（未觀察到，非證明）、直譯 C 寫法 110–146 次 panic（輸出未存檔，Haiku H1R2-7）；confused deputy 與語言無關 | 使用者裁決風險承受 | R07 final、R01 r07-cross |
+| LP-4 | Hybrid 2.0 四路 0.608× 的成因需四因子分離：直譯器建置、分配器、版本、GIL | R07、R02、R05 | 實驗設計 | 未分離；R02：`PYTHONMALLOC=malloc` 讓 `json.loads` 慢 36–40% | — | R07 final |
+| H-GLIBC-PIN | 版本釘選的原生 Claude Code（glibc-runner，不經 PRoot）可整段取消 PRoot 派送（範圍大於 CA-1N） | Haiku H4-11、H4R2 | 社群既有做法（二手） | 未評估；社群 issue 指 v2.1.113 起原生 Termux 需 glibc、升級會打破 | 裝置無法重現社群成功 | 04-HAIKU |
+| H-NEST | Android 上巢狀 proot 可能死鎖（社群二手） | Haiku H4-12 | 二手 | 未測；P-CA1 須加巢狀檢查 | — | 04-HAIKU |
+| ALT-SPARSE | sparse-checkout 直接減少 N（lstat 數） | Haiku H4 | 既有 git 功能 | 未評估；改變使用者語意，需使用者決策 | — | 04-HAIKU |
+| ALT-MANYFILES | `feature.manyFiles`／index v4 等零風險 git 設定 | Haiku H4 | 既有 git 設定 | 未測；低成本，建議在副本上量 | — | 04-HAIKU |

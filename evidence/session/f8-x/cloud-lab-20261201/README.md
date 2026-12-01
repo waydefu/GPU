@@ -7,6 +7,8 @@
 研究工作區保留了更多檔案；這裡只收**判決依據那一份**：
 
 - `OPUS/`：首席研究員的全部腳本與輸出（t1–t3、O1、O2、O9、O10、自送訊號測試、`f8x-mechbench` v1／v2 原始碼、證據篩選腳本 `select_evidence.py`）。
+- `OPUS/lab/`：Opus 在第一輪前放在共用 lab 的 t1–t3 腳本與輸出（Haiku H1R2 指出原先未收錄）；`OPUS/o10c-*`：O10 每臂 n=5 重複；`OPUS/trace-*.json`：O9 的 `GIT_TRACE2_EVENT` 輸出。
+- `HAIKU-H2/`：Haiku H2 第二輪持鎖重跑 O1 的 ABBA／BAAB 腳本與原始 JSON。
 - `R01/`～`R07/`：各研究員報告（`rounds/`、`reports/`）中**以檔名引用**的結果檔與產生它們的腳本，由 `select_evidence.py` 的引用比對選出（同名檔在不同子目錄時全部收錄）。
 
 **未收錄**：所有編譯產物與 ELF 二進位（治理規則禁止）、測試產生的 repo 複本與大量 fixture、超過 900 KB 的檔（例如 R01 的 ASan 長日誌、R06 的完整 strace），以及研究員工作區中未被報告引用的中間檔。這些只存在於研究會話的暫存工作區，會話結束後不保證保留。
