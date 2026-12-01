@@ -1,4 +1,4 @@
-# DP-EXITKILL FREEZE（範本 v3；ADR-F8X-001 V6、D4，加補丁 16）
+# DP-EXITKILL FREEZE（範本 v4；ADR-F8X-001 V6、D4）
 # 在看到任何資料之前填好；sha256 記在 job 目錄之外，再以 F8X_FREEZE_SHA256 執行。判決只由 runner 內的規則依本檔計算。
 
 日期：
@@ -17,10 +17,6 @@ CELL_TIMEOUT_S=900        # 單格逾時（含建置）；逾時先送 SIGQUIT
 - **INVALID**：基準版本身沒通過 `fast9_regress`（工具或環境壞了，不是補丁 15 的問題）；或試驗次數不足；或基準版任一次沒有存活者（紅色對照沒紅）。
 - **D4 ELIMINATED**：EXITKILL 版沒通過 `fast9_regress`；或任一次有存活者。
 - **D4 PASS**：兩版都通過 `fast9_regress`，EXITKILL 版每次 0 存活，基準版每次都有存活。
-- **S16（補丁 16，SIGPIPE 重設）**，在 D4 的 INVALID 條件都沒觸發時另判：
-  - `S16 INVALID`：父行程忽略 SIGPIPE 時，基準版的 guest **沒有**繼承到「忽略」（紅色對照沒紅），表示這份原始碼不是現役用的那份。
-  - `S16 ELIMINATED`：`ek16`（15＋16）沒通過 `fast9_regress`；或 EXITKILL 在加了 16 之後不再成立；或 guest 仍繼承「忽略」或仍印出 `Broken pipe`。
-  - `S16 PASS`：以上都通過。
 - PASS 只代表「實驗副本可行」；套用到現役 `out8/` 是另案授權（ADR D4）。
 - **重跑**：只限基礎設施 INVALID（逾時、溫度或記憶體中止、雜湊不符），新 attempt、新 job、新 FREEZE；原判決保留。
 
@@ -41,9 +37,10 @@ INPUT_SHA256=<填入>  patches/09-proot-fast9-no-close-stop.patch
 INPUT_SHA256=<填入>  patches/09b-terra-claude-host-fix.patch
 INPUT_SHA256=<填入>  patches/09c-netlink-socket-identity.patch
 INPUT_SHA256=bdaff1c922183ff7a04397d6c9c5fd609021cc2b72e7cd283c93cfd9deba3483  patches/15-f8x-exitkill.patch
-INPUT_SHA256=6ca101189d43111741669ca9898e63817edbb705205b33e1a040cad42522b3f2  patches/16-f8x-sigpipe-reset.patch
 
 ## D. 已知限制
-- 實驗副本在 job 內由**現役部署所用的同一份 zip**（`deploy-proot-candidate.sh` 的 `BASE_ZIP`）重建，不是現役 `out8/` 的位元組副本；比較只在同一次建置的三版之間。v1／v2 版本改由 git 標籤 `v5.1.107.92` 重建，而該標籤已含上游 `6c8b9ad` 等現役沒有的提交，所以它們的「基準版」不等於現役（`rounds/OPUS-POST-VERDICT.md` P7）。
+- 實驗副本在 job 內由**現役部署所用的同一份 zip**（`deploy-proot-candidate.sh` 的 `BASE_ZIP`）重建，不是現役 `out8/` 的位元組副本；比較只在同一次建置的兩版之間。v1／v2 由 git 標籤 `v5.1.107.92` 重建；手機已確認 zip 的 `src/tracee/event.c` 與標籤逐位元相同（都含上游 `6c8b9ad`），其餘檔案未比對。
+- v3 的補丁 16 與 `S16` 已撤回：zip 本來就有 `6c8b9ad`，`patch --batch` 會把 16 **反向**套用（`rounds/OPUS-POST-VERDICT.md` P10）。v4 每個補丁都加 `--forward`，已套用過的補丁會直接失敗。
+- `source-sigpipe-reset.tsv` 只記錄來源是否已含 SIGPIPE 重設，不參與判決。
 - 只測 tracer 被 SIGKILL；lmkd 殺整個 Termux 的情境不在本包（那時 tracee 也會被殺）。
 - 回歸只用既有的 `fast9_regress`；`claude-desktop` 非 SIGTRAP 冒煙測試不在本包。

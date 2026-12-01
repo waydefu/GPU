@@ -81,7 +81,8 @@
 | R03 | find 同核比較的兩組指令不同 | 作廢 |
 | R04 | rAF 記錄器儀器成本實驗 `NOISY` | 不作證據 |
 | R06 | `cov_v1_missing64.c` 漏 `*64`；`stc.c` 緩衝重複排出造成 SIGSEGV；`svc_census.py` 只匹配 `w8`；`rg -c main` 無路徑引數卡住 | 皆在原檔或報告留痕 |
-| Opus | **任務包來源錯誤**：DP-EXITKILL v1／v2 由 git 標籤 `v5.1.107.92` 重建，但現役是由 `proot-5.1.107.92.zip` 建的，標籤多了上游 `6c8b9ad`（SIGPIPE 重設）等提交。雲端研究與任務包一直假設兩者相同；手機 DP-CA1B 的 SIGPIPE 差異才讓它浮現 | 手機首輪 `D4 PASS` 保留，但不當部署依據；v3 改由 zip 建置，並加「基準版必須洩漏 SIGPIPE」的紅色對照（[`rounds/OPUS-POST-VERDICT.md`](rounds/OPUS-POST-VERDICT.md) P7） |
+| Opus | **任務包來源錯誤（誤判，已撤回）**：以為 DP-EXITKILL v1／v2 用的 git 標籤比現役 zip 多了上游 `6c8b9ad`（P7），據此寫了 `f8d5`、補丁 16 與 v3。**手機審閱（PR #77）證實 zip 本來就有 `6c8b9ad`**；首輪的 SIGPIPE 差異來自 `termux-bg-run` 讓測試環境阻擋 SIGPIPE；而補丁 16 用 `patch --batch` 套用時會被反向套用，靜默移除現役的重設。Opus 沒核對 zip 內容就接受「忽略」的解讀，又用移除 `6c8b9ad` 的替身 zip 驗證，兩個應紅對照都建立在同一個錯誤前提上 | P7、P8 撤回（原文保留），`f8d5`、補丁 16、`S16` 撤回；啟動器 v3、EXITKILL v4（`--forward`）、提案 A 只留 15（P10）；雲端核對 `cloud-lab-20261201c/PR77-VERIFY/`；首輪證據加 `dp-ca1b-20261201/CORRECTION-20261201.md` |
+| Opus | 手機建議的修法 (a)（以 Python 清空遮罩後 `execv`）照字面寫，會讓 runner 改成**忽略** SIGPIPE，因為 Python 啟動時會忽略 SIGPIPE 與 SIGXFSZ，而且會跨 exec 保留 | 雲端實測發現（`PR77-VERIFY/sig.txt` B 段）；v3 啟動器在 exec 前重設，並加「仍阻擋或忽略就拒絕開跑」的檢查與應紅對照（P11） |
 | Opus | 任務包 v1 在手機上的工具缺陷 1–5（溫度 trip 點、電池路徑、DP-GITCFG 以祖先行程辨識 Claude、`read` 錯誤訊息、`termux-bg-run` 只收一個路徑；見 `evidence/session/f8-x/DEVICE-RUN-20261201.md`），雲端乾跑都沒抓到 | 首輪判決不改；修進任務包 v2（[`device-packs/README.md`](device-packs/README.md) 修訂紀錄），各附離線測試 |
 | Opus | `f8d5` 雲端驗證前三輪其實都在原地執行（`CLAUDE_PROJECT_DIR`、PRoot 內相對 `AF_UNIX` 路徑、tracer 缺 `PROOT_L2S_DIR` 被 daemon 依規格拒絕） | 以「guest 的 TracerPid 不等於呼叫端」判定；三份結果標 `INVALID` 保留（`cloud-lab-20261201c/F8D5/`），修正環境後重做 |
 | Opus | 以 `setsid` 啟動 daemon 時 `$!` 指到已結束的父行程，`kill $!` 沒結束 daemon；模擬來源樹上誤用 `git stash`，讓補丁 15＋16 的第一次套用測試對到乾淨來源 | daemon 以 pid 結束（留下一個不吃 CPU 的殭屍）；來源樹還原後重測（P9） |
@@ -105,6 +106,7 @@
 | 治理 CI | PR #73 合併後 CI 報「checkout does not match the pull request base」 | 合併 `main` 後重跑通過 |
 | 斷鏈 | `rounds/`、證據目錄等連結多次寫錯 | 每次提交前以治理腳本檢查並修正 |
 | 雲端驗證的前提 | 標籤版 PRoot 已重設 SIGPIPE，無法重現手機的洩漏，`f8d5` 在它上面驗不出差別 | 以「標籤移除 `6c8b9ad` 再加 01–09c」的模擬來源驗證，並確認它和手機一樣洩漏；只代表雲端模擬，不是手機實測 |
+| 雲端替身的風險 | 用「移除 `6c8b9ad`」的替身重現手機現象，等於先假設了成因；替身行為和手機一樣，不代表成因一樣 | 之後先核對手機上的實際輸入（如 zip 內容與雜湊），再造替身；替身結果一律標示前提 |
 
 ## 5. 本研究**沒有**做的事（避免被誤讀為已驗證）
 

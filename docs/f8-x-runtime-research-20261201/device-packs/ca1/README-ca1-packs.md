@@ -6,7 +6,10 @@
 > **尚未在裝置上執行。** 本研究在雲端完成，沒有碰手機。執行前需使用者授權（實驗前綴 job 目錄；不改現役）。需要的授權種類：**在 Termux native 於 job 目錄內建置並執行實驗程式、在 job 內啟動 daemon 與 proot 副本**；不含任何現役替換（`f8-offload`、`f8-shard`、`shard-daemon`、`shard-run`、`out8/`、`shard2/`、`f8desk*`、`f8-git`、Hybrid 2.0 全部不碰）。`dp-ca1b` 另含 v2 原生 daemon 的**風險接受**（C 的殘餘記憶體安全風險，ADR D1/1c），須由使用者在授權中表態。
 
 
-> **v2（2026-12-01，手機首輪後）**：v2 臂改用 `f8d5`（`f8d4-to-f8d5.diff`）。手機首輪 DP-CA1B 判 `NOT_GO`，原因只有 SIGPIPE 語意：手機上的 guest 繼承呼叫端「忽略 SIGPIPE」，`f8d4` 卻一律重設為預設值。`f8d5` 改為照抄呼叫端（peer＝`f8c3`）`/proc/<pid>/status` 的 `SigIgn` 位元。雲端以「移除上游 `6c8b9ad`、行為同手機」的 PRoot 驗證：呼叫端忽略時 `f8d4` 2 項 FAIL（重現手機）、`f8d5` 全過；呼叫端預設時兩者都過（`evidence/session/f8-x/cloud-lab-20261201c/F8D5/`）。新 attempt 需要新授權；首輪 `NOT_GO` 保留不改判。
+> **第二輪（2026-12-01，PR #77 手機審閱後更正）**：v2 臂維持 `f8d4`。
+> - 曾改用 `f8d5`（照抄呼叫端的 `SigIgn`），已撤回。首輪 `NOT_GO` 的兩項 SIGPIPE 差異，來自 `termux-bg-run` 讓整個測試環境**阻擋** SIGPIPE（參考端與 v1 都繼承，f8d4 清空），不是呼叫端忽略，也不是日常行為（`evidence/session/f8-x/dp-ca1b-20261201/CORRECTION-20261201.md`）。
+> - 新 attempt 改用 [`launch.template.sh`](../launch.template.sh) v3，讓 runner 回到空遮罩。這是新 attempt，開跑前需使用者重新確認。首輪 `NOT_GO` 保留不改判。
+> - `f8d5` 的雲端紀錄留在 `evidence/session/f8-x/cloud-lab-20261201c/F8D5/`（已標撤回）。
 
 ## 共同步驟（兩包相同）
 1. 在 Termux 建 job 目錄 `<J>`（私有；與 `dp-ca3`、`dp01` 相同慣例）。把本目錄所有檔案複製進去；`src/` 是倉庫 `core-src/f8-proot-fast/shard/` 四個檔案的**原樣副本**（`f8-offload f8-shard shard-run.sh shard-daemon.sh`）；`f8x-guard.sh` 是 `device-packs/f8x-guard.sh` 的原樣副本。

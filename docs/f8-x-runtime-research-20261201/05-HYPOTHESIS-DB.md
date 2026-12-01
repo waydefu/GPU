@@ -4,7 +4,7 @@
 
 | ID | 假說（可反駁形式） | 提出 | 性質 | 狀態 | 推翻條件（摘要） | 主要證據 |
 |---|---|---|---|---|---|---|
-| H-DISP | f8-offload 的約 200 ms 主要是 shell 編舞與輪詢，不是 PRoot 啟動；事件驅動派送可把派送降到「新 tracer＋exec」的下限 | R01、R02（Opus 整合） | 組合＋實作 | 支持（雲端，151 → 16.8 ms）；**裝置 12-01**：分解為 `CHOREO_DOMINANT`（編舞 0.576、交接 0.329、am 0）；v2 p50 41.87 ms 對 v1 210.55 ms（0.199×），但 V3 判 `NOT_GO`（2 項 SIGPIPE 語意差異，見 `dp-ca1b-20261201`） | 裝置時間戳分解顯示主體是 Android 專屬項，v2 仍 ≥100 ms | R01 final §2 |
+| H-DISP | f8-offload 的約 200 ms 主要是 shell 編舞與輪詢，不是 PRoot 啟動；事件驅動派送可把派送降到「新 tracer＋exec」的下限 | R01、R02（Opus 整合） | 組合＋實作 | 支持（雲端，151 → 16.8 ms）；**裝置 12-01**：分解為 `CHOREO_DOMINANT`（編舞 0.576、交接 0.329、am 0）；v2 p50 41.87 ms 對 v1 210.55 ms（0.199×），但 V3 判 `NOT_GO`（2 項 SIGPIPE 語意差異，見 `dp-ca1b-20261201`；**12-01 更正**：差異來自 `termux-bg-run` 測試環境阻擋 SIGPIPE，不是 PRoot，也不是日常行為，見該目錄 `CORRECTION-20261201.md`） | 裝置時間戳分解顯示主體是 Android 專屬項，v2 仍 ≥100 ms | R01 final §2 |
 | H-NATGIT | 合格 repo 的唯讀簿記 git 直通原生 git，可同時移除派送與 ptrace；`checkStat=minimal` 可消除 uid 翻轉重算 | Opus 提出、R01 評估 | 組合 | 部分支持（雲端）；安全閘未實作 | 安全閘紅色對照失敗、或原生 git 執行 repo 內程式 | R01 final §3 |
 | H-NCL | 原生 inotify 變更日誌＋fsmonitor v2＋untrackedCache 讓 PRoot 內 `git status` lstat 降到 <3% 且輸出逐字相同 | R05、R02 | 組合＋實作（自製 daemon **已被 H-BUILTIN-FSM 部分取代**，降為 git 2.43 的過渡橋接） | 支持（雲端，約 22–25×） | 任一差異測試漏報；`max_user_watches` 不足；手機 <3× | R02 final §2、R05 round1 |
 | H-SHADOW | 影子 index＋檔尾 SHA-1 同步戳＋子命令白名單可在不寫真 index 下維持 fsmonitor token | R02 | 組合＋實作 | 支持（雲端，真 index 20 次讀取前後 sha256 不變；兩個紅色對照變紅） | split-index／racy／多寫入者競態下出錯 | R02 final §2.5.1 |

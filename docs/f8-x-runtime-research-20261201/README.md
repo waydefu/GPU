@@ -18,7 +18,7 @@
 | proot-next 雲端量測（使用者授權） | 完成：單 tracee 1.40×（未達 1.5×），NO-GO 維持；只在多 tracee 有優勢 |
 | 交付文件 03、10、11、12 | 完成 |
 | 實機任務（手機首輪） | **完成**（使用者授權「全部依序跑」，手機本機會話執行；`evidence/session/f8-x/DEVICE-RUN-20261201.md`、ADR §7.1） |
-| 首輪後的決定與修正 | 使用者同意（ADR §7.2）：D3 不追；D1 以 `f8d5` 新 attempt 重跑 DP-CA1B；任務包 v2（EXITKILL v3 加補丁 16）已雲端驗證（`cloud-lab-20261201c/`）；部署提案 A、B 待授權 |
+| 首輪後的決定與修正 | 使用者同意（ADR §7.2）：D3 不追；D1 以新 attempt 重跑 DP-CA1B；任務包 v2 已雲端驗證（`cloud-lab-20261201c/`）；部署提案 A、B 待授權。**PR #77 手機審閱更正**：SIGPIPE 差異來自測試環境阻擋，`f8d5` 與補丁 16 撤回，提案 A 只剩 15（`rounds/OPUS-POST-VERDICT.md` P10–P11） |
 
 ## 文件
 
@@ -44,6 +44,6 @@
 
 - [`reports/`](reports/README.md)：七位 Sonnet 研究員的最終報告與評分；[`reports/OPUS-CHIEF-REPORT.md`](reports/OPUS-CHIEF-REPORT.md) 為 Opus 首席研究員報告（提交 Fable 前版本，§7 為第三輪後更新）
 - [`rounds/`](rounds/README.md)：三輪交叉研究、R07 交叉輪、Haiku 與 Fable 簡報原文
-- [`device-packs/`](device-packs/README.md)：實機任務包（首輪已在手機執行；v2／v3 為首輪後修正版，第二輪每項開跑前需使用者確認）
+- [`device-packs/`](device-packs/README.md)：實機任務包（首輪已在手機執行；v2 為首輪後修正版，啟動器 v3、EXITKILL v4；第二輪每項開跑前需使用者確認）
 - 雲端原始資料：[`evidence/session/f8-x/cloud-lab-20261201/`](../../evidence/session/f8-x/cloud-lab-20261201/README.md)（`CLOUD-x86_64-VM`，報告引用的子集；裁決後補件在 `S3/`、`S4/`）
-- 首輪後的雲端補件：[`evidence/session/f8-x/cloud-lab-20261201c/`](../../evidence/session/f8-x/cloud-lab-20261201c/README.md)（`f8d5` 模擬驗證、EXITKILL v3 乾跑、guard v2 離線測試）；手機首輪：[`evidence/session/f8-x/DEVICE-RUN-20261201.md`](../../evidence/session/f8-x/DEVICE-RUN-20261201.md)
+- 首輪後的雲端補件：[`evidence/session/f8-x/cloud-lab-20261201c/`](../../evidence/session/f8-x/cloud-lab-20261201c/README.md)（guard v2 離線測試；`PR77-VERIFY/` 為手機審閱後的核對與 EXITKILL v4 乾跑；`F8D5/`、`EXITKILL-V3/` 已撤回但保留）；手機首輪：[`evidence/session/f8-x/DEVICE-RUN-20261201.md`](../../evidence/session/f8-x/DEVICE-RUN-20261201.md)

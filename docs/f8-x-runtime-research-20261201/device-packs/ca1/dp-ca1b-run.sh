@@ -1,5 +1,5 @@
 #!/data/data/com.termux/files/usr/bin/bash
-# dp-ca1b-run.sh <job dir> — F8-X V3 / ET-08 P-CA1(b)：v1／v1.5／v2（f8d5 relay）同場 ABBA，A/A 對照，語意差異清單。
+# dp-ca1b-run.sh <job dir> — F8-X V3 / ET-08 P-CA1(b)：v1／v1.5／v2（f8d4 relay）同場 ABBA，A/A 對照，語意差異清單。
 # 從 TERMUX NATIVE 執行。v2 只裝在 <job>/ca1/v2；現役 f8-offload／f8-shard／shard-daemon／shard-run／out8/ 都不碰。
 # resident_ttl：2026-12-01 使用者裁決「不限時間」（RESIDENT_TTL_S=0）；`nohup server &` 在 rc 後持續存活是必須通過的語意項。
 # 前置同 dp-ca1a-run.sh（README-ca1-packs.md）。
@@ -8,7 +8,7 @@ J=${1:?job dir}
 F8X_PACK=dp-ca1b
 . "$J/f8x-guard.sh"
 guard_init dp-ca1b-run.sh f8x-guard.sh ca1-gen.py ca1b-semantic.sh ca1b-abba-guest.sh ca1b-stops-guest.sh ca1b-daemon-guest.sh \
-  ca1b-judge.py count-stops.py monots.c f8d5.c f8c3.c src/f8-offload src/f8-shard src/shard-run.sh src/shard-daemon.sh run-copy-l2s.sh out8/bin/proot-fast8
+  ca1b-judge.py count-stops.py monots.c f8d4.c f8c3.c src/f8-offload src/f8-shard src/shard-run.sh src/shard-daemon.sh run-copy-l2s.sh out8/bin/proot-fast8
 ROUNDS=$(freeze_num CA1B_ROUNDS); RPC=$(freeze_num CA1B_ROUNDS_PER_CELL); TIMEOUT=$(freeze_num CELL_TIMEOUT_S); STOPS_N=$(freeze_num CA1B_STOPS_N)
 SN=$(freeze_num SETSID_N); NB=$(freeze_num NB_MS_MAX); TTL=$(freeze_num RESIDENT_TTL_S); MAXA=$(freeze_num MAX_ACTIVE)
 NWAIT=$(freeze_num NOHUP_WAIT_S); DREQ=$(freeze_num DAEMON_REQS); DRY=$(freeze_num CLOUD_DRYRUN)
@@ -21,7 +21,7 @@ SOCK="$SOCKDIR/f8x-ca1b-$$.sock"
 [ ${#SOCK} -lt 100 ] || die 5 "socket path too long (<100 required): $SOCK"
 echo "$SOCK" > ca1/sock.path
 $CC -O2 -o monots monots.c || die 6 "monots build failed"
-$CC -O2 -DF8D_HOST_ENV="\"$TENV\"" -o ca1/v2/f8d5 f8d5.c || die 6 "f8d5 build failed"
+$CC -O2 -DF8D_HOST_ENV="\"$TENV\"" -o ca1/v2/f8d4 f8d4.c || die 6 "f8d4 build failed"
 # 客戶端是 guest 內的靜態 glibc/aarch64 程式：在 guest 內建置（沒有編譯器 → 先決條件失敗，INVALID，不改用別的客戶端）
 run_cell "$TIMEOUT" ./run-copy-l2s.sh /usr/bin/env "$GCCG" -O2 -static -o "$J/ca1/v2/f8c3" "$J/f8c3.c" > ca1b/build-f8c3.log 2>&1 || die 7 "PREREQ: guest cannot build f8c3 (need gcc in the rootfs)"
 run_cell "$TIMEOUT" ./run-copy-l2s.sh /usr/bin/env "$GCCG" -O2 -static -DF8C_TEST_BREAK_RC -o "$J/ca1/v2/f8c3x" "$J/f8c3.c" > ca1b/build-f8c3x.log 2>&1 || die 7 "PREREQ: f8c3x build failed"
@@ -32,7 +32,7 @@ start_shard_daemon() { setsid "$TBASH" "$J/ca1/$1/bin/shard-daemon.sh" > "ca1/$1
   for _ in $(seq 1 50); do [ -p "ca1/$1/base/ctl.fifo" ] && return 0; sleep 0.1; done; die 7 "daemon $1 did not create ctl.fifo"; }
 for a in v1 v1b v15; do start_shard_daemon $a; done
 start_f8d3() {   # start_f8d3 <sock> <ttl> <pidfile>
-  setsid ./ca1/v2/f8d5 "$1" relay "$MAXA" "$2" "$ROOTFS" > "ca1/f8d5-$(basename "$3").log" 2>&1 < /dev/null & local p=$!; echo "$p" > "$3"; own "$p" TERM "f8d5 $1"
+  setsid ./ca1/v2/f8d4 "$1" relay "$MAXA" "$2" "$ROOTFS" > "ca1/f8d4-$(basename "$3").log" 2>&1 < /dev/null & local p=$!; echo "$p" > "$3"; own "$p" TERM "f8d4 $1"
   for _ in $(seq 1 50); do [ -S "$1" ] && return 0; sleep 0.1; done; die 7 "f8d3 did not bind $1"; }
 start_f8d3 "$SOCK" "$TTL" ca1/f8d3.pid
 clock_cell() { local tag=$1; shift; local m0 r0 m1 r1 rc; read -r m0 r0 < <(./monots); "$@"; rc=$?; read -r m1 r1 < <(./monots)
@@ -59,7 +59,7 @@ echo "$deaths per $DREQ" > ca1b/daemon-deaths.txt
 watch_stop
 # 孤兒檢查（失去 tracer 的 tracee 會空轉）：收尾中的程序給 ORPHAN_GRACE_S 秒
 GRACE=$(freeze_num ORPHAN_GRACE_S)
-count_orphans() { local n=0 c a; : > orphans.txt; for c in /proc/[0-9]*; do mapfile -d '' -t a < "$c/cmdline" 2>/dev/null || continue; case "${a[*]:-}" in *"$J/ca1/"*) case "${a[*]:-}" in *shard-daemon.sh*|*f8d5\ *) continue;; esac; [ "${c#/proc/}" = "$$" ] && continue; echo "${c#/proc/} ${a[*]:0:6}" >> orphans.txt; n=$((n+1));; esac; done; echo "$n"; }
+count_orphans() { local n=0 c a; : > orphans.txt; for c in /proc/[0-9]*; do mapfile -d '' -t a < "$c/cmdline" 2>/dev/null || continue; case "${a[*]:-}" in *"$J/ca1/"*) case "${a[*]:-}" in *shard-daemon.sh*|*f8d4\ *) continue;; esac; [ "${c#/proc/}" = "$$" ] && continue; echo "${c#/proc/} ${a[*]:0:6}" >> orphans.txt; n=$((n+1));; esac; done; echo "$n"; }
 orphans=$(count_orphans); t=0; while [ "$orphans" != 0 ] && [ "$t" -lt "$GRACE" ]; do sleep 1; t=$((t+1)); orphans=$(count_orphans); done
 log "orphans left by this job: $orphans"; [ "$orphans" = 0 ] || { cat orphans.txt | tee -a "$F8X_PACK.log"; cell orphan-check INVALID "$orphans left"; }
 python3 ca1b-judge.py "$J" > ca1b-summary.txt 2>&1; log "judge rc=$?  $(tail -1 ca1b-summary.txt)"

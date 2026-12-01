@@ -1,0 +1,21 @@
+A) blocked PIPE via python, then bash:
+SigBlk=0000000000001000 SigIgn=0000000001000000 
+1
+seq: write error: Broken pipe
+PIPESTATUS=1 0
+B) python execv without resetting SIGPIPE (trap of fix (a) as written):
+SigBlk=0000000000000000
+SigIgn=0000000001001000
+C) python execv with SIGPIPE+SIGXFSZ reset to SIG_DFL:
+SigBlk=0000000000000000
+SigIgn=0000000000000000
+D) env --default-signal=PIPE from a PIPE-blocked+ignored parent:
+env (GNU coreutils) 9.4
+SigBlk=0000000000000000
+SigIgn=0000000001000000
+E) default, unblocked:
+1
+PIPESTATUS=141 0
+F) reading own status: rtk grep vs gawk vs sed
+SigIgn:	0000000000000000
+SigIgn:	0000000000000000

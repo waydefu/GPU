@@ -1,0 +1,29 @@
+--- /home/user/GPU/docs/f8-x-runtime-research-20261201/device-packs/dp-exitkill-run.sh	2026-12-01 14:48:36.578001383 +0000
++++ /tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/f8x/work/OPUS/ek-dryrun4/job/dp-exitkill-run.sh	2026-12-01 14:49:01.129891604 +0000
+@@ -30,7 +30,7 @@
+ 
+ TRIALS=$(freeze_num EK_TRIALS)
+ TIMEOUT=$(freeze_num CELL_TIMEOUT_S)
+-ROOTFS=/data/data/com.termux/files/usr/var/lib/proot-distro/containers/ubuntu/rootfs
++ROOTFS=/   # CLOUD DRY RUN
+ [ -d "$ROOTFS/usr/bin" ] || die 2 "ubuntu rootfs not found"
+ 
+ build() {   # build <name> <patch 15: 0|1>  — same steps as deploy-proot-candidate.sh (fuzz=0), plus --forward
+@@ -47,7 +47,7 @@
+   printf '%s\t%s\n' "$1" "$(grep -c 'signal(SIGPIPE, SIG_DFL);' "$src/src/tracee/event.c")" >> source-sigpipe-reset.tsv
+   # Same flags as core-src/f8-proot-fast/build/build8.sh, but a private loader dir inside the job.
+   # CPPFLAGS through the environment, with the same escaped quotes as build8.sh (make passes it to a shell).
+-  run_cell "$TIMEOUT" env CPPFLAGS='-DARG_MAX=131072 -DVERSION=\"5.1.107.92-fast9\"' make -C "$src/src" proot CC=clang OBJCOPY=llvm-objcopy PROOT_WITH_LIBANDROID_SHMEM=true \
++  run_cell "$TIMEOUT" nice -n 19 env CPPFLAGS='-DARG_MAX=131072 -DVERSION=\"5.1.107.92-fast9\"' make -C "$src/src" proot CC=cc OBJCOPY=objcopy \
+     PROOT_UNBUNDLE_LOADER="$d/out/libexec" -j2 > "build-$1.log" 2>&1 || die 6 "build $1 failed (see build-$1.log)"
+   mkdir -p "$d/out/bin" "$d/out/libexec"
+   cp "$src/src/proot" "$d/out/bin/proot-fast8"; cp "$src/src/loader/loader" "$d/out/libexec/loader"
+@@ -58,7 +58,7 @@
+ regress() {   # regress <name> -> cell; the unmodified fast9_regress, as in deploy-proot-candidate.sh
+   local d="$J/build-$1"
+   run_cell "$TIMEOUT" env PROOT_LOADER="$d/out/libexec/loader" "$d/out/bin/proot-fast8" -0 -l -r "$ROOTFS" -w / \
+-    -b /proc -b /dev -b "$J/bench:/bench" /usr/bin/env -i PATH=/usr/bin:/bin LC_ALL=C /bench/fast9_regress \
++    -b /proc -b /dev -b "$J/bench:/bench" /usr/bin/env -i PATH=/usr/bin:/bin LC_ALL=C F8X_CLOUD_SKIP_MEMFD=1 /bench/fast9_regress \
+     > "regress-$1.txt" 2>&1
+   local rc=$?
+   if [ "$rc" -eq 0 ] && grep -q FAST9_REGRESS_OK "regress-$1.txt"; then cell "regress-$1" ok ""; else cell "regress-$1" FAIL "rc=$rc"; fi
