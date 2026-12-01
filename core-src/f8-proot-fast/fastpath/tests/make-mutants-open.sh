@@ -16,6 +16,7 @@ mk mut-noslashdir -e '/^\tif (dirslash) {$/,/^\t}$/d'                           
 mk mut-noenoentparent -e 's/^\tif (n > 0 \&\& n < PMAX - 1 \&\& (size_t)n == strlen(h) \&\& memcmp(c, h, (size_t)n) == 0)$/\tif (1)/'   # toroot\/usr
 mk mut-noenoentleaf -e 's/^\t\tr = FP(SYS_newfstatat, d, leaf + 1, \&st, AT_SYMLINK_NOFOLLOW, 0);$/\t\tr = -ENOENT; (void)st;/'   # tobind
 mk mut-noglue -e 's/^\t\tif (strncmp(binds\[i\], ng, nl) == 0 \&\& binds\[i\]\[nl\] == .\/.) return -1;$/\t\t(void)i;/'   # g-glue
+mk mut-glibc238 -e 's/FP_STR(__GLIBC__) "\." FP_STR(__GLIBC_MINOR__)/"2.38"/'   # glibc lock: must stay off (gate=12)
 gone() { grep -qF "$2" "$O/$1.c" && { echo "mutant $1 still contains: $2" >&2; exit 1; } || true; }
 has() { grep -qF "$2" "$O/$1.c" || { echo "mutant $1 lacks: $2" >&2; exit 1; }; }
 gone mut-nolowfd 'if (f > p) {'; has mut-onebatch 'if (d->len) return NULL;'; has mut-nol2sfstat '(p[n] = 0, 1)'
@@ -25,4 +26,5 @@ gone mut-nofollow 'if (flags & O_NOFOLLOW) { FP(SYS_close, p'; has mut-nofollow 
 [ "$(grep -c 'st->st_uid = fake_suid;' "$O/mut-nofstatuid.c")" = "$(( $(grep -c 'st->st_uid = fake_suid;' "$S") - 1 ))" ] || { echo "mut-nofstatuid wrong" >&2; exit 1; }
 gone mut-noslashdir 'if (dirslash) {'
 has mut-noenoentparent '	if (1)'; has mut-noenoentleaf 'r = -ENOENT; (void)st;'; gone mut-noglue "binds[i][nl] == '/') return -1;"
+has mut-glibc238 '"2.38")'
 echo "mutants ok: $(ls "$O"/*.so | wc -l)"

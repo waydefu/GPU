@@ -1,0 +1,52 @@
+--- shard/f8-git
++++ mut-noclose
+@@ -65,7 +65,6 @@
+               case ":$binds:" in *":$b:"*) ;; *) binds=${binds:+$binds:}$b; nb=$((nb + 1)) ;; esac ;;
+     --link2symlink|--sysvipc|--kill-on-exit|-L) ;;            # flags this box's tracers use
+     --kernel-release=*|--change-id=*|--rootfs=*|--cwd=*) ;;   # options with their value attached
+-    -*) exec "$OFF" "$CMD" ;;   # anything else may take its value in the next word, or bind (-b, -m, --mount): old way
+     *) g=$j; break ;;
+   esac
+ done
+--- shard/f8-git
++++ mut-nodotdot
+@@ -44,7 +44,7 @@
+ fp=; [ -r "$FPC/enabled" ] && [ ! -e "$FPC/disabled" ] && read -r fp < "$FPC/enabled"
+ FPP=${F8FP_PREFIX:-/data/data/com.termux/files/home/build/proot-fast/out}   # F8FP_PREFIX: tests only
+ fp=${fp%/}/
+-case $fp in *..*|*[[:space:]*?[\]\\\'\"\$\`]*) fp= ;; "$FPP"*) ;; *) fp= ;; esac   # F8_SHARD_TRACER_ENV is word-split
++case $fp in *[[:space:]*?[\]\\\'\"\$\`]*) fp= ;; "$FPP"*) ;; *) fp= ;; esac   # F8_SHARD_TRACER_ENV is word-split
+ [ "$fp" != / ] && [ -x "${fp}bin/proot-fp" ] && [ -r "${fp}lib/libf8fp.so" ] && [ -r "${fp}libexec/loader" ] || exec "$OFF" "$CMD"
+ 
+ # libf8fp needs the rootfs and every guest bind prefix of the tracer git will run under. f8-shard copies this tracer's
+--- shard/f8-git
++++ mut-noguestcheck
+@@ -80,7 +80,6 @@
+ # linker would refuse to start with a glibc preload, textconv, gpg...).
+ printf -v q_fp '%q' "$fp"; printf -v q_c '%q' "$FPC"; printf -v q_r '%q' "$root"; printf -v q_b '%q' "$binds"
+ FCMD="t=0; while read -r k v _; do [ \"\$k\" = TracerPid: ] && { t=\$v; break; }; done < /proc/self/status
+-[ /proc/\$t/exe -ef ${q_fp}bin/proot-fp ] || { : > ${q_c}/disabled; printf '%(%F %T)T %s\n' -1 'not under proot-fp: fast path disabled' >> ${q_c}/log; }
+ LD_PRELOAD=${q_fp}lib/libf8fp.so F8FP_STRIP_PRELOAD=1 F8FP_ROOT=$q_r F8FP_BINDS=$q_b $CMD"
+ export F8_SHARD_PROOT=${fp}bin/proot-fp F8_SHARD_TRACER_ENV="PROOT_LOADER=${fp}libexec/loader PROOT_LOADER_32=${fp}libexec/loader32"
+ 
+--- shard/f8-git
++++ mut-noodd
+@@ -60,7 +60,6 @@
+   case $a in
+     --bind=*) b=${a#--bind=}; [[ $b == *:* ]] && b=${b#*:}        # proot splits host:guest at the FIRST colon
+               case $b in /*) ;; *) exec "$OFF" "$CMD" ;; esac      # a guest path proot would rewrite: old way
+-              case $b in *:*|*!|*//*|*/./*|*/../*|*/.|*/..) exec "$OFF" "$CMD" ;; esac
+               [ "$b" = / ] || b=${b%/}
+               case ":$binds:" in *":$b:"*) ;; *) binds=${binds:+$binds:}$b; nb=$((nb + 1)) ;; esac ;;
+     --link2symlink|--sysvipc|--kill-on-exit|-L) ;;            # flags this box's tracers use
+--- shard/f8-git
++++ mut-nostrip
+@@ -81,7 +81,7 @@
+ printf -v q_fp '%q' "$fp"; printf -v q_c '%q' "$FPC"; printf -v q_r '%q' "$root"; printf -v q_b '%q' "$binds"
+ FCMD="t=0; while read -r k v _; do [ \"\$k\" = TracerPid: ] && { t=\$v; break; }; done < /proc/self/status
+ [ /proc/\$t/exe -ef ${q_fp}bin/proot-fp ] || { : > ${q_c}/disabled; printf '%(%F %T)T %s\n' -1 'not under proot-fp: fast path disabled' >> ${q_c}/log; }
+-LD_PRELOAD=${q_fp}lib/libf8fp.so F8FP_STRIP_PRELOAD=1 F8FP_ROOT=$q_r F8FP_BINDS=$q_b $CMD"
++LD_PRELOAD=${q_fp}lib/libf8fp.so F8FP_ROOT=$q_r F8FP_BINDS=$q_b $CMD"
+ export F8_SHARD_PROOT=${fp}bin/proot-fp F8_SHARD_TRACER_ENV="PROOT_LOADER=${fp}libexec/loader PROOT_LOADER_32=${fp}libexec/loader32"
+ 
+ # About one call in $F8FP_SAMPLE (default 50) also starts a check that runs after this call, apart from it (its output

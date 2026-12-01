@@ -1,0 +1,13 @@
+# install dir: /data/data/com.termux/files/home/build/proot-fast/outfp-20261201-9e8e24e3
+5dfa071634a7311cbf5ba1a9fa296a2fe8d8433f894cf64e9f6e914ac02adcde  bin/proot-fp
+4de42dbdd9cc183bd0067020dc1e88d8fccfe4b2e71be2da7854636e706b0a95  libexec/loader
+91381891fa2627a4573705a754eced936b3ba1159c9f6d041b6472f26189f46a  libexec/loader32
+9e8e24e32c73e60d25e48c2b5a6b25cd6953dc2071ec6dd691252c1950b9423f  lib/libf8fp.so
+# ~/.local/bin/git (P1) and its backup (the pre-P1 f8-git, = waydefu/GPU main before this PR)
+10628139e05783bbfe1d09668618f8dde79c61446cf0a875bba0d9ad293214ee  /root/.local/bin/git
+e7c516720031203e513b26d6d972b9e44e92ecbc32dccefe099923662fb86234  /root/.local/bin/git.pre-fp-20261201
+# /root/.config/f8fp/enabled
+/data/data/com.termux/files/home/build/proot-fast/outfp-20261201-9e8e24e3
+# /root/.config/f8fp/log at 2026-12-01 15:55:14
+2026-12-01 15:09:36 ls-files sample ok
+2026-12-01 15:51:02 status sample ok

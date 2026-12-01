@@ -19,6 +19,7 @@
 // F8FP_STATS=<file> appends "pid hits falls ..." at exit (tests).
 #define _GNU_SOURCE
 #include <dirent.h>
+#include <gnu/libc-version.h>
 #include <dlfcn.h>
 #include <errno.h>
 #include <stddef.h>
@@ -161,6 +162,10 @@ __attribute__((constructor)) static void fp_init(void)
 	gid_t rg, eg;
 	long m, n;
 
+	// F8FP_STRIP_PRELOAD: preloaded for this one program (f8-git puts LD_PRELOAD on the git command line only): drop it
+	// from the environment before main, so the programs it starts (textconv, gpg, a Termux tool that bionic's linker
+	// would refuse to start with a glibc preload) run without it
+	if (getenv("F8FP_STRIP_PRELOAD")) { unsetenv("LD_PRELOAD"); unsetenv("F8FP_STRIP_PRELOAD"); }
 	stats_file = getenv("F8FP_STATS");
 	if (stats_file) atexit(dump_stats);
 	if (!r || r[0] != '/' || strlen(r) >= sizeof(root) - 1 || !b || !*b) return (void)(init_gate = 1);
@@ -176,12 +181,19 @@ __attribute__((constructor)) static void fp_init(void)
 		if (!e) break;
 		p = e + 1;
 	}
+	// built against one glibc: our DIR streams, stat layouts and the fortify/cancellation entry points follow it; another
+	// glibc (an upgrade) keeps the fast path off until the library is rebuilt and the regression reruns
+#define FP_STR2(x) #x
+#define FP_STR(x) FP_STR2(x)
+	if (strcmp(gnu_get_libc_version(), FP_STR(__GLIBC__) "." FP_STR(__GLIBC_MINOR__)) != 0) return (void)(init_gate = 12);
 	if (map_tramp() != 0) return (void)(init_gate = 3);
-	// bypass probe: the same readlink once through proot (guest cwd) and once from the trampoline. Only proot-fp
-	// lets the latter through untranslated, and then it names the kernel cwd, a host path (or the "/" proot-fp
-	// parks it on), which differs from the guest cwd; under any other proot both come back equal: stay off.
-	m = raw6(SYS_readlinkat, AT_FDCWD, (long)"/proc/self/cwd", (long)g, sizeof(g) - 1, 0, 0);
-	n = FP(SYS_readlinkat, AT_FDCWD, "/proc/self/cwd", h, sizeof(h) - 1, 0);
+	// bypass probe: the same readlink once through proot and once from the trampoline. Only proot-fp lets the latter
+	// through untranslated, and then the two differ; under any other proot both come back equal: stay off.
+	// /proc/self/exe, not the cwd: under proot the kernel's exe is proot's loader and proot answers the program's guest
+	// path, so the two always differ through proot-fp; a cwd can name the same string both ways (a bind mapped to the
+	// same path, as ~ is here, or the "/" proot-fp parks the kernel cwd on), which kept the fast path off there
+	m = raw6(SYS_readlinkat, AT_FDCWD, (long)"/proc/self/exe", (long)g, sizeof(g) - 1, 0, 0);
+	n = FP(SYS_readlinkat, AT_FDCWD, "/proc/self/exe", h, sizeof(h) - 1, 0);
 	if (m <= 0 || n <= 0 || m >= (long)sizeof(g) - 1 || n >= (long)sizeof(h) - 1 || h[0] != '/'
 	    || (m == n && memcmp(g, h, (size_t)n) == 0)) return (void)(init_gate = 4);
 	// F8FP_ROOT must be the root proot gives this process (wrong config, or a chroot inherited from a parent)

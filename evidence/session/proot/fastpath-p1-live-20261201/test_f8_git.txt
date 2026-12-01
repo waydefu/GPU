@@ -1,0 +1,14 @@
+PASS R1.other_caller_in_place
+PASS T2.desktop_status_offloaded
+PASS T3.cli_dash_C_diff_offloaded
+PASS T4.desktop_cheap_in_place_english
+PASS T5.stdin_stays_in_place
+PASS T6.no_offload_env
+PASS T7.real_status_bytes_identical
+PASS T8.real_diff_exit_code_1
+PASS T9.real_hash_object_stdin
+PASS R10.plain_git_not_english
+PASS T10.desktop_non_repo_english_128
+PASS T11.sigterm_stops_offloaded
+RESULT 12/12
+F8_GIT_TESTS_PASS

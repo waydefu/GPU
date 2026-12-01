@@ -1,0 +1,20 @@
+PASS U0.not_enabled_old_way
+PASS U1.enabled_fast
+PASS U1b.binds_guest_side
+PASS U2.disabled_flag_old_way
+PASS U3.outside_prefix_old_way
+PASS U4.short_bind_fails_closed
+PASS U5.separate_value_fails_closed
+PASS U6.not_under_proot_fp_disables
+PASS U7.sample_ok_stays_on
+PASS U8.sample_mismatch_disables
+PASS U3b.odd_path[/tmp/t-f8gitfp-M6aY/out-fp/../out-fp]
+PASS U3b.odd_path[/tmp/t-f8gitfp-M6aY/out fp]
+PASS U4b.odd_bind[--bind=/h:/g:/c]
+PASS U4b.odd_bind[--bind=/h:/g!]
+PASS U4b.odd_bind[--bind=/h:rel]
+PASS U4b.odd_bind[--bind=/h:/a//b]
+PASS R1.other_caller_untouched
+PASS U9.term_forwarded
+PASS U10.sigkill_stops_it
+f8-git fast-path offline: 19/19 PASS

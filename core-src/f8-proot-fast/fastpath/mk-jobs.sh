@@ -11,14 +11,16 @@ w n-diff-open.sh "exec $J/run-fp.sh $J/g-diff-open.sh $W/libf8fp.so:new"
 w n-mut-open.sh "$(for m in mut-nolowfd mut-onebatch mut-noseek mut-nol2sfstat mut-nofstatwiden mut-nofstatuid mut-nocloexecdir mut-nofollow mut-noslashdir mut-noenoentleaf; do
   echo "$J/run-fp.sh $J/g-diff-open.sh $W/mut-open/$m.so:$m 2>&1 | grep -v '^call counts' | sed 's/^/  /'"; done)"
 R=/data/data/com.termux/files/usr/var/lib/proot-distro/containers/ubuntu/rootfs
-# /fpro: an empty read-only fixture kept in place (proot must glue /fpro/a in a temporary rootfs; removing a root-level
-# directory is left to the user)
-w n-glue.sh "mkdir -p $R/fpro && chmod 555 $R/fpro
-export FP_EXTRA_ARGS='--bind=/data/data/com.termux/files/usr/tmp:/fpglue/a/b --bind=/data/data/com.termux/files/usr/tmp:/fpro/a/b'
+# /root/fp-ro: an empty read-only fixture (proot must glue /root/fp-ro/a in a temporary rootfs); kept under /root, not at
+# the rootfs top, where a root-level directory could only be removed by the user
+w n-glue.sh "mkdir -p $R/root/fp-ro && chmod 555 $R/root/fp-ro
+export FP_EXTRA_ARGS='--bind=/data/data/com.termux/files/usr/tmp:/fpglue/a/b --bind=/data/data/com.termux/files/usr/tmp:/root/fp-ro/a/b'
 $J/run-fp.sh $J/g-glue.sh $W/libf8fp.so:new
 $J/run-fp.sh $J/g-glue.sh $W/mut-open/mut-noglue.so:mut-noglue"
 w n-tblock.sh "$J/run-fp.sh $J/g-tblock.sh patch14-loader
 PROOT_LOADER=$W/out/libexec-pre14/loader $J/run-fp.sh $J/g-tblock.sh RED-pre14-loader"
+w n-glibclock.sh "exec $J/run-fp.sh $J/g-glibclock.sh"
+w n-stress.sh "exec $J/run-fp.sh $J/g-stress.sh"
 w n-count.sh "mkdir -p $W/count; for w in none git_status walk_lstat py_import node_require git_grep; do for m in '' ':fast'; do
   FP_VERBOSE=5 $J/run-fp.sh $J/g-count.sh \"\$w\$m\" 2> \"$W/count/\$w\${m#:}.log\" > \"$W/count/\$w\${m#:}.out\"; done; done; echo COUNT-DONE"
 w n-perf-count.sh "exec $J/run-fp.sh $J/g-perf-count.sh"

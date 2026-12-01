@@ -1,0 +1,10 @@
+# tests/g-execperf.sh, 2026-12-01 ~14:50, guest, cwd /root/projects/waydefu-GPU, 200 launches per cell, 3 rounds (order rotated).
+# Recovered verbatim from the session transcript (the job wrote to stdout only).
+# UNIT CORRECTION: the script divides total ns by 200000 = microseconds per launch. Its label said "x0.1 ms per launch";
+# that label was wrong and was fixed afterwards. The numbers below are the original output; read them as us per launch.
+fast git-rev-parse: 8225 8260 8764 (x0.1 ms per launch, 3 rounds)
+fast git-status: 82752 77676 83956 (x0.1 ms per launch, 3 rounds)
+fast true: 4135 5236 6136 (x0.1 ms per launch, 3 rounds)
+plain git-rev-parse: 11287 9214 8274 (x0.1 ms per launch, 3 rounds)
+plain git-status: 750982 748132 752307 (x0.1 ms per launch, 3 rounds)
+plain true: 6455 4845 5017 (x0.1 ms per launch, 3 rounds)
