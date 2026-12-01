@@ -1,0 +1,120 @@
+diff -ru src/f8-offload ca1/v1x/bin/f8-offload
+--- src/f8-offload	2026-12-01 21:14:39.608989252 +0800
++++ ca1/v1x/bin/f8-offload	2026-12-01 21:14:59.856989244 +0800
+@@ -13,7 +13,8 @@
+ set -u
+ [ $# -eq 1 ] || { echo "f8-offload: expects exactly one script argument, got $#" >&2; exit 2; }
+ S=$1
+-SHARD=${F8_OFFLOAD_SHARD:-/usr/local/bin/f8-shard}
++[ -n "${F8X_TS:-}" ] && printf "S1 %s\n" "$EPOCHREALTIME" >> "$F8X_TS"
++SHARD=${F8_OFFLOAD_SHARD:-/data/data/com.termux/files/home/f8x-dp-ca1a-20261201-A2/ca1/v1x/bin/f8-shard}
+ here() { exec /bin/bash -c "$S"; }
+ # Hooks and CLI-started stdio MCP servers also run through this prefix and need their stdin: Claude Code
+ # sets CLAUDE_PROJECT_DIR for them, never for Bash-tool commands (2.1.330). Before 2026-12-01 every hook
+@@ -43,7 +44,8 @@
+ ( while kill -0 "$W" && kill -0 "$c"; do sleep 0.5; done; kill -0 "$c" && kill -TERM -- -"$c" ) & w=$!
+ while :; do wait "$c"; rc=$?; kill -0 "$c" || break; done
+ kill "$w"
+-for j in /data/data/com.termux/files/usr/tmp/f8-shard/2*/app.pid; do
++[ -n "${F8X_TS:-}" ] && printf "S4 %s\n" "$EPOCHREALTIME" >> "$F8X_TS"
++for j in /data/data/com.termux/files/home/f8x-dp-ca1a-20261201-A2/ca1/v1x/base/2*/app.pid; do
+   read -r p < "$j" && [ "$p" = "$$" ] && grep -qaF "$D" "${j%/app.pid}/guest.argv" && { rm -rf -- "${j%/app.pid}"; break; }
+ done
+ if kill -0 "$W"; then echo "rc $rc" > "$E"; else rm -rf -- "$D"; fi'
+@@ -71,6 +73,7 @@
+   esac
+ done
+ kill "$hold" 2>/dev/null; wait "$t1" $t2 2>/dev/null
++[ -n "${F8X_TS:-}" ] && printf "S5 %s\n" "$EPOCHREALTIME" >> "$F8X_TS"
+ if [ -n "$rc" ]; then rm -rf -- "$D"; exit "$rc"; fi
+ if [ -z "$pid" ] && [ "$sh" = 3 ]; then       # refused before anything started: run in place
+   mkdir "$D/started" 2>/dev/null || { echo "f8-offload: the shard started the script late; not running it twice" >&2; rm -rf -- "$D"; exit 125; }
+diff -ru src/f8-shard ca1/v1x/bin/f8-shard
+--- src/f8-shard	2026-12-01 21:14:39.608989252 +0800
++++ ca1/v1x/bin/f8-shard	2026-12-01 21:14:59.856989244 +0800
+@@ -24,11 +24,11 @@
+ #   F8_SHARD tracer=<pid> app=<pid> job=<dir> via=<daemon|am>
+ # Exit: the program's absence ends it with 0; 3 = refused / could not start (explicit mode only).
+ set -uo pipefail
+-TERMUX_HOME=/data/data/com.termux/files/home
+-RUN=$TERMUX_HOME/build/proot-fast/shard2/shard-run.sh
+-DAEMON=$TERMUX_HOME/build/proot-fast/shard2/shard-daemon.sh
++TERMUX_HOME=/data/data/com.termux/files/home/f8x-dp-ca1a-20261201-A2/ca1/v1x
++RUN=/data/data/com.termux/files/home/f8x-dp-ca1a-20261201-A2/ca1/v1x/bin/shard-run.sh
++DAEMON=/data/data/com.termux/files/home/f8x-dp-ca1a-20261201-A2/ca1/v1x/bin/shard-daemon.sh
+ AM=/data/data/com.termux/files/usr/bin/am
+-BASE=/data/data/com.termux/files/usr/tmp/f8-shard
++BASE=/data/data/com.termux/files/home/f8x-dp-ca1a-20261201-A2/ca1/v1x/base
+ AUTO=""
+ case "${1:-}" in --auto=terminal) AUTO=terminal; shift;; --auto=*) AUTO=electron; shift;; esac
+ PROG=("$@")
+@@ -54,8 +54,8 @@
+ for ((i = 1; i < n; i++)); do case "${A[$i]}" in -*) ;; *) g=$i; break;; esac; done
+ [ "$g" -gt 1 ] || refuse "tracer_args_unparsed"
+ L2S=$(tr '\0' '\n' < "/proc/$T/environ" | sed -n 's/^PROOT_L2S_DIR=//p')
+-ROOTFS=${L2S%/.l2s}
+-[ -n "$L2S" ] && [ "$ROOTFS" != "$L2S" ] && [ -x "$ROOTFS/usr/bin/bash" ] || refuse "rootfs '$ROOTFS'"
++ROOTFS=${F8X_ROOTFS:?F8X_ROOTFS (job copy patch)}
++[ -n "$L2S" ] && [ -x "$ROOTFS/usr/bin/bash" ] || refuse "rootfs '$ROOTFS'"
+ J=$BASE/$(date +%Y%m%d-%H%M%S)-$$
+ mkdir -p "$J" || { J=""; refuse "jobdir"; }
+ # test hooks: F8_SHARD_PROOT replaces the tracer binary (only builds under ~/build/proot-fast/out*/bin/);
+@@ -67,7 +67,7 @@
+ elif [ -n "${F8_SHARD_TRACER_ENV:-}" ]; then
+   refuse "F8_SHARD_TRACER_ENV needs F8_SHARD_PROOT"
+ fi
+-TA=("${A[@]:0:g}")
++TA=(); for a in "${A[@]:0:g}"; do case $a in --verbose*) ;; *) TA+=("$a");; esac; done
+ if [ -n "$AUTO" ]; then
+   TA=(); for a in "${A[@]:0:g}"; do [ "$a" = --kill-on-exit ] || TA+=("$a"); done
+   CANON=$(readlink -f -- "${PROG[0]}" 2>/dev/null) || CANON=""
+@@ -81,6 +81,7 @@
+ pwd > "$J/guest.cwd"
+ echo "$ROOTFS" > "$J/rootfs"
+ echo "$T" > "$J/parent-tracer.pid"
++[ -n "${F8X_TS:-}" ] && printf "%s\n" "$F8X_TS" > "$J/ts.path"
+ echo "${AUTO:-explicit}" > "$J/mode"
+ 
+ am_job() {   # am_job <jobdir> <script> — TermuxService runs <script> <jobdir> outside every proot
+@@ -110,6 +111,7 @@
+   am_job "$J" "$RUN" || refuse "am $(tail -1 "$J/am.out")"
+   [ -z "${F8_SHARD_NO_DAEMON:-}" ] && start_daemon_bg
+ fi
++[ -n "${F8X_TS:-}" ] && printf "S2 %s\nVIA %s\n" "$EPOCHREALTIME" "$VIA" >> "$F8X_TS"
+ # wait for the new tracer and the program pid (written by the guest bash under the NEW tracer); bash builtins
+ # only, so waiting adds no forks to this shell's tracer
+ mkfifo "$J/wait.fifo" && exec 3<> "$J/wait.fifo" || refuse "wait fifo $J"
+diff -ru src/shard-daemon.sh ca1/v1x/bin/shard-daemon.sh
+--- src/shard-daemon.sh	2026-12-01 21:14:39.608989252 +0800
++++ ca1/v1x/bin/shard-daemon.sh	2026-12-01 21:14:59.856989244 +0800
+@@ -13,7 +13,7 @@
+ # holds. F8_SHARD_BASE / F8_SHARD_DAEMON_CHECK_S are for tests only (f8-shard hard-codes BASE).
+ # Fix 4 (2026-09-27): shards are started without fd 3 (FIFO) and fd 9 (lock); see the setsid line.
+ set -u
+-BASE=${F8_SHARD_BASE:-/data/data/com.termux/files/usr/tmp/f8-shard}
++BASE=/data/data/com.termux/files/home/f8x-dp-ca1a-20261201-A2/ca1/v1x/base
+ CHECK=${F8_SHARD_DAEMON_CHECK_S:-60}
+ RUN=$(cd "$(dirname "$0")" && pwd)/shard-run.sh
+ mkdir -p "$BASE" || exit 3
+diff -ru src/shard-run.sh ca1/v1x/bin/shard-run.sh
+--- src/shard-run.sh	2026-12-01 21:14:39.608989252 +0800
++++ ca1/v1x/bin/shard-run.sh	2026-12-01 21:14:59.856989244 +0800
+@@ -10,8 +10,9 @@
+ # handed over twice, is never started a second time.
+ set -u
+ J=${1:?jobdir}
+-case "$J" in /data/data/com.termux/files/usr/tmp/f8-shard/*) ;; *) echo "SHARD_RUN_REFUSE jobdir $J"; exit 3;; esac
++case "$J" in /data/data/com.termux/files/home/f8x-dp-ca1a-20261201-A2/ca1/v1x/base/*) ;; *) echo "SHARD_RUN_REFUSE jobdir $J"; exit 3;; esac
+ mkdir "$J/claim" 2>/dev/null || { echo "SHARD_RUN_SKIP already claimed" >> "$J/log"; exit 0; }
++[ -s "$J/ts.path" ] && { read -r TSF < "$J/ts.path"; printf "SD %s\n" "$EPOCHREALTIME" >> "$TSF"; }
+ for f in tracer.argv tracer.env guest.env guest.argv guest.cwd rootfs; do
+   [ -s "$J/$f" ] || { echo "SHARD_RUN_REFUSE missing $f" >> "$J/log"; exit 3; }
+ done
+@@ -23,6 +24,7 @@
+ ROOTFS=$(cat "$J/rootfs")
+ cd "$ROOTFS" || { echo "SHARD_RUN_REFUSE rootfs $ROOTFS" >> "$J/log"; exit 3; }
+ echo "$$" > "$J/tracer.pid"
++[ -n "${TSF:-}" ] && printf "SE %s\n" "$EPOCHREALTIME" >> "$TSF"
+ # shellcheck disable=SC2016
+ exec /data/data/com.termux/files/usr/bin/env -i "${TE[@]}" "${TA[@]}" \
+   /usr/bin/env -i "${GE[@]}" /bin/bash -c 'echo $$ > "$1/app.pid"; cd -- "$0" 2>/dev/null || cd /root; shift; exec "$@"' "$GC" "$J" "${GA[@]}" \
