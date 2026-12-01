@@ -22,3 +22,4 @@
 - [`R07-round2.md`](R07-round2.md)：R07 第二輪（Rust 版解析層 fuzz、LR-1 降級、LR-2／LR-3／LR-4 修正）；Opus 裁決 LR-2 入場判準採「實際工具、雙方硬化後、扣除啟動基線的端到端比值」
 - [`HAIKU-R2-BRIEF.md`](HAIKU-R2-BRIEF.md)：Haiku 反證第二輪簡報（複核 Opus 處置、O9／O10、R07）
 - [`HAIKU-H3-round2.md`](HAIKU-H3-round2.md)：Haiku H3 第二輪原文（H1、H2、H4 第二輪以訊息交付，濃縮於 `04-HAIKU-COUNTER-EVIDENCE.md`）
+- [`FABLE-BRIEF.md`](FABLE-BRIEF.md)：交給 Fable 5.2 的最終獨立裁決簡報原文
