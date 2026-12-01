@@ -1,0 +1,4 @@
+21:43:27 own pid=29827 start=253077378 sig=QUIT desc=cell: bash /data/data/com.termux/files/home/f8x-dp-ca3-20261201-A1/ca3-guest.sh /data/data/com.termux/files/home/f8x-dp-ca3-20261201-A1/native/p1_link link 500 cmdline=timeout -s QUIT -k 10 300 bash /data/data/com.termux/files/home/f8x-dp-ca3-20261201-A1/ca3-guest.sh /data/data/com.termux/files/home/f8x-dp-ca3-20261201-A1/native/p1_link link 500 
+ms=117
+objects=527
+fsck_rc=0

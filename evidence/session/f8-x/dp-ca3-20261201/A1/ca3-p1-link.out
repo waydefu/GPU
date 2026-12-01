@@ -1,0 +1,4 @@
+21:41:55 own pid=14300 start=253068173 sig=QUIT desc=cell: ./run-copy-l2s.sh /bin/bash /data/data/com.termux/files/home/f8x-dp-ca3-20261201-A1/ca3-guest.sh /data/data/com.termux/files/home/f8x-dp-ca3-20261201-A1/ca3/p1_link link 500 cmdline=timeout -s QUIT -k 10 300 ./run-copy-l2s.sh /bin/bash /data/data/com.termux/files/home/f8x-dp-ca3-20261201-A1/ca3-guest.sh /data/data/com.termux/files/home/f8x-dp-ca3-20261201-A1/ca3/p1_link link 500 
+ms=762
+objects=527
+fsck_rc=0

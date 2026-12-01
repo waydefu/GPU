@@ -1,0 +1,4 @@
+21:42:06 own pid=16471 start=253069261 sig=QUIT desc=cell: ./run-copy-l2s.sh /bin/bash /data/data/com.termux/files/home/f8x-dp-ca3-20261201-A1/ca3-guest.sh /data/data/com.termux/files/home/f8x-dp-ca3-20261201-A1/ca3/p2_rename rename 500 cmdline=timeout -s QUIT -k 10 300 ./run-copy-l2s.sh /bin/bash /data/data/com.termux/files/home/f8x-dp-ca3-20261201-A1/ca3-guest.sh /data/data/com.termux/files/home/f8x-dp-ca3-20261201-A1/ca3/p2_rename rename 500 
+ms=657
+objects=527
+fsck_rc=0
