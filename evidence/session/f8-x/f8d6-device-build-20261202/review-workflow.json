@@ -1,0 +1,64 @@
+[
+ {
+  "findings": [
+   {
+    "severity": "major",
+    "where": "build-f8d6.sh:37 (and :39)",
+    "issue": "The FORTIFY check can give a false FAIL on Bionic. It passes only if some `__*_chk` symbol appears in the symbol tables. Bionic's clang fortify (`__builtin___*_chk`) folds every call whose length it can prove safe into a plain call, so no `_chk` import appears. Only calls it cannot prove (e.g. `__read_chk`, `__memcpy_chk`, `__strlen_chk`) keep the symbol. In f8d6.c the `snprintf(sp,sizeof sp,...)` and `snprintf(ep,sizeof ep,...)` calls at lines 66 and 85 will likely fold. Only the `read(pr[0],rb+rl,sizeof rb-1-rl)` calls at lines 170 and 177 are likely to leave `__read_chk`. Whether this check passes on the device is therefore not statically decidable from the script. A false FAIL is fail-closed (exit 5), so it blocks the install but does not cause an unsafe install. The same check always passes on glibc.",
+    "evidence": "Static reading of line 37, plus the f8d6.c call sites at lines 66, 85, 170 and 177. Not run on a Bionic build.",
+    "fix": "Make the FORTIFY check robust. Either keep the `_chk` symbol test and add a fallback: `|| \"$CC\" \"${FLAGS[@]}\" -dM -E -x c /dev/null | grep -q '_FORTIFY_SOURCE 2'` (proves the flag took effect, not that a call was fortified). Or demote FORTIFY to an INFO line and gate on the 5 other checks. Run the build once on the device first to see which symbols actually appear."
+   },
+   {
+    "severity": "major",
+    "where": "build-f8d6.sh:26-42",
+    "issue": "The exit-code logic is fail-open when the `{ }` block aborts early. The block runs in a pipeline subshell, so `$fail` set by `check` (line 25) is lost, and `fail` is dead code. The final gate at line 41 only looks for a `^FAIL` line, and `$?` of the pipeline is tee's (no pipefail). If the block dies before the checks finish (e.g. tee write error such as disk full, or `set -eu` tripping on a line), `.hardening.txt` has no FAIL line and the script exits 0. A truncated report would therefore count as success.",
+    "evidence": "Static reading of lines 9, 25, 26, 40-42. `set -eu` is set without `pipefail`.",
+    "fix": "Replace lines 41-42 with: `[ \"$(grep -c '^PASS' \"$OUT.hardening.txt\" || true)\" = 6 ] && ! grep -q '^FAIL' \"$OUT.hardening.txt\" || exit 5`. Optionally also add `set -o pipefail` to line 9."
+   },
+   {
+    "severity": "minor",
+    "where": "build-f8d6.sh:16",
+    "issue": "`[ -x \"$e\" ]` is also true for a directory, so a directory path passes the allowlist validation. A directory is already canonical, so it also passes line 17. The error message says 'not an executable' but the test does not check for a regular file.",
+    "evidence": "Static reading. The POSIX `-x` test applies to directories (search permission).",
+    "fix": "`[ -f \"$e\" ] && [ -x \"$e\" ] || { ...exit 2; }`"
+   },
+   {
+    "severity": "minor",
+    "where": "build-f8d6.sh:10 (HOSTENV) and :13",
+    "issue": "HOSTENV is never validated, although it is baked in as the `execv` target (f8d6.c:134). A wrong, relative or non-executable path only surfaces at run time as `_exit(127)`. ALLOW is only partly validated: a trailing colon (`a:`) is silently dropped by `read -a`, so line 13 accepts it, but the full string `$ALLOW` is what gets baked into `-DF8D_TRACER_EXE`. f8d6.c:63 parses with `strchr(':')` and `strlen(l)`, so it may see an extra empty entry. An empty entry in the middle (`a::b`) is correctly rejected by the `case` at line 15.",
+    "evidence": "Static reading. HOSTENV is absent from the loop at lines 14-18. Whether the C side tolerates the empty trailing entry was not verified.",
+    "fix": "After line 13 add `case \"$ALLOW\" in :*|*:|*::*) echo \"empty allowlist entry\"; exit 2;; esac`. After line 10 add `case \"$HOSTENV\" in /*) ;; *) exit 2;; esac; [ -x \"$HOSTENV\" ] || { echo \"host env not executable: $HOSTENV\"; exit 2; }`."
+   }
+  ]
+ },
+ {
+  "findings": [
+   {
+    "severity": "major",
+    "where": "docs/f8-x-runtime-research-20261201/device-packs/ca1/f8d6.c:66 (peer_tracer, used at :84 and :90)",
+    "issue": "peer_tracer() 用 strstr(sb,\"TracerPid:\") 找欄位、沒有錨定行首。/proc/<pid>/status 的第一行是 `Name:\\t<comm>`，comm 由 peer 自己控制（prctl(PR_SET_NAME) 或 exec 一個叫這個名字的檔案，最多 15 字元）。kernel 只會跳脫 comm 裡的 \\n 和 \\\\（以及空白類字元），`:` 和數字原樣輸出。所以一個沒有被 trace、跑在 Termux native 的同 uid 程序，只要把 comm 設成 `TracerPid:12345`（剛好 15 字元，12345 是任一個活著的 proot-fast8 的 pid），strstr 就會先命中 Name 行，atoi 回傳 T。這樣第一次檢查（:84）會過；exe 允許清單（:85）檢查的是真的 proot-fast8，也會過；重驗（:90）用的是同一個偽造來源，也會過。結果 daemon 拿 T 的 cmdline/environ 起一個新的 guest，執行攻擊者的 script。ET-03 要加固的身分閘因此被繞過。這段解析是從 f8d4 原樣搬進新函式，f8d6 又多呼叫了一次，兩個呼叫點都受影響。client 端 f8c3.c:17 用的是 strncmp(l,\"TracerPid:\",10) 逐行比對，所以兩邊的解析不一致。",
+    "evidence": "f8d6.c:66 `char*tp=sb?strstr(sb,\"TracerPid:\"):0; int t=tp?atoi(tp+10):-1;`。Linux status 的欄位順序是 Name、Umask、State、Tgid、Ngid、Pid、PPid、TracerPid，Name 在 TracerPid 之前；proc_task_name() 以 escape 模式輸出 comm 時，只跳脫 \"\\n\\\\\"（以及 ESCAPE_SPACE），所以 `TracerPid:12345` 會原樣出現在 Name 行。",
+    "fix": "f8d6.c:66 改成錨定行首：`char*tp=sb?strstr(sb,\"\\nTracerPid:\"):0; int t=tp?atoi(tp+11):-1;`"
+   },
+   {
+    "severity": "minor",
+    "where": "docs/f8-x-runtime-research-20261201/device-packs/ca1/f8d6.c:85 vs :87-:90",
+    "issue": "/proc/<T>/exe 的允許清單只在讀 cmdline/environ 之前（:85）驗一次。:90 的重驗只確認「peer 仍由 pid T 追蹤」，沒有再確認 T 的 exe。如果 T 在 :85 和 :87 之間結束，pid 又被另一個程序 T' 重用，而且 T' 也 attach 了 peer，:90 會通過。這時 :87 讀到的就是沒有驗過 exe 的 T' 的 argv/env，正是 diff 註解 (2) 說要防的 pid 重用情況。T' 必須同 uid 並且 ptrace peer 才做得到，實際風險比上一項低，但現在的檢查順序沒有兌現註解的承諾。",
+    "evidence": ":85 readlink(ep) 加上 exe_allowed(ex) 在 :87 slurp(cmdline/environ) 之前；:90 只有 `if(peer_tracer(uc.pid)!=T) REJ;`。",
+    "fix": "把 :85 的 readlink/exe_allowed 區塊整段移到 :88 `if(!ab||!eb) REJ;` 之後、:90 重驗之前（同樣放在 #ifndef F8D_TEST_NOGATE 內），讓 exe 檢查和 TracerPid 重驗都在讀完 T 的資料之後做。"
+   }
+  ]
+ },
+ {
+  "refuted": false,
+  "reason": "無法反駁，finding 成立（嚴重度可討論，但機制屬實）。逐行靜態核對（b3305dc，bash -n OK）如下。(1) build-f8d6.sh:26-40 的 `{ ... } | tee \"$OUT.hardening.txt\"` 中，`{}` 是 pipeline 第一個元素，bash 一律放進 subshell 執行；lastpipe 只對最後一個元素有效，這裡也沒開。所以 line 25 `check` 設的 `fail=1` 帶不回父 shell，line 24 的 `fail=0` 與 `fail` 變數都是 dead code。(2) line 9 只有 `set -eu`，沒有 `pipefail`，全檔也沒有 PIPESTATUS。pipeline 的結束碼取 tee 的；就算 tee 非 0，在 `set -e` 下也只會讓腳本中止，不會因 check FAIL 而失敗。(3) 唯一的判定閘門是 line 41 `grep -q '^FAIL' \"$OUT.hardening.txt\" && exit 5`。在 `&&` list 裡 grep 失敗不會觸發 `set -e`，所以只要檔案沒有 `^FAIL` 行，包括檔案被截斷、是空的，甚至根本不存在（grep 回 2），都會走到 line 42 `exit 0`。(4) 實際觸發路徑：GNU coreutils tee（Termux 用的就是它）遇到檔案寫入錯誤（ENOSPC）時，預設會報錯並把該檔案移出輸出，再繼續寫 stdout，結果檔案是空的或被截斷。另一條路是使用者把輸出接到 `| head`：tee 收到 SIGPIPE 結束，`{}` 裡的 echo 跟著被殺，checks 沒跑完。這兩種情況下，即使有 check 本該 FAIL，腳本仍 exit 0。本機磁碟曾有 95% 滿的紀錄，ENOSPC 不算純理論。(5) 這違反了 line 4 的契約，以及 README-ca1-packs.md:45 寫的「任一項不過就以非 0 結束」（fail closed）。(6) finding 裡說 `set -eu` 可能在 block 內提早中止：checks 本身幾乎不會觸發，因為 `check` 最後一個指令是 `fail=1` 或 echo，回傳 0；command substitution 放在 echo 參數裡也不會觸發。實際風險來自 I/O 錯誤和 SIGPIPE，不影響結論。雲端 evidence（cloud-lab-20261202-hardening/README.md:11）六項全 PASS，沒有測到這條 fail-open 路徑，所以既有處理沒有涵蓋它。建議的修法是改成正數判定：確認恰好 6 個 `^PASS`，且沒有 `^FAIL`；可另加 `set -o pipefail`。這是正確、也是最小的修法。未做：依任務限制，沒有實際跑 tee ENOSPC 或 SIGPIPE 模擬，以上結論只根據靜態閱讀與 bash／coreutils 的既定語意。"
+ },
+ {
+  "refuted": true,
+  "reason": "結論：這個 finding 不成立（refuted）。它說在 Bionic 上只有 read 呼叫可能留下 `_chk` 符號，所以結果無法靜態判定。這個前提漏掉了 f8d6.c:204 的 `strcpy(a.sun_path,sp)`。\n\n1. 先看 Termux 的 Bionic 標頭 `/data/data/com.termux/files/usr/include/bits/fortify/string.h:97-106`。只要定義了 `__BIONIC_FORTIFY`，而且 `__BIONIC_FORTIFY_RUNTIME_CHECKS_ENABLED` 為 1，`strcpy` 就會展開成 `__builtin___strcpy_chk(dst, src, __bos(dst))`。依 `sys/cdefs.h:224-233`，用 `-D_FORTIFY_SOURCE=2` 而且沒開 ASAN 時，這兩個條件都成立。`strcpy` 不受 API level 限制，Termux 的目標是 android24，`__strcpy_chk` 在 API 17 以上的 libc 都有。\n\n2. 再看呼叫點。f8d6.c:201 有 `sp=argv[1]`，長度在編譯期不知道。目標緩衝區 `a.sun_path` 的 `__bos` 是固定的 108。LLVM 的 `__strcpy_chk` 簡化只在兩種情況下會把它改回一般的 `strcpy`：objsize 未知（-1），或來源是長度已知的常數字串。這裡兩種都不是，所以一定會留下一個 `__strcpy_chk` 的匯入符號。line 203 雖然先用 `strlen` 檢查過長度，但 LLVM 不會拿這個檢查來折疊。\n\n3. 已有證據佐證同一機制：`evidence/session/f8-x/cloud-lab-20261202-hardening/HARDENING/f8d6-clang.hardening.txt` 用 clang 18 編譯，結果列出了 `__strcpy_chk`。glibc 的 strcpy fortify 同樣是用 `__builtin___strcpy_chk`，由 LLVM 同一段程式碼處理。差別在 glibc 的 `snprintf` 帶 flag=1，可能不會被折疊。Bionic 的 `snprintf` 走 `__builtin___vsnprintf_chk(dest,size,0,...)`，帶 flag 0，確實可能被折疊，這部分 finding 說得對。但結果並不取決於 `snprintf` 或 `read`。\n\n結論：build-f8d6.sh:37 的 FORTIFY 檢查在裝置上會因為 `__strcpy_chk` 而判定 PASS，不會出現 finding 說的錯誤 FAIL。另外 line 39 只是印出資訊，不會擋下安裝。\n\n沒做的部分：依任務限制只做靜態閱讀，沒有在裝置上實際編譯並用 `readelf` 確認。如果日後 f8d6.c 把 :204 的 `strcpy` 改成 `memcpy`（長度用 `strlen` 算出），就要重新評估這項檢查。"
+ },
+ {
+  "refuted": false,
+  "reason": "這個發現在本機成立，但嚴重度講得太重，建議從 major 降為 minor/nit。\n\n**程式碼確認**\n- `f8d6.c` 的 `peer_tracer()` 直接 `strstr(sb,\"TracerPid:\")`，沒有錨定行首，再對命中處 `atoi(tp+10)`。\n- `handle()` 的兩個呼叫點都用它：第一次身分閘（`if(T<=0||peer_tracer(uc.pid)!=T) REJ;`）和讀完 T 的 cmdline／environ 後的重驗（`if(peer_tracer(uc.pid)!=T) REJ;`）。\n- `f8d4.c:59` 本來就是同一段 `strstr` 解析，f8d6 是原樣搬進新函式。\n- client 端 `f8c3.c:17` 用 `strncmp(l,\"TracerPid:\",10)` 逐行比對；`ca1-gen.py`／`ca1b-semantic.sh` 用的 `awk '/^TracerPid/'` 也是錨定行首。兩邊的解析確實不一致。\n\n**本機條件**\n- `/proc/self/status` 第一行是 `Name:\\t<comm>`，`TracerPid:` 在後面，實測如此。\n- 目前看得到的最大 pid 是 31254，pid_max 看起來是 32768（`/proc/sys/kernel/pid_max` 讀取被拒，這點是推論）。所以 `\"TracerPid:\" + 5 位數 pid` 剛好 15 字元，塞得進 comm（TASK_COMM_LEN 16）。\n- 依我記得的 kernel 原始碼：`proc_task_name()` 的 escape 模式只跳脫空白類字元、`\\\\`、`\"` 和 `\\n`，`:` 與數字原樣輸出。這點我沒有在本機核對 kernel source。\n- 同 uid 的 Termux 原生程序可以用 `prctl(PR_SET_NAME)` 自設 comm。\n\n所以攻擊步驟成立：把 comm 設成偽造字串，`strstr` 先命中 Name 行並回傳任意活著的 proot-fast8 的 pid T；`/proc/T/exe` 是真的 tracer，允許清單也會過；重驗讀的是同一個偽造來源，同樣會過。發現本身成立，修法（錨定 `\"\\nTracerPid:\"`，偏移改 11）正確，也是最小改動。\n\n**嚴重度偏高的理由**\n- 能做到這件事的攻擊者，必須是過得了 `SO_PEERCRED` 同 uid 檢查的 Termux 程序。這種程序本來就能讀 `/proc/T/cmdline`、`/proc/T/environ`，也能直接執行允許清單裡的 `proot-fast8`（它就在 Termux home），自己起一個 guest 跑任何 script。\n- 因此繞過這道閘沒有拿到任何新權限或新能力。實際影響是身分閘的「來自 guest」判定可以被偽造，屬於防線不一致或語意不嚴謹的缺陷，不是權限提升。\n\n我沒有查證的：沒有在手機上做 PoC（任務限定唯讀），也沒有核對裝置 GKI 版本的 `fs/proc/array.c` 原始碼。"
+ }
+]
