@@ -13,17 +13,46 @@ J=${1:?job dir}
 cd "$J" || exit 2
 PY=/data/data/com.termux/files/usr/bin/python3
 PIN="$PY $J/f8x-pin.py"
-ROUNDS=${ROUNDS:-2}
+ROUNDS=${ROUNDS:-4}
 REPS=${REPS:-5}
+# Thermal gate (Haiku H2-03 / H3 F-6): stop above 85 C CPU or 42 C battery. If no
+# zone is readable the run stops unless the operator explicitly accepts it with
+# F8X_ALLOW_NO_THERMAL=1 and watches temperature another way (recorded in dp01.log).
+CPU_MAX_MC=85000
+BAT_MAX_DC=420
 log() { printf '%s %s\n' "$(date +%T)" "$*" | tee -a "$J/dp01.log"; }
 
 memavail_mb() { awk '/MemAvailable/ {print int($2/1024)}' /proc/meminfo; }
-gate() {
-  local m; m=$(memavail_mb)
-  if [ "$m" -lt 1500 ]; then log "ABORT MemAvailable=${m}MB <1500"; exit 10; fi
+cpu_temp_mc() {
+  local best=-1 z t n
+  for z in /sys/class/thermal/thermal_zone*; do
+    n=$(cat "$z/type" 2>/dev/null) || continue
+    case "$n" in cpu*|*cpuss*|*cpu-*) ;; *) continue ;; esac
+    t=$(cat "$z/temp" 2>/dev/null) || continue
+    [ "$t" -gt "$best" ] 2>/dev/null && best=$t
+  done
+  echo "$best"
 }
+bat_temp_dc() { cat /sys/class/power_supply/battery/temp 2>/dev/null || echo -1; }
+gate() {
+  local m c b; m=$(memavail_mb)
+  if [ "$m" -lt 1500 ]; then log "ABORT MemAvailable=${m}MB <1500"; exit 10; fi
+  c=$(cpu_temp_mc); b=$(bat_temp_dc)
+  if [ "$c" -lt 0 ] && [ "$b" -lt 0 ]; then
+    [ "${F8X_ALLOW_NO_THERMAL:-0}" = 1 ] || { log "ABORT thermal unreadable (set F8X_ALLOW_NO_THERMAL=1 only if watched another way)"; exit 11; }
+    log "WARN thermal unreadable: cpu=null bat=null (operator accepted)"
+  fi
+  if [ "$c" -ge "$CPU_MAX_MC" ]; then log "ABORT cpu ${c}mC >= ${CPU_MAX_MC}"; exit 12; fi
+  if [ "$b" -ge "$BAT_MAX_DC" ]; then log "ABORT battery ${b}dC >= ${BAT_MAX_DC}"; exit 13; fi
+  echo "$(date +%T) mem=${m}MB cpu_mC=${c} bat_dC=${b}" >> "$J/thermal.log"
+}
+cell() { printf '%s\t%s\t%s\n' "$1" "$2" "$3" >> "$J/cells.tsv"; }   # name, status, note
 
 [ -s FREEZE.md ] || { echo "FREEZE.md missing: freeze thresholds first"; exit 3; }
+# FREEZE.md must state every threshold before any data exists (Haiku H2-03).
+for k in SAME_VS_UNPINNED_STOP_RATIO_MAX SAME_VS_UNPINNED_WALL_RATIO_MAX CROSS_CLUSTER_RED_MIN NATIVE_CONTROL_TOLERANCE; do
+  grep -q "^$k=" FREEZE.md || { echo "FREEZE.md lacks $k=: freeze it first"; exit 3; }
+done
 sha256sum FREEZE.md f8x-pin.py f8x-mechbench.c f8x-probe.c bench.py run-copy.sh out8/bin/proot-fast8 > inputs.sha256
 grep -q 4a6bc67723d9517771ea602e61caa98a4ac7cb7cf75f932d85fa1a5038ae7660 inputs.sha256 \
   || { log "ABORT proot copy hash is not fast9+09c"; exit 4; }
@@ -40,7 +69,7 @@ grep -q '"status":"killed"' probe-red.jsonl || { log "ABORT red control not kill
 ./run-copy.sh /usr/bin/env F8X_CTX=proot-guest "$J/f8x-probe" > probe-guest.jsonl
 
 log "mechbench selftest (red: must PASS interception counts)"
-./f8x-mechbench -n 3000 selftest > mech-selftest.txt 2>&1 || log "WARN mechbench selftest FAIL (cells using failing modes are INVALID)"
+./f8x-mechbench -n 3000 selftest > mech-selftest.txt 2>&1 || { log "ABORT mechbench selftest FAIL: harness INVALID"; exit 7; }
 
 # Placements: tracer_cpu,tracee_cpu. 2/3 = M cores (cpu0-5), 6/7 = prime cores.
 PLACE_MECH="-1,-1 2,2 2,3 2,6 6,6"
@@ -48,34 +77,54 @@ PLACE_MECH="-1,-1 2,2 2,3 2,6 6,6"
 PLACE_WL="U:-:- S2:2:- S6:6:- C23:2-3:- X26:2:6"
 
 for r in $(seq 1 "$ROUNDS"); do
-  for p in $PLACE_MECH; do
+  mlist=$PLACE_MECH
+  [ $((r % 2)) -eq 0 ] && mlist=$(echo $PLACE_MECH | tr ' ' '\n' | tac | tr '\n' ' ')
+  for p in $mlist; do
     gate
     log "mech round=$r place=$p"
-    TMPDIR=$J ./f8x-mechbench -n 20000 -c "$p" all > "mech-r$r-${p/,/_}.txt" 2>&1
+    if TMPDIR=$J ./f8x-mechbench -n 20000 -c "$p" all > "mech-r$r-${p/,/_}.txt" 2>&1; then
+      cell "mech-r$r-$p" ok ""
+    else
+      cell "mech-r$r-$p" INVALID "mechbench rc=$?"
+    fi
   done
   # ABAB order: reverse the placement list on even rounds
   list=$PLACE_WL
   [ $((r % 2)) -eq 0 ] && list=$(echo $PLACE_WL | tr ' ' '\n' | tac | tr '\n' ' ')
-  for cell in $list; do
+  for wcell in $list; do
     gate
-    IFS=: read -r name tm gm <<<"$cell"
+    IFS=: read -r name tm gm <<<"$wcell"
     pre=(); [ "$tm" != "-" ] && pre=($PIN "$tm")
     gpre=(); [ "$gm" != "-" ] && gpre=(/usr/bin/python3 "$J/f8x-pin.py" "$gm")
     log "workload round=$r place=$name tracer=$tm tracee=$gm"
     "${pre[@]}" ./run-copy.sh "${gpre[@]}" /usr/bin/python3 "$J/bench.py" proot "$REPS" "$J/wl-r$r-$name.json" \
       > "wl-r$r-$name.log" 2>&1
-    log "  rc=$?"
+    rc=$?
+    log "  rc=$rc"
+    # f8x-pin exits 64/65 when the mask is refused: the cell carries no information.
+    if [ "$rc" -eq 64 ] || [ "$rc" -eq 65 ] || [ ! -s "$J/wl-r$r-$name.json" ]; then
+      cell "wl-r$r-$name" INVALID "rc=$rc"
+    else
+      cell "wl-r$r-$name" ok ""
+    fi
   done
 done
 # Should-not-change control: native git status pinned vs unpinned (no tracer at all).
+# Runs on a private COPY of the repo (owned by this app uid, so no safe.directory
+# override) with GIT_OPTIONAL_LOCKS=0 so the real index is never rewritten (Haiku H3 F-7).
 G=/data/data/com.termux/files/usr/bin/git
-REPO=/data/data/com.termux/files/usr/var/lib/proot-distro/containers/ubuntu/rootfs/root/projects/waydefu-GPU
-for p in - 2 6; do
-  pre=(); [ "$p" != "-" ] && pre=($PIN "$p")
-  for i in 1 2 3 4 5 6; do
-    s=$(date +%s%N); "${pre[@]}" "$G" -C "$REPO" -c safe.directory='*' -c core.checkStat=minimal status --porcelain >/dev/null; e=$(date +%s%N)
+SRC=/data/data/com.termux/files/usr/var/lib/proot-distro/containers/ubuntu/rootfs/root/projects/waydefu-GPU
+REPO=$J/native-repo
+[ -d "$REPO" ] || cp -a "$SRC" "$REPO"
+for i in 1 2 3 4 5 6; do            # ABBA-style rotation of the three placements
+  case $((i % 3)) in 0) order="- 2 6" ;; 1) order="2 6 -" ;; 2) order="6 - 2" ;; esac
+  for p in $order; do
+    gate
+    pre=(); [ "$p" != "-" ] && pre=($PIN "$p")
+    s=$(date +%s%N); GIT_OPTIONAL_LOCKS=0 "${pre[@]}" "$G" -C "$REPO" -c core.checkStat=minimal status --porcelain >/dev/null; e=$(date +%s%N)
     echo "native place=$p ms=$(( (e - s) / 1000000 ))" >> native-control.txt
   done
 done
-sha256sum ./*.json ./*.jsonl ./*.txt ./*.log > sha256sums.txt
+# run-copy.sh holds the live tracer's (filtered) environment: never publish it.
+sha256sum ./*.json ./*.jsonl ./*.txt ./*.log ./cells.tsv > sha256sums.txt
 log "done"

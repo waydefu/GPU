@@ -22,7 +22,15 @@ argv = open(f"/proc/{T}/cmdline", "rb").read().split(b"\0")[:-1]
 env = open(f"/proc/{T}/environ", "rb").read().split(b"\0")[:-1]
 g = next(i for i in range(1, len(argv)) if not argv[i].startswith(b"-"))  # first guest argument
 targv = argv[1:g]
-tenv = [e for e in env if not e.startswith((b"PROOT_F8_AUTOSHARD", b"F8_SHARD", b"PROOT_LOADER"))]
+# Keep only what PRoot needs (Haiku H3 F-8): the generated script must not carry
+# tokens or other secrets that happen to be in the live tracer's environment.
+KEEP = (b"PATH=", b"HOME=", b"LANG=", b"TERM=", b"PREFIX=", b"TMPDIR=", b"LD_LIBRARY_PATH=",
+        b"PROOT_", b"ANDROID_", b"BOOTCLASSPATH=", b"DEX2OATBOOTCLASSPATH=", b"SYSTEMSERVERCLASSPATH=")
+SECRETY = (b"TOKEN", b"KEY", b"SECRET", b"PASS", b"AUTH", b"COOKIE", b"CREDENTIAL")
+tenv = [e for e in env
+        if e.startswith(KEEP)
+        and not e.startswith((b"PROOT_F8_AUTOSHARD", b"F8_SHARD", b"PROOT_LOADER"))
+        and not any(w in e.split(b"=", 1)[0].upper() for w in SECRETY)]
 q = lambda b: shlex.quote(b.decode())
 binary = f"{J}/out8/bin/proot-fast8"
 loader = f"{J}/out8/libexec/loader"
@@ -35,4 +43,5 @@ with open(f"{J}/run-copy.sh", "w") as f:
             + " ".join(q(a) for a in targv)
             + ' /usr/bin/env -i HOME=/root LANG=C.UTF-8 PATH=/usr/local/bin:/usr/bin:/bin TERM=dumb "$@"\n')
 os.chmod(f"{J}/run-copy.sh", 0o755)
-print("tracer", T, "args", len(targv), "runner", f"{J}/run-copy.sh")
+print("tracer", T, "args", len(targv), "env kept", len(tenv), "of", len(env), "runner", f"{J}/run-copy.sh")
+print("run-copy.sh is local only: never publish it with the evidence")

@@ -13,3 +13,5 @@
 已知的獨立性限制：Opus 在第一輪開始前做的 t1–t3 雲端實驗檔放在共用 `lab/` 目錄，研究員可以看到（R05 報告明確引用 `lab/t2`）。因此第一輪中與 Opus 結果相同的發現，只能算「可能的獨立重現」，不能算完全獨立。
 - [`HAIKU-BRIEF.md`](HAIKU-BRIEF.md)：Haiku 反證團隊共用簡報
 - [`ROUND3-BRIEF.md`](ROUND3-BRIEF.md)：第三輪（架構競爭）共用簡報：第二輪後局勢、八個候選架構層（CA-1～CA-8）與主筆分派
+- [`HAIKU-H3-round1.md`](HAIKU-H3-round1.md)：Haiku H3（邊界條件與紅線）第一輪原文（H1、H2、H4 寫檔被工具拒絕，原文以訊息交付，將整理進 `04-HAIKU-COUNTER-EVIDENCE.md`）
+- [`OPUS-ROUND3.md`](OPUS-ROUND3.md)：Opus 第三輪後紀錄：O9（git 2.55 內建 fsmonitor 跨 PRoot 邊界）、O10（tracer 死法與 `PTRACE_O_EXITKILL`）、對 Haiku 第一輪的部分反駁

@@ -34,11 +34,13 @@ F8X_CTX=proot-guest ./f8x-probe > probe-guest.jsonl
 2. 複製 `evidence/session/proot/ptrace-step0-20261201/bench.py` 到 `<job>/bench.py`（沿用 Step 0 的工作負載與輸出雜湊比對）。
 3. 複製本目錄的 `f8x-pin.py`、`f8x-mechbench.c`、`f8x-probe.c`、`dp01-run.sh`。
 4. 在 PRoot guest 內執行 `python3 dp01-gen-runner.py <job>` 產生 `run-copy.sh`（只讀現役 tracer 的 cmdline／environ）。
-5. 依 `10-MVP-AND-EXPERIMENTS.md`（撰寫中）的 DP-01 段寫 `<job>/FREEZE.md`。
+5. 依 [`dp01-FREEZE.template.md`](dp01-FREEZE.template.md) 寫 `<job>/FREEZE.md`（腳本會檢查 4 個門檻 key 是否存在，缺一即停）。
 6. 熱態：沿用 `scripts/stage76_thermal_settle.py` 的穩定條件後再開始。
 
 執行（Termux 原生，非 PRoot 內）：`termux-bg-run bash <job>/dp01-run.sh <job>`。
 
 配置矩陣：mechbench（含 `pipepp` 純喚醒對照）`tracer,tracee` ∈ {未綁, 2,2, 2,3, 2,6, 6,6}；工作負載 ∈ {U 未綁, S2 全在 cpu2, S6 全在 cpu6, C23 全在 cpu2–3, X26 tracer 在 2／tracee 在 6（應紅：預期不快於 U）}；ABAB 兩輪；另有「不應變」對照：原生 `git status` 綁核與否應在 ±10% 內。
 
-回退：無部署；刪除 job 目錄即可。中止：MemAvailable < 1500 MB、溫度門檻、紅色對照未紅、雜湊不符。
+回退：無部署；刪除 job 目錄即可。中止：MemAvailable < 1500 MB、CPU ≥ 85 °C 或電池 ≥ 42 °C（溫度讀不到時停止，除非操作者以 `F8X_ALLOW_NO_THERMAL=1` 明示改用其他方式監看）、探針紅色對照未紅、mechbench 自測失敗、雜湊不符。綁核被拒（`f8x-pin` 退出碼 64／65）或輸出缺檔的格子記為 INVALID（`cells.tsv`），不補跑。預設 4 輪 ABAB（mech 與工作負載都交錯）。原生對照改在 job 目錄內的 repo 複本上以 `GIT_OPTIONAL_LOCKS=0` 執行。`run-copy.sh` 含現役 tracer 的（已過濾）環境變數，**不得發布**。
+
+修訂紀錄：2026-12-01 依 Haiku 反證 H2-03、H3 F-6／F-7／F-8 修補（溫度閘、FREEZE 檢查、INVALID 標記、mech 交錯、原生對照不寫真 index、環境變數白名單）。

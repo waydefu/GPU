@@ -15,15 +15,15 @@
 
 ## B. PRoot 成本模型（裝置實測）
 
-- 一次 fstat 經 PRoot：62.8 µs 牆鐘；tracee 26.1 µs sys、tracer 11.0 µs user＋38.2 µs sys；`waitpid` 牆鐘 18 µs ×4。（`evidence/session/proot/PROOT-STAT-COST-01.md:4-16`）
-- 每個 stop 約 30–38 µs，與 handler 工作量無關；tracer 在 `waitpid` 前自旋 20–200 µs **無效**且 CPU +40–50%。（`PROOT-FAST4-SPIN-01.md:4,21-22`）
+- 一次 fstat 經 PRoot：62.8 µs 牆鐘；tracee 26.1 µs sys、tracer 11.0 µs user＋38.2 µs sys；`waitpid` 牆鐘 18 µs ×4。（`evidence/session/proot/PROOT-STAT-COST-01.md:4-16`；**注意**：2026-09-25 量於 `proot-fast2`，不是現役 fast9+09c——Haiku H1-4）
+- 每個 stop 約 30–34 µs（原文「約 30 µs」，1 停 31、2 停 63／67 µs；**更正**：先前寫的 38 µs 找不到來源，38.2 是 tracer 每次 fstat 的 sys 時間，不是每停成本——Haiku H1-3），與 handler 工作量無關；tracer 在 `waitpid` 前自旋 20–200 µs **無效**且 CPU +40–50%。（`PROOT-FAST4-SPIN-01.md:4,21-22`）
 - 共用 tracer 競爭：App 啟動時 tracer 0.94–1.16 核，fstatat p99 71–80 ms；獨立 shard ≈1 ms。冷目錄掃描時 tracer 只用 22% CPU，探針 p99 2.8→22 ms（tracer 自己等快閃記憶體 I/O）。（`TRACER-SHARD-01-FREEZE.md:160-161`、`HANDOFF.md:62`）
 - 現役補丁 01–09c：clone/socket 不陷入、kompat-lean（futex/epoll/fcntl 由 31–63 µs 降到 0.2 µs）、enter-time stat/statx 自答、cross-tracer `SO_PEERCRED`、autoshard（Electron/終端機自動分到獨立 tracer）、AArch64 ioctl BPF 白名單、去 `GETEVENTMSG`、close 不停、memfd ENOSYS、socket inode 檢查。（`core-src/f8-proot-fast/README.md:12-24`）
 - 調查中曾判讀：「同核與未綁核的 USER_NOTIF 結果排序不同，不能以綁同核微測代表日用」，並建議「不固定大核、不調 governor」。（`docs/F8-WORKSTATION-ARCHITECTURE-REVIEW-20261127.md:64,78`）
 
 ## C. 去 ptrace 快速通道（隔離原型，未部署）
 
-- Step 0（同一批 Termux Bionic 執行檔、唯一差別是 ptrace，中位數）：`git status` 19.3×、`git grep` 10.8×、走訪＋lstat 10.0×、python import 2.2×、50× spawn 3.5×、`git log --stat` 1.6×；lstat 每檔 ≈55 µs vs ≈3 µs。（`PTRACE-HOTPATH-STEP0-20261201.md:18-28`）
+- Step 0（同一批 Termux Bionic 執行檔、唯一差別是 ptrace，中位數；倍率為兩輪合併比，逐輪 git status 19.2／19.5×、spawn50 4.6／2.9×——Haiku H2-08）：`git status` 19.3×、`git grep` 10.8×、走訪＋lstat 10.0×、python import 2.2×、50× spawn 3.5×、`git log --stat` 1.6×；lstat 每檔 ≈55 µs vs ≈3 µs。（`PTRACE-HOTPATH-STEP0-20261201.md:18-28`）
 - 設計（補丁 10–14＋`libf8fp.so`，glibc/aarch64）：BPF 對固定 IP 的 trampoline（`mov x8,x6; svc #0; ret`）放行 openat/close/readlinkat/newfstatat/fstat/statx/getuid/getgid；`libf8fp` 以 LD_PRELOAD 接 stat 族、唯讀 open、完整 DIR 實作與 `syscall()`；`resolve()` 以 `O_PATH` 開啟後 readlink `/proc/self/fd/N` 必須等於字面 host 路徑（證明沒跨 symlink／bind）；bind 異動以 memfd 代號 fd 900 失效；fake_id0 加寬物件以 seqlock 頁協調。（`core-src/f8-proot-fast/fastpath/libf8fp.c`、`patches/10..14`）
 - 第三刀後（5 次、三方交錯）：`git grep` 7.6×、`git status` 8.8×、走訪 12.5×、python 2.0×、node 1.33×（相對 PRoot）。剩餘 stop：brk/mremap（PRoot heap 模擬）、`get*id`、`set_robust_list`、getcwd、`.l2s`；node 卡在 pnpm 連結（498）、`.l2s` 開檔（385）與 statx ENOENT。**node 理論上限**：移除所有剩餘 stop 最多省 290/757 ms。（`PTRACE-HOTPATH-STEP1C-20261201.md`、`STEP1-20261201.md:198`）
 - 跨會話推導（非 A/B）：fast path 上的 Ubuntu glibc `git status` 49.6 ms vs Termux 原生 26.8 ms；`git grep` 85.5 vs 72.1 ms。
@@ -33,7 +33,7 @@
 
 ## D. 原生分流（Hybrid 2.0）與 Agent 工作負載
 
-- Stage 7.3 ABBA（n=10 對）：tree_scan_cpp 5.74×（tracer CPU 1213.7→0.13 ms）、git_grep 3.81×、六步混合 AI 回合 2.74×；**JSON 0.669×**（Termux Python 3.14.6 無 computed goto／PGO／LTO）；**四路並行 0.608×**（單一 GIL）。冷啟 1125 ms。（`evidence/session/proot/STAGE7-3-ABBA-BENCHMARK-20261127.md`）
+- Stage 7.3 ABBA（n=10 對）：tree_scan_cpp 5.74×（tracer CPU 1213.7→0.13 ms）、git_grep 3.81×、六步混合 AI 回合 2.74×；**JSON 0.669×**（Termux Python 3.14.6 無 computed goto／PGO／LTO）；**四路並行 0.608×**（**推測**單一 GIL 序列化；比較同時改了行程模型、PRoot vs 原生與工具版本，成因未分離——Haiku H1-2）。冷啟 1125 ms。（`evidence/session/proot/STAGE7-3-ABBA-BENCHMARK-20261127.md`）
 - 分級治理：2/4/6 路 GO、8 路 HOLD（PSS 理論 318.2 MiB 超標）；日用 4 relay 租約。（`STAGE7-5-TIERED-GOVERNANCE-20261128.md`）
 - f8-offload：每條 Claude Code Bash 指令走獨立 tracer；同一 20 s `find`：介面 tracer 80.9%→2.5%，每條 +0.19 s。f8-git：桌面版自身 git 移出介面 tracer（11-30 共 366 次 diff、115 次 >1 s；8.7k 檔 repo 一次 status 0.65–2 s）。仍有 1.1–1.5 s 卡頓疑為 `memory:snapshot` 與換出回填。（`HANDOFF.md:61-67`）
 - Serena 延遲啟動：5.65 s／520 MB → 0.21 s／13 MB。Hermes 1.7 GB → 0.7 GB。
@@ -42,9 +42,9 @@
 
 ## E. GPU 與顯示（研究完成／暫停）
 
-- XFCE-NOTEL-01：關掉 telemetry 後 CPU 與 GPU 路徑無差異（X3 0.29–0.30 核）；89% pixmap ≤64×64 留 CPU；GPU 單次 2D op p50 0.9–1.5 ms vs CPU 69 µs；固定往返 2.7–5 ms。
+- XFCE-NOTEL-01（`evidence/session/xfce-v6/XFCE-NOTEL-01-FREEZE.md:131-145`）：關掉 telemetry 後 CPU 與 GPU 路徑無差異（X3 0.29–0.30 核）；89% pixmap ≤64×64 留 CPU；GPU 單次 2D op p50 0.9–1.5 ms vs CPU 69 µs；固定往返 2.7–5 ms。
 - Android EGL/GLES 不收 dma-buf（`EGL_LINUX_DMA_BUF_EXT` 不存在、8 種組合 `EGL_BAD_MATCH`）；系統 Vulkan 可 copy，省 0.03–0.11 核卻每幀 +1.19 ms GPU。（`evidence/session/gl/X3-DIRECT-FEAS-RESULT.md`）
-- 全螢幕 1200×2464 present copy 0.82–1.9 ms/幀；GL-PRESENT-03 ≈0.6 ns/px。Zink/Turnip（自建 Mesa 26.0.6 `/opt/mesa-kgsl`）可用；Chromium ≥145 因 `/dev/dri` EACCES 退 SwiftShader；Electron GPU 無收益（CPU 比 0.963）。rAF p50/p95 16.7 ms；點擊 RTT p95 68–95 ms；input-to-photon **未量**。
+- 全螢幕 1200×2464 present copy 0.82–1.9 ms/幀（`X3-DIRECT-FEAS-RESULT.md:40,56`）；GL-PRESENT-01 擬合 vk 0.22 ns/px、glx 0.64 ns/px（`GL-PRESENT-01-RESULT.md:47-49`；先前誤標為 GL-PRESENT-03——Haiku H1-7）。Zink/Turnip（自建 Mesa 26.0.6 `/opt/mesa-kgsl`）可用；Chromium ≥145 因 `/dev/dri` EACCES 退 SwiftShader；Electron GPU 無收益（CPU 比 0.963）。rAF p50/p95 16.7 ms；點擊 RTT p95 68–95 ms；input-to-photon **未量**。
 - 條件式待辦：EGL kopper 黑屏／不上屏（Chromium/Electron/WebGL 走這條）。
 - 已關閉閘門與凍結 cell：見 [`AGENTS.md`](../../AGENTS.md) 與 [`TEST-MATRIX.md`](../../TEST-MATRIX.md)；不得重開或重跑。
 
@@ -61,3 +61,8 @@ R07 USER_NOTIF 全面取代 ptrace：NO-GO；R14 原生 glibc、R15 原生 Node/
 5. 「冷掃描改到別條 tracer 就不卡」未直接證明；1.1–1.5 s 殘餘卡頓未解釋。
 6. glibc 原生路線 B（Electron under grun）從未嘗試；KGSL 版 glibc Mesa 未建。
 7. NPU、input-to-photon、present latency、外接高解析顯示皆無量測。
+
+## H. 本研究期間更正與環境條件（2026-12-01）
+
+- 雲端容器的全域 `/root/.gitconfig` 由映像預設 `core.checkStat=minimal`、`core.trustctime=false`（檔案時間戳 1980-01-02，非研究員寫入）。未自行隔離全域設定的雲端 git 計時都在此條件下（兩組條件一致，比較仍有效）；裝置 Step 0 也使用 `core.checkStat=minimal`。
+- E 節的「GPU 單次 2D op 0.9–1.5 ms vs CPU 69 µs」「89% pixmap ≤64×64」「固定往返 2.7–5 ms」「rAF 16.7 ms」「點擊 RTT p95 68–95 ms」由前一輪事實整理引用，Haiku H1 本輪未定位到原檔行號，視為**未驗證**引用，使用前須回原檔核對（Haiku H1-8）。

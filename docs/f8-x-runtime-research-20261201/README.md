@@ -10,7 +10,7 @@
 | Sonnet R01–R06 第一輪（獨立探索） | 完成 |
 | 第二輪（交叉辯論） | 完成 |
 | 第三輪（架構競爭） | 完成 |
-| Haiku 反證 | 進行中（4 位） |
+| Haiku 反證 | 第一輪完成（4 位）；處置與修正進行中 |
 | Fable 最終裁決與 ADR | 未開始 |
 
 ## 文件
@@ -18,7 +18,8 @@
 - [`00-CHARTER.md`](00-CHARTER.md)：研究章程、角色、十項候選必備內容、紅線
 - [`01-FACT-SHEET.md`](01-FACT-SHEET.md)：既有證據濃縮（所有研究員的共同起點）
 - [`02-BLIND-SPOTS.md`](02-BLIND-SPOTS.md)：技術盲點總表（v1，第一輪後）
-- [`06-COST-MODEL.md`](06-COST-MODEL.md)：理論效能成本模型（Opus 草稿 v1）
+- [`05-HYPOTHESIS-DB.md`](05-HYPOTHESIS-DB.md)：原創假說資料庫（性質標記與狀態）
+- [`06-COST-MODEL.md`](06-COST-MODEL.md)：理論效能成本模型（含第三輪與 Haiku 後的修正）
 - [`07-CANDIDATE-MATRIX.md`](07-CANDIDATE-MATRIX.md)：候選架構比較矩陣（六位研究員評分彙整、Borda 排序、關鍵量測）
 - [`rounds/`](rounds/README.md)：三輪交叉研究原文紀錄
 - [`reports/`](reports/README.md)：六位 Sonnet 研究員的獨立研究報告最終版與評分

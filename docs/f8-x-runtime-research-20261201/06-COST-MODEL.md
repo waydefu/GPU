@@ -71,7 +71,7 @@ k 為 tracee 可用的平行度。工具類短命令（git／rg／find／python 
 | 降低每 stop 成本（`c_rdv`） | — | **空白**（前輪把同核差異當量測干擾） | H-O1 同核配置 |
 | 去除排隊（`T_queue`） | 分流 | `f8-shard`、`f8-offload`、autoshard 已部署 | — |
 
-三者相乘而非相加：fast path 把 `N_stop` 從 11,043 降到 283（git status），此時同核只剩 283 × ~30 µs ≈ 8.5 ms 可省；但對**沒有 fast path 涵蓋**的程式（Bionic 程式在 PRoot 內、靜態檔、Go、node 剩 2,018 stop、Electron）以及**現役 fast9+09c 本身**，同核是唯一不用改程式碼的槓桿。
+三者相乘而非相加：fast path 把 git status 的被攔呼叫大幅降低（**更正**：STEP1 以 `-v 5` 計 stop 為 11,049 → 1,682（第一刀），STEP1C 以「trapped calls」計為 474 → 283（第三刀）；兩者口徑與階段不同，不能寫成單一的 11,043 → 283——Haiku H1-1），此時同核可省的量只剩數百個 stop × 單 stop 差（推導約 8.5 ms 量級，口徑不一致，只作量級參考）；但對**沒有 fast path 涵蓋**的程式（Bionic 程式在 PRoot 內、靜態檔、Go、node 剩 2,018 stop、Electron）以及**現役 fast9+09c 本身**，同核是唯一不用改程式碼的槓桿。
 
 ## 3. Amdahl 與 agent 回合
 
@@ -87,3 +87,9 @@ S_turn = 1 / ((1 − f) + f / S_tool)
 2. 若手機 `git status` 全綁同核相對未綁 < 1.25×，淘汰同核作為獨立槓桿。
 3. 若綁核後 Electron／node 類工作的牆鐘惡化 > 10%，同核只能用在工具分流 shard，不得全域套用。
 4. 若裝置 `waitpid` 牆鐘分解（DP-01 mechbench `ptrace-secc` 同核值）顯示同核仍 ≥ 20 µs，則主導項不是跨核喚醒，本模型 1.2 節對手機不成立。
+
+## 5. 第三輪後的修正（2026-12-01）
+
+1. **加入第四項 `T_dispatch`**：P1 上線後 Claude 簿記 git 的端到端約 250 ms 中，約 200 ms 是 f8-offload／f8-shard 派送（雲端模擬 151 ms，其中 f8-offload 編舞約 96–101 ms、`tail -s 0.05` 輪詢約 25 ms；R01）。`T_call ≈ T_dispatch + T_git`。CA-1 把雲端 `T_dispatch` 降到 16.8 ms。
+2. **派送中的喚醒成本**：R03 原寫「喚醒占派送不到 1%」；Haiku H2-01 指出單位錯誤——R01 量到 f8-offload 包裝器有 539 個 sysenter stop，每 stop 至少兩次跨核喚醒，以雲端 W≈13–20 µs 計約 14–22 ms，占雲端 p50 101.5 ms 的 14–22%（推導）。因此 CA-4 與 CA-1 的交互**未被否定**，列為待測；但在 CA-1 v2（client 單次 exec、約 5–10 個 stop）下這一項自然縮小。
+3. **O9（git 2.55 內建 fsmonitor daemon，雲端）**：原生側 daemon＋PRoot 內 git 2.55（bind 到不同 guest 路徑）經 `.git` 內 IPC socket 使用 daemon：PRoot `git status` 282.4 → 21.3 ms（中位數，n=15，持鎖），輸出與完整掃描一致，trace2 確認 PRoot 側為 fsmonitor client。`N_stop` 軸的實作因此可以不需要自製程式。
