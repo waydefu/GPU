@@ -16,3 +16,5 @@
 - [`HAIKU-H3-round1.md`](HAIKU-H3-round1.md)：Haiku H3（邊界條件與紅線）第一輪原文（H1、H2、H4 寫檔被工具拒絕，原文以訊息交付，將整理進 `04-HAIKU-COUNTER-EVIDENCE.md`）
 - [`OPUS-ROUND3.md`](OPUS-ROUND3.md)：Opus 第三輪後紀錄：O9（git 2.55 內建 fsmonitor 跨 PRoot 邊界）、O10（tracer 死法與 `PTRACE_O_EXITKILL`）、對 Haiku 第一輪的部分反駁
 - [`R07-BRIEF.md`](R07-BRIEF.md)：使用者追加的第七位研究員 R07（Rust 適用性與原創技術潛力）簡報原文；R07 與既有研究員另行三輪交叉研究
+- [`R07-round1.md`](R07-round1.md)：R07 第一輪原文（語言×架構分離、LR-1～LR-5）
+- [`R07-CROSS-BRIEF.md`](R07-CROSS-BRIEF.md)：R07 交叉研究簡報（六位既有研究員回應 R07）
