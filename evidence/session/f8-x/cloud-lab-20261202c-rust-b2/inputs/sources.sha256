@@ -1,0 +1,17 @@
+3d4d5cc31677ee9256d52201614fb30fecedbb5041ae11ccf21b630a3c1ed2f9  docs/f8-x-runtime-research-20261201/device-packs/ca1/f8d7/Cargo.toml
+15fcde0555be25847f1ba1f913070c5c37e8879ad462cc5429aa3c68ba29b330  docs/f8-x-runtime-research-20261201/device-packs/ca1/f8d7/Cargo.lock
+bb09a7c3bc7fbdc208e1e70de645a4d12d66f5c3668932d85a41bf196efe4687  docs/f8-x-runtime-research-20261201/device-packs/ca1/f8d7/build-f8d7.sh
+9a0f8ed249f420065b363283b625509e7a457908078401a85a589a9dbf534697  docs/f8-x-runtime-research-20261201/device-packs/ca1/f8d7/layout.c
+62750f7b1c9750eb11cb1ef0a913c90b33873f3d7a395501c8e9ba1e13dcb721  docs/f8-x-runtime-research-20261201/device-packs/ca1/f8d7/src/daemon.rs
+4ab4512f897a7fd370cf55e309b69c9126340f7b14024a1ac37044f01beabffa  docs/f8-x-runtime-research-20261201/device-packs/ca1/f8d7/src/ident.rs
+ab888feb74c2a5eb72cbe39102dcff1b8bcc8c23db0d0fed2bba7b7861d6f447  docs/f8-x-runtime-research-20261201/device-packs/ca1/f8d7/src/main.rs
+c36eff04126e06249ad398474f0761243345b58aa40aceb48cf236402e69e0da  docs/f8-x-runtime-research-20261201/device-packs/ca1/f8d7/src/proto.rs
+f95db78476cfbf63ea576da523ea323401457e5d2b7f3d05ce3135b4b461adff  docs/f8-x-runtime-research-20261201/device-packs/ca1/f8d7/src/sys.rs
+6a1c1672290d77284278d8914ff837f13194d477408cc893a0383887292948ff  docs/f8-x-runtime-research-20261201/device-packs/ca1/f8d7/fuzz/Cargo.toml
+6d9998b4ddcb68417d3044e5167b9b70bf305717997129fcd1aad9fc4f51a186  docs/f8-x-runtime-research-20261201/device-packs/ca1/f8d7/fuzz/Cargo.lock
+99ea77e9031e9ce9996fbbbdca1d82dc6facbcffe4415a3d885e8b1c21b3b055  docs/f8-x-runtime-research-20261201/device-packs/ca1/f8d7/fuzz/fuzz_targets/common.rs
+ac60f71d93e875baef12e8a97a0daf65b6f93665d12f3d8d4db5be718d0266f7  docs/f8-x-runtime-research-20261201/device-packs/ca1/f8d7/fuzz/fuzz_targets/options.rs
+fcff737c27880f412f3731a1fe9980991d94aa7358a3d78df4286102ce155e37  docs/f8-x-runtime-research-20261201/device-packs/ca1/f8d7/fuzz/fuzz_targets/pipeline.rs
+353740ca0def35fa2854e8963fd30f85917be0232fb8f4924c42298e76d87b51  docs/f8-x-runtime-research-20261201/device-packs/ca1/f8d7/fuzz/fuzz_targets/rcacc.rs
+9093ee065ad96d634dedd0e0e35f6ebeb6b8bb57ee6e657cf456be425e5d74c8  docs/f8-x-runtime-research-20261201/device-packs/ca1/f8c4.c
+bce2808ffce4c7612b828c6b6a53d4466b72bedbf8e1b80aa5bb596a8d967e6c  docs/f8-x-runtime-research-20261201/device-packs/ca1/f8d6.c

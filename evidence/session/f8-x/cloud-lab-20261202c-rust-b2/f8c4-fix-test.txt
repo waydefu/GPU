@@ -1,0 +1,4 @@
+c4old small rc=1 f8c: daemon closed the connection before reporting a status
+c4old big2 rc=1 ERROR: AddressSanitizer: global-buffer-overflow
+c4new small rc=1 f8c: daemon closed the connection before reporting a status
+c4new big2 rc=127 command not found
