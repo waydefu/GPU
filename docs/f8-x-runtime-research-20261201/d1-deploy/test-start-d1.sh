@@ -44,4 +44,11 @@ exec 7> "$t/run/start.lock"; flock 7; echo 3 > "$t/run/start.failcount"; echo 9 
 run; chk "0|3|9" "$rc|$(cat "$t/run/start.failcount")|$(cat "$t/run/start.rc")" "lock held by another start -> exit 0, count and rc untouched"
 exec 7>&-; rm -f "$t/run/start.failcount"
 grep -q 'started pid=.*SigBlk=' "$t/run/start.log" && chk 1 1 "start.log records the daemon's SigBlk/SigIgn" || chk 1 0 "start.log records SigBlk/SigIgn"
+# a long-lived supervisor must not keep the start lock (P1 step 0 device finding)
+for p in $(pids); do kill "$p" 2>/dev/null; done; sleep 0.3; rm -f "$t/run/f8d7.pid" "$t/run/f8d7.sock"
+printf '#!/usr/bin/env python3\nimport time\ntime.sleep(30)\n' > "$t/fake-sup.py"
+F8D7_SUPERVISE=$t/fake-sup.py run; sleep 0.5
+flock -n "$t/run/start.lock" true && lk=free || lk=held
+chk "0|free" "$rc|$lk" "start lock is free while a (fake) supervisor keeps running"
+for c in /proc/[0-9]*; do grep -qaF "$t/fake-sup.py" $c/cmdline 2>/dev/null && kill "${c#/proc/}" 2>/dev/null; done
 echo "summary: $pass passed, $fail failed"; [ "$fail" = 0 ]
