@@ -1,5 +1,5 @@
 --- core-src/f8-proot-fast/shard/f8-offload	2026-12-02 17:13:35.661998460 +0800
-+++ docs/f8-x-runtime-research-20261201/d1-deploy/f8-offload	2026-12-02 17:25:57.437998177 +0800
++++ docs/f8-x-runtime-research-20261201/d1-deploy/f8-offload	2026-12-02 17:38:25.565997891 +0800
 @@ -7,12 +7,14 @@
  # Claude Code 2.1.330 runs `<prefix> '<whole script>'`: the script is the single argument.
  # Whatever keeps the shard from starting runs the script in place, exactly as without the prefix.
@@ -15,7 +15,7 @@
  SHARD=${F8_OFFLOAD_SHARD:-/usr/local/bin/f8-shard}
  here() { exec /bin/bash -c "$S"; }
  # Hooks and CLI-started stdio MCP servers also run through this prefix and need their stdin: Claude Code
-@@ -23,6 +25,31 @@
+@@ -23,6 +25,35 @@
  [ -z "${F8_NO_OFFLOAD:-}" ] && [ -x "$SHARD" ] || here
  T=0; while read -r k v _; do [ "$k" = TracerPid: ] && { T=$v; break; }; done < /proc/self/status
  [ "$T" != 0 ] || here
@@ -41,7 +41,11 @@
 +  d=$((EPOCHSECONDS - n))
 +  if [ "$f" -lt 5 ] && { [ "$d" -ge 60 ] || [ "$d" -lt 0 ]; }; then   # d < 0: the clock went back (boot-time sync)
 +    { echo "$EPOCHSECONDS" > "$D7C/start.stamp"; } 2>/dev/null
-+    ( exec >/dev/null 2>&1 </dev/null; ${F8D7_STARTER:-"$SHARD" /usr/local/bin/termux-bg-run --timeout 20 --rc-file "$D7/start.rc" --log-file "$D7/start.out" /data/data/com.termux/files/home/build/f8d7/f8d7-start.sh} ) &
++    ( exec >/dev/null 2>&1 </dev/null
++      ${F8D7_STARTER:-"$SHARD" /usr/local/bin/termux-bg-run --timeout 20 --rc-file "$D7/start.rc" /data/data/com.termux/files/home/build/f8d7/f8d7-start.sh}
++      # termux-bg-run removes a stale start.rc first; none now = f8d7-start.sh never ran (am/env/timeout): count it here
++      [ $? = 0 ] || [ -e "$D7/start.rc" ] || { f=0; { read -r f < "$D7/start.failcount"; } 2>/dev/null
++        case $f in ""|*[!0-9]*) f=0 ;; esac; { echo $((f + 1)) > "$D7/start.failcount"; } 2>/dev/null; } ) &
 +  fi
 +fi
  D=/tmp/f8-offload.$$.$RANDOM

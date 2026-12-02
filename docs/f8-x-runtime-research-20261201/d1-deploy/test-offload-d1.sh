@@ -57,4 +57,27 @@ if gcc -O2 -o "$t/f8c5" "$H/../device-packs/ca1/f8c5.c" 2>/dev/null; then
   run;             chk "INPLACE|shard|1" "$out|$got|$(wc -l < "$t/conf/fallback.log" 2>/dev/null)" "real f8c5, connect refused -> back to f8-offload -> v1 (never in place first)"
   CL=$t/client
 else chk built not-built "build f8c5"; fi
+# starter chain fails before f8d7-start.sh runs (no start.rc) -> f8-offload counts it; with start.rc it does not
+rm -f "$t/conf/start.stamp" "$t/run/start.failcount" "$t/run/start.rc"; echo "$sp 1" > "$t/run/f8d7.pid"
+printf '#!/bin/bash\nexit 4\n' > "$t/starter-bad"; printf '#!/bin/bash\necho 4 > %s/run/start.rc; exit 4\n' "$t" > "$t/starter-ran"; chmod +x "$t/starter-bad" "$t/starter-ran"
+run env F8D7_STARTER="$t/starter-bad"; chk "1" "$(cat "$t/run/start.failcount" 2>/dev/null)" "starter chain failed before the script -> failcount +1"
+rm -f "$t/conf/start.stamp" "$t/run/start.failcount"
+run env F8D7_STARTER="$t/starter-ran"; chk "" "$(cat "$t/run/start.failcount" 2>/dev/null)" "script ran (start.rc exists) -> f8-offload does not count again"
+# f8c5 does not forward F8C_* into the command's environment (daemon side stand-in records the request)
+if [ -x "$t/f8c5" ]; then
+  python3 -c '
+import socket, sys, os
+s = socket.socket(socket.AF_UNIX); s.bind(sys.argv[1]); s.listen(1)
+c, _ = s.accept(); d = b""
+while b"\0" in d or not d:
+    try:
+        x = c.recv(65536)
+    except OSError: break
+    d += x
+    if not x or len(d) > 2000: break
+open(sys.argv[2], "w").write("F8C" if b"F8C_" in d else "clean")
+c.sendall(b"pid 1\nrc 0\n"); c.close()' "$t/envd.sock" "$t/envd.out" & ep=$!; sleep 0.5
+  F8C_SOCK=$t/envd.sock F8C_FALLBACK=$O F8C_OTHER=x "$t/f8c5" true; r=$?; wait $ep 2>/dev/null
+  chk "0|clean" "$r|$(cat "$t/envd.out" 2>/dev/null)" "f8c5 strips F8C_* from the forwarded environment"
+fi
 echo "summary: $pass passed, $fail failed"; [ "$fail" = 0 ]

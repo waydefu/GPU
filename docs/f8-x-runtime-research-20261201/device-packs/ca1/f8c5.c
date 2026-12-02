@@ -39,7 +39,8 @@ int main(int argc,char**argv){
   { char tb[16]; int tl=snprintf(tb,sizeof tb,"%d",T); size_t cl=strlen(cwd), sl=strlen(sc);
     if(tl<0||(size_t)tl+1+cl+1+sl+1+32>sizeof buf-1) here(sc);   // 32：留給 elen 欄位
     memcpy(buf+n,tb,(size_t)tl+1); n+=tl+1; memcpy(buf+n,cwd,cl+1); n+=(int)cl+1; memcpy(buf+n,sc,sl+1); n+=(int)sl+1; }
-  char *eb=buf+n+32; size_t el=0; for(char**e=environ;*e;e++){ size_t k=strlen(*e)+1; if(eb+el+k>buf+sizeof buf-1) here(sc); memcpy(eb+el,*e,k); el+=k; }
+  char *eb=buf+n+32; size_t el=0; for(char**e=environ;*e;e++){ if(!strncmp(*e,"F8C_",4)) continue;   // f8c5: client settings are not the command's environment
+    size_t k=strlen(*e)+1; if(eb+el+k>buf+sizeof buf-1) here(sc); memcpy(eb+el,*e,k); el+=k; }
   n+=sprintf(buf+n,"%zu",el)+1; memmove(buf+n,eb,el); n+=el;
   struct iovec iov={buf,n}; char cb[CMSG_SPACE(2*sizeof(int))]; memset(cb,0,sizeof cb);
   struct msghdr m={.msg_iov=&iov,.msg_iovlen=1,.msg_control=cb,.msg_controllen=sizeof cb};

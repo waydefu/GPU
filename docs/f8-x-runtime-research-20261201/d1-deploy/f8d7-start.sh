@@ -1,6 +1,6 @@
 #!/data/data/com.termux/files/usr/bin/bash
 # f8d7-start.sh — start the D1 relay daemon f8d7 (TERMUX NATIVE; DRAFT, 16-D1-DEPLOYMENT-DESIGN.md).
-# Started by f8-offload (through a shard and termux-bg-run --rc-file) when the daemon is not alive, or by hand.
+# Started by f8-offload (through a shard and termux-bg-run --rc-file, which writes no log) when the daemon is not alive, or by hand.
 # One instance (flock); a live daemon is left alone. The daemon gets a CLEAN signal state (empty mask, every catchable
 # signal at SIG_DFL) and its own session: termux-bg-run children block SIGPIPE/SIGINT/SIGQUIT/SIGUSR1 (SigBlk
 # 0x80001206) and a background start ignores SIGINT/SIGQUIT; f8d7 only resets SIGPIPE before exec, so anything else
@@ -18,7 +18,7 @@ fin() { local rc=$?; if [ "$rc" = 0 ]; then rm -f "$RUN/start.failcount"
   else local f=0; { read -r f < "$RUN/start.failcount"; } 2>/dev/null; echo $(( ${f:-0} + 1 )) > "$RUN/start.failcount"; fi
   echo "$rc" > "$RUN/start.rc.tmp" && mv -f "$RUN/start.rc.tmp" "$RUN/start.rc"; }   # termux-bg-run --rc-file
 trap fin EXIT
-exec 9> "$RUN/start.lock"; flock -n 9 || exit 0             # another start is running
+exec 9> "$RUN/start.lock"; flock -n 9 || { trap - EXIT; exit 0; }   # another start is running: leave its count/rc alone
 for f in start.log f8d7.log; do [ -f "$RUN/$f" ] && [ "$(stat -c %s "$RUN/$f")" -gt 1048576 ] && mv -f "$RUN/$f" "$RUN/$f.1"; done
 pstat() { { read -r -a a < "/proc/$1/stat"; } 2>/dev/null && [ "${a[1]}" = "(f8d7)" ] && [ "${a[2]}" != Z ] && echo "${a[21]}"; }
 probe() { "$PY" -I -c 'import socket,sys; s=socket.socket(socket.AF_UNIX); s.settimeout(1); s.connect(sys.argv[1])' "$1" 2>/dev/null; }

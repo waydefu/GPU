@@ -40,5 +40,8 @@ chk "1" "$(cat "$t/run/start.failcount")" "failure counted"
 kill "$p2"; sleep 0.3
 STUB_MODE=nobind run; chk "4|0|2" "$rc|$(pids | wc -l)|$(cat "$t/run/start.failcount")" "never binds: exit 4, process killed, failcount 2"
 run; chk "0|" "$rc|$(cat "$t/run/start.failcount" 2>/dev/null)" "success resets the failure count"
+exec 7> "$t/run/start.lock"; flock 7; echo 3 > "$t/run/start.failcount"; echo 9 > "$t/run/start.rc"
+run; chk "0|3|9" "$rc|$(cat "$t/run/start.failcount")|$(cat "$t/run/start.rc")" "lock held by another start -> exit 0, count and rc untouched"
+exec 7>&-; rm -f "$t/run/start.failcount"
 grep -q 'started pid=.*SigBlk=' "$t/run/start.log" && chk 1 1 "start.log records the daemon's SigBlk/SigIgn" || chk 1 0 "start.log records SigBlk/SigIgn"
 echo "summary: $pass passed, $fail failed"; [ "$fail" = 0 ]

@@ -1,5 +1,5 @@
 --- f8c4.c	2026-12-02 17:13:35.737998460 +0800
-+++ f8c5.c	2026-12-02 17:25:10.437998195 +0800
++++ f8c5.c	2026-12-02 17:38:25.565997891 +0800
 @@ -1,3 +1,4 @@
 +// f8c5 = f8c4 + F8C_FALLBACK（見 here()）。以下為 f8c4 原註解。
  // S2b client：H3S2-4（只有「確定尚未啟動」才 in-place；其餘未知狀態回 125 並報錯，不重跑）、H3S2-5（路徑過長拒絕）。
@@ -18,3 +18,13 @@
  int main(int argc,char**argv){
    if(argc!=2){fprintf(stderr,"f8c: need exactly one script\n");return 2;}
    const char*sc=argv[1]; const char*sock=getenv("F8C_SOCK"); if(!sock) sock="ctl.sock";
+@@ -34,7 +39,8 @@
+   { char tb[16]; int tl=snprintf(tb,sizeof tb,"%d",T); size_t cl=strlen(cwd), sl=strlen(sc);
+     if(tl<0||(size_t)tl+1+cl+1+sl+1+32>sizeof buf-1) here(sc);   // 32：留給 elen 欄位
+     memcpy(buf+n,tb,(size_t)tl+1); n+=tl+1; memcpy(buf+n,cwd,cl+1); n+=(int)cl+1; memcpy(buf+n,sc,sl+1); n+=(int)sl+1; }
+-  char *eb=buf+n+32; size_t el=0; for(char**e=environ;*e;e++){ size_t k=strlen(*e)+1; if(eb+el+k>buf+sizeof buf-1) here(sc); memcpy(eb+el,*e,k); el+=k; }
++  char *eb=buf+n+32; size_t el=0; for(char**e=environ;*e;e++){ if(!strncmp(*e,"F8C_",4)) continue;   // f8c5: client settings are not the command's environment
++    size_t k=strlen(*e)+1; if(eb+el+k>buf+sizeof buf-1) here(sc); memcpy(eb+el,*e,k); el+=k; }
+   n+=sprintf(buf+n,"%zu",el)+1; memmove(buf+n,eb,el); n+=el;
+   struct iovec iov={buf,n}; char cb[CMSG_SPACE(2*sizeof(int))]; memset(cb,0,sizeof cb);
+   struct msghdr m={.msg_iov=&iov,.msg_iovlen=1,.msg_control=cb,.msg_controllen=sizeof cb};

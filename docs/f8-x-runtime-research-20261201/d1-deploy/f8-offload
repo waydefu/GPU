@@ -47,7 +47,11 @@ elif [ -r "$D7C/enabled" ] && [ ! -e "$D7C/disabled" ]; then
   d=$((EPOCHSECONDS - n))
   if [ "$f" -lt 5 ] && { [ "$d" -ge 60 ] || [ "$d" -lt 0 ]; }; then   # d < 0: the clock went back (boot-time sync)
     { echo "$EPOCHSECONDS" > "$D7C/start.stamp"; } 2>/dev/null
-    ( exec >/dev/null 2>&1 </dev/null; ${F8D7_STARTER:-"$SHARD" /usr/local/bin/termux-bg-run --timeout 20 --rc-file "$D7/start.rc" --log-file "$D7/start.out" /data/data/com.termux/files/home/build/f8d7/f8d7-start.sh} ) &
+    ( exec >/dev/null 2>&1 </dev/null
+      ${F8D7_STARTER:-"$SHARD" /usr/local/bin/termux-bg-run --timeout 20 --rc-file "$D7/start.rc" /data/data/com.termux/files/home/build/f8d7/f8d7-start.sh}
+      # termux-bg-run removes a stale start.rc first; none now = f8d7-start.sh never ran (am/env/timeout): count it here
+      [ $? = 0 ] || [ -e "$D7/start.rc" ] || { f=0; { read -r f < "$D7/start.failcount"; } 2>/dev/null
+        case $f in ""|*[!0-9]*) f=0 ;; esac; { echo $((f + 1)) > "$D7/start.failcount"; } 2>/dev/null; } ) &
   fi
 fi
 D=/tmp/f8-offload.$$.$RANDOM
