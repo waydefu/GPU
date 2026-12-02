@@ -1,0 +1,162 @@
+== platform ==
+  host          aarch64 (Termux/Android)
+  exec          native (no emulator)
+  seccomp tier  live
+  execmem       permitted
+  guest cc      cc (dynamic)
+  alpine rootfs tests/.cache/rootfs/alpine
+  debian rootfs none
+  l2s oracle    none
+
+== M1: CLI ==
+  ok   help rc
+  ok   help usage line
+  ok   help OPTIONS section
+  ok   short -h rc
+  ok   COLUMNS renders the help at that width
+  ok   a COLUMNS under the floor clamps up
+  ok   a COLUMNS past an int's range clamps to the ceiling
+  ok   ...and so does one past every range
+  ok   a COLUMNS that is not a number is ignored
+  ok   no-args rc
+  ok   unknown-option rc
+  ok   rootfs but no program rc
+  ok   unknown test rc
+== M2: probe ==
+  ok   probe rc (execmem permitted)
+  ok   execmem executed thunk
+  ok   verdict is viable
+  ok   kernel section
+  ok   machine aarch64
+  ok   noexec section present
+  ok   verdict present
+  ok   seccomp RET_ERRNO works on this kernel
+== M3: ul_exec loader (dynamic guest) ==
+  ok   guest ELF type matches the link mode (DYN)
+  ok   loader exit code propagates (42)
+  ok   guest ran (argc)
+  ok   argv0 forwarded
+  ok   argv1 forwarded
+  ok   argv2 forwarded
+  ok   -E env forwarded, host value not
+  ok   guest made a syscall (pid)
+  ok   file-backed (-F) exit code (42)
+  ok   file-backed guest ran
+  ok   file-backed argv forwarded
+  skip ET_EXEC leg: no -static -no-pie AArch64 toolchain
+  ok   shared-page guest runs at the host page size
+  ok   shared-page guest wrote its data
+  ok   shared-page guest runs on a 16 KiB page host
+  ok   text kept execute and data kept write on the shared page
+  ok   shared-page guest runs on a 16 KiB page host under -R
+  ok   a PT_LOAD whose file part exceeds its memory part is refused
+  ok   ...and a well-formed one still arrives whole
+  ok   a segment that cannot be file-mapped is refused, not misplaced
+  ok   a plan made under one strategy is refused by the other, before it maps
+  ok   the fall back from denied execmem refuses, and the pass before it does too
+  ok   a PT_LOAD span that cannot carry the trampoline pool is refused
+  ok   a PT_LOAD whose page-rounded end wraps is refused
+  ok   a PT_INTERP the loader cannot honor is refused, never ignored
+  ok   ...and a well-formed one still arrives whole
+  ok   ...each refusal being the errno the kernel gives
+  ok   an ET_EXEC whose span covers chroot-ng's own image is refused
+  ok   ...before anything is mapped, and only for the overlap
+  ok   ...and so is one over any other mapping of the monitor's
+  ok   stackguardtest exit 0
+  ok   the page run below the guest stack faults, and the stack itself does not
+  ok   a guest recursing 48 MiB deep returns (the guard costs no stack)
+  ok   ...and did the work
+  ok   a guest overflowing its stack dies of SIGSEGV (139)
+  ok   ...and never ran past the guard
+== M4: ul_exec loader (dynamic) ==
+  ok   guest is dynamically linked
+  ok   dynamic exit code (42)
+  ok   ld.so bootstrapped main (argc)
+  ok   dynamic argv forwarded
+  ok   dynamic env forwarded
+  ok   an over-long --lib-prefix is refused
+  ok   ...as a length, not as a failure to load something else
+== M5a: path translation ==
+  ok   rootfs prefix
+  ok   .. cannot escape rootfs
+  ok   dot and double-slash collapse
+  ok   bind subpath
+  ok   bind exact match
+  ok   longest bind wins
+  ok   relative path uses cwd
+  ok   no-chroot rootfs / is identity
+  ok   bind prefix is component-aware (no /devextra match)
+  ok   chroot to / keeps the binds
+  ok   chroot moves the rootfs
+  ok   chroot rebases a bind under the new root
+  ok   chroot drops a bind outside the new root
+  ok   /dev whitelist passes through to the host node
+  ok   /dev/console maps to the host tty
+  ok   /dev/pts subpaths pass through
+  ok   /dev/fd is the /proc fd link
+  ok   /dev/stdin is fd 0
+  ok   a name under a device node stays on the host node
+  ok   ...and under the std* aliases follows the fd they name
+  ok   a non-whitelisted device resolves into the rootfs
+  ok   ...and so does a name under it
+  ok   /dev itself is the rootfs directory (so it can be listed)
+  ok   a -b bind outranks the /dev zone
+  ok   chroot rebases the cwd
+  ok   a :ro suffix is not part of the guest mount point
+  ok   a file bind's host path is stored symlink-free
+  ok   ...naming what the link pointed at
+  ok   ...and a directory bind still is
+  ok   a name under a file bind stays on the file
+  ok   a file bind opens and reads through the dispatcher
+  ok   '..' backs out of where the symlink led, not out of its name
+  ok   a symlinked directory resolves to its target
+  ok   '..' on a symlinked directory lands in the target's parent
+  ok   a relative symlink target resolves against its own directory
+  ok   a final symlink is followed by default
+  ok   '..' cannot climb out of the guest root
+  ok   the final component's symlink is kept under -n
+  ok   ...while the components before it still resolve under -n
+  ok   an over-long line does not spin
+  ok   ...and is emitted whole, newline included
+  ok   ...as a single line
+  ok   a path the rootfs prefix pushes past PATH_MAX is refused
+  ok   ...and the syscall answers ENAMETOOLONG, not the wrong file
+  ok   a relative name with no room left in the cwd is refused
+  ok   ...and the longest cwd that still has room is not
+  ok   an fd alias whose /proc spelling just fits resolves whole
+  ok   ...and one byte more is refused, not cut to a shorter name
+== M5b: syscall monitor (dispatch + signal) ==
+  ok   dispatch openat translated into rootfs
+  ok   an empty rootfs argument is refused
+  ok   the empty rootfs is diagnosed, with the deliberate spelling
+  ok   a rootfs path too long to hold is refused, not truncated
+  ok   the over-long rootfs is diagnosed with the limit
+  ok   a bind destination too long to hold is refused too
+  ok   a format ending in a bare % stops at the terminator
+  ok   dispatch faccessat: present file
+  ok   dispatch faccessat: missing file
+  ok   chroot needs CAP_SYS_CHROOT (fake-root), else EPERM
+  skip faccessat2 legs: the ambient seccomp filter refuses the syscall here
+  ok   faccessat has no flags word, so x3 cannot change its answer
+  ok   fake-root still grants a write the file's own mode denies
+  ok   ...but an invalid access mode stays EINVAL
+  ok   ...and a missing file stays ENOENT
+  skip read-only-mount leg: no read-only mount on this host to check against
+  ok   dispatch blocks .. escape
+  ok   dispatch openat through /proc/self/fd
+  ok   dispatch openat through /proc/self/cwd
+  ok   debug logging survives a scalar syscall arg
+  ok   debug logging still reports the real error
+  ok   CNG_DEBUG=1 does log
+  ok   an empty CNG_DEBUG does not
+  ok   and CNG_DEBUG=0 does not
+  ok   dirfd-relative .. cannot escape the rootfs
+  ok   dirfd-relative .. still resolves inside the rootfs
+  ok   dirfd-relative absolute symlink re-roots into the rootfs
+  ok   AT_EMPTY_PATH matches the kernel byte-for-byte
+  ok   fake root links by descriptor on every kernel
+  ok   ...and AT_FDCWD is still the working directory there
+  ok   ...a number that is no descriptor is still EBADF
+  ok   ...a closed one too
+  ok   ...and an unknown flag bit is still EINVAL
+  ok   ...and the flag beside a real name links it

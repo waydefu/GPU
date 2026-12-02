@@ -1,0 +1,9 @@
+sys.boot.reason=reboot
+sys.boot.reason.last=reboot
+ro.boot.bootreason=reboot
+persist.sys.boot.reason=
+persist.sys.boot.reason.history=reboot,1796198788
+reboot,userrequested,1793601848
+reboot,ota,1792407587
+sys.system_server.start_count=1
+ro.boottime.init=
