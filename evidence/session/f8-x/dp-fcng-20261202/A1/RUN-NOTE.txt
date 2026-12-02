@@ -1,0 +1,1 @@
+2026-12-02 16:22:16 user: 直接做 DP-FCNG 計時 (A1); preflight 72.9/70.2 C; M5b repro NON-REPRODUCED

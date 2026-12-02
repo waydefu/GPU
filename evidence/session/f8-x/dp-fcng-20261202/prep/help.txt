@@ -1,0 +1,290 @@
+
+USAGE
+
+  chroot-ng [options] <rootfs> <program> [args...]
+
+  chroot-ng --probe [path...]
+
+DESCRIPTION
+
+  Ptrace-free chroot / bind-mount emulation for rootless, SELinux-restricted
+  Android without user namespaces. Instead of a ptrace tracer, chroot-ng
+  intercepts the path-bearing syscalls in-process via seccomp RET_TRAP ->
+  SIGSYS, and runs guest programs with its own userland ELF loader, so it can
+  also execute binaries off 'noexec' mounts.
+
+  It works for glibc / musl (dynamic and static) and Go / Rust binaries without
+  version pinning, where LD_PRELOAD tricks fail and proot's per-syscall ptrace
+  overhead hurts.
+
+  Run --probe on any target device FIRST: the whole in-process design depends on
+  the SELinux execmem permission being granted.
+
+ARGUMENTS
+
+  <rootfs>   Directory tree holding an AArch64 userland (e.g. an Alpine or
+             Debian ARM64 root filesystem); '/' runs host-native aarch64
+             binaries directly (identity, no translation). Guest paths resolve
+             inside the rootfs.
+
+  <program>  Guest program to execute, an absolute path inside the rootfs.
+
+  args...    Arguments passed on to the guest program.
+
+OPTIONS
+
+  -b, --bind SRC:DST[:ro]     Expose host path SRC at guest path DST
+                              (repeatable, up to 64). SRC is a directory and
+                              everything under it, or a single file — `mount
+                              --bind` takes either and so does this, which is
+                              what binding one config file over another needs.
+                              Guest accesses under DST resolve to SRC on the
+                              host; append ':ro' to make the mount read-only
+                              (mutating syscalls under it answer EROFS). DST
+                              must be absolute; host paths may not contain ':'.
+
+  -E, --env VAR=VAL           Set a guest environment variable (repeatable, up
+                              to 128). The guest does NOT inherit chroot-ng's
+                              environment: a host variable describes the host,
+                              not the rootfs — PATH, HOME, LD_*, XDG_*, TMPDIR
+                              would each send a guest looking outside it — so
+                              only TERM and COLORTERM are carried over (they
+                              describe the terminal both sides share) and
+                              everything else the guest needs is set here. The
+                              name is the text before the first '=', so a value
+                              may contain more of them; a spec with no '=' is an
+                              error. An -E entry overrides an inherited
+                              TERM/COLORTERM, and a repeated name keeps the last
+                              value.
+
+  -w, --work-dir DIR          Start the guest with DIR as its working directory.
+                              DIR is a guest path, resolved through the rootfs
+                              and its binds and following symlinks, and must be
+                              an existing directory; an absolute one resolves
+                              from the guest root, a relative one against the
+                              default. The default is the guest root '/' — the
+                              host directory chroot-ng was launched from is
+                              never leaked to the guest — except under an
+                              identity rootfs ('/'), where the host cwd already
+                              is a guest path and is kept.
+
+  -u, --fake-id[=ID]          Present a fake user identity. ID is a uid or
+                              uid:gid (a bare -u/--fake-id defaults to 0:0,
+                              root; a single number sets both uid and gid).
+                              Credential syscalls report and mutate this
+                              identity following POSIX rules, and while its
+                              effective uid is 0 ownership/mode changes, chown,
+                              and denied access() checks are faked as
+                              succeeding.
+
+      --setuid-root           Show setuid executables as owned by root (uid 0),
+                              and on exec elevate the fake identity's effective
+                              uid to 0. Lets a setuid-root binary such as 'su'
+                              gain root under a non-root identity. Implies
+                              --fake-id, defaulting to your real uid/gid (not
+                              0:0) unless -u/--fake-id sets one.
+
+      --setgid-root           As --setuid-root, but for setgid executables and
+                              the group id (gid 0). Implies --fake-id (see
+                              above).
+
+  -l, --link2symlink          Emulate hardlinks with symlinks plus a hidden
+                              backing file where the host refuses link(2)
+                              (Android / SELinux answers EACCES/EXDEV/EPERM).
+                              Backing files live in a per-rootfs store
+                              '<rootfs>/.l2s', invisible to the guest; the group
+                              presents as ordinary regular files sharing one
+                              inode — across directories, through mv and rm
+                              — which lets package managers such as apk/dpkg
+                              unpack. Off by default: without it the host's
+                              refusal is reported to the guest unchanged.
+
+  -R, --rewrite               Rewrite the guest's svc instruction sites to
+                              trampolines: ahead of time where an object's
+                              section headers say its code is, and on its first
+                              trap for a site that pass could not reach. Faster
+                              than trapping every syscall, and also provides
+                              path translation where the seccomp monitor is
+                              unavailable (e.g. under qemu-user): without -R, a
+                              monitor that cannot be installed is a refusal to
+                              run, since nothing else would intercept; with it
+                              the run goes ahead, and only the svc sites the
+                              rewriter reached are intercepted.
+
+  -F, --file-backed           Force file-backed segment mapping. Auto-selected
+                              when anonymous executable memory is denied
+                              (Android no-new-privs / execmem); this forces it
+                              unconditionally.
+
+      --share-abstract-sockets
+                              Do not isolate abstract-namespace AF_UNIX sockets
+                              per rootfs; share the host's global abstract
+                              namespace. By default a short per-rootfs tag is
+                              spliced into abstract names (and stripped on
+                              readback), so same-rootfs guests still rendezvous
+                              while the host and other rootfs instances stay
+                              separate — abstract names have no filesystem
+                              node, so the rootfs prefix cannot scope them and
+                              we cannot give the guest its own network
+                              namespace.
+
+      --no-dev                Disable the /dev device-node passthrough. By
+                              default a fixed whitelist of harmless host devices
+                              (null, zero, full, random, urandom, tty, ptmx,
+                              console, pts/*, shm/*, fd/*, std{in,out,err}) is
+                              visible to the guest, because a rootfs directory
+                              tree ships no device nodes and mknod needs
+                              privileges we lack; everything else under /dev
+                              comes from the rootfs. A name the host does not
+                              offer is left out rather than listed and then
+                              refused — except shm/, which where the host has
+                              no /dev/shm (Android) is served from a per-uid
+                              directory under $TMPDIR, so the guest's
+                              shm_open/sem_open have somewhere to go. With this
+                              flag /dev is served from the rootfs (or a -b bind)
+                              only.
+
+      --no-proc               Disable /proc emulation. By default the host /proc
+                              is visible to the guest (a rootfs directory tree
+                              has none, and mounting one needs privileges we
+                              lack), host processes are hidden from it, and the
+                              files that would describe chroot-ng rather than
+                              the guest — cmdline, environ, auxv, maps,
+                              mounts, mountinfo, mountstats — are served from
+                              the guest's own view, as are loadavg, uptime and
+                              stat where the host denies them. With this flag
+                              the guest sees only whatever /proc its rootfs (or
+                              an explicit -b) provides.
+
+      --no-ptrace             Refuse guest ptrace(2) with EPERM instead of
+                              emulating it. By default a guest tracer (strace,
+                              gdb, proot) works: chroot-ng emulates the whole
+                              stop protocol in-process, since the host kernel's
+                              ptrace would show a tracer our own re-issued
+                              syscalls and host paths. The machinery costs
+                              nothing until something actually traces, but a
+                              traced task then stops on every syscall.
+
+      --shared-proc           Share the guest process view between independent
+                              chroot-ng invocations of the same rootfs, so
+                              ps/top in one session see the guest processes of
+                              another. The registry is served diskless by a
+                              per-rootfs broker daemon (an anonymous memfd over
+                              an abstract socket) that exits by itself once the
+                              last guest is gone; without this flag each
+                              invocation has its own view and hides the others'
+                              processes. The same daemon serves the System V
+                              shared-memory namespace, so this widens that from
+                              per-invocation to per-rootfs as well.
+
+  -L, --lib-prefix DIR        Resolve the ELF interpreter under DIR instead of
+                              through the rootfs/bind map (test aid). On real
+                              hardware the interpreter and libraries resolve
+                              through the rootfs + monitor.
+
+  -t, --test NAME             Run a built-in self-test (development). All
+                              remaining arguments are passed to the test.
+
+      --probe                 Report kernel / seccomp / execmem / noexec
+                              capabilities and exit. Optional trailing paths are
+                              checked for the noexec mount flag (default '/' and
+                              '.').
+
+  -h, --help                  Show this help and exit.
+
+  -v, --version               Show version and exit.
+
+      --                      Stop option parsing.
+
+ENVIRONMENT
+
+  Read from chroot-ng's own environment. None of it reaches the guest, whose
+  environment is built from -E/--env plus an inherited TERM/COLORTERM.
+
+  COLUMNS                 Width to render this help at when no terminal answers
+                          TIOCGWINSZ (a redirected run). Clamped to 32..92; a
+                          value that is not a positive number is ignored.
+
+  CNG_DEBUG               When set to a non-empty, non-zero value, log verbose
+                          syscall-error diagnostics to stderr.
+
+  CNG_L2S_FORCE           With -l: route every linkat through the emulation
+                          without trying the real hardlink first. Test aid for
+                          hosts whose filesystem allows link(2).
+
+  CNG_UACCESS_MEMFD       Validate guest pointers through a scratch memfd
+                          instead of process_vm_readv/writev. Test aid: it is
+                          the fallback a host without that pair already uses.
+
+  CNG_MMAP_FORCE_ANON     Serve every executable file mapping from an anonymous
+                          copy without asking the kernel first. Test aid: it is
+                          what a true noexec mount forces anyway.
+
+  CNG_PROCREG_FORCE_FILE  With --shared-proc: skip the broker and use the
+                          named-file registry tier. Test aid: that tier is
+                          otherwise reached only without memfd_create.
+
+  CNG_EXEC_RECLAIM_FORCE  Treat the process as single-threaded when an emulated
+                          execve gives the replaced program's mappings back.
+                          Test aid for qemu-user, which runs a thread of its own
+                          beside the guest's; against a genuinely multithreaded
+                          guest it unmaps memory those threads are running on.
+
+  CNG_SCRATCH_NONE        Behave as if the monitor's per-thread scratch stack
+                          table had no slot to give, so every dispatch runs on a
+                          stack mapped for the call. Test aid: a working host
+                          reaches that only with 256 threads live at once.
+
+  CNG_DEVSHM_FORCE_TMP    Serve the guest's /dev/shm from the per-uid directory
+                          under $TMPDIR even where the host has a real /dev/shm.
+                          Test aid: a host that has one otherwise never takes
+                          the stand-in path at all.
+
+  CNG_PROCSTAT_SYNTH      Serve /proc/stat from the synthesized fallback even
+                          where the host file is readable. Test aid: Android's
+                          SELinux policy denies it, which is the only case that
+                          reaches the fallback otherwise.
+
+  CNG_OVERFLOWID_SYNTH    Serve /proc/sys/kernel/overflowuid and overflowgid
+                          from the synthesized fallback (65534) even where the
+                          host files are readable. Test aid: Android's SELinux
+                          policy denies them, which is the only case that
+                          reaches the fallback otherwise.
+
+  CNG_PROC_DENY_STAT      Answer stat, statx and access on a synthesized /proc
+                          file (version, loadavg, uptime, stat, ...) from the
+                          guest's view as if the host kernel had refused them,
+                          which Android's SELinux policy does. Test aid: a host
+                          that allows them never takes that path.
+
+  CNG_TERMIOS2_DENY       Refuse the termios2 ioctls (TCGETS2, TCSETS2, ...)
+                          with EACCES before the host is asked, as Android's
+                          policy does, so they are served from TCGETS/TCSETS --
+                          without which a glibc 2.42+ guest's isatty() is false
+                          and an interactive bash prints no prompt. Test aid: a
+                          host that serves them never takes that path.
+
+  CNG_TIOCGSID_DENY       Refuse TIOCGSID (tcgetsid) with EACCES before the host
+                          is asked, as Android's policy does on a pty slave and
+                          a pipe, so it is served from TCGETS, TIOCGPGRP and
+                          getsid. Test aid: a host that serves it never takes
+                          that path.
+
+  CNG_BROKER_NO_PEERCRED  Behave as if the kernel would not say who is on the
+                          other end of the IPC broker's rendezvous socket, which
+                          refuses the connection. Test aid: a working host
+                          always answers, so the refusal has no other way to be
+                          exercised.
+
+EXAMPLES
+
+  $ chroot-ng --probe
+  $ chroot-ng -u ./rootfs /bin/sh
+  $ chroot-ng --fake-id 1000:1000 --setuid-root --setgid-root ./rootfs /bin/su \
+    -
+  $ chroot-ng -u -E HOME=/root -E PATH=/usr/bin:/bin ./rootfs /bin/sh -l
+  $ chroot-ng -u -w /root ./rootfs /bin/sh
+  $ chroot-ng -u -l ./rootfs /sbin/apk add busybox
+  $ chroot-ng -R -b /data/local/tmp:/tmp ./rootfs /bin/busybox sh
+  $ chroot-ng / /usr/bin/uname -a
+

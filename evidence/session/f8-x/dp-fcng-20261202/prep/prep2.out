@@ -1,0 +1,29 @@
+launcher signal state (inherited): SigBlk=0000000080001204 SigIgn=0000002000000001 
+runner signal state: SigBlk=0000000080000000 SigIgn=0000002000000001
+== extract
+tar_rc=0 stderr_lines=0
+3.22.8
+== acceptance: B /bin/true
+B_true_rc=0
+== acceptance: A /bin/true
+A_true_rc=0
+== apk add git gcc musl-dev (arm A)
+apk_rc=0
+(24/24) Installing musl-dev (1.2.5-r13)
+Executing busybox-1.37.0-r20.trigger
+OK: 175 MiB in 40 packages
+binutils-2.44-r3
+gcc-14.2.0-r6
+git-2.49.1-r0
+musl-1.2.5-r13
+musl-dev-1.2.5-r13
+l2s entries after apk: 26
+== A: git/gcc
+git version 2.49.1
+rc=42
+== B: git/gcc
+git version 2.49.1
+/bin/sh: gcc: not found
+rc=127
+== done
+runner rc=0

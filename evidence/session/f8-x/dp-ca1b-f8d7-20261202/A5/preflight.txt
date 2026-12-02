@@ -1,0 +1,2 @@
+{"label": "preflight", "rep": 1, "bat_before": 34.9, "base_max": 41.3, "peak": 60.2, "peak_zone": "cpu-1-1-1", "t_to_85": null, "max_2s_after": 46.3, "bat_after": 34.9}
+{"label": "preflight", "rep": 2, "bat_before": 34.8, "base_max": 39.0, "peak": 60.2, "peak_zone": "cpu-1-1-1", "t_to_85": null, "max_2s_after": 44.4, "bat_after": 34.8}

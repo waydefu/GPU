@@ -1,0 +1,29 @@
+2026-12-02 16:35:51 cpu_max=44.2 consecutive_ok=1
+2026-12-02 16:36:01 cpu_max=43.0 consecutive_ok=2
+2026-12-02 16:36:12 cpu_max=39.3 consecutive_ok=3
+2026-12-02 16:36:22 cpu_max=40.9 consecutive_ok=4
+2026-12-02 16:36:32 cpu_max=42.4 consecutive_ok=5
+2026-12-02 16:36:42 cpu_max=37.6 consecutive_ok=6
+2026-12-02 16:36:42 cool: preflight
+2026-12-02 16:37:32 preflight peaks: 92.6 92.6
+2026-12-02 16:37:32 PREFLIGHT FAIL: A2 not started
+2026-12-02 16:55:36 user: 效能模式關了，重跑 A2 (previous preflight 92.6/92.6 kept as preflight-fail-perfmode-1637.txt)
+2026-12-02 16:55:36 cpu_max=59.0 consecutive_ok=1
+2026-12-02 16:55:46 cpu_max=50.5 consecutive_ok=2
+2026-12-02 16:55:57 cpu_max=62.1 consecutive_ok=3
+2026-12-02 16:56:07 cpu_max=67.9 consecutive_ok=0
+2026-12-02 16:56:17 cpu_max=91.1 consecutive_ok=0
+2026-12-02 16:56:27 cpu_max=83.8 consecutive_ok=0
+2026-12-02 16:56:37 cpu_max=62.1 consecutive_ok=1
+2026-12-02 16:56:47 cpu_max=81.8 consecutive_ok=0
+2026-12-02 16:56:58 cpu_max=54.6 consecutive_ok=1
+2026-12-02 16:57:08 cpu_max=54.8 consecutive_ok=2
+2026-12-02 16:57:18 cpu_max=49.6 consecutive_ok=3
+2026-12-02 16:57:28 cpu_max=48.6 consecutive_ok=4
+2026-12-02 16:57:38 cpu_max=48.6 consecutive_ok=5
+2026-12-02 16:57:48 cpu_max=47.3 consecutive_ok=6
+2026-12-02 16:57:48 cool: preflight
+2026-12-02 16:58:39 preflight peaks: 68.3 70.6
+2026-12-02 16:58:42 FREEZE 55dbf4bb3c7ce771c1da96ab44c46b18c6737e849ee6132c37f04983ac7a8b3c (recorded outside the job: /tmp/claude-0/-root-projects-GPU--/91f5b128-e752-4ac3-b3cf-82f261606229/scratchpad/fcng-A2-freeze.sha256)
+2026-12-02 16:58:42 launch
+2026-12-02 16:58:44 termux-bg-run rc=6

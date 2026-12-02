@@ -1,0 +1,10 @@
+1796199484.282 start; uptime= boot_id=c5829ade-e71c-4ff3-8854-867ae25c4644
+1796199484.341 heartbeat pid=25205
+1796199487.617 adb state=device
+1796199487.818 logcat buffers cleared (adb logcat -c)
+1796199487.850 logcat stream pid=26224
+1796199489.895 == m5b begin
+1796199495.065 == m5b end rc=0; 1796199495.009 == summary: 248 passed, 0 failed, 4 skipped ==
+1796199498.109 construction: TERM logcat stream pid=26224, heartbeat pid=25205 (own pids)
+1796199498.161 adb kill-server rc=0
+1796199498.193 done
