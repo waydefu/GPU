@@ -1,0 +1,4 @@
+#!/bin/bash
+# F8C_FALLBACK stand-in for P0: records that f8c5 handed the script back, then runs it once (as f8-offload's v1 would)
+echo "FB skip=${F8D7_SKIP:-}" >> /data/data/com.termux/files/home/f8x-d1-p0-20261202/fb.log
+exec /bin/bash -c "$1"

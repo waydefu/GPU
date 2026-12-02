@@ -1,0 +1,8 @@
+x: 第 1 列： 20987 強制結束            /bin/bash -c "$2" 3>&-
+ca1b-semantic.sh: 第 22 列： 20988 強制結束            bash -c 'kill -9 $$'
+ca1b-semantic.sh: 第 51 列： 21583 強制結束            ( pfxx "echo \$\$ > $M/p1; sleep 300" )
+ca1b-semantic.sh: 第 54 列： 21723 強制結束            ( pfxx "setsid bash -c 'echo \$\$ > $M/s$i; exec sleep 300' & sleep 300" )
+ca1b-semantic.sh: 第 54 列： 21900 強制結束            ( pfxx "setsid bash -c 'echo \$\$ > $M/s$i; exec sleep 300' & sleep 300" )
+ca1b-semantic.sh: 第 54 列： 22045 強制結束            ( pfxx "setsid bash -c 'echo \$\$ > $M/s$i; exec sleep 300' & sleep 300" )
+ca1b-semantic.sh: 第 54 列： 22207 強制結束            ( pfxx "setsid bash -c 'echo \$\$ > $M/s$i; exec sleep 300' & sleep 300" )
+ca1b-semantic.sh: 第 54 列： 22517 強制結束            ( pfxx "setsid bash -c 'echo \$\$ > $M/s$i; exec sleep 300' & sleep 300" )
