@@ -1,0 +1,86 @@
+== B1 end-to-end comm spoof (untraced client named TracerPid:<T of a live allowlisted tracer>)
+   construction: decoy tracer pid=3118
+-- daemon=c-old-2a288b9 replies: pid 3130 rc 0 
+   script RAN (identity gate bypassed)
+   daemon c-old-2a288b9 stopped (pid 3124)
+-- daemon=rust-f8d7 replies: rc 125 
+   script did not run
+   daemon rust-f8d7 stopped (pid 3137)
+   construction: kill decoy tracer pid=3118
+== B2 semantic list (ca1b-semantic.sh, arm v2, client f8c4) daemon=f8d7
+   daemon sem stopped (pid 3164)
+     22 G PASS
+      1 R RECORD
+== B3 red: allowlist does not contain the caller's tracer
+caller=3470 guest=3470 rc=0
+   daemon wrongexe stopped (pid 3466)
+      1 f8d7: reject (tracer exe)
+== B4 memory gate: fake MemAvailable=high
+caller=3484 guest=3491 rc=0
+   daemon mem-high stopped (pid 3480)
+   (no reject logged)
+== B4 memory gate: fake MemAvailable=low
+caller=3500 guest=3500 rc=0
+   daemon mem-low stopped (pid 3496)
+f8d7: reject (MemAvailable < 1536000 kB or unreadable)
+== B4 memory gate: fake MemAvailable=missing
+caller=3511 guest=3511 rc=0
+   daemon mem-missing stopped (pid 3507)
+f8d7: reject (MemAvailable < 1536000 kB or unreadable)
+== B5 reject-path race: memory gate, client f8c4 x40
+     40 0
+   runs=40
+   daemon race stopped (pid 3518)
+== B5 reject-path race: cap (max_active=1, slot held by a 6 s command), client f8c4 x20
+     20 0
+   runs=20
+   daemon cap stopped (pid 3573)
+   cap rejects logged=20
+== B6 (G5) SIGPIPE disposition of the tracer the daemon starts: f8d7
+sed: can't read /proc/3625/status: No such file or directory
+   new tracer pid=3625 SigIgn= SIGPIPE-ignored=0
+   daemon g5-f8d7 stopped (pid 3616)
+== B6 (G5) SIGPIPE disposition of the tracer the daemon starts: f8d7-redpipe
+sed: can't read /proc/3639/status: No such file or directory
+   new tracer pid=3639 SigIgn= SIGPIPE-ignored=0
+   daemon g5-f8d7-redpipe stopped (pid 3630)
+== F1 caller tracer started with separate-value options (-r / -w <dir>)
+   c-f8d6-fixed: proot error: 'IS_SANDBOX=1' not found (root = /usr/bin/env, cwd = /, $PATH=/root/.claude/rm-guard/0cf188ccb1bffea61d59995683b05f15/refuse:/nix/var/nix/profiles/default/bin:/root/.local/bin:/root/.cargo/bin:/usr/local/go/bin:/opt/node22/bin:/opt/maven/bin:/opt/gradle/bin:/opt/rbenv/bin:/root/.bun/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin)
+   c-f8d6-fixed: fatal error: see `proot-fast8 --help`.
+   c-f8d6-fixed: f8c: exit status derived from the tracer (rc pipe gave none)
+   c-f8d6-fixed: caller=3649 guest= rc=1
+   c-f8d6-fixed: marker
+   c-f8d6-fixed: proot error: 'IS_SANDBOX=1' not found (root = /usr/bin/env, cwd = /, $PATH=/root/.claude/rm-guard/0cf188ccb1bffea61d59995683b05f15/refuse:/nix/var/nix/profiles/default/bin:/root/.local/bin:/root/.cargo/bin:/usr/local/go/bin:/opt/node22/bin:/opt/maven/bin:/opt/gradle/bin:/opt/rbenv/bin:/root/.bun/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin)
+   c-f8d6-fixed: fatal error: see `proot-fast8 --help`.
+   c-f8d6-fixed: f8c: exit status derived from the tracer (rc pipe gave none)
+   c-f8d6-fixed:    cmd rc=1
+   daemon f1-c-f8d6-fixed stopped (pid 3644)
+   f8d7: caller=3670 guest=3670 rc=0
+   f8d7: marker
+   f8d7: hello-from-guest
+   f8d7:    cmd rc=0
+   daemon f1-f8d7 stopped (pid 3665)
+      2 f8d7: reject (tracer options: SeparateValue)
+== F2 idle connections (3 connect, send nothing): handlers left after 4 s
+   c-f8d6-fixed: handler processes alive=3
+   daemon f2-c-f8d6-fixed stopped (pid 3682)
+   f8d7-timeout2: handler processes alive=0
+   daemon f2-f8d7-timeout2 stopped (pid 3863)
+== F3 a handler killed by SIGSEGV: does the daemon record it?
+cut: /proc/4044/stat: No such file or directory
+   construction: SIGSEGV handler pid=4041 (child of daemon 4035)
+   daemon f3-c-f8d6-fixed stopped (pid 4035)
+   c-f8d6-fixed log: (nothing about the killed handler)
+cut: /proc/4144/stat: No such file or directory
+   construction: SIGSEGV handler pid=4141 (child of daemon 4137)
+   daemon f3-f8d7 stopped (pid 4137)
+   f8d7 log: (nothing about the killed handler)
+== F4 caller tracer argv[0] is a bare name and the tracer's PATH starts with a dir holding a fake proot-fast8
+   c-f8d6-fixed: f8c: exit status derived from the tracer (rc pipe gave none)
+   c-f8d6-fixed: caller=4241 guest= rc=99
+   daemon f4-c-f8d6-fixed stopped (pid 4239)
+   c-f8d6-fixed: FAKE proot-fast8 WAS EXECUTED
+   f8d7: caller=4255 guest=4264 rc=0
+   daemon f4-f8d7 stopped (pid 4253)
+   f8d7: fake not executed
+leftover-check-done

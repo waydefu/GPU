@@ -63,3 +63,14 @@ MemAvailable < 1500 MB；CPU ≥ 85 °C 或電池 ≥ 42 °C；溫度讀不到�
 | 4 | DP-00 的 ADB `getprop`（選做，唯讀） | 需要使用者先開無線偵錯；lane 5038；測完 `kill-server` | 只補 H-O8 的旁證 |
 
 第 2 項的結果是部署提案 A（[`14-DEPLOYMENT-PROPOSAL.md`](14-DEPLOYMENT-PROPOSAL.md)）的前提。**任何部署仍需使用者另行授權。**
+
+## 6. 第三輪（2026-12-02 新增）
+
+使用者同意：D1 改走 B2（Rust `f8d7`）、允許固定版本的 `libc` crate、修 client 溢位（`f8c4`）、DP-FCNG 研究包。完整步驟、注意事項與雲端結果見 [`15-HANDOFF-PHONE-20261202.md`](15-HANDOFF-PHONE-20261202.md)。**每一項開跑前都先向使用者確認**；部署仍需另行授權。
+
+| 序 | 項目 | 判讀 |
+|---|---|---|
+| 1 | B2 手機建置：G0 工具鏈、G2 佈局（`cargo test layout` 對 `layout.c`）、G6 `build-f8d7.sh` 7／7 | 全部通過才進第 2 項 |
+| 2 | G7：DP-CA1B 新 attempt，`V2_DAEMON=f8d7`、client `f8c4` | FREEZE §B 不變；`f8d4` 的 GO 不轉移 |
+| 3 | DP-FCNG | 研究判決，不授權任何變更 |
+

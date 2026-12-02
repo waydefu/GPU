@@ -1,0 +1,27 @@
+== G5 (corrected) f8d7
+   new tracer pid=4606 SigIgn=7ffffffe7fc0d053 SIGPIPE-ignored=1
+   daemon g5b-f8d7 stopped (pid 4598)
+== G5 (corrected) f8d7-redpipe
+   new tracer pid=4620 SigIgn=7ffffffe7fc0d053 SIGPIPE-ignored=1
+   daemon g5b-f8d7-redpipe stopped (pid 4612)
+== F3 (corrected) daemon=c-f8d6-fixed, handler gets SIGABRT
+   construction: SIGABRT to handler pid=4630 (child of daemon 4626)
+   handler 4630 gone
+   daemon f3b-c-f8d6-fixed-ABRT stopped (pid 4626)
+   log: (nothing about the killed handler)
+== F3 (corrected) daemon=f8d7, handler gets SIGABRT
+   construction: SIGABRT to handler pid=4815 (child of daemon 4811)
+   handler 4815 gone
+   daemon f3b-f8d7-ABRT stopped (pid 4811)
+   log: f8d7: handler pid 4815 ended by signal 6 (handlers ended by a signal so far: 1)
+== F3 (corrected) daemon=c-f8d6-fixed, handler gets SIGSEGV
+   construction: SIGSEGV to handler pid=5003 (child of daemon 4999)
+   handler 5003 gone
+   daemon f3b-c-f8d6-fixed-SEGV stopped (pid 4999)
+   log: (nothing about the killed handler)
+== F3 (corrected) daemon=f8d7, handler gets SIGSEGV
+   construction: SIGSEGV to handler pid=5189 (child of daemon 5185)
+   handler 5189 gone
+   daemon f3b-f8d7-SEGV stopped (pid 5185)
+   log: (nothing about the killed handler)
+leftover-check-done

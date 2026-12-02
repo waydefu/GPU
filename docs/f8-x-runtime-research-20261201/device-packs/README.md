@@ -15,6 +15,11 @@
 4. `dp-gitcfg-probe.py`：改以環境中是否有 `CLAUDECODE`（只記有無）判定是否為 Claude 衍生的呼叫。`f8-offload` 之後祖先鏈看不到 claude，但環境變數會被轉送。selftest 加了應紅對照。
 5. `termux-bg-run` 只接受一個腳本路徑，所以改用 [`launch.template.sh`](launch.template.sh) 包一層。
 
+**v3 補充（2026-12-02）**：
+- `ca1/dp-ca1b-run.sh` v3：FREEZE 的 `V2_DAEMON=f8d7` 讓 v2 臂改用 Rust daemon `f8d7`（B2），client 改用 `f8c4`。
+- 新增 DP-FCNG。
+- 交接見 [`../15-HANDOFF-PHONE-20261202.md`](../15-HANDOFF-PHONE-20261202.md)。
+
 **v2 補充（PR #77 手機審閱後）**：
 - `launch.template.sh` 升為 v3。`termux-bg-run` 啟動的程序會**阻擋** SIGPIPE（還有 SIGINT、SIGQUIT、SIGUSR1），而且會一路繼承給 runner 與 guest。這和日常 Claude Bash 不同，也是首輪 DP-CA1B 兩項語意差異的真正來源。
 - v3 啟動器先清空訊號遮罩、把 SIGPIPE 設回預設，再啟動 runner；兩種狀態都寫進 `launch.out`。若 SIGPIPE 仍被阻擋或忽略，就拒絕開跑。**所有包都用它。**
@@ -133,6 +138,33 @@ python3 dp-gitcfg-probe.py --seconds 300 --out gitcfg.jsonl
 - 雲端乾跑：`evidence/session/f8-x/cloud-lab-20261201c/PR77-VERIFY/EXITKILL-V4/`。base 3×5 存活、ek 0×5，經啟動器 v3 在模擬遮罩下執行。
 - v3 乾跑（已撤回）：`cloud-lab-20261201c/EXITKILL-V3/`。
 - 手機首輪（v2，標籤來源）：`evidence/session/f8-x/dp-exitkill-20261201/`。
+
+## DP-FCNG：fake-chroot-ng 對 proot-fast8 複本（`dp-fcng-run.sh`；研究用，2026-12-02 新增）
+
+目的：比較不用 ptrace 的 fake-chroot-ng（`sylirre/fake-chroot-ng`）與現役 `proot-fast8`（fast9+09c 複本）。兩者在**同一個 job 專用 rootfs** 上跑：
+- 相容性檢查：uname、id、管線、symlink、rename、硬連結，以及 apt／git／python3／node（有才測）；
+- 五個計時工作負載：W1 啟動、W2 exec 迴圈、W3 `find /usr`、W4 讀檔、W5 git（有 git 才跑）。
+
+每輪 ABBA，判決寫死在 [`dp-fcng-judge.py`](dp-fcng-judge.py) 與 [`dp-fcng-FREEZE.template.md`](dp-fcng-FREEZE.template.md)：INVALID／NO-GO-COMPAT／PROMISING／NOT-PROMISING／INCONCLUSIVE。**任何判決都只是研究結果，不授權取代 PRoot。**
+
+準備（Termux 原生，新 job 目錄；開跑前先向使用者確認，需要網路）：
+1. **建置 fake-chroot-ng**：`git clone https://github.com/sylirre/fake-chroot-ng <job>/fcng`，記錄完整 commit sha；照它的 README 以 Termux clang 建置，逐字記錄指令。FREEZE 的 `FCNG_BIN=` 填執行檔相對 job 的路徑。
+2. **rootfs**：`<job>/rootfs/` 是新解壓的副本，**不能**用日常的 proot-distro rootfs。
+   - 例如用 proot-distro 下載快取的 tarball，以 job 內的 proot 複本 `-0 --link2symlink` 解壓。
+   - `PROOT_L2S_DIR` 要放在 rootfs **裡面**（`<job>/rootfs/.l2s`，與 proot-distro 相同）。放在外面，guest 會看不到硬連結的目標（雲端乾跑實際踩到）。
+   - 要不要裝 git 由使用者決定，裝的話記錄版本。
+3. **`run-A.sh`／`run-B.sh`**：兩者的 rootfs、bind（`/proc`、`/dev`、`<job>/work`→`/work`）、cwd（`/work`）、環境（`env -i` 加相同 PATH／HOME／LC_ALL）、假 root 選項都要相同；不同處寫在 FREEZE §0。
+4. **其餘檔案**：`out8/bin/proot-fast8`（雜湊 `4a6bc677…`）、`dp-fcng-*`、`f8x-guard.sh`、由 [`launch.template.sh`](launch.template.sh) v3 填好的 `launch.sh`。
+5. **FREEZE**（雜湊記在 job 外）。開跑前關閉效能模式，並用 [`burst-probe.py`](burst-probe.py) 預檢。
+
+執行：`termux-bg-run <job>/launch.sh`。
+
+**紅線**：
+- 只寫 job 目錄。
+- fake-chroot-ng 若因 SELinux 不允許 `execmem` 等原因起不來，判 NO-GO-COMPAT。**不得繞過**：不改 SELinux，不用 root。
+- guest 只跑固定腳本，不跑不可信程式碼（fake-chroot-ng 自述不是沙箱）。
+
+雲端乾跑（fake-chroot-ng 只支援 AArch64，所以用替身驗證判讀）：`evidence/session/f8-x/cloud-lab-20261202d-packs-dryrun/`。
 
 ## DP-CA1A／DP-CA1B 派送分解與 v1／v1.5／v2 同場比較（`ca1/`；ADR D1、V2、V3）
 

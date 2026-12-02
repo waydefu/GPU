@@ -1,0 +1,2 @@
+G2 green: identical (60 lines)
+G2 red: different, as required

@@ -53,5 +53,25 @@ DP-CA1B 第二輪判 `GO` 的是 `f8d4`。部署前要先補完 ET-03 的剩餘�
 
 雲端證據：`evidence/session/f8-x/cloud-lab-20261202-hardening/`（第一次加固）、`evidence/session/f8-x/cloud-lab-20261202b-f8d6fix/`（TracerPid 修正之後的重跑、端到端冒充測試、`f8c4`）。
 
+## `f8d7`：Rust 重寫（B2，2026-12-02；雲端通過 G1–G6，**手機尚未建置或執行**）
+
+Fable 依最新事實重新裁決，建議部署版改為整支 Rust（B2）。使用者同意，並允許使用一個固定版本的 `libc` crate。程式在 [`f8d7/`](f8d7/)：
+- **`unsafe` 只在 `src/sys.rs`**：解析（`proto.rs`、`ident.rs`）與流程（`daemon.rs`）都用 `#![forbid(unsafe_code)]`，`main.rs` 用 `deny`。
+- **行為與 `f8d6` 相同**（雲端差分 4,298 個輸入零差異），另外補上 Fable 審查 `f8d6` 的四點：
+  - 執行**驗證過的** tracer 執行檔路徑，不再用 caller 的 argv[0]；
+  - 收訊息有逾時（預設 10 s）；
+  - handler 被訊號結束會記錄；
+  - tracer 選項若是分開寫法（`-r 路徑`）就拒絕、原地執行。
+- **只實作 relay 模式**。用法與 `f8d6` 相同：`f8d7 <sock> relay [max_active] [ttl_s] [root_override]`。
+- **建置**：[`f8d7/build-f8d7.sh`](f8d7/build-f8d7.sh) `<out> <allowlist>`。
+  - 先 `cargo fetch --locked` 一次（需網路）。
+  - 建置檢查 7 項：PIE、RELRO、BIND_NOW、不可執行堆疊、`panic=abort`＋`overflow-checks`、`libc =0.2.191` 有 checksum、`unsafe` 只在 `sys.rs`。
+- **G2 佈局**：`cargo test --release --locked layout -- --nocapture` 的輸出，要和 `clang -O0 -o layout f8d7/layout.c && ./layout` 逐行相同。
+- **client 用 `f8c4`**：2026-12-02 又修了一個溢位，指令太長時原地執行，不再寫出緩衝區。
+- **DP-CA1B**：FREEZE 設 `V2_DAEMON=f8d7`，即可讓 v2 臂改用預先建好的 `ca1/v2/f8d7`（見 `dp-ca1b-run.sh` v3 開頭說明）。允許清單要填**本 job 的** `out8/bin/proot-fast8`。
+- **測試用 crate**（`f8d7/fuzz/`、差分 harness）只在雲端用，手機不需要。
+
+雲端證據：`evidence/session/f8-x/cloud-lab-20261202c-rust-b2/`。
+
 ## 雲端乾跑（CLOUD-x86_64-VM；已完成，見 `../packs-report.md`）
 `cloud-dryrun.sh <ca1a|ca1b> <job>` 以上游 PRoot 代替 fast9+09c 建 job；`cloud-run.sh` 持量測鎖執行。與裝置包的**全部差異**：`cloud.env`（路徑）、雲端版 `run-copy-l2s.sh`、FREEZE 的 N 縮小與 `out8` 雜湊、`F8X_ALLOW_NO_THERMAL`／假感測器；差異以 `dry-overrides.txt` 與 `ca1/*.diff` 留存。

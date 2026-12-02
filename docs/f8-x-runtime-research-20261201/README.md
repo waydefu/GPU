@@ -20,6 +20,7 @@
 | 實機任務（手機首輪） | **完成**（使用者授權「全部依序跑」，手機本機會話執行；`evidence/session/f8-x/DEVICE-RUN-20261201.md`、ADR §7.1） |
 | 首輪後的決定與修正 | 使用者同意（ADR §7.2）：D3 不追；D1 以新 attempt 重跑 DP-CA1B；任務包 v2 已雲端驗證（`cloud-lab-20261201c/`）；部署提案 A、B 待授權。**PR #77 手機審閱更正**：SIGPIPE 差異來自測試環境阻擋，`f8d5` 與補丁 16 撤回，提案 A 只剩 15（`rounds/OPUS-POST-VERDICT.md` P10–P11） |
 | 手機第二輪與 v2 加固 | 第二輪（PR #79）：DP-CA1B A4 `GO`、補丁 15 前提滿足、GITCFG v2、ADB getprop。v2 daemon 加固 `f8d6`（ADR §7.4）：手機建置 6／6 PASS；身分閘 comm 偽造已修（PR #82）並經雲端重跑確認；client 改用 `f8c4`。手機實際啟動 daemon 與部署設計尚未做 |
+| B2（Rust `f8d7`） | Fable 重新裁決改建議 B2，使用者同意（ADR §7.5）；雲端 G1–G6 PASS；DP-CA1B v3 與 DP-FCNG 雲端乾跑完成；手機步驟見交接文件 15 |
 
 ## 文件
 
@@ -40,6 +41,7 @@
 | 12 | [`12-REJECTED-AND-FAILURES.md`](12-REJECTED-AND-FAILURES.md) | 淘汰候選、撤回主張、工具錯誤與流程限制 |
 | 13 | [`13-DEVICE-RUNBOOK.md`](13-DEVICE-RUNBOOK.md) | 手機實驗執行手冊（使用者 2026-12-01 授權「全部依序跑」；給手機本機的會話執行） |
 | 14 | [`14-DEPLOYMENT-PROPOSAL.md`](14-DEPLOYMENT-PROPOSAL.md) | 部署提案（A：PRoot 補丁 15＋16；B：`core.createObject=rename`）；**只是提案，未授權、未執行** |
+| 15 | [`15-HANDOFF-PHONE-20261202.md`](15-HANDOFF-PHONE-20261202.md) | 給手機 Opus 的交接：使用者 2026-12-02 的決定（B2、`libc` crate、client 溢位、DP-FCNG）、雲端已完成的部分、手機步驟與注意事項 |
 
 其他：
 

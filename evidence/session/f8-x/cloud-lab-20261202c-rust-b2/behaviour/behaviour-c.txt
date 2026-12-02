@@ -1,0 +1,10 @@
+== G5 (strace tracer) daemon=f8d7-g5
+   caller TracerPid=5837 caller SigIgn=0000000001001000
+   guest via daemon: TracerPid=5845 SigIgn=0000000001000006 SIGPIPE-ignored=0
+   client rc=0
+   daemon stopped (pid 5834); rejects: 0
+== G5 (strace tracer) daemon=f8d7-g5-redpipe
+   caller TracerPid=5856 caller SigIgn=0000000001001000
+   guest via daemon: TracerPid=5864 SigIgn=0000000001001006 SIGPIPE-ignored=1
+   client rc=0
+   daemon stopped (pid 5853); rejects: 0
