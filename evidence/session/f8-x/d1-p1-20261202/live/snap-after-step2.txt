@@ -1,0 +1,8 @@
+stable_pid 26480 starttime 13130
+x1_inode 2631476
+037b9e5e3ac2b90346454ea7c398196a24bfbb77365ddd604aa7426c7ed994c0  /root/.local/bin/f8-offload
+7158e011aa07db1c4b5031dd64b3e2529e6aace3c99445768bda830d96fa2e3d  /usr/local/bin/f8-shard
+8becae04d2d1e58b544727741f87b6af8fd7d72a230d56dd138ab63af9bd2c87  /data/data/com.termux/files/home/build/proot-fast/shard2/shard-daemon.sh
+03a249873b4e29a04546d78ab96fbb1a4b4f04330f104c168dcbc9d490a35955  /data/data/com.termux/files/home/build/proot-fast/shard2/shard-run.sh
+4a6bc67723d9517771ea602e61caa98a4ac7cb7cf75f932d85fa1a5038ae7660  /data/data/com.termux/files/home/build/proot-fast/out8/bin/proot-fast8
+10628139e05783bbfe1d09668618f8dde79c61446cf0a875bba0d9ad293214ee  /root/.local/bin/git

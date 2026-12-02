@@ -1,0 +1,5 @@
+no production daemon running
+chain: start.rc=0 pid=17728 comm=f8d7 new=yes secs=1.4
+connect ok
+red: start.rc=pending failcount=1
+failcount reset (red control done)

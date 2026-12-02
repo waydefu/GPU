@@ -1,0 +1,15 @@
+construction: TERM lock-holding start-script subshell pid=28048 run=/data/data/com.termux/files/home/f8x-d1-p1-20261202/test-run
+construction: TERM supervisor pid=28050 run=/data/data/com.termux/files/home/f8x-d1-p1-20261202/test-run cmd=/data/data/com.termux/files/usr/bin/python3 -I /data/data/com.termux/files/home/build/f8d7/f8d7-supervise.py 
+construction: TERM daemon pid=28063 starttime=881383 run=/data/data/com.termux/files/home/f8x-d1-p1-20261202/test-run-cap
+construction: TERM lock-holding start-script subshell pid=17758 run=/data/data/com.termux/files/usr/var/run/f8d7
+construction: TERM supervisor pid=17760 run=/data/data/com.termux/files/usr/var/run/f8d7 cmd=/data/data/com.termux/files/usr/bin/python3 -I /data/data/com.termux/files/home/build/f8d7/f8d7-supervise.py 
+construction: TERM supervisor pid=7076 run=/data/data/com.termux/files/usr/var/run/f8d7 cmd=/bin/bash /root/.local/bin/f8-offload source /root/.claude/shell-snapshots/snapshot-bash-1796199000792-2qthkv.sh 2>/dev/null || true && { \builtin shopt -u extglob || \builtin setopt NO_EXTENDED_GLOB NO_BARE_GLOB_QUAL NO_BRACE_CCL NO_MAGIC_EQUAL_SUBST NO_EQUALS; } >/dev/null 2>&1 || true && { \builtin unalias -- 'which'; \builtin unset -f -- 'which'; } >/dev/null 2>&1 || true && { \builtin unalias -- 'unsetenv'; \builtin unset -f -- 'unsetenv'; } >/dev/null 2>&1 || true && eval 'J=/data/data/com.termux/files/home/f8x-d1-p1-20261202; L=$J/cleanup-a1.log; : > $L
+for R in $J/test-run $J/test-run-cap /data/data/com.termux/files/usr/var/run/f8d7; do
+  for c in /proc/[0-9]*; do cm=$(tr '"'"'\0'"'"' '"'"' '"'"' < $c/cmdline 2>/dev/null); p=${c#/proc/}
+    case "$cm" in *f8d7-supervise.py*) e=$(tr '"'"'\0'"'"' '"'"'\n'"'"' < $c/environ 2>/dev/null | sed -n '"'"'s/^F8D7_RUN=//p'"'"'); [ "${e:-/data/data/com.termux/files/usr/var/run/f8d7}" = "$R" ] && { kill $p && echo "construction: TERM supervisor pid=$p run=$R cmd=$cm" >> $L; };;
+      *f8d7-start.sh*) for f in $c/fd/9; do [ "$(readlink $f 2>/dev/null)" = "$R/start.lock" ] && { kill $p && echo "construction: TERM lock-holding start-script subshell pid=$p run=$R" >> $L; }; done;;
+    esac; done
+  { read -r dp ds < $R/f8d7.pid; } 2>/dev/null && [ "$(cat /proc/$dp/comm 2>/dev/null)" = f8d7 ] && [ "$(awk '"'"'{print $22}'"'"' /proc/$dp/stat)" = "$ds" ] && kill $dp && echo "construction: TERM daemon pid=$dp starttime=$ds run=$R" >> $L
+done; sleep 1; cat $L; echo "--- left:"; for c in /proc/[0-9]*; do cm=$(tr '"'"'\0'"'"' '"'"' '"'"' < $c/cmdline 2>/dev/null); case "$cm" in *f8d7-supervise*|*f8d7-start.sh*) echo "${c#/proc/} $cm";; esac; [ "$(cat $c/comm 2>/dev/null)" = f8d7 ] && echo "${c#/proc/} f8d7"; done 2>/dev/null | grep -v "snapshot-bash" ; echo end' && pwd -P >| /tmp/claude-d901-cwd 
+TOOL ERROR (recorded): the pattern *f8d7-supervise.py* also matched this cleanup command's own wrapper; pid 7076 (/root/.local/bin/f8-offload running the cleanup itself) was sent TERM and the cleanup aborted. No other process was affected (checked by comm/exe afterwards).
+construction: TERM daemon pid=17728 starttime=898007 run=/data/data/com.termux/files/usr/var/run/f8d7

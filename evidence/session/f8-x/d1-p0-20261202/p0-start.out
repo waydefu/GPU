@@ -1,0 +1,15 @@
+TERMUX_BG_RUN_DONE rc=0 elapsed_s=4.94 rc_file=/data/data/com.termux/files/home/.cache/termux-bg-run/run-1796204784-4140.rc log_file=/data/data/com.termux/files/home/.cache/termux-bg-run/run-1796204784-4140.log
+=== LOG TAIL (13/13 lines: /data/data/com.termux/files/home/.cache/termux-bg-run/run-1796204784-4140.log) ===
+launcher: SigBlk=0000000080001206 SigIgn=0000002000000005 
+start1 rc=0
+pid=4231 comm=f8d7 SigBlk=0000000080000000 SigIgn=0000002000001000 
+start2 rc=0
+same_pid=yes daemons=1
+construction: TERM pid=4231 (pidfile, comm f8d7, starttime 609371)
+restart rc=0
+restart pid=6813 new=yes SigBlk=0000000080000000 SigIgn=0000002000001000 
+connect ok
+RED (no reset) pid=6845 SigBlk=0000000080001204 SigIgn=0000002000001007 
+construction: TERM red pid=6845
+2026-12-02 17:46:25 started pid=4231 SigBlk=0000000080000000 SigIgn=0000002000001000 
+2026-12-02 17:46:29 started pid=6813 SigBlk=0000000080000000 SigIgn=0000002000001000 

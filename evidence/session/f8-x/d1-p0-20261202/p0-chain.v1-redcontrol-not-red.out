@@ -1,0 +1,5 @@
+construction: TERM daemon pid=6813 (pidfile, starttime 609727)
+chain: start.rc=0 pid=643 comm=f8d7 new=yes secs=1.4
+connect ok
+red: start.rc=0 failcount=none
+failcount reset (red control done)
