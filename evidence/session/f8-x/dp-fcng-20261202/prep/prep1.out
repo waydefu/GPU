@@ -1,0 +1,52 @@
+launcher signal state (inherited): SigBlk=0000000080001204 SigIgn=0000002000000001 
+runner signal state: SigBlk=0000000080000000 SigIgn=0000002000000001
+== fetch
+fetch_rc=0
+HEAD=a41aa92e183adbb7806f269369393f229ccdba52
+HEAD matches pin
+== build
+clang version 21.1.8
+make_rc=0
+-rwx------. 1 u0_a365 u0_a365 2199488 Dec  2 15:56 build/chroot-ng
+e30927e5cbb262cebc59a7cf502a208e5af4f1c51c6c0899860f19ed8ee5dede  build/chroot-ng
+== probe
+probe_rc=0
+chroot-ng probe
+
+kernel:
+  sysname   Linux
+  release   6.12.23-android16-5-g5a0e85dd9db0-ab14499855-4k  (parsed 6.12)
+  machine   aarch64
+  seccomp-BPF floor (>=3.5): yes
+
+process:
+  pagesize  4096
+  hwcap     0xffffffff
+  at_secure 0
+  uid=10365 euid=10365 gid=10365 egid=10365
+
+seccomp:
+  prctl(GET_SECCOMP)  present (current mode 2)
+  filter RET_ERRNO    WORKS
+
+execmem (anon mmap RW -> mprotect RX -> execute):
+  RESULT    OK (executed thunk)
+
+noexec mounts (statfs f_flags):
+  / noexec=no  (f_type=0xe0f5e1e2)
+  . noexec=no  (f_type=0xf2f52010)
+
+verdict:
+  primary in-process tier: LIKELY VIABLE
+  hard prerequisites (kernel, execmem) pass. On REAL hardware
+  the seccomp line above must also read 'filter RET_ERRNO WORKS';
+  a rejection there (not under qemu) is itself a hard blocker.
+== help
+help_rc=0
+== alpine
+curl_rc=0
+36091efacd083c1cf5a8c837272530bff4fc72db1fbfdef559f52de0d890bca4  alpine.tar.gz
+alpine.tar.gz: OK
+hardlinks in tarball: 0
+== done
+runner rc=0

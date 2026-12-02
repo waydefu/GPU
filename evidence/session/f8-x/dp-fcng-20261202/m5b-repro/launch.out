@@ -1,0 +1,4 @@
+launcher signal state (inherited): SigBlk=0000000080001204 SigIgn=0000002000000001 
+runner signal state: SigBlk=0000000080000000 SigIgn=0000002000000001
+cut: /proc/uptime: Permission denied
+runner rc=0

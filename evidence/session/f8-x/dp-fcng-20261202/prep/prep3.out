@@ -1,0 +1,12 @@
+launcher signal state (inherited): SigBlk=0000000080001204 SigIgn=0000002000000001 
+runner signal state: SigBlk=0000000080000000 SigIgn=0000002000000001
+converted=42
+proot-l2s symlinks left=0
+l2s store now: 0 entries
+== A: git/gcc
+git version 2.49.1
+rc=42
+== B: git/gcc
+git version 2.49.1
+rc=42
+runner rc=0
