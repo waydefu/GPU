@@ -11,12 +11,17 @@ w n-diff-open.sh "exec $J/run-fp.sh $J/g-diff-open.sh $W/libf8fp.so:new"
 w n-mut-open.sh "$(for m in mut-nolowfd mut-onebatch mut-noseek mut-nol2sfstat mut-nofstatwiden mut-nofstatuid mut-nocloexecdir mut-nofollow mut-noslashdir mut-noenoentleaf; do
   echo "$J/run-fp.sh $J/g-diff-open.sh $W/mut-open/$m.so:$m 2>&1 | grep -v '^call counts' | sed 's/^/  /'"; done)"
 R=/data/data/com.termux/files/usr/var/lib/proot-distro/containers/ubuntu/rootfs
-# /root/fp-ro: an empty read-only fixture (proot must glue /root/fp-ro/a in a temporary rootfs); kept under /root, not at
-# the rootfs top, where a root-level directory could only be removed by the user
-w n-glue.sh "mkdir -p $R/root/fp-ro && chmod 555 $R/root/fp-ro
-export FP_EXTRA_ARGS='--bind=/data/data/com.termux/files/usr/tmp:/fpglue/a/b --bind=/data/data/com.termux/files/usr/tmp:/root/fp-ro/a/b'
+# /var/tmp/fp-ro: an empty read-only fixture (proot must glue /var/tmp/fp-ro/a in a temporary rootfs). Not at the rootfs
+# top, where a root-level directory could only be removed by the user; not under /root either: under PRoot a mode-555
+# directory gets a new ctime on every stat, and a file manager watching the home folder (Thunar) then reloads it forever
+# and stops answering (docs/PITFALLS-LOG.md 2026-12-02). Made writable and removed again when the glue runs end.
+w n-glue.sh "mkdir -p $R/var/tmp/fp-ro && chmod 555 $R/var/tmp/fp-ro
+# bind source: a private empty directory; the shared \$PREFIX/tmp changes under other programs while the run compares
+mkdir -p $W/glue-src
+export FP_EXTRA_ARGS='--bind=$W/glue-src:/fpglue/a/b --bind=$W/glue-src:/var/tmp/fp-ro/a/b'
 $J/run-fp.sh $J/g-glue.sh $W/libf8fp.so:new
-$J/run-fp.sh $J/g-glue.sh $W/mut-open/mut-noglue.so:mut-noglue"
+$J/run-fp.sh $J/g-glue.sh $W/mut-open/mut-noglue.so:mut-noglue
+chmod 755 $R/var/tmp/fp-ro && rmdir $R/var/tmp/fp-ro"
 w n-tblock.sh "$J/run-fp.sh $J/g-tblock.sh patch14-loader
 PROOT_LOADER=$W/out/libexec-pre14/loader $J/run-fp.sh $J/g-tblock.sh RED-pre14-loader"
 w n-glibclock.sh "exec $J/run-fp.sh $J/g-glibclock.sh"
