@@ -1,0 +1,6 @@
+test daemon (with supervisor) rc=0
+cap daemon (MAX_ACTIVE=1, no supervisor) rc=0
+2026-12-02 18:41:02 started pid=18850 SigBlk=0000000080000000 SigIgn=0000002000001000 
+2026-12-02 18:41:02 started pid=18908 SigBlk=0000000080000000 SigIgn=0000002000001000 
+supervisor pid: 18899
+/data/data/com.termux/files/usr/bin/python3 -I /data/data/com.termux/files/home/build/f8d7/f8d7-supervise.py 

@@ -1,0 +1,4 @@
+red: malformed request -> b'rc 125\n'; then one 125 line
+red after 50 s (3+ cycles): anomaly=no (gate no)
+real: unmatched 125 -> anomaly+disabled after 15 s (gate <=40)
+2026-12-02 18:49:13 SUSPECTED DUPLICATE: 1 client 125 / probe answer(s) with no daemon refusal in the last 3 cycles (totals: client_125=2 probes_ok=30 daemon_rejects=32); D1 disabled

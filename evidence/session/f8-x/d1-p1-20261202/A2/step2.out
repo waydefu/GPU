@@ -1,0 +1,2 @@
+ON n=30 via_d1=30/30 p50=112.2 ms | OFF n=30 (OFF rows via f8d7: 0) p50=382.9 ms | ratio=0.293 (gate <=0.40, 30/30)
+red dead-pidfile -> v1: 5/5 (gate 5/5) | red F8_NO_OFFLOAD -> in place: 5/5 (gate 5/5)
