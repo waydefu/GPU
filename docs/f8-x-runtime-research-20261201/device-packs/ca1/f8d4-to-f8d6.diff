@@ -1,6 +1,6 @@
---- f8d4.c	2026-12-01 11:29:56.551246813 +0000
-+++ f8d6.c	2026-12-01 16:43:14.381138986 +0000
-@@ -4,7 +4,14 @@
+--- f8d4.c	2026-12-02 01:45:24.524983055 +0800
++++ f8d6.c	2026-12-02 01:45:24.540983055 +0800
+@@ -4,7 +4,16 @@
  //            -DF8D_TEST_DELAY_US=N（fork 後、送 pid 前延遲，供「fork 後 daemon 被殺」測試）、-DF8D_TEST_EXEC="path"（以替身取代 env/proot，供 relay 路徑 fuzz）、
  //            -DFUZZ（解析完成即 _exit，同 f8d-fixed 的 harness 位置）。
  // 用法：f8d4 <sock> <direct|relay> [max_active=32] [resident_ttl_s=0(不限)] [root_override]
@@ -12,11 +12,13 @@
 +//   (3) 准入加記憶體閘：MemAvailable < F8D_MEM_MIN_KB（預設 1500 MiB）或讀不到 → fork 前回 rc 125（client 原地執行）；
 +//   (4) 恢復 recvmsg 後的 buf[n]=0（f8d4 時被誤併進註解；現行解析有長度界限，未造成越界，但恢復 S3 fuzz 過的不變式）；
 +//   (5) 發行建置旗標與 readelf 驗證見 build-f8d6.sh。其餘行為與 f8d4 相同。
++//   修正（2026-12-02，手機審查，PR #81）：TracerPid 改為錨定行首解析（"\nTracerPid:"），否則 peer 可把 comm 設成
++//   「TracerPid:<pid>」偽造；exe 允許清單在讀完 T 的 cmdline／environ 後與 TracerPid 一起重驗。
 +// 測試用編譯期選項另有：-DF8D_MEMINFO="\"path\""（以假 meminfo 測記憶體閘）。
  // 裝置建置：-DF8D_HOST_ENV=\"/data/data/com.termux/files/usr/bin/env\"（宿主側 env；guest 側仍是 /usr/bin/env）
  #define _GNU_SOURCE
  #include <stdio.h>
-@@ -23,6 +30,15 @@
+@@ -23,6 +32,15 @@
  #ifndef F8D_HOST_ENV
  #define F8D_HOST_ENV "/usr/bin/env"
  #endif
@@ -32,7 +34,7 @@
  static int RELAY=0, MAX_ACTIVE=32, RES_TTL=0;   // 2026-12-01 使用者裁決：常駐不限時間（0＝停用 TTL）；並行上限仍為 32
  static const char *ROOT_OVERRIDE=0;
  static volatile sig_atomic_t live=0;
-@@ -42,6 +58,15 @@
+@@ -42,6 +60,17 @@
  static void wr_all(int fd,const char*b,ssize_t n,int*dead){ while(n>0&&!*dead){ ssize_t w=write(fd,b,n); if(w>0){b+=w;n-=w;continue;} if(w<0&&errno==EINTR) continue; if(w<0&&errno==EAGAIN){ struct pollfd pf={fd,POLLOUT,0}; poll(&pf,1,1000); continue;} *dead=1; } }
  static int parse_rc(const char*b,int n){   // 嚴格：換行前全為十進位數字、1..3 位、值 0..255；否則 -1
    const char*nl=memchr(b,'\n',n); if(!nl) return -1; int len=nl-b; if(len<1||len>3) return -1; int v=0; for(int i=0;i<len;i++){ if(b[i]<'0'||b[i]>'9') return -1; v=v*10+(b[i]-'0'); } return v<=255?v:-1; }
@@ -41,14 +43,16 @@
 +  while(*l){ const char*e=strchr(l,':'); size_t k=e?(size_t)(e-l):strlen(l); if(k==n&&!memcmp(l,ex,n)) return 1; if(!e) break; l=e+1; }
 +  return 0; }
 +static int peer_tracer(pid_t peer){   // peer 的 TracerPid；讀不到回 -1
-+  char sp[64]; snprintf(sp,sizeof sp,"/proc/%d/status",(int)peer); size_t sn; char*sb=slurp(sp,&sn); char*tp=sb?strstr(sb,"TracerPid:"):0; int t=tp?atoi(tp+10):-1; free(sb); return t; }
++  char sp[64]; snprintf(sp,sizeof sp,"/proc/%d/status",(int)peer); size_t sn; char*sb=slurp(sp,&sn); char*tp=sb?strstr(sb,"\nTracerPid:"):0; int t=tp?atoi(tp+11):-1; free(sb); return t; }   // 錨定行首：Name 行（comm）可由 peer 自設成「TracerPid:<pid>」（2026-12-02 手機實證）
++static int tracer_exe_ok(pid_t T){   // /proc/<T>/exe 在允許清單內
++  char ep[64], ex[4096]; snprintf(ep,sizeof ep,"/proc/%d/exe",(int)T); ssize_t xl=readlink(ep,ex,sizeof ex-1); if(xl<=0) return 0; ex[xl]=0; return exe_allowed(ex); }
 +static int mem_ok(void){   // MemAvailable（kB）≥ 下限；讀不到或格式不符 → 0（fail closed）
 +  char b[4096]; int fd=open(F8D_MEMINFO,O_RDONLY|O_CLOEXEC); if(fd<0) return 0; ssize_t r=read(fd,b,sizeof b-1); close(fd); if(r<=0) return 0; b[r]=0;
 +  char*p=strstr(b,"MemAvailable:"); if(!p) return 0; long kb=strtol(p+13,0,10); return kb>=F8D_MEM_MIN_KB; }
  static void closefds(int*f){ if(f[0]>=0) close(f[0]); if(f[1]>=0&&f[1]!=f[0]) close(f[1]); }
  #define REJ do{ closefds(fds); dprintf(c,"rc 125\n"); _exit(0);}while(0)
  static void handle(int c){
-@@ -50,16 +75,20 @@
+@@ -50,16 +79,20 @@
    if(getsockopt(c,SOL_SOCKET,SO_PEERCRED,&uc,&ul)||uc.uid!=getuid()){ dprintf(c,"rc 125\n"); _exit(0); }
    char buf[1<<17]; char cb[CMSG_SPACE(2*sizeof(int))];
    struct iovec iov={buf,sizeof buf-1}; struct msghdr m={.msg_iov=&iov,.msg_iovlen=1,.msg_control=cb,.msg_controllen=sizeof cb};
@@ -61,17 +65,17 @@
  #ifndef F8D_TEST_NOGATE
 -  { char sp[64]; snprintf(sp,sizeof sp,"/proc/%d/status",uc.pid); size_t sn; char*sb=slurp(sp,&sn); char*tp=sb?strstr(sb,"TracerPid:"):0; if(!tp||atoi(tp+10)!=T||T<=0) REJ; }
 +  if(T<=0||peer_tracer(uc.pid)!=T) REJ;
-+  { char ep[64], ex[4096]; snprintf(ep,sizeof ep,"/proc/%d/exe",T); ssize_t xl=readlink(ep,ex,sizeof ex-1); if(xl<=0) REJ; ex[xl]=0; if(!exe_allowed(ex)) REJ; }   // ET-03：tracer 必須是允許清單內的執行檔
++  if(!tracer_exe_ok(T)) REJ;   // ET-03：tracer 必須是允許清單內的執行檔
  #endif
    char path[64]; size_t an,en; snprintf(path,sizeof path,"/proc/%d/cmdline",T); char*ab=slurp(path,&an); snprintf(path,sizeof path,"/proc/%d/environ",T); char*eb=slurp(path,&en);
    if(!ab||!eb) REJ;
 +#ifndef F8D_TEST_NOGATE
-+  if(peer_tracer(uc.pid)!=T) REJ;   // 讀完 T 的資料後再驗一次：peer 仍由 T 追蹤（T 若已結束、pid 被重用，這裡會不符）
++  if(!tracer_exe_ok(T)||peer_tracer(uc.pid)!=T) REJ;   // 讀完 T 的資料後再驗一次 exe 與 TracerPid：T 若已結束、pid 被重用，這裡會不符
 +#endif
    char **A,**TE; int na=split0(ab,an,&A); int nt=split0(eb,en,&TE);
    int g=0; for(int i=1;i<na;i++) if(A[i][0]!='-'){g=i;break;} if(g<2) REJ;
    const char*l2s=0; for(char**e=TE;*e;e++) if(!strncmp(*e,"PROOT_L2S_DIR=",14)) l2s=*e+14; if(!l2s) REJ;
-@@ -152,7 +181,8 @@
+@@ -152,7 +185,8 @@
        if(kk>0){ rl+=kk; rb[rl]=0; if(memchr(rb,'\n',rl)){ rc=parse_rc(rb,rl); if(rc>=0){ rc_from_pipe=1; goto drain; } rc_open=0; } else if(rl>=(int)sizeof rb-1){ rc_open=0; } }   // 滿而無換行：視為壞資料，不當 EOF，改走程序狀態
        else if(kk==0) rc_open=0; }
      if(is>=0&&(pf[is].revents&(POLLRDHUP|POLLHUP|POLLERR))&&rc<0){   // rc 前 client 斷線：清理
@@ -81,7 +85,7 @@
        for(int i=0;i<40&&!reaped;i++){ if(waitpid(ch,&st,WNOHANG)==ch) reaped=1; else usleep(50000); }
        if(!reaped){ safe_kill(ch,SIGKILL); waitpid(ch,&st,0);} _exit(0); }
      continue;
-@@ -167,10 +197,10 @@
+@@ -167,10 +201,10 @@
  static void noop(int s){(void)s;}
  static void chld(int s){ (void)s; int e=errno; while(waitpid(-1,0,WNOHANG)>0) live--; errno=e; }
  int main(int argc,char**argv){
@@ -94,7 +98,7 @@
    strcpy(a.sun_path,sp); unlink(sp);
    int s=socket(AF_UNIX,SOCK_STREAM,0);
    if(bind(s,(void*)&a,sizeof a)||listen(s,64)){perror("bind");return 1;}
-@@ -178,7 +208,8 @@
+@@ -178,7 +212,8 @@
    sigset_t chb,cho; sigemptyset(&chb); sigaddset(&chb,SIGCHLD);
    for(;;){ int c=accept(s,0,0); if(c<0) continue;
      sigprocmask(SIG_BLOCK,&chb,&cho);                                    // live 的增減不可與 SIGCHLD 處理函式交錯（否則計數漂移）

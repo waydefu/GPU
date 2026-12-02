@@ -1,0 +1,23 @@
+allowlist=/data/data/com.termux/files/home/build/proot-fast/out8/bin/proot-fast8
+4a6bc67723d95177
+f8d6 hardening check: /data/data/com.termux/files/home/f8x-f8d6-build-20261202-r2/f8d6
+cc: clang version 21.1.8
+flags: -O2 -Wall -Wextra -fstack-protector-strong -D_FORTIFY_SOURCE=2 -fPIE -pie -Wl,-z,relro,-z,now
+allowlist: /data/data/com.termux/files/home/build/proot-fast/out8/bin/proot-fast8
+sha256: 4b1f4157f40ab86ee363765de3f30f35a02b4bfb46803fed6aeee6e1941541fb
+warnings: 0
+PASS  PIE (ELF type DYN)
+PASS  RELRO (GNU_RELRO segment)
+PASS  BIND_NOW (full RELRO)
+PASS  stack protector (__stack_chk_fail)
+PASS  FORTIFY (__*_chk other than stack)
+PASS  non-executable stack (GNU_STACK RW)
+fortified symbols: __memchr_chk __ppoll_chk __read_chk __strcpy_chk __strlen_chk __strrchr_chk __vsnprintf_chk __write_chk 
+build_rc=0
+--- gate test (native)
+t_build_rc=0
+real=0 new_parse=0 old_parse=12345 exe_allowed=1
+PASS
+t_rc=0
+--- red check of the new gate: truncated report must fail
+gate rejects truncated report (expected; PASS lines in trunc=3)

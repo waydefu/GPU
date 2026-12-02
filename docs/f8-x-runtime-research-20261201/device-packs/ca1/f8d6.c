@@ -11,6 +11,8 @@
 //   (3) 准入加記憶體閘：MemAvailable < F8D_MEM_MIN_KB（預設 1500 MiB）或讀不到 → fork 前回 rc 125（client 原地執行）；
 //   (4) 恢復 recvmsg 後的 buf[n]=0（f8d4 時被誤併進註解；現行解析有長度界限，未造成越界，但恢復 S3 fuzz 過的不變式）；
 //   (5) 發行建置旗標與 readelf 驗證見 build-f8d6.sh。其餘行為與 f8d4 相同。
+//   修正（2026-12-02，手機審查，PR #81）：TracerPid 改為錨定行首解析（"\nTracerPid:"），否則 peer 可把 comm 設成
+//   「TracerPid:<pid>」偽造；exe 允許清單在讀完 T 的 cmdline／environ 後與 TracerPid 一起重驗。
 // 測試用編譯期選項另有：-DF8D_MEMINFO="\"path\""（以假 meminfo 測記憶體閘）。
 // 裝置建置：-DF8D_HOST_ENV=\"/data/data/com.termux/files/usr/bin/env\"（宿主側 env；guest 側仍是 /usr/bin/env）
 #define _GNU_SOURCE
@@ -63,7 +65,9 @@ static int exe_allowed(const char*ex){   // 允許清單：冒號分隔的絕對
   while(*l){ const char*e=strchr(l,':'); size_t k=e?(size_t)(e-l):strlen(l); if(k==n&&!memcmp(l,ex,n)) return 1; if(!e) break; l=e+1; }
   return 0; }
 static int peer_tracer(pid_t peer){   // peer 的 TracerPid；讀不到回 -1
-  char sp[64]; snprintf(sp,sizeof sp,"/proc/%d/status",(int)peer); size_t sn; char*sb=slurp(sp,&sn); char*tp=sb?strstr(sb,"TracerPid:"):0; int t=tp?atoi(tp+10):-1; free(sb); return t; }
+  char sp[64]; snprintf(sp,sizeof sp,"/proc/%d/status",(int)peer); size_t sn; char*sb=slurp(sp,&sn); char*tp=sb?strstr(sb,"\nTracerPid:"):0; int t=tp?atoi(tp+11):-1; free(sb); return t; }   // 錨定行首：Name 行（comm）可由 peer 自設成「TracerPid:<pid>」（2026-12-02 手機實證）
+static int tracer_exe_ok(pid_t T){   // /proc/<T>/exe 在允許清單內
+  char ep[64], ex[4096]; snprintf(ep,sizeof ep,"/proc/%d/exe",(int)T); ssize_t xl=readlink(ep,ex,sizeof ex-1); if(xl<=0) return 0; ex[xl]=0; return exe_allowed(ex); }
 static int mem_ok(void){   // MemAvailable（kB）≥ 下限；讀不到或格式不符 → 0（fail closed）
   char b[4096]; int fd=open(F8D_MEMINFO,O_RDONLY|O_CLOEXEC); if(fd<0) return 0; ssize_t r=read(fd,b,sizeof b-1); close(fd); if(r<=0) return 0; b[r]=0;
   char*p=strstr(b,"MemAvailable:"); if(!p) return 0; long kb=strtol(p+13,0,10); return kb>=F8D_MEM_MIN_KB; }
@@ -82,12 +86,12 @@ static void handle(int c){
   if(p>buf+n||elen>(size_t)(buf+n-p)) REJ;
 #ifndef F8D_TEST_NOGATE
   if(T<=0||peer_tracer(uc.pid)!=T) REJ;
-  { char ep[64], ex[4096]; snprintf(ep,sizeof ep,"/proc/%d/exe",T); ssize_t xl=readlink(ep,ex,sizeof ex-1); if(xl<=0) REJ; ex[xl]=0; if(!exe_allowed(ex)) REJ; }   // ET-03：tracer 必須是允許清單內的執行檔
+  if(!tracer_exe_ok(T)) REJ;   // ET-03：tracer 必須是允許清單內的執行檔
 #endif
   char path[64]; size_t an,en; snprintf(path,sizeof path,"/proc/%d/cmdline",T); char*ab=slurp(path,&an); snprintf(path,sizeof path,"/proc/%d/environ",T); char*eb=slurp(path,&en);
   if(!ab||!eb) REJ;
 #ifndef F8D_TEST_NOGATE
-  if(peer_tracer(uc.pid)!=T) REJ;   // 讀完 T 的資料後再驗一次：peer 仍由 T 追蹤（T 若已結束、pid 被重用，這裡會不符）
+  if(!tracer_exe_ok(T)||peer_tracer(uc.pid)!=T) REJ;   // 讀完 T 的資料後再驗一次 exe 與 TracerPid：T 若已結束、pid 被重用，這裡會不符
 #endif
   char **A,**TE; int na=split0(ab,an,&A); int nt=split0(eb,en,&TE);
   int g=0; for(int i=1;i<na;i++) if(A[i][0]!='-'){g=i;break;} if(g<2) REJ;

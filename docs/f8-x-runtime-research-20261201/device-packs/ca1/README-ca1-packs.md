@@ -35,11 +35,12 @@
 - 判讀（FREEZE §B，優先序 INVALID > ELIMINATED_NATIVE_DAEMON > V15_PREFERRED > GO > CONDITIONAL_V15 > NOT_GO）：照 `10-MVP-AND-EXPERIMENTS.md` V3。
 - 先決條件：guest 內要有 `gcc`（f8c3 以靜態 glibc 建置）；沒有 → `PREREQ` 失敗、整包 INVALID。
 
-## `f8d6`：ET-03 加固版（2026-12-02，雲端；**未在手機建置或執行**）
+## `f8d6`：ET-03 加固版（2026-12-02，雲端；手機已建置、readelf 6／6 PASS，**尚未在手機執行 daemon**）
 
 DP-CA1B 第二輪判 `GO` 的是 `f8d4`。部署前要先補完 ET-03 的剩餘硬化，所以有 `f8d6`（`f8d5` 已撤回，故跳號）。與 `f8d4` 的差異見 `f8d4-to-f8d6.diff`：
 1. **tracer 允許清單**：通過 `TracerPid` 身分閘之後，還要確認 `readlink /proc/<T>/exe` 等於編譯期 `F8D_TRACER_EXE`（冒號分隔的絕對路徑）中的一項，否則回 `rc 125`，client 改在原地執行。沒給這個值就編不過。
-2. **防 pid 重用**：讀完 T 的 cmdline／environ 後，再確認一次 peer 仍由 T 追蹤。
+2. **防 pid 重用**：讀完 T 的 cmdline／environ 後，再確認一次 peer 仍由 T 追蹤，T 的 exe 也仍在允許清單內（手機審查修正，PR #81 後續）。
+   - **TracerPid 解析錨定行首**（`"\nTracerPid:"`）：手機實證，同 UID 的程序能把 comm 設成 `TracerPid:<pid>`，讓未錨定的 `strstr` 命中 Name 行。紅綠測試見 `test-f8d6-gate.c`。`f8d4` 也有同樣的舊解析，但它只用於實驗，沒有改。
 3. **記憶體閘**：MemAvailable < 1500 MiB 或讀不到時，在 fork 前回 `rc 125`。
 4. **恢復 `buf[n]=0`**：`f8d4` 這一句被誤併進註解。現行解析都有長度界限，沒有造成越界，但仍恢復這個不變式。
 5. **發行建置**：[`build-f8d6.sh`](build-f8d6.sh) 用 `-fstack-protector-strong -D_FORTIFY_SOURCE=2 -fPIE -pie -Wl,-z,relro,-z,now` 編譯，再用 `readelf` 驗 6 項（PIE、RELRO、BIND_NOW、stack protector、FORTIFY、不可執行堆疊），把結果寫成 `<out>.hardening.txt`。任一項不過就以非 0 結束。
