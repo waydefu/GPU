@@ -21,7 +21,7 @@
 | 2c | daemon `SigIgn` 只有 SIGPIPE | **照字面 FAIL**：`0000002000001000` = SIGPIPE（bit 12）**加 bit 37（signal 38）**。bit 37 在整個 Termux 環境都被忽略：日常 Claude Bash 本身就是 `SigIgn=0000002000000000`，python 重設不了它（與 SigBlk 的 bit 31 同類）。門檻是事前寫的，不事後改；實質影響另外量了（下一列） |
 | 2c′ | （補量）指令在 D1 與 v1 下拿到的訊號狀態 | 相同：兩者都是 `SigBlk=0 SigIgn=0000002000000000`，各自在新 tracer 下（`sigcmp.txt`） |
 | 2d | 依 pidfile 結束後再啟動 | PASS：新 pid、能連線 |
-| 2-紅 | 不經 python 重設直接啟動 | 有紅：`SigBlk=0000000080001204`（SIGPIPE、SIGQUIT、SIGUSR1 被阻擋）、`SigIgn` 含 SIGINT／SIGQUIT |
+| 2-紅 | 不經 python 重設直接啟動（設計寫「必須是 `0x80001206`」） | **照字面不符，但有紅**：實測 `SigBlk=0000000080001204`（SIGPIPE、SIGQUIT、SIGUSR1 被阻擋；沒有 bit 1／SIGINT，因為它被**忽略**而不是阻擋，見 `SigIgn`）、`SigIgn` 含 SIGINT／SIGQUIT。對照要證明的是「不重設就不乾淨」，這點成立；與事前寫的數值不同如實記錄（fable 第三輪 m5） |
 | 3a | 部署路徑跑 `ca1b-semantic.sh` G 類 | PASS：v2（`f8c5`）22／22（`ca1b/semantic.tsv`）。adapter＝只把 `ca1/sock.path` 指向部署 socket、`ca1/v2/f8c3` 指向 `/root/.local/bin/f8c5`，腳本本身未改 |
 | 3-紅 | `f8c5` 以 `-DF8C_TEST_BREAK_RC` 建置 | 有紅：G FAIL 3 項（`rc0` 與兩個管線項的 rc 0→1） |
 | 3b | 100 次請求 daemon 死亡 0 | PASS：100 次 rc 全 0，daemon 同一 pid |
