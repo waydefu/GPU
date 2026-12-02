@@ -1435,7 +1435,7 @@ fn decide(d: &[(String, J)], client: &str) -> Verdict {
     let cwd0 = str_or_empty(dict_get(d, "cwd"));
     let mut j = Judge { ask: None, vars: HashMap::new(), procvars: HashSet::new(), cwd0, client: client.to_string() };
     let res: R = match tool {
-        "Agent" | "Task" => {
+        "Agent" | "Task" | "Workflow" => {
             let path = std::env::var_os("F8_MEMINFO").unwrap_or_else(|| "/proc/meminfo".into());
             let Some(text) = std::fs::read(path).ok().and_then(|b| String::from_utf8(b).ok()) else {
                 return Verdict::Allow;
@@ -1463,7 +1463,15 @@ fn decide(d: &[(String, J)], client: &str) -> Verdict {
                 Ok(())
             }
         }
-        "Bash" => j.evaluate(&truthy("command").map(J::py_str).unwrap_or_default(), false, 0),
+        "Bash" | "Monitor" | "mcp__terminal__run_in_terminal" => {
+            // the terminal tool opens its new tab in tool_input.cwd
+            if let Some(J::Str(c)) = dict_get(ti, "cwd") {
+                if tool == "mcp__terminal__run_in_terminal" && c.starts_with('/') {
+                    j.cwd0 = c.clone();
+                }
+            }
+            j.evaluate(&truthy("command").map(J::py_str).unwrap_or_default(), false, 0)
+        }
         "F8Code" => code_check(&mut j, &truthy("code").map(J::py_str).unwrap_or_default()),
         _ => Ok(()),
     };
