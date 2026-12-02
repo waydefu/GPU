@@ -1,0 +1,3 @@
+construction: SIGSTOP red pid=26258
+after 90 s: pidfile_pid=26258 same=yes unhealthy=no supervisor=no
+construction: SIGCONT+TERM red pid=26258

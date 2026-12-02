@@ -1,0 +1,11 @@
+construction: SIGSTOP main pid=18850 starttime=937019 at t0
+unhealthy_at=15.9s (gate <=20) restart_at=53.7s (gate <=75) new_pid=13278
+old pid 18850 alive after: gone
+long: lines=120 last=120 rc=7 (gate 120 lines, rc 7)
+hang-probe request: rc=125 msg=f8c: daemon closed the connection before reporting a status; NOT re-running the command (status unknown)  ctr_lines_at_150s=0 (gate rc 125, 0 lines)
+after recovery: rc=0 tracer=23373 caller_tracer=31927 own=yes
+2026-12-02 18:44:41 HANG: 3 failed probes; diag stat: 18850 (f8d7) T 1 18850 18850 0 -1 4194304 3686 68996 11 4 2 4 41 111 10 -10 1 0 937019 11048845312 854 18446744073709551615 382582161408 382582503344 549640255744 0 0 0 0 4096 1073841400 1 0 0 17 4 0 0 0 0 0 382582545448 382582548248 382765355008 549640260164 549640260300 549640260300 549640265667 19 | wchan: do_signal_stop | status: State:	T (stopped) Threads:	1 SigBlk:	0000000080000000
+2026-12-02 18:44:41 construction: TERM main pid=18850 starttime=937019 (handlers of running commands untouched)
+2026-12-02 18:44:43 construction: KILL main pid=18850
+2026-12-02 18:44:43 start script rc=0
+2026-12-02 18:44:58 probe ok again: unhealthy cleared

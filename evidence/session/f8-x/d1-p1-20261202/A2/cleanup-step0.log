@@ -1,0 +1,3 @@
+construction: TERM supervisor pid=18899 run=/data/data/com.termux/files/home/f8x-d1-p1-20261202-A2/test-run
+construction: TERM daemon pid=13278 starttime=959164 run=/data/data/com.termux/files/home/f8x-d1-p1-20261202-A2/test-run
+construction: TERM daemon pid=18908 starttime=937041 run=/data/data/com.termux/files/home/f8x-d1-p1-20261202-A2/test-run-cap
