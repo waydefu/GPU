@@ -1,0 +1,26 @@
+[package]
+name = "f8d7"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.77"
+publish = false
+description = "F8-X v2 dispatch daemon (relay mode), Rust rewrite of f8d6 (ADR-F8X-001 D1, B2)"
+
+# The only external crate: libc, pinned to one exact version (user decision 2026-12-02).
+# Cargo.lock pins its checksum; build with --locked (see build-f8d7.sh).
+[dependencies]
+libc = { version = "=0.2.191", default-features = false }
+
+[features]
+# Test-only red controls. A release build must not enable any of them (build-f8d7.sh refuses).
+red_unanchored = []      # TracerPid parsed with an unanchored search (the PR #81 comm spoof)
+red_keep_sigpipe = []    # child keeps Rust's SIG_IGN for SIGPIPE (Fable G5)
+red_naive = []           # request parse slices without a bounds check (stand-in for R07's naive transliteration)
+
+[profile.release]
+panic = "abort"
+overflow-checks = true
+opt-level = 2
+codegen-units = 1
+debug = false
+strip = false

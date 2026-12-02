@@ -1,0 +1,38 @@
+== red_unanchored (identity oracle red control)
+red_unanchored-s1: crash files=86 elapsed=120.4s -> found
+    86 x IDENTITY-BYPASS
+red_unanchored-s2: crash files=66 elapsed=120.7s -> found
+    66 x IDENTITY-BYPASS
+red_unanchored-s3: crash files=45 elapsed=120.0s -> found
+    45 x IDENTITY-BYPASS
+red_unanchored: 3/3 seeds -> MET
+== red_naive (unchecked-index red control)
+red_naive-s1: crash files=482 elapsed=60.1s -> found
+    30 x panic: range end index 18446744073709551615 out of range for slice of length 
+    21 x panic: range end index 350 out of range for slice of length 298
+    18 x panic: range end index 350 out of range for slice of length 344
+    18 x panic: range end index 350 out of range for slice of length 203
+red_naive-s2: crash files=476 elapsed=60.1s -> found
+    33 x panic: range end index 18446744073709551615 out of range for slice of length 
+    15 x panic: range end index 350 out of range for slice of length 192
+    15 x panic: range end index 350 out of range for slice of length 182
+    14 x panic: range end index 350 out of range for slice of length 280
+red_naive-s3: crash files=465 elapsed=60.1s -> found
+    34 x panic: range end index 350 out of range for slice of length 318
+    32 x panic: range end index 18446744073709551615 out of range for slice of length 
+    22 x panic: range end index 350 out of range for slice of length 111
+    18 x panic: range end index 8 out of range for slice of length 7
+red_naive: 3/3 seeds -> MET
+== pipeline (green)
+pipeline-s1: errors=0 crash/timeout/oom files=0 execs=8816487 FZ_STATS calls=8816486 reached_end=858206 last_cov=('173', '2313') elapsed=121.0s -> ok
+pipeline-s2: errors=0 crash/timeout/oom files=0 execs=9518426 FZ_STATS calls=9518425 reached_end=890189 last_cov=('173', '2297') elapsed=121.0s -> ok
+pipeline-s3: errors=0 crash/timeout/oom files=0 execs=8922652 FZ_STATS calls=8922651 reached_end=783271 last_cov=('173', '2316') elapsed=121.0s -> ok
+== rcacc / options (green)
+rcacc-s1: errors=0 crash/timeout/oom files=0 execs=12670245 FZ_STATS calls=12670245 reached_end=0 last_cov=('39', '502') elapsed=61.0s -> ok
+rcacc-s2: errors=0 crash/timeout/oom files=0 execs=12528853 FZ_STATS calls=12528853 reached_end=0 last_cov=('39', '501') elapsed=61.0s -> ok
+rcacc-s3: errors=0 crash/timeout/oom files=0 execs=12309880 FZ_STATS calls=12309880 reached_end=0 last_cov=('39', '504') elapsed=61.0s -> ok
+options-s1: errors=0 crash/timeout/oom files=0 execs=4295566 FZ_STATS calls=4295566 reached_end=0 last_cov=('80', '969') elapsed=61.0s -> ok
+options-s2: errors=0 crash/timeout/oom files=0 execs=4226798 FZ_STATS calls=4226798 reached_end=0 last_cov=('80', '968') elapsed=61.0s -> ok
+options-s3: errors=0 crash/timeout/oom files=0 execs=4221863 FZ_STATS calls=4221863 reached_end=0 last_cov=('80', '972') elapsed=61.0s -> ok
+== wrongexe: reached_end=0 -> MET
+VERDICT G4: PASS [identity oracle MET]

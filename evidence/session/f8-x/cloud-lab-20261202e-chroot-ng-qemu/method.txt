@@ -1,0 +1,4 @@
+toolchain: aarch64-linux-gnu-gcc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0; qemu-aarch64 version 8.2.2 (Debian 1:8.2.2+ds-0ubuntu1.18)
+rootfs: https://dl-cdn.alpinelinux.org/alpine/v3.22/releases/aarch64/alpine-minirootfs-3.22.8-aarch64.tar.gz sha256 36091efacd083c1cf5a8c837272530bff4fc72db1fbfdef559f52de0d890bca4 (matches latest-releases.yaml)
+guest run: qemu-aarch64-static <chroot-ng> -R -u -l -b <job>/work:/work -w /work <job>/rootfs /bin/sh /work/guest.sh <mode>   (guest.sh = device-packs/dp-fcng-guest.sh; W2..W5 with timeout 300 s each)
+expected (host computation over the rootfs dir): W3=249 W4=15070

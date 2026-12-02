@@ -1,0 +1,19 @@
+  FAIL argv layout guest agrees with the host's own loader (missing: layout: ok argc=5 envc=2)
+  FAIL the argv string bound is not the one the kernel keeps
+  FAIL execve by the leader thread diverges from the kernel
+  FAIL execve by the nonleader thread diverges from the kernel
+  FAIL execve leaves siblings behind (many 4500)
+  FAIL execve leaves siblings behind (chain 16)
+  FAIL server 1234, client 1234 (-R): SO_PEERGROUPS names the client's groups (missing: server groups=1235,1236)
+  FAIL server 1234, client 1234 (-R): ...and the server's (missing: client groups=1235,1236)
+  FAIL server 1234, client 1234 (-R): ...too short a buffer is ERANGE and the length (missing: server groups-short r=-1 errno=34 len=8)
+  FAIL server 0, client 1234 (-R): SO_PEERGROUPS names the client's groups (missing: server groups=1235,1236)
+  FAIL server 0, client 1234 (-R): ...and the server's (missing: client groups=1,2)
+  FAIL server 0, client 1234 (-R): ...too short a buffer is ERANGE and the length (missing: server groups-short r=-1 errno=34 len=8)
+  FAIL server 1234, client 0 (-R): SO_PEERGROUPS names the client's groups (missing: server groups=1,2)
+  FAIL server 1234, client 0 (-R): ...and the server's (missing: client groups=1235,1236)
+  FAIL server 1234, client 0 (-R): ...too short a buffer is ERANGE and the length (missing: server groups-short r=-1 errno=34 len=8)
+  FAIL ...not once (missing:  leaks=0)
+  FAIL and the outcomes match the same program under the kernel (rc want vfork-exit: exited 7
+  FAIL m12 execve detaches attachments as a real one does
+  FAIL ptrace options diverges from the kernel

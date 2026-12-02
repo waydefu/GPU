@@ -1,0 +1,18 @@
+== set A: S3 clean corpus
+== set B: ET04B fixed-s1..3 final corpora
+== set C: ET04B unfixed bypass inputs
+    11 A.list
+  1646 B.list
+     4 C.list
+  1661 total
+-- set A
+      7  same:ACCEPT
+      4  same:REJECT
+G3 differential: PASS (11 inputs)
+-- set B
+    783  same:ACCEPT
+    863  same:REJECT
+G3 differential: PASS (1646 inputs)
+-- set C
+      4  same:REJECT
+G3 differential: PASS (4 inputs)

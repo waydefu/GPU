@@ -1,0 +1,30 @@
+chroot-ng probe
+
+kernel:
+  sysname   Linux
+  release   6.18.44-fc-v1098  (parsed 6.18)
+  machine   aarch64
+  seccomp-BPF floor (>=3.5): yes
+
+process:
+  pagesize  4096
+  hwcap     0xeffffffb
+  at_secure 0
+  uid=0 euid=0 gid=0 egid=0
+
+seccomp:
+  prctl(GET_SECCOMP)  unavailable (errno 22)
+  filter test         SET_SECCOMP rejected (SELinux denial on real HW, or qemu-user)
+
+execmem (anon mmap RW -> mprotect RX -> execute):
+  RESULT    OK (executed thunk)
+
+noexec mounts (statfs f_flags):
+  / noexec=no  (f_type=0xef53)
+  . noexec=no  (f_type=0xef53)
+
+verdict:
+  primary in-process tier: LIKELY VIABLE
+  hard prerequisites (kernel, execmem) pass. On REAL hardware
+  the seccomp line above must also read 'filter RET_ERRNO WORKS';
+  a rejection there (not under qemu) is itself a hard blocker.

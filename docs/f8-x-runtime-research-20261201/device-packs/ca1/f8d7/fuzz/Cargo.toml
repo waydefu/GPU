@@ -1,0 +1,41 @@
+[package]
+name = "f8d7-fuzz"
+version = "0.0.0"
+edition = "2021"
+publish = false
+description = "Cloud-only fuzz targets for f8d7 (Fable gate G4). Not built on the phone; not part of the daemon."
+
+[dependencies]
+libfuzzer-sys = "=0.4.10"
+libc = { version = "=0.2.191", default-features = false }
+
+[features]
+red_unanchored = []
+red_naive = []
+fz_wrongexe = []
+
+[[bin]]
+name = "pipeline"
+path = "fuzz_targets/pipeline.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "rcacc"
+path = "fuzz_targets/rcacc.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "options"
+path = "fuzz_targets/options.rs"
+test = false
+doc = false
+
+[profile.release]
+debug = 1
+debug-assertions = true
+overflow-checks = true
+panic = "abort"
+
+[workspace]

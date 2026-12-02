@@ -1,0 +1,58 @@
+{
+ "n": {
+  "v1": 6,
+  "v1b": 6,
+  "v15": 6,
+  "v2": 6
+ },
+ "nonzero_rc_samples": {
+  "v1": 0,
+  "v1b": 0,
+  "v15": 0,
+  "v2": 0
+ },
+ "p50_ms": {
+  "v1": 133.1,
+  "v15": 92.43,
+  "v2": 13.92
+ },
+ "p50_ratio_v2_over_v1": 0.105,
+ "stops_ratio_v2_over_v1": 0.023,
+ "stops_median": {
+  "v1": 724.5,
+  "v15": 493.5,
+  "v2": 17.0
+ },
+ "v15_over_v2": 6.64,
+ "daemon_deaths_per_100": 0,
+ "semantic_G_fail": {
+  "v1": [],
+  "v15": [],
+  "v2": []
+ },
+ "verdict": "GO (v2 meets p50, stop-count and semantic gates)",
+ "records_for_user_decision": {
+  "v1": {
+   "late-output-after-rc": "[started ]",
+   "cleanup-ordinary-child": "dead",
+   "cleanup-setsid-child": "2/2 alive"
+  },
+  "v1b": {
+   "late-output-after-rc": "[started ]",
+   "cleanup-ordinary-child": "dead",
+   "cleanup-setsid-child": "2/2 alive"
+  },
+  "v15": {
+   "late-output-after-rc": "[started ]",
+   "cleanup-ordinary-child": "dead",
+   "cleanup-setsid-child": "2/2 alive"
+  },
+  "v2": {
+   "late-output-after-rc": "[started ]"
+  },
+  "v2x": {
+   "late-output-after-rc": "[started ]"
+  }
+ }
+}
+VERDICT: GO (v2 meets p50, stop-count and semantic gates)

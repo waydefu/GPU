@@ -1,0 +1,4 @@
+-- set D: G4 pipeline final corpora
+    334  same:ACCEPT
+   2303  same:REJECT
+G3 differential: PASS (2637 inputs)

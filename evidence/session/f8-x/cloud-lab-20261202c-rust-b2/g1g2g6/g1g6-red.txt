@@ -1,0 +1,13 @@
+G1 proto: build failed as required: usage of an `unsafe` block
+G1 ident: build failed as required: usage of an `unsafe` block
+G1 daemon: build failed as required: usage of an `unsafe` block
+G1 main: build failed as required: usage of an `unsafe` block
+G6 red build-check rc=5 FAIL lines=7 PASS lines=0
+FAIL  PIE (ELF type DYN)
+FAIL  RELRO (GNU_RELRO segment)
+FAIL  BIND_NOW (full RELRO)
+FAIL  non-executable stack (GNU_STACK RW)
+FAIL  release profile: panic=abort, overflow-checks
+FAIL  libc pinned =0.2.191 with checksum in Cargo.lock
+FAIL  no unsafe outside src/sys.rs
+rc=0 PASS=7 FAIL=0

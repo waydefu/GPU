@@ -24,6 +24,7 @@ DAEMON_DEATH_MAX=1           # 每 DAEMON_REQS 次請求，daemon 被系統終�
 DAEMON_REQS=100
 CLOCK_STEP_MAX_MS=2
 MAX_ACTIVE=32                # f8d3 並行上限（超過在啟動前回 rc 125，client 退回 in-place）
+V2_DAEMON=f8d4               # f8d4（C，首輪／第二輪）或 f8d7（Rust，B2；2026-12-02 起）
 RESIDENT_TTL_S=0              # **2026-12-01 使用者裁決：不限時間**（0＝停用 TTL；f8d4 預設）。>0 時 nohup-survives-rc 降為記錄項
 NOHUP_WAIT_S=30              # `nohup server &` 在 rc 後必須存活至少這麼久（semantic 的 G 項；裁決：常駐不限時間）
 ORPHAN_GRACE_S=5             # 收尾中的 tracer 的寬限（秒）；之後仍存在才算孤兒（失去 tracer 的程序會空轉）
@@ -50,6 +51,9 @@ INPUT_SHA256=<填入>  ca1b-daemon-guest.sh
 INPUT_SHA256=<填入>  ca1b-judge.py
 INPUT_SHA256=<填入>  count-stops.py
 INPUT_SHA256=<填入>  monots.c
+# v2 臂（擇一，與 V2_DAEMON 一致）：
+#   V2_DAEMON=f8d4 → 釘 f8d4.c、f8c3.c
+#   V2_DAEMON=f8d7 → 釘 ca1/v2/f8d7、ca1/v2/f8d7.hardening.txt、f8c4.c（f8d7 以 build-f8d7.sh 預先建置，允許清單＝本 job 的 out8/bin/proot-fast8）
 INPUT_SHA256=<填入>  f8d4.c
 INPUT_SHA256=<填入>  f8c3.c
 INPUT_SHA256=<填入>  src/f8-offload

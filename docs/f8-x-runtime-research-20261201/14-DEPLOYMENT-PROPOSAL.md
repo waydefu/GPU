@@ -48,6 +48,7 @@
 
 | 層 | 原因 | 下一步 |
 |---|---|---|
-| D1 v2 原生派送（`f8d4` → 加固版 `f8d6`） | 手機第二輪 DP-CA1B A4 判 `GO`（p50 0.16×、stop 0.015×，語意全過）。ET-03 硬化與 ET-04 fuzz 重跑已在雲端完成（`f8d6`：tracer 允許清單、記憶體閘、發行建置旗標，`readelf` 驗 6 項；`cloud-lab-20261202-hardening/`） | 還差：①手機以 `build-f8d6.sh` 建置並通過檢查（允許清單填實際 tracer 路徑）；②**部署設計**（`f8-offload` 怎麼改走 `f8c3`、daemon 由誰啟動與重啟、怎麼回退）尚未撰寫；③原生 daemon 殘餘記憶體安全風險由使用者表態；④部署本身需另行授權 |
+| D1 v2 原生派送（**B2：Rust `f8d7`**＋client `f8c4`；2026-12-02 使用者同意 Fable 重新裁決） | 手機第二輪 DP-CA1B A4 判 `GO`（`f8d4`，p50 0.16×、stop 0.015×）。C 版 `f8d6` 不部署，只當差分對照。`f8d7` 的雲端閘門 G1–G6 PASS（`cloud-lab-20261202c-rust-b2/`） | 還差：<br>①手機 G0、G2、G6（`build-f8d7.sh` 7／7、佈局比對）；<br>②G7：DP-CA1B 新 attempt（`V2_DAEMON=f8d7`；`f8d4` 的 GO 不轉移）；<br>③**部署設計**：`f8-offload` 改走 `f8c4`、daemon 以乾淨訊號狀態啟動並可重啟、回退；<br>④殘餘風險表態；<br>⑤部署授權 |
 | D3 同核 | 使用者決定不追 | 無 |
+| 執行環境 chroot-ng（fake-chroot-ng） | 研究中（DP-FCNG）；與 D1 互補，不互相取代。若日後採用，D1 的身分與啟動介面要配合重設計（目前以 ptrace tracer 為前提） | 手機依交接文件跑 DP-FCNG；判決只是研究結果 |
 | DP-00 ADB `getprop` | 無線偵錯關閉 | 使用者開啟無線偵錯後補跑（唯讀） |

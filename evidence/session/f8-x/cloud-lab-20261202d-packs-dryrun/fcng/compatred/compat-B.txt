@@ -1,0 +1,2 @@
+04:44:42 own pid=8343 start=373901 sig=QUIT desc=cell: ./run-B.sh /bin/sh /work/guest.sh compat cmdline=timeout -s QUIT -k 10 600 ./run-B.sh /bin/sh /work/guest.sh compat 
+proot info: vpid 1: terminated with signal 25

@@ -1,0 +1,9 @@
+  FAIL the argv string bound is not the one the kernel keeps
+  FAIL execve by the leader thread diverges from the kernel
+  FAIL execve by the nonleader thread diverges from the kernel
+  FAIL execve leaves siblings behind (many 4500)
+  FAIL execve leaves siblings behind (chain 16)
+  FAIL ...not once (missing:  leaks=0)
+  FAIL and the outcomes match the same program under the kernel (rc want vfork-exit: exited 7
+  FAIL m12 execve detaches attachments as a real one does
+  FAIL ptrace options diverges from the kernel

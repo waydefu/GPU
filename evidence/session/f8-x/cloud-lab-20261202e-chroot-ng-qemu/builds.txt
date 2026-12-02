@@ -1,0 +1,2 @@
+pinned commit=a41aa92e183adbb7806f269369393f229ccdba52 chroot-ng=5a3276e40cee070377364cfe8d96b3d8ad718961bc524159d4eb23abe6e9b4ef version=chroot-ng 1.1.0 (built Dec  2 2026 05:08:13)
+head commit=869c42b705e889a487a9503e219fedfab71f4d88 chroot-ng=8bf661afa72744c34309213fb5fbd2f3bdfec4832666111b1a7bf6c0f4301f65 version=chroot-ng 1.6.0 (built Dec  2 2026 05:08:19)

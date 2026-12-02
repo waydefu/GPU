@@ -1,0 +1,13 @@
+f8d7 build check: /tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/b2/f8d7-green
+rustc: rustc 1.97.0 (2d8144b78 2026-07-07)
+cargo: cargo 1.97.0 (c980f4866 2026-06-30)
+allowlist: /tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/f8x/work/OPUS/ek-dryrun4/job/build-base/out/bin/proot-fast8
+sha256: 6be264450316508849aea7a7e65e44461676403e34d378677e38c992d3082ced
+warnings: 0
+PASS  PIE (ELF type DYN)
+PASS  RELRO (GNU_RELRO segment)
+PASS  BIND_NOW (full RELRO)
+PASS  non-executable stack (GNU_STACK RW)
+PASS  release profile: panic=abort, overflow-checks
+PASS  libc pinned =0.2.191 with checksum in Cargo.lock
+PASS  no unsafe outside src/sys.rs

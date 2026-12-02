@@ -1,0 +1,1543 @@
+== platform ==
+  host          x86_64
+  exec          qemu-aarch64-static
+  seccomp tier  inert (-R rewriting carries translation)
+  execmem       permitted
+  guest cc      aarch64-linux-gnu-gcc-13 (static-pie)
+  alpine rootfs /tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/cng/head/tests/.cache/rootfs/alpine
+  debian rootfs none (not provisioned yet)
+  l2s oracle    none
+
+== M1: CLI ==
+  ok   help rc
+  ok   help usage line
+  ok   help OPTIONS section
+  ok   short -h rc
+  ok   COLUMNS renders the help at that width
+  ok   a COLUMNS under the floor clamps up
+  ok   a COLUMNS past an int's range clamps to the ceiling
+  ok   ...and so does one past every range
+  ok   a COLUMNS that is not a number is ignored
+  ok   no-args rc
+  ok   unknown-option rc
+  ok   rootfs but no program rc
+  ok   unknown test rc
+== M2: probe ==
+  ok   probe rc (execmem permitted)
+  ok   execmem executed thunk
+  ok   verdict is viable
+  ok   kernel section
+  ok   machine aarch64
+  ok   noexec section present
+  ok   verdict present
+  ok   seccomp filter reports itself unavailable here
+== M3: ul_exec loader (static-pie guest) ==
+  ok   guest ELF type matches the link mode (DYN)
+  ok   loader exit code propagates (42)
+  ok   guest ran (argc)
+  ok   argv0 forwarded
+  ok   argv1 forwarded
+  ok   argv2 forwarded
+  ok   -E env forwarded, host value not
+  ok   guest made a syscall (pid)
+  ok   file-backed (-F) exit code (42)
+  ok   file-backed guest ran
+  ok   file-backed argv forwarded
+  FAIL argv layout guest agrees with the host's own loader (missing: layout: ok argc=5 envc=2)
+  ok   argv layout guest exit 0
+  ok   initial stack: argv, envp and execfn strings ascending
+  ok   ...and the same from an emulated execve
+  ok   guest is fixed-address ET_EXEC
+  ok   ET_EXEC@0x400000 guest exit (42) — no collision with monitor
+  ok   ET_EXEC guest ran
+  ok   ET_EXEC@0x400000 file-backed exit (42)
+  ok   shared-page guest runs at the host page size
+  ok   shared-page guest wrote its data
+  ok   shared-page guest runs on a 16 KiB page host
+  ok   text kept execute and data kept write on the shared page
+  ok   shared-page guest runs on a 16 KiB page host under -R
+  ok   a PT_LOAD whose file part exceeds its memory part is refused
+  ok   ...and a well-formed one still arrives whole
+  ok   a segment that cannot be file-mapped is refused, not misplaced
+  ok   a plan made under one strategy is refused by the other, before it maps
+  skip execmem fall back: no PR_SET_MDWE here (pre-6.3 kernel, or qemu-user)
+  ok   a PT_LOAD span that cannot carry the trampoline pool is refused
+  ok   a PT_LOAD whose page-rounded end wraps is refused
+  ok   a PT_INTERP the loader cannot honor is refused, never ignored
+  ok   ...and a well-formed one still arrives whole
+  ok   ...each refusal being the errno the kernel gives
+  ok   an ET_EXEC whose span covers chroot-ng's own image is refused
+  ok   ...before anything is mapped, and only for the overlap
+  ok   ...and so is one over any other mapping of the monitor's
+  ok   stackguardtest exit 0
+  ok   the page run below the guest stack faults, and the stack itself does not
+  ok   a guest recursing 48 MiB deep returns (the guard costs no stack)
+  ok   ...and did the work
+  ok   a guest overflowing its stack dies of SIGSEGV (139)
+  ok   ...and never ran past the guard
+== M4: ul_exec loader (dynamic) ==
+  ok   guest is dynamically linked
+  ok   dynamic exit code (42)
+  ok   ld.so bootstrapped main (argc)
+  ok   dynamic argv forwarded
+  ok   dynamic env forwarded
+  ok   an over-long --lib-prefix is refused
+  ok   ...as a length, not as a failure to load something else
+== M5a: path translation ==
+  ok   rootfs prefix
+  ok   .. cannot escape rootfs
+  ok   dot and double-slash collapse
+  ok   bind subpath
+  ok   bind exact match
+  ok   longest bind wins
+  ok   relative path uses cwd
+  ok   no-chroot rootfs / is identity
+  ok   bind prefix is component-aware (no /devextra match)
+  ok   chroot to / keeps the binds
+  ok   chroot moves the rootfs
+  ok   chroot rebases a bind under the new root
+  ok   chroot drops a bind outside the new root
+  ok   /dev whitelist passes through to the host node
+  ok   /dev/console maps to the host tty
+  ok   /dev/pts subpaths pass through
+  ok   /dev/fd is the /proc fd link
+  ok   /dev/stdin is fd 0
+  ok   a name under a device node stays on the host node
+  ok   ...and under the std* aliases follows the fd they name
+  ok   a non-whitelisted device resolves into the rootfs
+  ok   ...and so does a name under it
+  ok   /dev itself is the rootfs directory (so it can be listed)
+  ok   a -b bind outranks the /dev zone
+  ok   chroot rebases the cwd
+  ok   a :ro suffix is not part of the guest mount point
+  ok   a file bind's host path is stored symlink-free
+  ok   ...naming what the link pointed at
+  ok   ...and a directory bind still is
+  ok   a name under a file bind stays on the file
+  ok   a file bind opens and reads through the dispatcher
+  ok   '..' backs out of where the symlink led, not out of its name
+  ok   a symlinked directory resolves to its target
+  ok   '..' on a symlinked directory lands in the target's parent
+  ok   a relative symlink target resolves against its own directory
+  ok   a final symlink is followed by default
+  ok   '..' cannot climb out of the guest root
+  ok   the final component's symlink is kept under -n
+  ok   ...while the components before it still resolve under -n
+  ok   an over-long line does not spin
+  ok   ...and is emitted whole, newline included
+  ok   ...as a single line
+  ok   a path the rootfs prefix pushes past PATH_MAX is refused
+  ok   ...and the syscall answers ENAMETOOLONG, not the wrong file
+  ok   a relative name with no room left in the cwd is refused
+  ok   ...and the longest cwd that still has room is not
+  ok   an fd alias whose /proc spelling just fits resolves whole
+  ok   ...and one byte more is refused, not cut to a shorter name
+== M5b: syscall monitor (dispatch + signal) ==
+  ok   dispatch openat translated into rootfs
+  ok   an empty rootfs argument is refused
+  ok   the empty rootfs is diagnosed, with the deliberate spelling
+  ok   a rootfs path too long to hold is refused, not truncated
+  ok   the over-long rootfs is diagnosed with the limit
+  ok   a bind destination too long to hold is refused too
+  ok   a format ending in a bare % stops at the terminator
+  ok   dispatch faccessat: present file
+  ok   dispatch faccessat: missing file
+  ok   chroot needs CAP_SYS_CHROOT (fake-root), else EPERM
+  ok   faccessat2 AT_SYMLINK_NOFOLLOW answers for the link itself
+  ok   ...and for an ordinary file both forms agree
+  ok   faccessat has no flags word, so x3 cannot change its answer
+  ok   fake-root still grants a write the file's own mode denies
+  ok   ...but an invalid access mode stays EINVAL
+  ok   ...and a missing file stays ENOENT
+  ok   a genuinely read-only mount is EROFS to fake-root too
+  ok   ...while a read of the same name still succeeds
+  ok   dispatch blocks .. escape
+  ok   dispatch openat through /proc/self/fd
+  ok   dispatch openat through /proc/self/cwd
+  ok   debug logging survives a scalar syscall arg
+  ok   debug logging still reports the real error
+  ok   CNG_DEBUG=1 does log
+  ok   an empty CNG_DEBUG does not
+  ok   and CNG_DEBUG=0 does not
+  ok   dirfd-relative .. cannot escape the rootfs
+  ok   dirfd-relative .. still resolves inside the rootfs
+  ok   dirfd-relative absolute symlink re-roots into the rootfs
+  ok   AT_EMPTY_PATH matches the kernel byte-for-byte
+  ok   fake root links by descriptor on every kernel
+  ok   ...and AT_FDCWD is still the working directory there
+  ok   ...a number that is no descriptor is still EBADF
+  ok   ...a closed one too
+  ok   ...and an unknown flag bit is still EINVAL
+  ok   ...and the flag beside a real name links it
+  ok   name_to_handle_at matches the kernel byte-for-byte
+  ok   xattr on a host-only path is contained
+  ok   xattr reaches the rootfs file, so it is translated not blocked
+  skip getxattrat legs: this kernel has no getxattrat (errno 38)
+  ok   the 6.13/6.17 dirfd calls are dispatched as path syscalls
+  ok   getxattrat reads its path from (a0, a1)
+  ok   setxattrat reads its path from (a0, a1)
+  ok   listxattrat reads its path from (a0, a1)
+  ok   removexattrat reads its path from (a0, a1)
+  ok   file_getattr reads its path from (a0, a1)
+  ok   file_setattr reads its path from (a0, a1)
+  ok   an empty name without AT_EMPTY_PATH is ENOENT for both families
+  ok   ...and AT_EMPTY_PATH is read from each family's own slot
+  ok   no newat leg failed
+  ok   inotify on a host-only path is contained
+  ok   inotify reaches the rootfs file, so it is translated not blocked
+  ok   :ro bind refuses every mutating syscall
+  ok   :ro bind still serves reads
+  ok   :ro bind refuses a write open
+  ok   :ro bind refuses unlinkat
+  ok   :ro bind refuses rename
+  ok   :ro bind refuses setxattrat
+  ok   :ro bind refuses file_setattr
+  ok   :ro bind reports itself to access(W_OK)
+  ok   :ro bind still answers access(R_OK)
+  ok   :ro bind refuses a write open through a dirfd
+  ok   :ro bind refuses a create through a dirfd
+  ok   :ro bind refuses an unlink through a dirfd
+  ok   :ro bind still reads through a dirfd
+  ok   :ro bind still reopens read-only through an fd link
+  ok   :ro bind refuses fdlink-open-w through an fd link
+  ok   :ro bind refuses fdlink-open-trunc through an fd link
+  ok   :ro bind refuses devfd-open-w through an fd link
+  ok   :ro bind refuses pathfd-open-w through an fd link
+  ok   :ro bind refuses fdlink-truncate through an fd link
+  ok   :ro bind refuses fdlink-chmod through an fd link
+  ok   :ro bind refuses fchmod by descriptor
+  ok   :ro bind refuses fchown by descriptor
+  ok   :ro bind refuses fchmod-dir by descriptor
+  ok   :ro bind refuses futimens by descriptor
+  ok   :ro bind refuses fsetxattr by descriptor
+  ok   :ro bind refuses fremovexattr by descriptor
+  ok   :ro bind refuses fchownat-empty by descriptor
+  ok   :ro bind refuses fchmodat2-empty by descriptor
+  ok   :ro bind refuses setxattrat-empty by descriptor
+  ok   :ro bind refuses file_setattr-empty by descriptor
+  ok   :ro bind refuses ioctl-setflags by descriptor
+  ok   :ro bind refuses ioctl-fssetxattr by descriptor
+  ok   :ro bind refuses cwd-empty by descriptor
+  ok   :ro bind's dedupe destination is judged, or dedupe is absent here
+  ok   :ro bind's dedupe destination did not fail the judgement
+  ok   :ro bind answers ENOENT for a open-w on a name that is not there
+  ok   :ro bind answers ENOENT for a open-trunc on a name that is not there
+  ok   :ro bind answers ENOENT for a truncate on a name that is not there
+  ok   :ro bind answers ENOENT for a chmod on a name that is not there
+  ok   :ro bind answers ENOENT for a chown on a name that is not there
+  ok   :ro bind answers ENOENT for a utimensat on a name that is not there
+  ok   :ro bind answers EROFS for a open-creat on a name that is not there
+  ok   :ro bind answers EROFS for a mkdir on a name that is not there
+  ok   :ro bind answers EROFS for a unlink on a name that is not there
+  ok   a plain (rw) bind reports no EROFS
+  ok   :ro bind refuses every mutating syscall on an l2s name
+  ok   the group's data really is outside the bind
+  ok   :ro bind still serves reads of an l2s name
+  ok   :ro bind still answers access(R_OK) on an l2s name
+  ok   :ro bind refuses open-w on an l2s name
+  ok   :ro bind refuses open-trunc on an l2s name
+  ok   :ro bind refuses access-w on an l2s name
+  ok   :ro bind refuses truncate on an l2s name
+  ok   :ro bind refuses fchmodat on an l2s name
+  ok   :ro bind refuses fchownat on an l2s name
+  ok   :ro bind refuses utimensat on an l2s name
+  ok   :ro bind refuses setxattr on an l2s name
+  ok   :ro bind refuses setxattrat on an l2s name
+  ok   :ro bind refuses file_setattr on an l2s name
+  ok   :ro bind refuses unlinkat on an l2s name
+  ok   :ro bind refuses fdlink-open-w on an l2s name
+  ok   a plain (rw) bind reports no EROFS on an l2s name
+  ok   a link out of a :ro bind is refused as a real one is
+  ok   a link out of a :ro bind (name) is EXDEV
+  ok   a link out of a :ro bind (followed) is EXDEV
+  ok   a link out of a :ro bind (l2s-fallback) is EXDEV
+  ok   a link out of a :ro bind (by-fd) is EXDEV where the kernel takes the descriptor
+  ok   ...after the new name's EEXIST
+  ok   ...and its missing directory's ENOENT
+  ok   ...and the bind's file is left as it was
+  ok   a group with its data under a :ro bind refuses pair-utimensat
+  ok   a group with its data under a :ro bind refuses pair-fchownat
+  ok   a group with its data under a :ro bind refuses pair-open-w
+  ok   ...and its name cannot be linked out again
+  ok   ...and its name's unlink leaves the count on the :ro mount
+  ok   a link out of a plain (rw) bind is the host's to make
+  ok   signal round-trip + ucontext readable
+  ok   sigtest handler ran
+  ok   abs symlink re-rooted into rootfs
+  ok   relative symlink resolved
+  ok   symlink target cannot escape rootfs
+  ok   stackswtest exit 0
+  ok   handler stack switch runs on scratch and preserves caller
+  ok   a full scratch table recovers the slots of threads that exited
+  ok   ...with a stack, and never at the expense of a live thread
+  ok   the scratch stack is bounded by inaccessible pages
+  ok   a page of its own can be made RWX (-R)
+  ok   a page beside a thread's stack can be made RWX (-R)
+  ok   ...or R+X (-R)
+  ok   ...and the guest is none the worse for it (-R)
+  skip executable mprotect beside a thread's stack, seccomp tier: the filter is inert here
+  ok   nesttest exit 0
+  ok   a nested SIGSYS frame does not land on the outer one
+  ok   ...and the outer handler still returns through its own frame
+  ok   sigsystest exit 0
+  ok   rt_sigaction(SIGSYS) is answered from the mirror with the kernel's checks
+  ok   the emulated execve resets the SIGSYS disposition as the kernel would
+  ok   a guest-directed SIGSYS takes the default action: death
+  ok   ...is dropped under SIG_IGN
+  ok   ...runs the guest's handler under its sa_mask
+  ok   ...and SA_RESETHAND puts the default back for the next one
+  ok   argvtest exit 0
+  ok   a 50k-entry argv builds on a handler-sized stack
+  ok   clonetest exit 0
+  ok   vfork clone converted to private-VM fork
+  ok   clonestktest exit 0
+  ok   converted clone resumes child on its own stack
+  ok   bpftest exit 0
+  ok   filter is structurally valid (jumps in range, ends in RET)
+  ok   path syscalls trap, others run native
+  ok   in-gate reissue is allowed (no re-trap)
+  ok   fork traps (registry publish), threads do not
+  ok   reads trap only for the reserved synthesized fd range
+  ok   an fd arg with a dirty upper half is judged on its low word
+  ok   a foreign architecture is killed
+  ok   the System V shm syscalls trap (M12 emulation)
+  ok   an executable mprotect traps (made from the scratch stack)
+  ok   ...whichever other bits ride with PROT_EXEC
+  ok   ...down to PROT_EXEC alone
+  ok   an mprotect without PROT_EXEC runs native
+  ok   ...PROT_NONE included
+  ok   the dispatcher's own mprotect is not trapped again
+  ok   io_uring is refused ENOSYS by the filter
+  ok   io_uring is refused even from inside the gate
+  ok   clone3 is refused so spawns use the converted clone path
+  ok   acct is refused ENOSYS by the filter
+  ok   seccomp(2) is refused ENOSYS by the filter
+  ok   the prctl ops that describe our confinement trap
+  ok   PR_GET_SECCOMP traps, so it cannot report our mode 2
+  ok   the rest of prctl stays untrapped
+  ok   fstat is trapped for fake-id and /proc synthesis, and only then
+  ok   the pid-keyed routes trap with the /proc view and not without
+  ok   SysV semaphores trap for emulation
+  ok   ...including the blocking operation
+  ok   SysV message queues trap for emulation
+  ok   ...including both ends of the queue
+  ok   POSIX message queues no longer reach the host namespace
+  ok   and the descriptor-taking mqueue calls are refused with them
+  ok   shm is still emulated rather than refused
+  ok   fchmodat2 is translated, not refused
+  ok   setxattrat is in the filter whatever headers built this binary
+  ok   getxattrat is in the filter whatever headers built this binary
+  ok   listxattrat is in the filter whatever headers built this binary
+  ok   removexattrat is in the filter whatever headers built this binary
+  ok   file_getattr is in the filter whatever headers built this binary
+  ok   file_setattr is in the filter whatever headers built this binary
+  ok   openat2 is in the filter whatever headers built this binary
+  ok   execveat is in the filter whatever headers built this binary
+  ok   open_tree_attr is refused whatever headers built this binary
+  ok   open_tree is refused whatever headers built this binary
+  ok   statmount is refused whatever headers built this binary
+  ok   the largest filter is measured against CNG_SECCOMP_MAX_INSNS
+  ok   with a :ro bind, fchmod traps
+  ok   with a :ro bind, fchown traps
+  ok   with a :ro bind, fsetxattr traps
+  ok   with a :ro bind, fremovexattr traps
+  ok   with a :ro bind, FS_IOC_SETFLAGS traps
+  ok   with a :ro bind, FS_IOC_FSSETXATTR traps
+  ok   with a :ro bind, FIDEDUPERANGE traps
+  ok   with a :ro bind, F2FS_IOC_SET_PIN_FILE traps
+  ok   with a :ro bind, SIOCGIFCONF still traps
+  ok   with a :ro bind, TCGETS still runs native
+  ok   with a :ro bind, FS_IOC_GETFLAGS runs native
+  ok   without a :ro bind, fchmod runs native
+  ok   without a :ro bind, fsetxattr runs native
+  ok   without a :ro bind, FS_IOC_SETFLAGS runs native
+  ok   without a :ro bind, FIDEDUPERANGE runs native
+  ok   plain clone still traps for the vfork conversion
+  ok   the trampoline tier refuses the designed-ENOSYS set itself
+  ok   io_uring is refused on the -R tier
+  ok   clone3 is refused on the -R tier
+  ok   an ordinary syscall still runs on the -R tier
+  ok   POSIX message queues are refused on the -R tier
+  ok   mount is refused rather than judged by the host
+  ok   umount2 likewise
+  ok   pivot_root likewise
+  ok   quotactl likewise
+  ok   swapon likewise
+  ok   acct likewise
+  ok   a trailing slash and ".." match the kernel byte-for-byte
+  ok   the path-spelling probes left the tree as they found it
+  ok   a trailing slash on an absolute symlink stays in the rootfs
+  ok   rt primitives self-test rc
+  ok   memcpy/memset/memcmp agree with the byte loops
+  ok   no primitive case went wrong
+  ok   the scans stop at a page edge
+== M6: execve emulation (ucontext redirect) ==
+  ok   ucontext redirect resumes at new pc (exit 7)
+  ok   landed in redirected context
+  ok   shebang exec exit 42
+  ok   shebang interp is argv0
+  ok   shebang arg passed
+  ok   script path passed
+  ok   original arg passed
+  ok   plain ELF exec via emulate_execve
+  ok   exec updates /proc/self/exe target
+  ok   exec resolves symlink for /proc/self/exe
+  ok   shebang script exec'd via /proc/self/fd
+  ok   interp gets the fd path as the script
+  ok   plain ELF exec'd via /proc/self/fd
+  ok   exec via fd path names the real file for /proc/self/exe
+  ok   an out-of-range fd number names no descriptor
+  ok   the host kernel bounds #! nesting somewhere sane
+  ok   a #! chain nests as deep as the emulation bounds it
+  ok   one level past that is ELOOP
+  ok   a four-deep shebang chain runs
+  ok   the innermost interpreter is argv0
+  ok   each level pushed its script down (1)
+  ok   each level pushed its script down (2)
+  ok   each level pushed its script down (3)
+  ok   the original script is last
+  ok   the guest's own argument survives all of it
+  ok   a relative execveat resolves against its dirfd
+  ok   and runs the program there
+  ok   a dirfd-relative '..' is clamped at the guest root
+  ok   AT_EMPTY_PATH executes the fd itself
+  ok   an fd-exec still reports the file as /proc/self/exe
+  ok   AT_SYMLINK_NOFOLLOW refuses a symlinked target
+  ok   AT_SYMLINK_NOFOLLOW on a real file still runs it
+  ok   AT_SYMLINK_NOFOLLOW runs an l2s name rather than ELOOP it
+  ok   ...and /proc/self/exe names the hardlink, not the store
+  ok   a symlink to an l2s name reports that name as exe
+  ok   ...while a real symlink is still refused under -l
+  ok   an undefined execveat flag is EINVAL
+  ok   exec resets the state that would have died with the image
+  ok   the heap is wound back and every recorded timer deleted
+  ok   ...every one of them
+  ok   ...and there was no rseq area to unregister here
+  ok   a missing ELF interpreter is an errno and a live caller, as the kernel has it
+  ok   an unloadable interpreter also leaves the caller running
+  ok   a failed exec answers the errno the kernel does, all five
+  FAIL the argv string bound is not the one the kernel keeps
+       kernel: argmax under other|argmax at E2BIG|argmax over E2BIG|
+       cng   : argmax ran len=131071|argmax at E2BIG|argmax over E2BIG|
+  skip exec-chain address space: no reference run (chain: execfailchain: growth_kb=520|)
+  FAIL execve by the leader thread diverges from the kernel
+       kernel: exec failed 8
+       guest : report: tid==pid=1 threads=2
+  FAIL execve by the nonleader thread diverges from the kernel
+       kernel: exec failed 8
+       guest : report: tid==pid=1 threads=2
+  ok   the mask-taking waits answer as the kernel's, SIGSYS taken out
+  skip masked waits on the SIGSYS tier: the seccomp filter is inert on this host
+  ok   a signal against a blocking call acts as the kernel's (-R)
+  skip blocking calls on the SIGSYS tier: the seccomp filter is inert on this host
+  FAIL execve leaves siblings behind (many 4500)
+       kernel: 
+       guest : report: threads=2
+  FAIL execve leaves siblings behind (chain 16)
+       kernel: 
+       guest : report: threads=2
+  skip de_thread with each request held at delivery: a host tracer under qemu-user sees the emulator's signals, not the guest's
+  skip many-mapping exec chain: no reference run (chain: execfailchain: growth_kb=1316|)
+  ok   the own-map registry grows past 96 records and stays armed
+  ok   growing table: elements stable and in order
+  ok   growing table: every record found, half dropped
+  skip dynamic exec-chain address space: filter inert here, so nothing reaches a dynamic guest's own execve
+  ok   cloexectest exit 0
+  ok   emulated execve closes FD_CLOEXEC fds
+  ok   ...and with a full descriptor table, where /proc/self/fd will not open
+== M7: fidelity (uid/gid faking, /proc, link2symlink) ==
+  ok   getuid faked to 0
+  ok   geteuid faked to 0
+  ok   stat ownership remapped to 0
+  ok   /proc/self/exe fixup
+  ok   fchown faked to success
+  ok   fchmod on a descriptor faked to success
+  ok   stat and fstat agree about ownership under --fake-id
+  ok   fake-root reopens a file it may execute but not read
+  ok   a refused reopen is served from the fd we hold, in its mode
+  ok   fake-root passes fchmodat2's ENOSYS on for the fallback
+  ok   supplementary groups empty
+  ok   a 200-group list round-trips through the credential set
+  ok   capget reports full set under fake-root
+  ok   capget negotiates the capability header version
+  ok   setuid/setgid/setgroups refuse the invalid id, the keep forms take it
+  ok   privilege drop is real and irreversible
+  ok   setuid-root shows setuid exec as root:root
+  ok   setuid-on-exec elevates euid/egid to 0 (ruid kept)
+  ok   su can then become root
+  ok   exec clears the saved set-user-ID, so a drop is final
+  ok   implied identity defaults to real invoking id (not root)
+  ok   explicit -u overrides the implied default
+  ok   an out-of-range id spec (-u 4294967296) is refused
+  ok   an out-of-range id spec (-u4294967296) is refused
+  ok   an out-of-range id spec (--fake-id=4294967296) is refused
+  ok   an out-of-range id spec (-u 1000:99999999999) is refused
+  ok   a uid at the top of the range is not refused
+  ok   l2stest overall (l2s + fchdir)
+  ok   l2s is off by default (link refusal passes through)
+  ok   l2s presents the group as regular files (nlink, inode, content)
+  ok   l2s preserves mtime through the backing file
+  ok   l2s handles dirfd-relative links (apk's pattern)
+  ok   l2s decref reclaims the backing on last unlink
+  ok   l2s backing pair lives in the central store, names stay clean
+  ok   l2s fstat/AT_EMPTY_PATH/statx-mask report emulated nlink
+  ok   l2s readlink via dirfd refuses with EINVAL
+  ok   l2s cross-directory link shares inode/count via the store
+  ok   l2s store dir hidden from root listing
+  ok   l2s links list as the regular file stat() reports
+  ok   l2s fully-filtered getdents batch re-reads (no fake EOF)
+  ok   l2s machinery is unreachable by name (ENOENT)
+  ok   l2s NOFOLLOW chown lands on the backing file
+  ok   l2s RENAME_NOREPLACE refuses without decref
+  ok   l2s RENAME_EXCHANGE keeps both names and the count
+  ok   l2s legacy link mv'ed cross-dir is repointed
+  ok   l2s O_TMPFILE publish via AT_EMPTY_PATH linkat
+  ok   l2s linkat-by-fd bumps the group
+  ok   l2s O_NOFOLLOW opens the link, still ELOOPs real symlinks
+  ok   l2s no-follow calls all land on the backing file
+  ok   ...and none of them failed
+  ok   l2s legacy per-dir format fully interoperates
+  ok   l2s unusable store falls back to the per-dir scheme
+  ok   dirfd args tolerate dirty upper halves (glibc w-registers)
+  ok   l2s link targets outside the view are not the emulation's
+  ok   l2s links of a copied rootfs heal onto the copy's own store
+  ok   l2s groups linked before a narrowing chroot stay recognized
+  ok   l2s links of the emulation's own file join the group
+  ok   l2s reads a group's count from its own marker only
+  ok   l2s first link moves the file by exchange, or in two steps
+  ok   l2s link of a symlink makes a symlink with its text
+  ok   l2s rename between two names of one file does nothing
+  ok   l2s links of a FIFO and a socket share the node
+  ok   l2s reads and keeps the groups proot made
+  ok   fchdir updates virtual cwd
+  ok   chdir through a symlink records the directory it landed in
+  ok   auxv identity agrees with the fake id
+  ok   AT_SECURE is 0 with no set-id transition
+  ok   AT_RANDOM is fresh per exec
+  ok   a peer's ids are remapped to the fake identity
+  ok   ...a long length is cut to the struct and reported cut
+  ok   ...a short one gets that many bytes
+  ok   ...zero gets nothing
+  ok   ...and a negative one is the kernel's EINVAL
+  ok   without a fake identity the real pair is reported
+  ok   fake root (-R): an own claim goes out and comes back as the identity
+  ok   fake root (-R): ...so does the real uid's
+  ok   fake root (-R): SO_PASSCRED's own record is the identity too
+  ok   fake root (-R): ...beside a descriptor, which still arrives
+  ok   fake root (-R): sendmmsg's claims go out and recvmmsg remaps them
+  ok   fake root (-R): a receive cut inside the record remaps the uid it has
+  ok   fake root (-R): an id of -1 is the kernel's EINVAL
+  ok   fake root (-R): ...and so is a record of the wrong length
+  ok   fake root (-R): any uid may be claimed
+  ok   fake root (-R): ...and any gid
+  ok   fake root (-R): a dropped root may claim its saved ids
+  ok   fake root (-R): a full drop's implicit record is its real ids
+  ok   fake root (-R): ...and its own claim the new ids
+  ok   fake 1234 (-R): an own claim goes out and comes back as the identity
+  ok   fake 1234 (-R): ...so does the real uid's
+  ok   fake 1234 (-R): SO_PASSCRED's own record is the identity too
+  ok   fake 1234 (-R): ...beside a descriptor, which still arrives
+  ok   fake 1234 (-R): sendmmsg's claims go out and recvmmsg remaps them
+  ok   fake 1234 (-R): a receive cut inside the record remaps the uid it has
+  ok   fake 1234 (-R): an id of -1 is the kernel's EINVAL
+  ok   fake 1234 (-R): ...and so is a record of the wrong length
+  ok   real ids: an own claim goes out and comes back as the identity
+  ok   real ids: ...so does the real uid's
+  ok   real ids: SO_PASSCRED's own record is the identity too
+  ok   real ids: ...beside a descriptor, which still arrives
+  ok   real ids: sendmmsg's claims go out and recvmmsg remaps them
+  ok   real ids: a receive cut inside the record remaps the uid it has
+  ok   real ids: an id of -1 is the kernel's EINVAL
+  ok   real ids: ...and so is a record of the wrong length
+  ok   server 1234, client 1234 (-R): the server is told the client's ids
+  ok   server 1234, client 1234 (-R): ...the client the server's
+  ok   server 1234, client 1234 (-R): ...a received claim names the client's
+  ok   server 1234, client 1234 (-R): ...and so does SO_PASSCRED's own record
+  FAIL server 1234, client 1234 (-R): SO_PEERGROUPS names the client's groups (missing: server groups=1235,1236)
+  FAIL server 1234, client 1234 (-R): ...and the server's (missing: client groups=1235,1236)
+  FAIL server 1234, client 1234 (-R): ...too short a buffer is ERANGE and the length (missing: server groups-short r=-1 errno=34 len=8)
+  ok   server 1234, client 1234 (-R): the client's status has its ids and groups
+  ok   server 1234, client 1234 (-R): ...and the server's its own
+  ok   server 1234, client 1234 (-R): ...and so does its thread's (ps -L)
+  ok   server 1234, client 1234 (-R): the client's /proc directory is its ids' (ps)
+  ok   server 1234, client 1234 (-R): ...and the server's
+  ok   server 1234, client 1234 (-R): ...by statx as well
+  ok   server 1234, client 1234 (-R): /proc/self is the client's own
+  ok   server 0, client 1234 (-R): the server is told the client's ids
+  ok   server 0, client 1234 (-R): ...the client the server's
+  ok   server 0, client 1234 (-R): ...a received claim names the client's
+  ok   server 0, client 1234 (-R): ...and so does SO_PASSCRED's own record
+  FAIL server 0, client 1234 (-R): SO_PEERGROUPS names the client's groups (missing: server groups=1235,1236)
+  FAIL server 0, client 1234 (-R): ...and the server's (missing: client groups=1,2)
+  FAIL server 0, client 1234 (-R): ...too short a buffer is ERANGE and the length (missing: server groups-short r=-1 errno=34 len=8)
+  ok   server 0, client 1234 (-R): the client's status has its ids and groups
+  ok   server 0, client 1234 (-R): ...and the server's its own
+  ok   server 0, client 1234 (-R): ...and so does its thread's (ps -L)
+  ok   server 0, client 1234 (-R): the client's /proc directory is its ids' (ps)
+  ok   server 0, client 1234 (-R): ...and the server's
+  ok   server 0, client 1234 (-R): ...by statx as well
+  ok   server 0, client 1234 (-R): /proc/self is the client's own
+  ok   server 1234, client 0 (-R): the server is told the client's ids
+  ok   server 1234, client 0 (-R): ...the client the server's
+  ok   server 1234, client 0 (-R): ...a received claim names the client's
+  ok   server 1234, client 0 (-R): ...and so does SO_PASSCRED's own record
+  FAIL server 1234, client 0 (-R): SO_PEERGROUPS names the client's groups (missing: server groups=1,2)
+  FAIL server 1234, client 0 (-R): ...and the server's (missing: client groups=1235,1236)
+  FAIL server 1234, client 0 (-R): ...too short a buffer is ERANGE and the length (missing: server groups-short r=-1 errno=34 len=8)
+  ok   server 1234, client 0 (-R): the client's status has its ids and groups
+  ok   server 1234, client 0 (-R): ...and the server's its own
+  ok   server 1234, client 0 (-R): ...and so does its thread's (ps -L)
+  ok   server 1234, client 0 (-R): the client's /proc directory is its ids' (ps)
+  ok   server 1234, client 0 (-R): ...and the server's
+  ok   server 1234, client 0 (-R): ...by statx as well
+  ok   server 1234, client 0 (-R): /proc/self is the client's own
+  ok   capset as fake root (-R): a set that asks for nothing is a drop, and allowed
+  ok   capset as fake root (-R): ...in the one-word header version too
+  ok   capset as fake root (-R): an effective bit not also permitted is refused
+  ok   capset as fake root (-R): a capability no kernel has is cleared, not judged
+  ok   capset as fake root (-R): a thread names itself by its own id
+  ok   capset as fake root (-R): ...and not by its process's
+  ok   capset as fake root (-R): another process is refused
+  ok   capset as fake root (-R): a bad data pointer is EFAULT
+  ok   capset as fake root (-R): capget reports all of them
+  ok   capset as fake root (-R): ...and any may be kept
+  ok   capset as fake root (-R): ...or made inheritable
+  ok   capset dropped to 1234 (-R): a set that asks for nothing is a drop, and allowed
+  ok   capset dropped to 1234 (-R): ...in the one-word header version too
+  ok   capset dropped to 1234 (-R): an effective bit not also permitted is refused
+  ok   capset dropped to 1234 (-R): a capability no kernel has is cleared, not judged
+  ok   capset dropped to 1234 (-R): a thread names itself by its own id
+  ok   capset dropped to 1234 (-R): ...and not by its process's
+  ok   capset dropped to 1234 (-R): another process is refused
+  ok   capset dropped to 1234 (-R): a bad data pointer is EFAULT
+  ok   capset dropped to 1234 (-R): capget reports none
+  ok   capset dropped to 1234 (-R): ...none may be permitted
+  ok   capset dropped to 1234 (-R): ...or made inheritable
+  ok   memfd (-R): a read-only reopen is read-only
+  ok   memfd (-R): a reopen in its own mode reads from the start
+  ok   memfd (-R): a script run from one is read by its interpreter
+  ok   memfd (-R): ...and the exec says so
+  ok   memfd (-R): ...run through execveat's AT_EMPTY_PATH too
+  ok   memfd (-R): a close-on-exec one is gone for the interpreter
+  ok   the initial program reports its own exe link
+  ok   an absolute <program> names itself
+  ok   a dirfd-relative /proc/self/exe reads as the guest path
+  ok   ...and cwd likewise, leaking no host path
+  ok   no rootfs host path reaches the guest through readlinkat
+  ok   a relative <program> starts at all
+  ok   a relative <program> still reports an absolute exe
+  ok   a symlinked <program> reports the file, not the link
+  ok   comm follows the file the program resolved to
+  ok   identity rootfs: a relative <program> reports its host path
+  ok   a getcwd racing a chdir sees one directory or the other
+  ok   a getgroups racing a setgroups sees one list or the other
+  ok   an fd link's host target never enters the guest's buffer
+  ok   ...not once
+  ok   a hidden pid never enters the guest's listing buffer
+  ok   ...not once
+  ok   a peer's real uid never enters the guest's ucred
+  FAIL ...not once (missing:  leaks=0)
+== M8: svc rewriting ==
+  ok   trampoline preserves regs + correct syscall
+  ok   rewrote the svc sites
+  ok   nothing behind a rewritten syscall is spent from the guest's own
+  ok   the exit for a tracer-moved pc enters it, with the rest restored
+  ok   the code map is the section headers, contiguous ones merged
+  ok   a data word equal to svc #0 is left alone, the real site taken
+  ok   a site is patched in read-only text and runs from there
+  ok   the lazy rewriter remembers more than 32 mappings
+  ok   ...every one patched and running through its pool
+  ok   the lazy rewriter judges the page at the patch, not the record
+  ok   ...gone, replaced by a shared one, reprotected, a full pool
+  skip lazy patching through real traps: the seccomp tier is inert here
+  ok   rewrite-translated glibc guest exits 0
+  ok   guest openat translated into rootfs via rewrite
+  ok   without -R and with the filter inert: the guest is not entered (rc 1)
+  ok   ...and the refusal says why
+  ok   ...before the guest ran a single instruction
+  ok   with -R and the filter inert: the guest runs
+  ok   ...behind a warning that says what stays untranslated
+  ok   a threaded guest runs under -R
+  ok   every thread started, opened a guest path and kept its FP
+  ok   and matches the same program under the kernel
+  ok   waits under -R are interrupted and restarted as the kernel's
+  ok   execve via rewrite exits through exec'd guest
+  ok   exec'd program got its argv
+  ok   a vforking guest runs under -R
+  ok   a bare vfork child exits on the parent's stack
+  ok   a vfork child execs
+  ok   a posix_spawn child resumes on its own stack and execs
+  ok   the exec'd program got its argv
+  FAIL and the outcomes match the same program under the kernel (rc want vfork-exit: exited 7
+vfork-exec: exited 9
+spawn-exec: exited 127 got vfork-exit: exited 7
+vfork-exec: exited 42
+spawn-exec: exited 42)
+  ok   exec chain: both programs are fixed-address ET_EXEC
+  ok   ET_EXEC execs ET_EXEC at the same vaddr: exit code
+  ok   argv0 survives the colliding load
+  ok   argv1 survives the colliding load
+  ok   the environment still reaches the exec'd program
+  ok   a syscall on a 8 KiB guest stack writes nothing below it
+  ok   a syscall on a 16 KiB guest stack writes nothing below it
+  ok   a syscall on a 64 KiB guest stack writes nothing below it
+  ok   ...and still nothing with no scratch slot to be had (8 KiB)
+  ok   ...and still nothing with no scratch slot to be had (16 KiB)
+  ok   ...and still nothing with no scratch slot to be had (64 KiB)
+  ok   threads freeing their own stack survive -R (musl's sequence)
+  ok   threads freeing their own stack survive -R (bionic's sequence)
+== M9: Android seccomp net ==
+  ok   gate-net + dispatch + passthrough branches
+  ok   gate-trapped reissue -> ENOSYS
+  ok   an aliased sigprocmask unblocks only what it named
+  ok   sigprocmask refuses a bad sigsetsize and a bad how
+  ok   blocklist gates reissue -> ENOSYS
+  ok   a blocked accept is made as accept4, which is allowed
+  ok   ...and the whole of it holds
+  ok   ...with no failing leg
+  skip uid/gid setters answered as the kernel would: this process holds CAP_SETUID/CAP_SETGID or has ids that differ
+  skip uid/gid setters in a guest answer as a kernel does (-R): privileged, or ids that differ
+  skip uid/gid setters in a guest, refused as Android refuses them (-R): privileged, or ids that differ
+  skip uid/gid setters in a guest, seccomp tier: the filter is inert here
+  skip uid/gid setters in a guest, under a filter that refuses them (-R): no seccomp filter can be installed here
+  skip uid/gid setters in a guest, under a filter that refuses them (plain): the filter is inert here
+== M10: l2s shell (differential vs arm64chroot real hardlinks) ==
+  skip differential l2s legs: no host-native oracle or no alpine rootfs
+  ok   m10 first links at once: none fails or loses the file, no reader sees it go
+  ok   m10 a link from a handler that interrupted another
+  ok   m10 a fork while the lock is held does not keep it
+== M11: /proc emulation ==
+  ok   proctest overall
+  ok   the registry runs broker-backed (--shared-proc plumbing)
+  ok   /proc passes through, non-guest pids are hidden
+  ok   a -b /proc:/proc bind does not reopen the host process list
+  ok   a /proc listing drops host pids, keeps guest ones
+  ok   a host pid stays hidden through a /proc dirfd and its fd links
+  ok   cmdline is the guest argv, not the chroot-ng invocation
+  ok   selfproc with the registry
+  ok   our own cmdline is the guest's argv
+  ok   our own environ is the guest's
+  ok   selfproc with no registry at all
+  ok   the registry really was unavailable
+  ok   cmdline still answers from the live stack
+  ok   environ still answers from the live stack
+  ok   a stack the guest has since rewritten answers, never faults
+  ok   environ is the guest environment
+  ok   another guest process is described from the registry
+  ok   a child's exec outranks the fork publish; a dead pid stops answering
+  ok   a child that forks before its parent publishes it is registered
+  ok   mounts describes the rootfs and binds
+  ok   mountinfo carries the root device row
+  ok   loadavg has the kernel's five fields
+  ok   a held loadavg fd refreshes on rewind (top's pattern)
+  ok   the readv path takes the same refresh hook
+  ok   the refresh is keyed on device and inode, and a reused number is left alone
+  ok   a pread that triggers the refresh leaves the offset alone
+  ok   a number reused by another refreshable file refreshes as it
+  ok   uptime is synthesized
+  ok   a synthesized fd is read-only, with the guest's status flags
+  ok   proctest overall, views from files of ours
+  ok   ...read-only for real, with the guest's status flags
+  ok   ...refreshed through the file on a rewind
+  ok   ...and named by its link as the memfd is
+  ok   ...and the directory holds nothing afterwards
+  ok   synthesized /proc opens judge their flags as the kernel does
+  ok   a synthesized fd stats as the real /proc file, and outlives it
+  ok   stat falls back to synthesis where the host denies it
+  ok   overflowuid is the kernel default, from a memfd, where forced
+  ok   overflowgid is the kernel default, from a memfd, where forced
+  ok   maps leaks no host path
+  ok   an fd link reports the guest path
+  ok   a short readlink buffer truncates the guest path, not the host one
+  ok   a map_files link target is mapped into the guest view
+  ok   status Uid/Gid remapped under --fake-id
+  ok   status carries the live credential set, not the startup one
+  ok   capget by pid: ourselves and a guest faked, the rest the kernel's
+  ok   a guest's published ids follow its drop, and capget with them
+  ok   --no-proc disables passthrough and synthesis
+  ok   maps a long host path survives whole
+  ok   maps an unprintable-length path emits no half-line
+  ok   a rewind refreshes however readers race the open
+  ok   a mount table opened from a handler that interrupted another
+  ok   a /proc number with a leading zero names what the kernel's does
+  ok   stat and access of a synthesized /proc file agree with the file it is served as
+  ok   ...and with the host's own refusal of each call forced
+  skip a child's live cmdline/environ: qemu-user has no process_vm_readv
+  ok   cmdline and environ are the guest's live strings
+  ok   ...and read out of guest memory where the kernel's record stays ours
+  ok   m11 cmdline is the guest's own argv
+  ok   m11 mounts shows rootfs + proc + bind
+  ok   m11 no mount table leaks the bind's source path
+  ok   m11 ...and the bind is still a row of the guest's own device
+  ok   m11 a mount point with a space is escaped in all three tables
+  ok   m11 ...and appears raw in none of them
+  ok   m11 ...and the guest still finds it under that name
+  ok   m11 maps leaks no rootfs host path
+  ok   m11 a host pid is hidden
+  ok   m11 our own pid is visible
+  ok   m11 ps sees only the guest's processes
+  ok   m11 exe link is the guest path
+  ok   m11 root link is the guest root
+  ok   m11 loadavg has five fields
+  ok   m11 uptime has two fields
+  ok   m11 overflowuid and overflowgid are served from the fallback, 65534
+  ok   m11 a readable host overflowuid/overflowgid is not shadowed
+  ok   m11 comm names the guest program
+  ok   m11 a redirected synthesized fd stats as the real file (mode links size)
+  ok   m11 ...and for a root-owned global file
+  ok   m11 stat of a global /proc file is a /proc regular file, as access says
+  ok   m11 the fd link of a synthesized file names the file
+  ok   m11 ...and a process entry by its number
+  ok   m11 the filesystem behind a synthesized fd is proc
+  ok   m11 -b /proc:/proc hides host pids like the default
+  ok   a host pid stays unreachable under a /proc bind
+  ok   an explicit -b DIR:/proc outranks the synthesis
+  ok   --no-proc leaves the guest without /proc
+  ok   m11 --shared-proc: ps sees the other invocation's guest
+  ok   m11 without --shared-proc the other invocation stays hidden
+  ok   sharedtest overall
+  ok   a symlink on the registry name is declined, and its target kept
+  ok   so is a file with permission our own 0600 creation never gives
+  ok   so is a well-formed file of another rootfs, left as it was
+  ok   ...while an unplanted name is adopted, and joined, so those are refusals
+== M12: System V shared memory ==
+  ok   shmtest overall
+  ok   create, attach, and IPC_STAT agree
+  ok   a fork child shares the memory; nattch drops when it dies
+  ok   attach-address rules (unaligned, SHM_RND, occupied, SHM_REMAP)
+  ok   a SHM_REMAP attach onto chroot-ng's own image is refused
+  ok   the memfd tier leaves no file in the shared directory
+  ok   a read-only attach sees the same memory
+  ok   detach then IPC_RMID kills the id
+  ok   keyed lookup, IPC_EXCL and ENOENT
+  ok   the ipcs enumeration path (SHM_INFO, SHM_STAT, IPC_INFO)
+  ok   SHM_INFO/IPC_INFO succeed before any segment exists
+  ok   a truncated broker reply leaves no descriptor behind
+  ok   a fd attached to a request is not left installed
+  ok   the retryable broker failure is told from the others
+  ok   a daemon on its way out does not fail the caller's request
+  ok   a request cannot name a process other than its sender
+  ok   an unidentifiable peer is refused by both ends
+  ok   a client presenting another rootfs is not answered
+  ok   IPC_SET writes the permission triad back
+  ok   execve detaches every attachment
+  ok   bad ids, zero size and a stray address are refused
+  ok   a libandroid-shmem client attaches a guest segment
+  ok   segments are ashmem where /dev/ashmem opens (0 here)
+  ok   shmtest over the file-backed backing tier
+  ok   file-backed segments still share across a fork
+  ok   file-backed segments still reach a libandroid-shmem client
+  ok   a forced file tier takes precedence over ashmem
+  ok   the backing file's name is unguessable and exclusively created
+  ok   m12 a guest's own child is still its own
+  ok   m12 the first SysV call starts the broker
+  skip m12 broker spawn visibility: no exit-signal-less clone here (qemu-user implements clone(SIGCHLD) and nothing else)
+  ok   m12 a POSIX shm round trip on the /dev/shm stand-in exits 0
+  ok   m12 ...create, map, reopen by name, read back, unlink
+  ok   m12 ...in the per-uid directory under $TMPDIR
+  skip m12 libandroid-shmem attach: not a Termux host
+  ok   m12 shm_sysv matches the real kernel byte-for-byte
+  ok   m12 shm_stat (ipcs enumeration) matches the real kernel
+  FAIL m12 execve detaches attachments as a real one does
+    kernel: nattch_before_exec=1| (rc 1)
+    cng   : nattch_before_exec=1|nattch_after_exec=0|done| (rc 0)
+  ok   m12 shmat/shmctl corner cases match the real kernel
+  ok   m12 SHM_REMAP retires what it replaced
+  ok   m12 attachment tracking has no limit the kernel does not
+  ok   m12 file-backed shm_sysv still matches
+  ok   m12 the guest's shm syscalls reach the emulation (11)
+  ok   m12 a keyed segment does not leak between invocations
+  ok   m12 --shared-proc shares segments between invocations
+  ok   m12 ipcs -m runs in a guest shell
+== M14: /dev zone + dirent injection ==
+  ok   m14 ls /dev shows null
+  ok   m14 ls /dev shows zero
+  ok   m14 ls /dev shows full
+  ok   m14 ls /dev shows random
+  ok   m14 ls /dev shows urandom
+  ok   m14 ls /dev shows tty
+  ok   m14 ls /dev shows ptmx
+  ok   m14 ls /dev shows console
+  ok   m14 ls /dev shows pts
+  ok   m14 ls /dev shows shm
+  ok   m14 ls /dev shows fd
+  ok   m14 ls /dev shows stdin
+  ok   m14 ls /dev shows stdout
+  ok   m14 ls /dev shows stderr
+  ok   m14 a physically-present node is not duplicated
+  ok   m14 /dev/null is writable
+  ok   m14 /dev/zero reads
+  ok   m14 a non-whitelisted host device (/dev/kmsg) is unreachable
+  ok   m14 --no-dev lists only the rootfs /dev
+  ok   m14 --no-dev injects nothing
+  ok   m14 --no-proc keeps /dev/fd a directory
+  ok   m14 --no-proc keeps /dev/fd/N
+  ok   m14 --no-proc still lists fd
+  ok   m14 a bind mount point appears in its parent's listing
+  ok   m14 the spliced entry carries a real d_type
+  ok   m14 the spliced mount point is usable
+  ok   m14 the mount table lists the /dev zone
+  ok   m14 --no-dev drops the /dev mount rows
+  ok   m14 a /dev/shm the mount table claims can be written
+  ok   m14 ...and the object is listed in it
+  ok   m14 the /dev/shm stand-in is writable
+  ok   m14 ...and still announced as a mount
+  ok   m14 the stand-in object is under $TMPDIR (chroot-ng-shm.v1.0/m14standin)
+  ok   m14 the stand-in left the host's /dev/shm alone
+  ok   m14 the stand-in passes over a directory on its name others can enter
+  ok   m14 the stand-in passes over a symlink on its name
+  ok   m14 the stand-in passes over a parent anyone may rename entries out of
+  ok   m14 a group-writable $TMPDIR leaves the guest no /dev/shm
+  ok   m14 ...and a warning says so
+  ok   m14 ...naming $TMPDIR and why it was passed over
+  ok   m14 a sticky $TMPDIR anyone may write still holds it
+  ok   m14 ...and warns about nothing
+  ok   m14 an overlay entry is listed with a large read buffer
+  ok   m14 ...and with a 256-byte one
+  ok   m14 ...listing the same names either way (256)
+  ok   m14 ...and with a 128-byte one
+  ok   m14 ...listing the same names either way (128)
+  ok   m14 a 32-byte getdents64 of /dev repeats no entry
+  ok   m14 ...and still reaches the directory's own entries (32)
+  ok   m14 a 64-byte getdents64 of /dev repeats no entry
+  ok   m14 ...and still reaches the directory's own entries (64)
+  ok   m14 a 128-byte getdents64 of /dev repeats no entry
+  ok   m14 ...and still reaches the directory's own entries (128)
+  ok   m14 a 184-byte getdents64 of /dev repeats no entry
+  ok   m14 ...and still reaches the directory's own entries (184)
+  ok   m14 a 200-byte getdents64 of /dev repeats no entry
+  ok   m14 ...and still reaches the directory's own entries (200)
+  ok   m14 a 256-byte getdents64 of /dev repeats no entry
+  ok   m14 ...and still reaches the directory's own entries (256)
+  ok   m14 a 376-byte getdents64 of /dev repeats no entry
+  ok   m14 ...and still reaches the directory's own entries (376)
+  ok   m14 a 400-byte getdents64 of /dev repeats no entry
+  ok   m14 ...and still reaches the directory's own entries (400)
+  ok   m14 a 408-byte getdents64 of /dev repeats no entry
+  ok   m14 ...and still reaches the directory's own entries (408)
+  ok   m14 a 512-byte getdents64 of /dev repeats no entry
+  ok   m14 ...and still reaches the directory's own entries (512)
+  ok   m14 a 65536-byte getdents64 of /dev repeats no entry
+  ok   m14 ...and still reaches the directory's own entries (65536)
+  ok   m14 a buffer that holds the whole overlay lists all of it
+  ok   m14 openat(dirfd(/dev), "zero") resolves
+  ok   m14 fstatat(dirfd(/dev), "urandom") resolves
+  ok   m14 faccessat(dirfd(/dev), "null") resolves
+  ok   m14 fstatat(dirfd(/), "<bind>") resolves
+  ok   m14 openat(dirfd(/), "<bind>") resolves
+  ok   m14 a rootfs file under /dev/null is not reachable
+  ok   m14 ...it is ENOTDIR, as under a real device node
+== M15: AF_UNIX containment ==
+  ok   m15 a pathname bind lands inside the rootfs
+  ok   m15 getsockname reports the guest path
+  ok   m15 getpeername reports the guest path
+  ok   m15 readback leaks no host path
+  ok   m15 the host filesystem is untouched
+  ok   m15 an over-long translated path still binds
+  ok   m15 ...and reads back as the name the guest bound
+  ok   m15 ...with none of our own /proc spelling in it
+  ok   m15 a peer process reads the name back as the guest bound it
+  ok   m15 twelve fallback binds under a bind all read back
+  ok   m15 an abstract bind works
+  ok   m15 the per-rootfs tag is invisible to the guest
+  ok   m15 the abstract name is tagged on the wire
+  ok   m15 ...and the tag carries the 64-bit rootfs key
+  ok   m15 abstract names are isolated between rootfs
+  ok   m15 --share-abstract-sockets shares the host namespace
+  ok   m15 an abstract name too long to tag still binds
+  ok   m15 ...and reads back as the name the guest bound
+  ok   m15 ...and a second rootfs can still take it
+  ok   m15 ...and the name itself never reaches the wire
+  ok   m15 ...and two guests of one rootfs still meet on it
+  ok   m15 mmsg both array-form sockets bind in the rootfs
+  ok   m15 sendmmsg translates every message's address
+  ok   m15 recvmmsg delivers the whole batch
+  ok   m15 recvmmsg strips the first source address
+  ok   m15 recvmmsg strips the last one too
+  ok   m15 no mmsg source address leaks a host path
+  ok   m15 the host filesystem is untouched by the array forms
+  ok   m15 an address-less batch is untouched
+  ok   m15 an ordinary UDP batch is untouched
+  ok   m15 recvmmsg strips the abstract tag per message
+  ok   m15 a truncated readback matches the real kernel byte-for-byte
+  ok   m15 a truncated readback reports the guest-view length
+  ok   m15 ...and getpeername agrees
+  ok   m15 a zero-length address buffer is written not at all
+  ok   m15 recvmsg still returns its control length and flags
+  ok   m15 recvmmsg applies its timeout as the kernel does
+  ok   m15 a name too long to contain is not bound at all
+  ok   m15 ...and nothing of it reaches the host filesystem
+== M16: NETLINK_ROUTE emulation ==
+  ok   m16 getifaddrs works under the emulation
+  ok   m16 the loopback interface is visible
+  ok   m16 socket(AF_NETLINK) is served
+  ok   m16 netlink's other type, SOCK_DGRAM, is served too
+  ok   m16 a socket type netlink does not take is ESOCKTNOSUPPORT
+  ok   m16 ...for every one of them
+  ok   m16 ...including type 0
+  ok   m16 a type outside the kernel's table is EINVAL
+  ok   m16 bind on an emulated socket succeeds
+  ok   m16 getsockname reports a 12-byte sockaddr_nl
+  ok   m16 accept on a netlink socket is EOPNOTSUPP
+  ok   m16 an RTM_GETLINK dump is relayed and parseable
+  ok   m16 recvmmsg sources each reply from the kernel
+  ok   m16 SIOCGIFCONF lists the same interfaces the dump did
+  ok   m16 SIOCGIFCONF leaves the tail and takes a negative length
+  ok   m16 the per-interface getters agree with it
+  ok   m16 an interface nobody has is ENODEV
+  ok   m16 a non-dump RTM_GETLINK is answered, not refused
+  ok   m16 emulated rtnetlink matches the real kernel
+  ok   m16 passthrough is unchanged
+  ok   m16 the emulation does not engage where rtnetlink works
+  ok   m16 the dump satisfies iproute2's contract
+  ok   m16 the dump contract matches the real kernel
+  ok   m16 a refused RTM_GETLINK is synthesized
+  ok   m16 getifaddrs works over a synthesized link dump
+  ok   m16 loopback survives the synthesized link dump
+  ok   m16 a relay-less dump presents loopback only
+  ok   m16 a relay-less SIOCGIFCONF presents loopback only
+  ok   m16 that loopback carries 127.0.0.1
+  ok   m16 busybox ip addr lists loopback
+  ok   m16 busybox ip addr lists an address
+  ok   m16c a refused audit socket reads as 'no audit in this kernel'
+  ok   m16c the audit answer leaves other sockets alone
+  ok   m16c a granted audit socket is passed through untouched
+  ok   m16 twelve emulated sockets at once, reopened, and from four threads
+  ok   m16 ...and every one of the 36 was the emulation's
+  ok   m16 sockets opened and closed by eight threads stay emulated
+  ok   m16 ...every one of the 3600, past what the daemon holds at once
+  ok   m16 a close-all loop costs the guest none of its own files
+  ok   m16 a netlink socket without SOCK_CLOEXEC works after an exec
+  ok   m16 ...and its dump is still relayed, on a relay socket of ours
+  ok   m16 concurrent relays leave no relay socket behind
+  ok   m16 an emulated socket hands its address back as the kernel does
+  ok   m16 ...and the kernel here says the same
+  ok   m16 an emulated recvmsg writes its header as the kernel does
+  ok   m16 ...and the kernel here writes the same
+  ok   m16 requests by write(2), poll(2), writev(2), sendmmsg(2) are served (-R)
+  skip m16 netlink requests by write(2), seccomp tier: the filter is inert here
+  ok   m16 ...and the kernel here answers the same
+  ok   m16 a get that asks for an ACK gets one after its answer, a dump none
+  ok   m16 ...and so does a synthesized one
+  ok   m16 a request it does not model is acked as a current kernel acks
+  ok   m16 ...and the kernel here answers the same
+  ok   m16 an ioctl beside the interface band is the host's, whatever its argument
+  ok   m16 ...and the host kernel here agrees on the other three
+== M17-7: EFAULT instead of death on a bad guest pointer ==
+  ok   faulttest rc
+  ok   the probe names the mechanism it used
+  ok   faulttest rc with the memfd fallback forced
+  ok   the knob really forces the fallback
+  ok   no case faulted on the fallback
+  ok   no case faulted
+  ok   rt_sigaction answers EFAULT
+  ok   rt_sigprocmask answers EFAULT
+  ok   getcwd answers EFAULT
+  ok   getresuid answers EFAULT
+  ok   getresgid answers EFAULT
+  ok   setgroups answers EFAULT
+  ok   getgroups answers EFAULT
+  ok   capget answers EFAULT
+  ok   shmctl answers EFAULT
+  ok   sendmsg answers EFAULT
+  ok   uname answers EFAULT
+  ok   readlinkat answers EFAULT
+  ok   openat path answers EFAULT
+  ok   renameat path2 answers EFAULT
+  ok   execve path answers EFAULT
+  ok   execve argv answers EFAULT
+  ok   execve argv string answers EFAULT
+  ok   execve path (CNG_DEBUG) answers EFAULT
+  ok   readlinkat's bufsiz is taken as an int and clamps
+  ok   a bad socket address answers rather than faults
+  ok   a netlink send with a bad buffer answers EFAULT
+  ok   a guest string is measured and taken in one act
+  ok   ...on the memfd tier too
+  ok   a guest string and vector are measured out of a copy
+  ok   bytes go out to the guest in one act
+  ok   a forked child stages through a descriptor of its own
+  ok   a guest string and vector are measured out of a copy
+  ok   bytes go out to the guest in one act
+  ok   a forked child stages through a descriptor of its own
+  ok   a partial fault keeps the ids already written
+  ok   a partial fault keeps the ids already written
+  ok   valid pointers still work
+  ok   a failed getdents64 handover leaves the stream where it was
+  ok   ...and the next read is the first batch again
+  ok   a failed getdents64 handover leaves the stream where it was
+  ok   ...and the next read is the first batch again
+  ok   timer_create takes its id in a word of ours
+  ok   ...and a failed handover leaves no timer behind
+  ok   timer_create takes its id in a word of ours
+  ok   ...and a failed handover leaves no timer behind
+  ok   a NULL pathname answers as the kernel does, call for call
+  ok   linkat's source name is no exception
+  ok   ...nor is its destination
+  ok   ...and AT_EMPTY_PATH does not make a NULL an empty name
+  ok   a dirfd still names itself through a NULL utimensat
+== M17-9: seccomp(2) and prctl ==
+  ok   prctltest rc
+  ok   no prctl case failed
+  ok   PR_GET_SECCOMP does not report our filter
+  ok   the host no_new_privs bit is hidden
+  ok   a guest filter is refused
+  ok   seccomp(2) is ENOSYS
+  ok   the guest's own no_new_privs is remembered
+  ok   the getter refuses a stray argument, as the setter does
+  ok   an op we do not own still reaches the kernel
+  ok   the per-task bit matches the kernel
+  ok   a sibling setting it does not set it here
+  ok   a fork takes the forking task's bit, not the process's
+  ok   a thread created by a task that holds it inherits it
+  ok   the kernel's answer for the shape no in-process monitor sees
+  ok   ...where the emulation reports its floor instead
+== M17-14: kernel identity ==
+  ok   uname rc
+  ok   release is the fixed identity, not the host's
+  ok   version string is fixed too
+  ok   sysname and machine describe the guest ABI
+  ok   machine is aarch64
+  ok   nodename stays the host's
+  ok   the host release does not leak through uname
+  ok   no host bytes survive past a faked field's terminator
+  ok   /proc/version repeats the same release
+  ok   ...and the same version string
+  ok   the host release does not leak through /proc/version
+  ok   a dirfd-relative /proc/version is synthesized too
+  ok   ...and leaks no host release either
+== M17-16: guest environment ==
+  ok   an --env spec without '=' is refused
+  ok   the bad --env spec is diagnosed
+  ok   an --env spec with an empty name is refused
+  ok   --env with no argument is refused
+  ok   the missing --env argument is diagnosed
+  ok   over the --env cap is refused
+  ok   the --env cap is diagnosed
+  ok   TERM is inherited from the host
+  ok   COLORTERM is inherited from the host
+  ok   and nothing else is: the guest environment is those two
+  ok   no host variable leaks (canary)
+  ok   no host HOME leaks
+  ok   no host LD_LIBRARY_PATH leaks
+  ok   -E sets a guest variable
+  ok   --env=VAR=VAL: the name ends at the FIRST '='
+  ok   an -E value may contain spaces
+  ok   -E entries plus the inherited pair, nothing more
+  ok   -E VAR= sets an empty value
+  ok   an empty value still counts as one entry
+  ok   -E overrides an inherited TERM
+  ok   the inherited TERM is gone, not shadowed
+  ok   the override did not add an entry
+  ok   a repeated -E name keeps the last value
+  ok   the earlier -E value is gone, not shadowed
+  ok   a repeated -E name is one entry
+  ok   the guest's own env(1) sees exactly -E plus the terminal pair
+  ok   /proc/self/environ is the guest environment, not chroot-ng's
+  ok   an exec'd program inherits the guest environment
+  ok   and the exec derives nothing fresh from the host
+  ok   a guest shell still works with no PATH in its environment
+== M17-17: -w/--work-dir ==
+  ok   -w with no argument is refused
+  ok   the missing -w argument is diagnosed
+  ok   --work-dir with no argument is refused
+  ok   the missing --work-dir argument is diagnosed
+  ok   -w is in the option reference
+  ok   an empty -w path is refused
+  ok   the empty -w path is diagnosed
+  ok   a nonexistent -w path is refused
+  ok   the nonexistent -w path is diagnosed
+  ok   a -w path naming a regular file is refused
+  ok   the non-directory -w path is diagnosed
+  skip a -w path that cannot be entered is refused: running as root, mode 0000 is still enterable
+  ok   a rootfs that is not there is refused
+  ok   the missing rootfs is diagnosed with its errno
+  skip a rootfs that cannot be entered is refused: running as root, mode 0000 is still enterable
+  ok   identity rootfs: the default cwd is the launch directory
+  ok   a missing rootfs is refused before the guest is entered
+  ok   ...so the guest never reports a cwd
+  ok   -w sets the guest cwd
+  ok   /proc/self/cwd agrees with getcwd
+  ok   a relative path resolves in the work directory
+  ok   --work-dir=DIR is the same option
+  ok   a relative -w resolves against the default cwd
+  ok   rootfs: the default cwd is the guest root
+  ok   the host launch directory never reaches the guest
+  ok   rootfs: -w sets the guest cwd
+  ok   rootfs: /proc/self/cwd agrees with getcwd
+  ok   rootfs: a relative path resolves in the work directory
+  ok   -w follows a symlink to the directory it names
+  ok   and lands there: the relative open still works
+  ok   -w cannot climb out of the rootfs with '..'
+  ok   -w may name a bind destination
+  ok   and relative opens land in the bind source
+  ok   a relative <program> resolves in the work directory
+  ok   and runs there
+  skip -w oracle differential: no arm64chroot oracle for this host
+== M18: ptrace ==
+  ok   single-step decoder + the SIGSYS tier's stop path
+  ok   pointer-auth branches are refused, not guessed
+  ok   SIGSYS tier: a tracee stops cooperatively
+  ok   SIGSYS tier: syscall-entry stop
+  ok   SIGSYS tier: the tracer reads the trapped register file
+  ok   SIGSYS tier: syscall-exit stop carries the result
+  ok   an attach kick ahead of the fork's child hooks: attach stop
+  ok   ...and the tracee's next signal still stops
+  ok   ...and its exit reaches the tracer
+  ok   -R native wait: a kick on the wait's frame ends it
+  ok   -R native wait: a kick before its svc is not slept through
+  ok   -R native wait: a child's TRACEME hands it to the registry
+  ok   ...which then reports the child's stop
+  ok   ...and its exit
+  ok   -R native wait: a tracer's fork waits natively again
+  ok   pauth mask has the kernel's shape
+  ok   ...and is accepted
+  ok   a tracee traps on every syscall
+  ok   ...except rt_sigreturn
+  ok   ...and thread creation
+  ok   a tracer traps only on wait and signal-sending
+  ok   ...and nothing else
+  ok   ptrace basic matches the kernel
+  ok   ptrace sysstop matches the kernel
+  ok   ptrace sysinfo matches the kernel
+  ok   ptrace cancel matches the kernel
+  ok   ptrace poke matches the kernel
+  ok   ptrace signal matches the kernel
+  ok   ptrace deliver matches the kernel
+  ok   ptrace fork matches the kernel
+  ok   ptrace exec matches the kernel
+  ok   ptrace execstart matches the kernel
+  ok   ptrace patharg matches the kernel
+  ok   ptrace exitstop matches the kernel
+  ok   ptrace break matches the kernel
+  ok   ptrace step matches the kernel
+  ok   ptrace step2 matches the kernel
+  ok   ptrace attach matches the kernel
+  ok   ptrace fpregs matches the kernel
+  ok   ptrace blocked matches the kernel
+  ok   ptrace blockedmask matches the kernel
+  ok   ptrace blockspin matches the kernel
+  ok   ptrace threadafter matches the kernel
+  ok   ptrace forkafter matches the kernel
+  ok   ptrace spinafter matches the kernel
+  ok   ptrace attachmany matches the kernel
+  ok   ptrace vmrw matches the kernel
+  ok   ptrace sigact matches the kernel
+  ok   ptrace sigchld matches the kernel
+  skip ptrace sigchld SA_NOCLDWAIT: qemu-user drops the flag before the kernel sees it
+  ok   ptrace waitid matches the kernel
+  ok   ptrace waitnowait matches the kernel
+  FAIL ptrace options diverges from the kernel
+       kernel: attach pid0 ESRCH|seize pid-1 ESRCH|seize self addr EIO|seize self badopt EIO|seize self suspend_seccomp EPERM|seize self EPERM|seize badopt EIO|seize addr EIO|seize suspend_seccomp ok|seize good EPERM|setoptions running ESRCH|event 128|setoptions badopt EINVAL|setoptions suspend_seccomp ok|setoptions traceseccomp ok|killed 9|attached|vforkdone=0 event 2|vfork child stopped|vfork child exited 0|then exited 3|attached|vforkdone=1 event 2|vfork child stopped|vfork child exited 0|then event 5|then exited 3|
+       guest : attach pid0 ESRCH|seize pid-1 ESRCH|seize self addr EIO|seize self badopt EIO|seize self suspend_seccomp EPERM|seize self EPERM|seize badopt EIO|seize addr EIO|seize suspend_seccomp EPERM|seize good ok|setoptions running ESRCH|event 128|setoptions badopt EINVAL|setoptions suspend_seccomp EPERM|setoptions traceseccomp ok|killed 9|attached|vforkdone=0 event 2|vfork child stopped|vfork child exited 0|then exited 3|attached|vforkdone=1 event 2|vfork child stopped|vfork child exited 0|then event 5|then exited 3|
+  skip ptrace on the SIGSYS tier: the seccomp filter is inert here
+  ok   no host path reaches the trace under a rootfs
+  ok   --no-ptrace refuses the guest tracer
+  skip m18 --no-ptrace without -R: the seccomp tier is inert here
+  ok   an identity view with nothing to translate installs no monitor
+  ok   ...nor does an option that only turns an emulation off
+  ok   --no-ptrace wants one: with none to be had, the guest is not entered
+  ok   ...and the refusal says so
+  ok   ...before the guest could run with ptrace unrefused
+  ok   --shared-proc wants one: with none to be had, the guest is not entered
+  ok   ...before the guest could fork unpublished
+== M19: package-manager scripts ==
+  ok   the host kernel strips a #! line's trailing blanks
+  ok   an empty path is ENOENT to access(2)
+  ok   an empty path is ENOENT to stat(2)
+  ok   an empty path is ENOENT to open(2)
+  ok   fchdir to the root fd moves the guest cwd off -w
+  ok   a relative execve after it finds the script
+  ok   and the script exits 0
+  ok   a shebang script shorter than an ELF header still runs
+  ok   and exits 0
+  ok   an empty file is ENOEXEC, as it is on the kernel
+  ok   a script exec'd with an empty argv gets the three the kernel splices
+  ok   and not the environment behind it
+  ok   the #! argument loses the line's trailing blanks, as it just did on the kernel
+  ok   a #! script exec'd with 8 arguments gets all of them
+  ok   a #! script exec'd with 400 arguments gets all of them
+  ok   a failed exec leaks no host path to the guest
+  ok   and narrates nothing at all, as the kernel does
+  ok   a rootfs named through a symlink still tracks fchdir
+  ok   and a relative execve under it resolves
+  ok   and that script exits 0 too
+  ok   no host path reaches the guest through the symlink
+  ok   a rootfs whose real name has a space tracks fchdir too
+  ok   and a relative execve under that one resolves
+== M22: System V semaphores and message queues ==
+  ok   ipctest overall
+  ok   semget, SETVAL/GETVAL and a multi-operation semop
+  ok   a vector that cannot proceed rolls back entirely
+  ok   GETALL/SETALL stream their vector over the connection
+  ok   m20 a GETALL that runs into a hole keeps what fit
+  ok   msgctl's enumeration commands and the msginfo constants
+  ok   IPC_STAT/IPC_SET and the ipcs enumeration commands
+  ok   a blocking semop parks in the daemon and is woken by another process
+  ok   semtimedop's deadline expires in the daemon
+  ok   nsops is narrowed to the width the kernel takes it at
+  ok   the semadj range, cumulative within a vector and at its ends
+  ok   SEM_UNDO is applied at death, with no exit hook to do it
+  ok   the semaphore error cases, in the kernel's order
+  ok   keyed lookup, IPC_EXCL and the id dying with IPC_RMID
+  ok   the whole msgrcv selection rule (by type, at-most, FIFO)
+  ok   a short buffer is E2BIG, or truncation under MSG_NOERROR
+  ok   a blocking msgrcv is fed by a sender in another process
+  ok   the message error cases and IPC_RMID
+  ok   m22 sem_sysv matches the real kernel byte-for-byte
+  ok   m22 sem_block matches it for every way a sleeper ends
+  ok   m22 sem_undo matches it, SIGKILL included
+  ok   m22 msgsnd refuses in the kernel's order
+  ok   m22 a keyed set does not leak between invocations
+  ok   m22 --shared-proc shares sets and queues between invocations
+  ok   m22 the host sem/msg namespace is untouched
+  ok   m22 ipcs -s and -q run in a guest shell
+== M23: mmap(PROT_EXEC) served from anonymous memory ==
+  ok   an executable file mapping traps
+  ok   ...and so does the MAP_FIXED form a linker uses
+  ok   an anonymous executable mapping runs native
+  ok   an ordinary RW allocation runs native
+  ok   execmaptest exit 0
+  ok   a page wholly past EOF faults as the kernel's would
+  ok   ...and so does a mapping that begins past EOF
+  ok   the partial last page still reads as zeroes, as the kernel's does
+  ok   and the kernel's answer really is SIGBUS, not two mappings that both died
+  ok   a dynamic guest starts with every library mapped from a copy
+  ok   ...and its libc openat is translated into the rootfs
+  ok   unforced and with the filter inert: not translated (rc 3)
+  ok   the same guest run twice answers the same
+  skip execmap without -R: nothing intercepts mmap here (filter inert)
+  ok   mremap with MREMAP_DONTUNMAP traps
+  ok   ...and a realloc's growth runs native
+  ok   ...and so does a fixed move without it
+  ok   DONTUNMAP (-R): anonymous memory moves and leaves zero-fill
+  ok   DONTUNMAP (-R): ...a file mapping keeps its bytes, or says EINVAL
+  ok   DONTUNMAP (-R): the image's own pages move as that file mapping does
+== M24: openat2 resolve semantics ==
+  ok   o2test overall
+  ok   RESOLVE_NO_SYMLINKS refuses a link, and only a link
+  ok   a magic link is a link: NO_MAGICLINKS, and NO_SYMLINKS implies it
+  ok   RESOLVE_NO_XDEV is judged against the guest's mount table
+  ok   the open_how size rules are the kernel's (EINVAL/E2BIG/EFAULT)
+  ok   a scoped lookup crosses a bind, which the kernel's own cannot see
+  ok   BENEATH refuses what leaves the scope, IN_ROOT re-roots and clamps it
+  ok   an absolute symlink target is judged the same way
+  ok   a magic link is EXDEV under a scope, and the fd directory is not one
+  ok   the walk is taken for a scope with an overlay under it, and only then
+  ok   a scoped openat2 reaches the synthesized /proc
+  ok   openat2 is emulated where it cannot be issued, with the kernel's answers
+  ok   emulated: nosym_link
+  ok   emulated: nosym_plain
+  ok   emulated: nosym_magic
+  ok   emulated: nomagic_magic
+  ok   emulated: nomagic_link
+  ok   emulated: beneath_abs
+  ok   emulated: beneath_dotdot
+  ok   emulated: beneath_abslink
+  ok   emulated: beneath_ok
+  ok   emulated: inroot_abs
+  ok   emulated: inroot_abslink
+  ok   emulated: inroot_dotdot
+  ok   emulated: badbit
+  ok   emulated: size_small
+  ok   emulated: size_big_tail
+  ok   emulated: mode_nocreat
+  ok   emulated: mode_toobig
+  ok   emulated: path_extra
+  ok   emulated: flag_high
+  ok   emulated: tmpfile_rdonly
+  ok   emulated: tmpfile_creat
+  ok   emulated: scope_badfd
+  ok   emulated: scope_badfd_abs
+  ok   emulated: scope_badfd_inroot
+  ok   emulated: scope_notdir
+  ok   emulated: tar_parent
+  ok   emulated: tar_parent_link
+  ok   emulated: tar_parent_up
+  ok   emulated: tar_create
+  ok   emulated: tar_create_again
+  ok   emulated: tar_create_up
+  ok   emulated: beneath_inside_dotdot
+  ok   emulated: beneath_nofollow
+  ok   emulated: beneath_pathlink
+  ok   emulated: beneath_missing
+  ok   emulated: beneath_notdir
+  ok   an emulated syscall is not announced on the guest's stderr
+  ok   ...and CNG_DEBUG=1 does announce it
+== M25: descriptors and the guest view ==
+  ok   an outside directory descriptor resolves nothing
+  ok   outside dir: dir-walk is EACCES
+  ok   outside dir: dir-dotdot is EACCES
+  ok   outside dir: dir-stat-walk is EACCES
+  ok   outside dir: dir-fchdir is EACCES
+  ok   outside dir: dir-magic is EACCES
+  ok   outside dir: dir-magic-below is EACCES
+  ok   outside dir: a copy received over a socket is closed
+  ok   outside dir: pidfd_getfd's copy is closed and the call is EPERM
+  ok   outside file: pidfd_getfd imports it
+  ok   outside file: pidfd_getfd import not refused
+  ok   outside file: a name below it is the kernel's ENOTDIR
+  ok   outside file: its magic link reopens it
+  ok   outside file: the reopen is not refused
+  ok   outside file: a copy received over a socket is kept
+  ok   outside file: the socket copy is not closed
+  ok   a leaked directory fd is closed before the guest runs
+  ok   a leaked file fd stays, for the I/O it carries
+  ok   stdin on an outside directory becomes /dev/null
+  ok   proc-dotdot: a .. run from a zone dirfd stays in the rootfs
+  ok   procself-dotdot: a .. run from a zone dirfd stays in the rootfs
+  ok   devpts-dotdot: a .. run from a zone dirfd stays in the rootfs
+  ok   a .. run through a dirfd's magic link stays in the rootfs
+  ok   an absolute symlink below a dirfd's magic link is re-rooted
+  ok   ...through the /dev/fd spelling too
+  ok   a directory of the view still reopens through its fd link
+  ok   fchdir into /proc carries the cwd with it
+  ok   ...and relative names resolve there
+  ok   a directory of the view survives a trip over a socket
+  ok   so does a file
+  ok   an outside directory arriving over a socket is closed on arrival
+  ok   ...by recvmmsg as well
+  ok   ...and through a control buffer past the bounce bound
+  ok   a family that carries no descriptors keeps its own buffer
+  ok   process_vm_readv on a hidden process is ESRCH
+  skip process_vm_readv on a guest process: no process_vm_readv here
+  ok   pidfd_open on a hidden process is ESRCH
+  ok   pidfd_open on a guest process is allowed
+  ok   a signal reaches no process the view hides, alone or by group (-R)
+  ok   the hidden process in the guest's group got nothing (-R)
+  ok   the hidden group got nothing (-R)
+  skip signals to hidden processes, seccomp tier: the filter is inert here
+  ok   --no-proc: a host process is signalled as on the host
+  ok   --no-proc: holder a sees the signals that reach it
+  ok   --no-proc: holder b sees the signals that reach it
+  ok   no registry: a guest still signals its own child
+  ok   no registry: ...and its own process groups
+== M26: pinned resolution ==
+  ok   m26 pintest overall
+  ok   m26 pin plain: rc=0 names_dir=1
+  ok   m26 pin respelled: rc=0 names_dir=1
+  ok   m26 pin trailing slash: dir leaf=0 file leaf=-20
+  ok   m26 pin link in the way: dir=-40 leaf=-40
+  ok   m26 pin unpinned and missing: missing=-2 notdir=-20
+  ok   m26 pin errno order: badflags=-22 missing=-2 unlink_badflags=-22 present=0
+  ok   m26 the race never reaches the host: no family answers for it
+  ok   m26 ...and the run exercised the families at all
+  ok   m26 the host's file survived the unlinks
+  ok   m26 the host's directory survived the rmdirs
+  ok   m26 nothing was made in the host's directory
+  ok   m26 the host's file kept its size
+  ok   m26 a server reads an unrelated client's bound name back
+  ok   m26 ...and its reply to that name arrives, from the server's
+  ok   m26 ...with none of the monitor's spelling shown
+== M27: terminal ioctls ==
+  ok   termios2 ioctls agree with a kernel's (-R)
+  ok   termios2 ioctls agree with a kernel's, the host's refusal forced (-R)
+  skip termios2 ioctls agree with a kernel's, seccomp tier: the filter is inert here
+  ok   TCSETSF agrees with a kernel's (-R)
+  ok   TCSETSF agrees with a kernel's, the host's refusal forced (-R)
+  skip TCSETSF agrees with a kernel's, seccomp tier: the filter is inert here
+  skip TIOCGSID agrees with a kernel's (-R): the host answers TIOCGSID with success and no session (qemu-user)
+  ok   TIOCGSID agrees with a kernel's, the host's refusal forced (-R)
+  skip TIOCGSID agrees with a kernel's, seccomp tier: the filter is inert here
+== M28: fake root's DAC bypass ==
+  ok   fake root (-R) is let through as root is
+  ok   fake root (-R): mkdir_ro
+  ok   fake root (-R): create_in_ro
+  ok   fake root (-R): mkdir_in_ro
+  ok   fake root (-R): mkdir2_in_ro
+  ok   fake root (-R): mknod_in_ro
+  ok   fake root (-R): symlink_in_ro
+  ok   fake root (-R): link_in_ro
+  ok   fake root (-R): rename_in_ro
+  ok   fake root (-R): rename_dir_out
+  ok   fake root (-R): rmdir_in_ro
+  ok   fake root (-R): unlink_in_ro
+  ok   fake root (-R): unlink_link_in_ro
+  ok   fake root (-R): unlink_sym_in_ro
+  ok   fake root (-R): unlink_fifo_in_ro
+  ok   fake root (-R): tmpfile_in_ro
+  ok   fake root (-R): create_at_dirfd
+  ok   fake root (-R): unlink_at_dirfd
+  ok   fake root (-R): mkdir_rw
+  ok   fake root (-R): read_0000
+  ok   fake root (-R): append_0400
+  ok   fake root (-R): trunc_0444
+  ok   fake root (-R): after_trunc
+  ok   fake root (-R): truncate_0444
+  ok   fake root (-R): after_truncate
+  ok   fake root (-R): mkdir_nr
+  ok   fake root (-R): readdir_0300
+  ok   fake root (-R): write_a_dir
+  ok   fake root (-R): exec_no_x
+  ok   fake root (-R): mkdir_nx
+  ok   fake root (-R): symlink_nx
+  ok   fake root (-R): mkdir_deep
+  ok   fake root (-R): stat_through
+  ok   fake root (-R): open_through
+  ok   fake root (-R): link_through
+  ok   fake root (-R): deep_through
+  ok   fake root (-R): access_through
+  ok   fake root (-R): create_through
+  ok   fake root (-R): chmod_through
+  ok   fake root (-R): mode_after_chmod
+  ok   fake root (-R): chdir_nx
+  ok   fake root (-R): read_in_nx
+  ok   fake root (-R): mkdir_race
+  ok   fake root (-R): race
+  ok   fake root (-R): modes
+  ok   fake root (-R): the host sees every lent mode given back
+  skip fake root (plain) is let through as root is: the filter is inert here
+  ok   fake root (l2s) is let through as root is
+  ok   fake root (l2s): mkdir_ro
+  ok   fake root (l2s): create_in_ro
+  ok   fake root (l2s): mkdir_in_ro
+  ok   fake root (l2s): mkdir2_in_ro
+  ok   fake root (l2s): mknod_in_ro
+  ok   fake root (l2s): symlink_in_ro
+  ok   fake root (l2s): link_in_ro
+  ok   fake root (l2s): rename_in_ro
+  ok   fake root (l2s): rename_dir_out
+  ok   fake root (l2s): rmdir_in_ro
+  ok   fake root (l2s): unlink_in_ro
+  ok   fake root (l2s): unlink_link_in_ro
+  ok   fake root (l2s): unlink_sym_in_ro
+  ok   fake root (l2s): unlink_fifo_in_ro
+  ok   fake root (l2s): tmpfile_in_ro
+  ok   fake root (l2s): create_at_dirfd
+  ok   fake root (l2s): unlink_at_dirfd
+  ok   fake root (l2s): mkdir_rw
+  ok   fake root (l2s): read_0000
+  ok   fake root (l2s): append_0400
+  ok   fake root (l2s): trunc_0444
+  ok   fake root (l2s): after_trunc
+  ok   fake root (l2s): truncate_0444
+  ok   fake root (l2s): after_truncate
+  ok   fake root (l2s): mkdir_nr
+  ok   fake root (l2s): readdir_0300
+  ok   fake root (l2s): write_a_dir
+  ok   fake root (l2s): exec_no_x
+  ok   fake root (l2s): mkdir_nx
+  ok   fake root (l2s): symlink_nx
+  ok   fake root (l2s): mkdir_deep
+  ok   fake root (l2s): stat_through
+  ok   fake root (l2s): open_through
+  ok   fake root (l2s): link_through
+  ok   fake root (l2s): deep_through
+  ok   fake root (l2s): access_through
+  ok   fake root (l2s): create_through
+  ok   fake root (l2s): chmod_through
+  ok   fake root (l2s): mode_after_chmod
+  ok   fake root (l2s): chdir_nx
+  ok   fake root (l2s): read_in_nx
+  ok   fake root (l2s): mkdir_race
+  ok   fake root (l2s): race
+  ok   fake root (l2s): modes
+  ok   fake root (l2s): the host sees every lent mode given back
+  ok   tar under fake root (-R) extracts into a directory made 0500
+  ok   tar under fake root (-R): ...every file in it
+  ok   tar under fake root (-R): ...with the modes the archive holds
+  ok   tar under fake root (-R): ...and rm -r empties them again
+  skip tar under fake root (plain): the filter is inert here
+
+== summary: 1426 passed, 19 failed, 36 skipped ==
+make: *** [Makefile:131: test] Error 1
+rc=2 elapsed=353s

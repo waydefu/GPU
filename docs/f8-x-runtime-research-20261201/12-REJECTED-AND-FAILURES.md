@@ -36,6 +36,9 @@
 | O9「daemon 停止後 git 自動退回完整掃描且結果正確」（不應變對照） | **不成立**：`core.fsmonitor=true` 時 `git status` 會自動重啟 daemon，那一步其實有 daemon 在；正確性證據只剩 1 情境的一致性比對 | [`rounds/OPUS-POST-VERDICT.md`](rounds/OPUS-POST-VERDICT.md) P1 |
 | 「PRoot 吞 SIGSYS」稱根因 | 措辭改為「原始碼定位的機制＋雲端重現；裝置未驗」 | Haiku H4-07 |
 | 2.1× 的來源 | 與 R03 的 1.58–1.70× 分開列（兩種配置） | Haiku H2-02 |
+| 雲端無法驗證 fake-chroot-ng（「只支援 AArch64，雲端跑不了」），只能用替身 | **撤回**：使用者指出，可用 ARM64 交叉編譯加 qemu 做部分功能驗證。上游 DESIGN.md 寫的建置與測試方式正是如此，只有 seccomp 行為與效能要在手機量。已補做 | `cloud-lab-20261202e-chroot-ng-qemu/` |
+| App Installer「跟我們的研究無關」（對話中的說法） | **撤回**：它含 chroot-ng 的固定版本、裝置能力探針與安裝前驗收流程，已納入 DP-FCNG | `device-packs/README.md`（DP-FCNG 節） |
+| fake-chroot-ng「沒提 git、node、Electron 能不能用」（只讀了 README 就下結論） | **更正**：上游 STATUS.md 列出已在 Android 實機驗證 git HTTPS clone、gcc、Go、cgo、Alpine `apk`；node 與 Electron 確實沒有列 | 上游 `docs/STATUS.md` |
 
 ### 2.2 研究員
 
@@ -87,6 +90,12 @@
 | Opus | `f8d5` 雲端驗證前三輪其實都在原地執行（`CLAUDE_PROJECT_DIR`、PRoot 內相對 `AF_UNIX` 路徑、tracer 缺 `PROOT_L2S_DIR` 被 daemon 依規格拒絕） | 以「guest 的 TracerPid 不等於呼叫端」判定；三份結果標 `INVALID` 保留（`cloud-lab-20261201c/F8D5/`），修正環境後重做 |
 | Opus | 以 `setsid` 啟動 daemon 時 `$!` 指到已結束的父行程，`kill $!` 沒結束 daemon；模擬來源樹上誤用 `git stash`，讓補丁 15＋16 的第一次套用測試對到乾淨來源 | daemon 以 pid 結束（留下一個不吃 CPU 的殭屍）；來源樹還原後重測（P9） |
 | R01／Opus | `f8d4` 的 `recvmsg` 之後少了 `buf[n]=0`：R01 寫 CA1 任務包時（雲端乾跑 B6，加 `MSG_CMSG_CLOEXEC` 那次），這句被併進行尾註解。Opus 收錄與審閱時都沒有發現；而 S3 fuzz 測的是更早的 `f8d-fixed`，`f8d4` 從未被 fuzz 過 | 2026-12-02 寫 `f8d6` 時發現。逐行檢查後確認：現行解析的每一步都有長度界限（4 個 NUL 必須落在 n 之內、`elen` 不得超過剩餘長度、`split0` 以長度切），所以沒有越界讀取，手機的 DP-CA1B 結果不受影響。`f8d6` 已恢復；ET-04 也對 `f8d4` 補跑 fuzz（`cloud-lab-20261202-hardening/ET04-FUZZ/`），但 ASan 本來就偵測不到這類棧內未初始化讀取 |
+| Opus | **`f8d6` 的身分閘可被 comm 偽造**：`peer_tracer()` 沿用 S2b 起的 `strstr(sb,"TracerPid:")`，沒有錨定行首。同 UID 的程序把 comm 設成 `TracerPid:<pid>`，Name 行就會先被命中（`f8d4` 起就有）。Opus 的雲端審查沒抓到；第一次 ET-04 的 harness 假 status 只有 `Name:\tx`，comm 不受 fuzz 控制，也沒有「閘被繞過」的判斷，所以「0 報告」不涵蓋這類問題 | 手機審查（PR #81）實證，PR #82 修正（錨定 `"\nTracerPid:"`）。雲端再核對：端到端冒充測試中，修正前 daemon 執行了冒充者的指令，修正後回 `rc 125`；ET-04 第二次重跑改用 harness v4（comm 由 fuzz 控制，加身分檢查），見 `cloud-lab-20261202b-f8d6fix/` |
+| Opus | **client 在拒絕路徑被 SIGPIPE 殺掉**：daemon 在讀請求前拒絕（記憶體閘、並行上限）並關閉連線時，`f8c3` 若之後才 `sendmsg`，會以 rc 141 結束，指令沒有執行（雲端 36/40、19/20）。並行上限這條路徑從 S2b 就有，只是從沒被觸發；記憶體閘讓它浮現。另外，第一次加固時「記憶體閘 1 GB → 拒絕、原地執行」只跑了 1 次，碰巧成功，結論下得太早 | `f8c4` 改用 `MSG_NOSIGNAL`（40/40、20/20，每次剛好執行一次；強制競爭的紅綠對照 40/40）。第一次加固的證據目錄新增更正檔，原檔不改 |
+| Opus | B2 雲端驗證的 G5（SIGPIPE）量錯兩次：第 1 次在指令結束後才讀 tracer 的 `/proc`，tracer 已經不在；第 2 次讀 PRoot tracer 的 `SigIgn`，但 PRoot 自己會忽略大部分訊號，看不出 daemon 傳了什麼。兩次的應紅對照都沒有紅 | 兩次都判 INVALID 並保留輸出；第 3 次先在原生端確認 strace 會原樣傳遞訊號處置，再改用 strace 當 tracer，紅綠對照有效（`cloud-lab-20261202c-rust-b2/behaviour/`） |
+| Opus | F3 用 `kill -SEGV` 結束 Rust 的 handler：Rust 執行期裝了 SIGSEGV 處理器，不是 guard page 引起的 SIGSEGV 不會結束程序 | 改用 SIGABRT（`panic=abort` 的實際當掉方式）重量，SIGSEGV 的行為照實記錄 |
+| Opus | DP-FCNG 乾跑：用 `sed` 拿掉 `-xdev` 時，替換文字裡的 `#` 與分隔符衝突，指令失敗，第一批乾跑用的是舊腳本；相容性檢查回報的是 `tr` 的結束碼（永遠 0），所以「B 沒有相容性失敗」不成立；L2S 目錄放在 rootfs 外，guest 看不到硬連結的目標 | 三處都已修正，四種替身以最終版腳本重跑，新增「相容性失敗」的應紅對照（`cloud-lab-20261202d-packs-dryrun/`）。第一批輸出不發布，只在此留痕 |
+| Opus | DP-CA1B 乾跑的雲端替身 `run-copy-l2s.sh` 少了 `"$@"`：參考原版時用 `cut` 截斷了顯示，看不到最後的 `"\$@"`。結果 PRoot 沒收到指令，開了預設的 `sh` 讀 stdin，第一次乾跑全部空跑；我起初誤判成上游 PRoot 的問題 | 第一次 attempt 判 INVALID 並保留（`ca1b-f8d7/invalid-attempt/`）；補上 `"$@"` 後重新凍結並完整重跑。卡住的那支測試 tracer 是我自己啟動的，已依 pid 結束並記錄 |
 
 ## 4. 流程失誤與限制
 

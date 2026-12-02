@@ -1,0 +1,32 @@
+Dictionary: 9 entries
+INFO: Running with entropic power schedule (0xFF, 100).
+INFO: Seed: 2
+INFO: Loaded 1 modules   (301 inline 8-bit counters): 301 [0x55ca2021bcf0, 0x55ca2021be1d), 
+INFO: Loaded 1 PC tables (301 PCs): 301 [0x55ca2021be20,0x55ca2021d0f0), 
+INFO: -fork=1: fuzzing in separate process(s)
+INFO: -fork=1: 11 seed inputs, starting to fuzz in /tmp/libFuzzerTemp.FuzzWithFork7007.dir
+#12841: cov: 1161 ft: 1161 corp: 11 exec/s: 12841 oom/timeout/crash: 0/0/0 time: 1s job: 1 dft_time: 0
+  NEW_FUNC: 0x55ca201d00a8 in handle /tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/fuzz-et04b/./gen_unfixed_src.c:72
+  NEW_FUNC: 0x55ca201d22b8 in LLVMFuzzerTestOneInput /tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/fuzz-et04b/h_unfixed.c:72
+  NEW_FUNC: 0x55ca201d2bb8 in closefds /tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/fuzz-et04b/./gen_unfixed_src.c:70
+  NEW_FUNC: 0x55ca201d2d88 in peer_tracer /tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/fuzz-et04b/./gen_unfixed_src.c:65
+  NEW_FUNC: 0x55ca201d3148 in slurp /tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/fuzz-et04b/h_unfixed.c:65
+  NEW_FUNC: 0x55ca201d3708 in split0 /tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/fuzz-et04b/./gen_unfixed_src.c:57
+==7017== ERROR: libFuzzer: deadly signal
+#42795: cov: 1238 ft: 1905 corp: 234 exec/s: 9984 oom/timeout/crash: 0/0/1 time: 4s job: 2 dft_time: 0
+#96029: cov: 1238 ft: 2018 corp: 295 exec/s: 13308 oom/timeout/crash: 0/0/1 time: 8s job: 3 dft_time: 0
+#165087: cov: 1238 ft: 2085 corp: 340 exec/s: 13811 oom/timeout/crash: 0/0/1 time: 13s job: 4 dft_time: 0
+#181379: cov: 1238 ft: 2146 corp: 371 exec/s: 2715 oom/timeout/crash: 0/0/1 time: 19s job: 5 dft_time: 0
+#204956: cov: 1238 ft: 2168 corp: 388 exec/s: 3368 oom/timeout/crash: 0/0/1 time: 27s job: 6 dft_time: 0
+#244199: cov: 1238 ft: 2180 corp: 395 exec/s: 4905 oom/timeout/crash: 0/0/1 time: 35s job: 7 dft_time: 0
+#284350: cov: 1238 ft: 2182 corp: 397 exec/s: 4461 oom/timeout/crash: 0/0/1 time: 44s job: 8 dft_time: 0
+#311451: cov: 1238 ft: 2199 corp: 404 exec/s: 2710 oom/timeout/crash: 0/0/1 time: 54s job: 9 dft_time: 0
+#343658: cov: 1238 ft: 2202 corp: 407 exec/s: 2927 oom/timeout/crash: 0/0/1 time: 65s job: 10 dft_time: 0
+#371819: cov: 1238 ft: 2213 corp: 413 exec/s: 2346 oom/timeout/crash: 0/0/1 time: 77s job: 11 dft_time: 0
+#457135: cov: 1238 ft: 2216 corp: 416 exec/s: 6562 oom/timeout/crash: 0/0/1 time: 90s job: 12 dft_time: 0
+#499315: cov: 1238 ft: 2222 corp: 419 exec/s: 3012 oom/timeout/crash: 0/0/1 time: 105s job: 13 dft_time: 0
+#558022: cov: 1238 ft: 2223 corp: 420 exec/s: 3913 oom/timeout/crash: 0/0/1 time: 120s job: 14 dft_time: 0
+INFO: fuzzed for 120 seconds, wrapping up soon
+INFO: exiting: 0 time: 120s
+FZ_STATS calls=0 reached_end=0
+rc=0 elapsed=120.4

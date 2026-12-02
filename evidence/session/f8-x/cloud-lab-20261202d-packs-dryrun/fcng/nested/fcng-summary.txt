@@ -1,0 +1,3 @@
+ratios B/A (median over rounds): {'W1': 0.306, 'W2': 0.073, 'W3': 0.021, 'W4': 0.022, 'W5': 0.049}
+compat: A pass, B fail: none | text differs: none
+VERDICT: INVALID (guard or cell INVALID: compat-A)

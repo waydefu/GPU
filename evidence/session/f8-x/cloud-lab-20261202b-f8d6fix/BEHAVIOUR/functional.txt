@@ -1,0 +1,34 @@
+== gate unit test (test-f8d6-gate.c), native and in a guest
+real=0 new_parse=0 old_parse=12345 exe_allowed=1 parent_exe_allowed=0
+PASS
+real=454 new_parse=454 old_parse=12345 exe_allowed=1 parent_exe_allowed=0
+PASS
+== end-to-end comm spoof: untraced native client named TracerPid:<T of a live allowlisted tracer>
+construction: decoy tracer pid=457 exe=/tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/f8x/work/OPUS/ek-dryrun4/job/build-base/out/bin/proot-fast8
+-- daemon=old: replies: pid 470 rc 0 
+   script RAN (identity gate bypassed)
+daemon spoof-old stopped (pid 464)
+-- daemon=fixed: replies: rc 125 
+   script did not run
+daemon spoof-fixed stopped (pid 477)
+construction: kill decoy tracer pid=457
+== semantic list (ca1b-semantic.sh, arm v2) daemon=f8d6-fixed
+daemon sem stopped (pid 504)
+     22 G PASS
+      1 R RECORD
+== red control: allowlist does not contain the caller's tracer
+caller=810 guest=810 rc=0
+daemon wrongexe stopped (pid 806)
+== memory gate: fake MemAvailable=high
+caller=821 guest=828 rc=0
+daemon mem-high stopped (pid 817)
+(no reject logged)
+== memory gate: fake MemAvailable=low
+caller=837 guest= rc=141
+daemon mem-low stopped (pid 833)
+f8d6: reject (MemAvailable < 1536000 kB or unreadable)
+== memory gate: fake MemAvailable=missing
+caller=848 guest= rc=141
+daemon mem-missing stopped (pid 844)
+f8d6: reject (MemAvailable < 1536000 kB or unreadable)
+leftover-check-done

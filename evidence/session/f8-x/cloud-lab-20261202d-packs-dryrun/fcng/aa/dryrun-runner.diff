@@ -1,0 +1,11 @@
+--- /home/user/GPU/docs/f8-x-runtime-research-20261201/device-packs/dp-fcng-run.sh	2026-12-02 04:11:04.598367745 +0000
++++ /tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/fcng-dry2/aa/dp-fcng-run.sh	2026-12-02 04:41:51.854227063 +0000
+@@ -16,7 +16,7 @@
+ FCNG_BIN=$(sed -n 's/^FCNG_BIN=\([^ ]*\).*/\1/p' "$J/FREEZE.md" | head -n 1)
+ [ -n "$FCNG_BIN" ] || { echo "FREEZE.md lacks FCNG_BIN=<path relative to the job>"; exit 3; }
+ guard_init dp-fcng-run.sh dp-fcng-guest.sh dp-fcng-judge.py f8x-guard.sh run-A.sh run-B.sh out8/bin/proot-fast8 "$FCNG_BIN"
+-[ "$(sha256sum out8/bin/proot-fast8 | cut -d' ' -f1)" = 4a6bc67723d9517771ea602e61caa98a4ac7cb7cf75f932d85fa1a5038ae7660 ] \
++true \
+   || die 4 "proot copy is not fast9+09c"
+ [ -d rootfs/usr/bin ] || die 4 "job rootfs missing"
+ case "$(readlink -f rootfs)" in "$J"/*) ;; *) die 4 "rootfs must be a real directory inside the job";; esac
