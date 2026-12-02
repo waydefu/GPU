@@ -4,6 +4,7 @@
 # any failure leaves the installed binary untouched. Run directly (it queues its own heavy steps).
 #   ./install.sh [N_MUTATIONS] [SEED]      defaults: 1500, random (printed)
 set -u
+export PATH="$HOME/.cargo/bin:$PATH"  # Termux's Android rustc precedes rustup's on PATH here and fails to link (-llog)
 d=$(cd "$(dirname "$0")" && pwd)
 dst_dir=/root/.claude/hooks/bin; dst=$dst_dir/f8-redline
 n=${1:-1500}; seed=${2:-$(python3 -c 'import random;print(random.SystemRandom().randrange(2**32))')}

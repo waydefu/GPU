@@ -242,3 +242,11 @@ ask	Bash	A=aaaaaaaaaaaaaaaa; A=$A$A; A=$A$A; A=$A$A; A=$A$A; A=$A$A; A=$A$A; A=$
 allow	Bash	A=b; A=$A$A; echo $A
 deny	Bash	apply_patch <<'EOF'\n*** Begin Patch\n*** Update File: /x/evidence/session/gate-a-a1/R3/v.json\n@@\n-a\n+b\n*** End Patch\nEOF
 allow	Bash	apply_patch <<'EOF'\n*** Begin Patch\n*** Update File: /tmp/x\n@@\n-a\n+b\n*** End Patch\nEOF
+deny	Monitor	pkill -f Xvfb
+deny	Monitor	tail -f /tmp/x.log; am force-stop com.termux.x11
+ask	Monitor	cp new /usr/local/bin/f8-shard
+allow	Monitor	tail -f /tmp/build.log | grep --line-buffered ERROR
+deny	mcp__terminal__run_in_terminal	killall node
+deny	mcp__terminal__run_in_terminal	adb -P 5038 shell am force-stop com.termux.x11
+ask	mcp__terminal__run_in_terminal	sed -i s/a/b/ /data/data/com.termux/files/usr/bin/f8desk
+allow	mcp__terminal__run_in_terminal	ls -la /root/projects && git status

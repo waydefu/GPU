@@ -15,22 +15,26 @@ fail=0; n=0
 while IFS=$'\t' read -r want tool val; do
   val=${val//\\n/$'\n'}
   [ -z "$want" ] && continue; n=$((n+1))
-  case "$tool" in Bash) j=$(jq -cn --arg t "$tool" --arg v "$val" '{tool_name:$t,tool_input:{command:$v}}');;
-                  *)    j=$(jq -cn --arg t "$tool" --arg v "$val" '{tool_name:$t,tool_input:{file_path:$v}}');; esac
+  case "$tool" in Bash|Monitor|mcp__terminal__run_in_terminal) j=$(jq -cn --arg t "$tool" --arg v "$val" '{tool_name:$t,tool_input:{command:$v}}');;
+                  *) j=$(jq -cn --arg t "$tool" --arg v "$val" '{tool_name:$t,tool_input:{file_path:$v}}');; esac
   got=$($HOOK <<<"$j" | jq -r '.hookSpecificOutput.permissionDecision // empty'); got=${got:-allow}
   [ "$got" = "$want" ] || { echo "MISMATCH want=$want got=$got [$tool] $val"; fail=1; }
 done < "$CASES"
 
-t=$(mktemp); a='{"tool_name":"Agent","tool_input":{"prompt":"x"}}'
-for kb in 1000000:deny 1600000:allow; do
+t=$(mktemp)
+for a in Agent Workflow; do for kb in 1000000:deny 1600000:allow; do
   echo "MemAvailable: ${kb%:*} kB" >"$t"; n=$((n+1))
-  got=$(F8_MEMINFO=$t $HOOK <<<"$a" | jq -r '.hookSpecificOutput.permissionDecision // empty'); got=${got:-allow}
-  [ "$got" = "${kb#*:}" ] || { echo "MISMATCH agent mem=${kb%:*} got=$got"; fail=1; }
-done; rm -f "$t"
-for cw in "frozen:/x/evidence/session/gate-a""-a1/R3:deny" "live:/usr/local/bin:ask" "plain:/root/projects:allow"; do
-  IFS=: read -r _ dir want <<<"$cw"; n=$((n+1))
-  got=$(jq -cn --arg c "$dir" '{tool_name:"Bash",tool_input:{command:"echo x > verdict.json"},cwd:$c}' | $HOOK | jq -r '.hookSpecificOutput.permissionDecision // empty'); got=${got:-allow}
-  [ "$got" = "$want" ] || { echo "MISMATCH cwd=$dir want=$want got=$got"; fail=1; }
+  got=$(F8_MEMINFO=$t $HOOK <<<"{\"tool_name\":\"$a\",\"tool_input\":{\"prompt\":\"x\"}}" | jq -r '.hookSpecificOutput.permissionDecision // empty'); got=${got:-allow}
+  [ "$got" = "${kb#*:}" ] || { echo "MISMATCH $a mem=${kb%:*} got=$got"; fail=1; }
+done; done; rm -f "$t"
+# tool:payload cwd:tool_input.cwd:want; an absolute tool_input.cwd of the terminal tool replaces the payload cwd
+fr=/x/evidence/session/gate-a"-a1"/R3
+for cw in "Bash:$fr::deny" "Bash:/usr/local/bin::ask" "Bash:/root/projects::allow" "Monitor:$fr::deny" \
+          "mcp__terminal__run_in_terminal:/root/projects:$fr:deny" "mcp__terminal__run_in_terminal:$fr:/root/projects:allow" \
+          "mcp__terminal__run_in_terminal:/root/projects:x/evidence/session/gate-a""-a1:allow"; do
+  IFS=: read -r tool dir tcwd want <<<"$cw"; n=$((n+1))
+  got=$(jq -cn --arg t "$tool" --arg c "$dir" --arg w "$tcwd" '{tool_name:$t,tool_input:({command:"echo x > verdict.json"}+(if $w == "" then {} else {cwd:$w} end)),cwd:$c}' | $HOOK | jq -r '.hookSpecificOutput.permissionDecision // empty'); got=${got:-allow}
+  [ "$got" = "$want" ] || { echo "MISMATCH [$tool] cwd=$dir tool_input.cwd=$tcwd want=$want got=$got"; fail=1; }
 done
 n=$((n+1)); [ -z "$(echo 'not json' | $HOOK)" ] || { echo "MISMATCH garbage input should fail open"; fail=1; }
 echo "cases=$n fail=$fail"

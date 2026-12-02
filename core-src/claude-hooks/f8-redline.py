@@ -573,7 +573,7 @@ def decide(d, client=""):
     j.cwd0 = str(d.get("cwd") or "")
     j.client = client
     try:
-        if tool in ("Agent", "Task"):
+        if tool in ("Agent", "Task", "Workflow"):
             try:
                 with open(os.environ.get("F8_MEMINFO", "/proc/meminfo")) as f:
                     kb = int(re.search(r'^MemAvailable:\s+(\d+)', f.read(), re.M).group(1))
@@ -587,7 +587,10 @@ def decide(d, client=""):
                 j.deny(R_FROZEN)
             if lv(p):
                 j.want_ask(R_LIVE)
-        elif tool == "Bash":
+        elif tool in ("Bash", "Monitor", "mcp__terminal__run_in_terminal"):
+            tcwd = ti.get("cwd")  # the terminal tool opens its new tab here
+            if tool == "mcp__terminal__run_in_terminal" and isinstance(tcwd, str) and tcwd.startswith('/'):
+                j.cwd0 = tcwd
             j.evaluate(str(ti.get("command") or ""))
         elif tool == "F8Code":
             code = str(ti.get("code") or "")
