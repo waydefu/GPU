@@ -1,0 +1,7 @@
+PASS  want PROMISING      got VERDICT: PROMISING (W2 0.3, W3 0.3 <= 0.5)
+PASS  want NOT-PROMISING  got VERDICT: NOT-PROMISING (W2 1.0, W3 1.0 >= 0.8)
+PASS  want INCONCLUSIVE   got VERDICT: INCONCLUSIVE (W2 0.65, W3 0.65)
+PASS  want INVALID        got VERDICT: INVALID (W3: OUT differs A=['50220'] B=['99999'])
+PASS  want NO-GO-COMPAT   got VERDICT: NO-GO-COMPAT (symlink)
+PASS  want NO-GO-COMPAT   got VERDICT: NO-GO-COMPAT (fake-chroot-ng could not run W1/W2 in every round)
+selftest: PASS

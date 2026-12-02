@@ -1,0 +1,19 @@
+04:32:33 guard ok: FREEZE 9db286b8c358a3376182ec24f423db871efdf5c0295f58c2a2d41e3bcede7e2e, pinned 19
+04:32:33 v2 arm: f8d7 (client source f8c4.c)
+04:32:33 CLOUD_DRYRUN=1 (cloud.env sourced; results are CLOUD, not device)
+generated v1 plain  -> ca1/v1/bin
+generated v1 plain  -> ca1/v1b/bin
+generated v15 plain  -> ca1/v15/bin
+04:32:33 own pid=8422 start=301019 sig=TERM desc=shard-daemon v1 cmdline=/bin/bash /tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/ca1b-f8d7-dry/job/ca1/v1/bin/shard-daemon.sh 
+04:32:33 own pid=8439 start=301030 sig=TERM desc=shard-daemon v1b cmdline=/bin/bash /tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/ca1b-f8d7-dry/job/ca1/v1b/bin/shard-daemon.sh 
+04:32:33 own pid=8456 start=301040 sig=TERM desc=shard-daemon v15 cmdline=/bin/bash /tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/ca1b-f8d7-dry/job/ca1/v15/bin/shard-daemon.sh 
+04:32:34 own pid=8473 start=301051 sig=TERM desc=f8d7 /tmp/r01s2c/f8x-ca1b-8135.sock cmdline=./ca1/v2/f8d7 /tmp/r01s2c/f8x-ca1b-8135.sock relay 32 0 /tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/f8x/work/R01/ca1/rt 
+04:32:34 ET-08 start: rounds=6 cells=2
+/tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/ca1b-f8d7-dry/job/dp-ca1b-run.sh: line 68: ca1b/daemon-res.txt: No such file or directory
+/tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/ca1b-f8d7-dry/job/dp-ca1b-run.sh: line 68: st: unbound variable
+04:32:34 signalled TERM pid=8422 (shard-daemon v1)
+04:32:34 signalled TERM pid=8439 (shard-daemon v1b)
+04:32:34 signalled TERM pid=8456 (shard-daemon v15)
+04:32:34 signalled TERM pid=8473 (f8d7 /tmp/r01s2c/f8x-ca1b-8135.sock)
+04:32:34 exit rc=1
+rc=1

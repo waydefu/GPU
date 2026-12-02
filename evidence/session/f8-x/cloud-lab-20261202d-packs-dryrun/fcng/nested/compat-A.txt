@@ -1,0 +1,9 @@
+04:45:07 own pid=14084 start=376346 sig=QUIT desc=cell: ./run-A.sh /bin/sh /work/guest.sh compat cmdline=timeout -s QUIT -k 10 600 ./run-A.sh /bin/sh /work/guest.sh compat 
+C_uname=rc0:Linux x86_64
+C_id_u=rc0:0
+C_sh_c=rc0:ok
+C_ls_root=rc0:bin dev etc lib lib64 proc root tmp usr work 
+C_proc_self=rc0:readable
+proot warning: signal 3 received from process 14084
+proot info: vpid 1: terminated with signal 9
+04:55:07 TIMEOUT 600s: ./run-A.sh /bin/sh /work/guest.sh compat

@@ -1,0 +1,3 @@
+ratios B/A (median over rounds): {'W1': 1.024, 'W2': 1.037, 'W3': 0.994, 'W4': 1.015, 'W5': 0.939}
+compat: A pass, B fail: none | text differs: none
+VERDICT: NOT-PROMISING (W2 1.037, W3 0.994 >= 0.8)

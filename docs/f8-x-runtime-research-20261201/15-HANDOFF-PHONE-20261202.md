@@ -98,10 +98,10 @@
 
 ## 5. 雲端乾跑結果（供手機對照）
 - **DP-CA1B v3**（`V2_DAEMON=f8d7`）：見 `evidence/session/f8-x/cloud-lab-20261202d-packs-dryrun/`。
-- **DP-FCNG**：用三種替身驗證判讀程式（同一目錄）：
-  - A 對 A：應判 NOT-PROMISING；
-  - A 為 PRoot 裡再套一層 PRoot：應判 PROMISING；
-  - B 看到的 `/usr` 不同：應判 INVALID。
+- **DP-FCNG**：用替身與合成資料驗證判讀程式（同一目錄）：
+  - 替身：A 對 A 判 NOT-PROMISING；B 看到的 `/usr` 不同判 INVALID；B 的寫檔被 `ulimit -f 0` 擋住判 NO-GO-COMPAT。
+  - 巢狀 PRoot 這個正向對照，在 A 跑相容性檢查時卡在 `seq | head -1`，600 秒逾時，判讀程式依規則判 INVALID。這是替身的問題，判讀行為正確。
+  - PROMISING 等其餘方向改用 `dp-fcng-judge-selftest.py` 以合成資料驗證，6／6 正確。
 
 ## 6. 回報方式
 - 每個步驟一個證據 PR。證據放在 `evidence/session/f8-x/<pack>-YYYYMMDD/`：只新增檔案、附 `PUBLISHED-SUBSET.md`，不放 raw logcat。

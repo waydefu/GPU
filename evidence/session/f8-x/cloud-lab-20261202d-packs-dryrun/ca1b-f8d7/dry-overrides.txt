@@ -1,0 +1,45 @@
+11,16c11,16
+< CA1B_ROUNDS=30               # 每臂 ≥30 次交錯（每輪 4 臂各 1 次）
+< CA1B_ROUNDS_PER_CELL=6
+< CELL_TIMEOUT_S=300
+< CA1B_MIN_SAMPLES=24          # 每臂有效樣本下限
+< CA1B_STOPS_N=8
+< SETSID_N=5                   # `setsid` 離群子行程清理次數（≥5）
+---
+> CA1B_ROUNDS=6               # 每臂 ≥30 次交錯（每輪 4 臂各 1 次）
+> CA1B_ROUNDS_PER_CELL=3
+> CELL_TIMEOUT_S=240
+> CA1B_MIN_SAMPLES=5          # 每臂有效樣本下限
+> CA1B_STOPS_N=4
+> SETSID_N=2                   # `setsid` 離群子行程清理次數（≥5）
+18c18
+< AA_TOL=0.10                  # A/A：|median(v1)/median(v1b) − 1| ≤ 此值，否則整批 INVALID
+---
+> AA_TOL=0.30                  # A/A：|median(v1)/median(v1b) − 1| ≤ 此值，否則整批 INVALID
+24c24
+< DAEMON_REQS=100
+---
+> DAEMON_REQS=20
+27c27
+< V2_DAEMON=f8d4               # f8d4（C，首輪／第二輪）或 f8d7（Rust，B2；2026-12-02 起）
+---
+> V2_DAEMON=f8d7               # f8d4（C，首輪／第二輪）或 f8d7（Rust，B2；2026-12-02 起）
+29c29
+< NOHUP_WAIT_S=30              # `nohup server &` 在 rc 後必須存活至少這麼久（semantic 的 G 項；裁決：常駐不限時間）
+---
+> NOHUP_WAIT_S=8              # `nohup server &` 在 rc 後必須存活至少這麼久（semantic 的 G 項；裁決：常駐不限時間）
+31c31
+< CLOUD_DRYRUN=0               # 裝置必須為 0
+---
+> CLOUD_DRYRUN=1               # 裝置必須為 0
+57,58c57,59
+< INPUT_SHA256=<填入>  f8d4.c
+< INPUT_SHA256=<填入>  f8c3.c
+---
+> INPUT_SHA256=<填入>  ca1/v2/f8d7
+> INPUT_SHA256=<填入>  ca1/v2/f8d7.hardening.txt
+> INPUT_SHA256=<填入>  f8c4.c
+64c65
+< INPUT_SHA256=4a6bc67723d9517771ea602e61caa98a4ac7cb7cf75f932d85fa1a5038ae7660  out8/bin/proot-fast8
+---
+> INPUT_SHA256=fc17728e535d715592f77fbc687ba45f3a3515a1550bd9ad218a85156b165002  out8/bin/proot-fast8

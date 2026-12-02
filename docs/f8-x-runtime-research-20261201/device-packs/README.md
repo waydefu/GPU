@@ -164,7 +164,7 @@ python3 dp-gitcfg-probe.py --seconds 300 --out gitcfg.jsonl
 - fake-chroot-ng 若因 SELinux 不允許 `execmem` 等原因起不來，判 NO-GO-COMPAT。**不得繞過**：不改 SELinux，不用 root。
 - guest 只跑固定腳本，不跑不可信程式碼（fake-chroot-ng 自述不是沙箱）。
 
-雲端乾跑（fake-chroot-ng 只支援 AArch64，所以用替身驗證判讀）：`evidence/session/f8-x/cloud-lab-20261202d-packs-dryrun/`。
+雲端乾跑（fake-chroot-ng 只支援 AArch64，所以用替身驗證判讀）：`evidence/session/f8-x/cloud-lab-20261202d-packs-dryrun/`。判讀程式的離線自測：`python3 dp-fcng-judge-selftest.py`（五種判決，6 個案例）。
 
 ## DP-CA1A／DP-CA1B 派送分解與 v1／v1.5／v2 同場比較（`ca1/`；ADR D1、V2、V3）
 

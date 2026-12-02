@@ -1,0 +1,3 @@
+ratios B/A (median over rounds): {'W1': 1.125, 'W2': 0.934, 'W3': 0.963, 'W4': 1.005, 'W5': 0.03}
+compat: A pass, B fail: ['id_u', 'sh_c', 'ls_root', 'pipe', 'symlink', 'rename', 'hardlink', 'apt', 'git', 'python3', 'node'] | text differs: none
+VERDICT: NO-GO-COMPAT (id_u, sh_c, ls_root, pipe, symlink, rename, hardlink, apt, git, python3, node)

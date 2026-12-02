@@ -1,0 +1,17 @@
+== aa rc=0
+ratios B/A (median over rounds): {'W1': 1.024, 'W2': 1.037, 'W3': 0.994, 'W4': 1.015, 'W5': 0.939}
+compat: A pass, B fail: none | text differs: none
+VERDICT: NOT-PROMISING (W2 1.037, W3 0.994 >= 0.8)
+== mismatch rc=0
+ratios B/A (median over rounds): {'W1': 0.992, 'W2': 1.011, 'W3': 0.613, 'W4': 0.026, 'W5': 1.082}
+compat: A pass, B fail: none | text differs: ['apt', 'python3']
+VERDICT: INVALID (W3: OUT differs A=['50220'] B=['29884']; W4: OUT differs A=['12503157'] B=['0'])
+== compatred rc=0
+ratios B/A (median over rounds): {'W1': 1.125, 'W2': 0.934, 'W3': 0.963, 'W4': 1.005, 'W5': 0.03}
+compat: A pass, B fail: ['id_u', 'sh_c', 'ls_root', 'pipe', 'symlink', 'rename', 'hardlink', 'apt', 'git', 'python3', 'node'] | text differs: none
+VERDICT: NO-GO-COMPAT (id_u, sh_c, ls_root, pipe, symlink, rename, hardlink, apt, git, python3, node)
+== nested rc=0
+ratios B/A (median over rounds): {'W1': 0.306, 'W2': 0.073, 'W3': 0.021, 'W4': 0.022, 'W5': 0.049}
+compat: A pass, B fail: none | text differs: none
+VERDICT: INVALID (guard or cell INVALID: compat-A)
+ALLDONE

@@ -1,0 +1,3 @@
+ratios B/A (median over rounds): {'W1': 0.992, 'W2': 1.011, 'W3': 0.613, 'W4': 0.026, 'W5': 1.082}
+compat: A pass, B fail: none | text differs: ['apt', 'python3']
+VERDICT: INVALID (W3: OUT differs A=['50220'] B=['29884']; W4: OUT differs A=['12503157'] B=['0'])

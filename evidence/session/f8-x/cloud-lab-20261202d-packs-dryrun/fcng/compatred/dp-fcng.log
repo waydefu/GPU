@@ -1,0 +1,198 @@
+04:44:42 guard ok: FREEZE 76c083db089c8179133ce1aa54adfcf1d54b3b20be4ddbfdb5f40d898779f77c, pinned 8
+04:44:42 own pid=8239 start=373879 sig=QUIT desc=cell: ./run-A.sh /bin/sh /work/guest.sh compat cmdline=timeout -s QUIT -k 10 600 ./run-A.sh /bin/sh /work/guest.sh compat 
+04:44:42 own pid=8343 start=373901 sig=QUIT desc=cell: ./run-B.sh /bin/sh /work/guest.sh compat cmdline=timeout -s QUIT -k 10 600 ./run-B.sh /bin/sh /work/guest.sh compat 
+04:44:42 own pid=8370 start=373904 sig=QUIT desc=cell: ./run-A.sh /bin/true cmdline=timeout -s QUIT -k 10 600 ./run-A.sh /bin/true 
+04:44:42 own pid=8383 start=373906 sig=QUIT desc=cell: ./run-A.sh /bin/true cmdline=timeout -s QUIT -k 10 600 ./run-A.sh /bin/true 
+04:44:42 own pid=8396 start=373907 sig=QUIT desc=cell: ./run-A.sh /bin/true cmdline=timeout -s QUIT -k 10 600 ./run-A.sh /bin/true 
+04:44:42 own pid=8409 start=373908 sig=QUIT desc=cell: ./run-A.sh /bin/true cmdline=timeout -s QUIT -k 10 600 ./run-A.sh /bin/true 
+04:44:42 own pid=8422 start=373909 sig=QUIT desc=cell: ./run-A.sh /bin/true cmdline=timeout -s QUIT -k 10 600 ./run-A.sh /bin/true 
+04:44:42 own pid=8435 start=373911 sig=QUIT desc=cell: ./run-A.sh /bin/true cmdline=timeout -s QUIT -k 10 600 ./run-A.sh /bin/true 
+04:44:42 own pid=8448 start=373912 sig=QUIT desc=cell: ./run-A.sh /bin/true cmdline=timeout -s QUIT -k 10 600 ./run-A.sh /bin/true 
+04:44:42 own pid=8461 start=373913 sig=QUIT desc=cell: ./run-A.sh /bin/true cmdline=timeout -s QUIT -k 10 600 ./run-A.sh /bin/true 
+04:44:42 own pid=8474 start=373914 sig=QUIT desc=cell: ./run-A.sh /bin/true cmdline=timeout -s QUIT -k 10 600 ./run-A.sh /bin/true 
+04:44:42 own pid=8488 start=373915 sig=QUIT desc=cell: ./run-A.sh /bin/true cmdline=timeout -s QUIT -k 10 600 ./run-A.sh /bin/true 
+04:44:42 own pid=8501 start=373916 sig=QUIT desc=cell: ./run-A.sh /bin/true cmdline=timeout -s QUIT -k 10 600 ./run-A.sh /bin/true 
+04:44:42 own pid=8514 start=373918 sig=QUIT desc=cell: ./run-A.sh /bin/true cmdline=timeout -s QUIT -k 10 600 ./run-A.sh /bin/true 
+04:44:42 own pid=8527 start=373919 sig=QUIT desc=cell: ./run-A.sh /bin/true cmdline=timeout -s QUIT -k 10 600 ./run-A.sh /bin/true 
+04:44:42 own pid=8540 start=373920 sig=QUIT desc=cell: ./run-A.sh /bin/true cmdline=timeout -s QUIT -k 10 600 ./run-A.sh /bin/true 
+04:44:42 own pid=8553 start=373922 sig=QUIT desc=cell: ./run-A.sh /bin/true cmdline=timeout -s QUIT -k 10 600 ./run-A.sh /bin/true 
+04:44:42 own pid=8566 start=373923 sig=QUIT desc=cell: ./run-A.sh /bin/true cmdline=timeout -s QUIT -k 10 600 ./run-A.sh /bin/true 
+04:44:42 own pid=8579 start=373924 sig=QUIT desc=cell: ./run-A.sh /bin/true cmdline=timeout -s QUIT -k 10 600 ./run-A.sh /bin/true 
+04:44:42 own pid=8592 start=373925 sig=QUIT desc=cell: ./run-A.sh /bin/true cmdline=timeout -s QUIT -k 10 600 ./run-A.sh /bin/true 
+04:44:42 own pid=8605 start=373926 sig=QUIT desc=cell: ./run-A.sh /bin/true cmdline=timeout -s QUIT -k 10 600 ./run-A.sh /bin/true 
+04:44:42 own pid=8618 start=373927 sig=QUIT desc=cell: ./run-A.sh /bin/true cmdline=timeout -s QUIT -k 10 600 ./run-A.sh /bin/true 
+04:44:42 own pid=8638 start=373932 sig=QUIT desc=cell: ./run-A.sh /bin/sh /work/guest.sh W2 cmdline=timeout -s QUIT -k 10 600 ./run-A.sh /bin/sh /work/guest.sh W2 
+04:44:43 own pid=8961 start=373993 sig=QUIT desc=cell: ./run-A.sh /bin/sh /work/guest.sh W3 cmdline=timeout -s QUIT -k 10 600 ./run-A.sh /bin/sh /work/guest.sh W3 
+04:44:44 own pid=8987 start=374078 sig=QUIT desc=cell: ./run-A.sh /bin/sh /work/guest.sh W4 cmdline=timeout -s QUIT -k 10 600 ./run-A.sh /bin/sh /work/guest.sh W4 
+04:44:45 own pid=9026 start=374165 sig=QUIT desc=cell: ./run-A.sh /bin/sh /work/guest.sh W5 cmdline=timeout -s QUIT -k 10 600 ./run-A.sh /bin/sh /work/guest.sh W5 
+04:44:46 own pid=9077 start=374257 sig=QUIT desc=cell: ./run-B.sh /bin/true cmdline=timeout -s QUIT -k 10 600 ./run-B.sh /bin/true 
+04:44:46 own pid=9090 start=374258 sig=QUIT desc=cell: ./run-B.sh /bin/true cmdline=timeout -s QUIT -k 10 600 ./run-B.sh /bin/true 
+04:44:46 own pid=9103 start=374259 sig=QUIT desc=cell: ./run-B.sh /bin/true cmdline=timeout -s QUIT -k 10 600 ./run-B.sh /bin/true 
+04:44:46 own pid=9116 start=374261 sig=QUIT desc=cell: ./run-B.sh /bin/true cmdline=timeout -s QUIT -k 10 600 ./run-B.sh /bin/true 
+04:44:46 own pid=9129 start=374262 sig=QUIT desc=cell: ./run-B.sh /bin/true cmdline=timeout -s QUIT -k 10 600 ./run-B.sh /bin/true 
+04:44:46 own pid=9142 start=374264 sig=QUIT desc=cell: ./run-B.sh /bin/true cmdline=timeout -s QUIT -k 10 600 ./run-B.sh /bin/true 
+04:44:46 own pid=9155 start=374265 sig=QUIT desc=cell: ./run-B.sh /bin/true cmdline=timeout -s QUIT -k 10 600 ./run-B.sh /bin/true 
+04:44:46 own pid=9168 start=374266 sig=QUIT desc=cell: ./run-B.sh /bin/true cmdline=timeout -s QUIT -k 10 600 ./run-B.sh /bin/true 
+04:44:46 own pid=9181 start=374268 sig=QUIT desc=cell: ./run-B.sh /bin/true cmdline=timeout -s QUIT -k 10 600 ./run-B.sh /bin/true 
+04:44:46 own pid=9194 start=374269 sig=QUIT desc=cell: ./run-B.sh /bin/true cmdline=timeout -s QUIT -k 10 600 ./run-B.sh /bin/true 
+04:44:46 own pid=9207 start=374270 sig=QUIT desc=cell: ./run-B.sh /bin/true cmdline=timeout -s QUIT -k 10 600 ./run-B.sh /bin/true 
+04:44:46 own pid=9220 start=374272 sig=QUIT desc=cell: ./run-B.sh /bin/true cmdline=timeout -s QUIT -k 10 600 ./run-B.sh /bin/true 
+04:44:46 own pid=9233 start=374273 sig=QUIT desc=cell: ./run-B.sh /bin/true cmdline=timeout -s QUIT -k 10 600 ./run-B.sh /bin/true 
+04:44:46 own pid=9246 start=374274 sig=QUIT desc=cell: ./run-B.sh /bin/true cmdline=timeout -s QUIT -k 10 600 ./run-B.sh /bin/true 
+04:44:46 own pid=9259 start=374276 sig=QUIT desc=cell: ./run-B.sh /bin/true cmdline=timeout -s QUIT -k 10 600 ./run-B.sh /bin/true 
+04:44:46 own pid=9272 start=374277 sig=QUIT desc=cell: ./run-B.sh /bin/true cmdline=timeout -s QUIT -k 10 600 ./run-B.sh /bin/true 
+04:44:46 own pid=9285 start=374278 sig=QUIT desc=cell: ./run-B.sh /bin/true cmdline=timeout -s QUIT -k 10 600 ./run-B.sh /bin/true 
+04:44:46 own pid=9300 start=374280 sig=QUIT desc=cell: ./run-B.sh /bin/true cmdline=timeout -s QUIT -k 10 600 ./run-B.sh /bin/true 
+04:44:46 own pid=9318 start=374281 sig=QUIT desc=cell: ./run-B.sh /bin/true cmdline=timeout -s QUIT -k 10 600 ./run-B.sh /bin/true 
+04:44:46 own pid=9331 start=374283 sig=QUIT desc=cell: ./run-B.sh /bin/true cmdline=timeout -s QUIT -k 10 600 ./run-B.sh /bin/true 
+04:44:46 own pid=9353 start=374286 sig=QUIT desc=cell: ./run-B.sh /bin/sh /work/guest.sh W2 cmdline=timeout -s QUIT -k 10 600 ./run-B.sh /bin/sh /work/guest.sh W2 
+04:44:47 own pid=9676 start=374346 sig=QUIT desc=cell: ./run-B.sh /bin/sh /work/guest.sh W3 cmdline=timeout -s QUIT -k 10 600 ./run-B.sh /bin/sh /work/guest.sh W3 
+04:44:47 own pid=9702 start=374431 sig=QUIT desc=cell: ./run-B.sh /bin/sh /work/guest.sh W4 cmdline=timeout -s QUIT -k 10 600 ./run-B.sh /bin/sh /work/guest.sh W4 
+04:44:48 own pid=9741 start=374518 sig=QUIT desc=cell: ./run-B.sh /bin/sh /work/guest.sh W5 cmdline=timeout -s QUIT -k 10 600 ./run-B.sh /bin/sh /work/guest.sh W5 
+04:44:48 own pid=9768 start=374523 sig=QUIT desc=cell: ./run-B.sh /bin/true cmdline=timeout -s QUIT -k 10 600 ./run-B.sh /bin/true 
+04:44:48 own pid=9781 start=374525 sig=QUIT desc=cell: ./run-B.sh /bin/true cmdline=timeout -s QUIT -k 10 600 ./run-B.sh /bin/true 
+04:44:48 own pid=9794 start=374527 sig=QUIT desc=cell: ./run-B.sh /bin/true cmdline=timeout -s QUIT -k 10 600 ./run-B.sh /bin/true 
+04:44:48 own pid=9807 start=374528 sig=QUIT desc=cell: ./run-B.sh /bin/true cmdline=timeout -s QUIT -k 10 600 ./run-B.sh /bin/true 
+04:44:48 own pid=9820 start=374530 sig=QUIT desc=cell: ./run-B.sh /bin/true cmdline=timeout -s QUIT -k 10 600 ./run-B.sh /bin/true 
+04:44:48 own pid=9833 start=374531 sig=QUIT desc=cell: ./run-B.sh /bin/true cmdline=timeout -s QUIT -k 10 600 ./run-B.sh /bin/true 
+04:44:48 own pid=9846 start=374532 sig=QUIT desc=cell: ./run-B.sh /bin/true cmdline=timeout -s QUIT -k 10 600 ./run-B.sh /bin/true 
+04:44:48 own pid=9859 start=374534 sig=QUIT desc=cell: ./run-B.sh /bin/true cmdline=timeout -s QUIT -k 10 600 ./run-B.sh /bin/true 
+04:44:48 own pid=9872 start=374535 sig=QUIT desc=cell: ./run-B.sh /bin/true cmdline=timeout -s QUIT -k 10 600 ./run-B.sh /bin/true 
+04:44:48 own pid=9885 start=374536 sig=QUIT desc=cell: ./run-B.sh /bin/true cmdline=timeout -s QUIT -k 10 600 ./run-B.sh /bin/true 
+04:44:48 own pid=9898 start=374537 sig=QUIT desc=cell: ./run-B.sh /bin/true cmdline=timeout -s QUIT -k 10 600 ./run-B.sh /bin/true 
+04:44:48 own pid=9911 start=374539 sig=QUIT desc=cell: ./run-B.sh /bin/true cmdline=timeout -s QUIT -k 10 600 ./run-B.sh /bin/true 
+04:44:48 own pid=9924 start=374540 sig=QUIT desc=cell: ./run-B.sh /bin/true cmdline=timeout -s QUIT -k 10 600 ./run-B.sh /bin/true 
+04:44:48 own pid=9937 start=374541 sig=QUIT desc=cell: ./run-B.sh /bin/true cmdline=timeout -s QUIT -k 10 600 ./run-B.sh /bin/true 
+04:44:48 own pid=9950 start=374543 sig=QUIT desc=cell: ./run-B.sh /bin/true cmdline=timeout -s QUIT -k 10 600 ./run-B.sh /bin/true 
+04:44:49 own pid=9963 start=374544 sig=QUIT desc=cell: ./run-B.sh /bin/true cmdline=timeout -s QUIT -k 10 600 ./run-B.sh /bin/true 
+04:44:49 own pid=9976 start=374545 sig=QUIT desc=cell: ./run-B.sh /bin/true cmdline=timeout -s QUIT -k 10 600 ./run-B.sh /bin/true 
+04:44:49 own pid=9989 start=374546 sig=QUIT desc=cell: ./run-B.sh /bin/true cmdline=timeout -s QUIT -k 10 600 ./run-B.sh /bin/true 
+04:44:49 own pid=10002 start=374547 sig=QUIT desc=cell: ./run-B.sh /bin/true cmdline=timeout -s QUIT -k 10 600 ./run-B.sh /bin/true 
+04:44:49 own pid=10015 start=374549 sig=QUIT desc=cell: ./run-B.sh /bin/true cmdline=timeout -s QUIT -k 10 600 ./run-B.sh /bin/true 
+04:44:49 own pid=10035 start=374552 sig=QUIT desc=cell: ./run-B.sh /bin/sh /work/guest.sh W2 cmdline=timeout -s QUIT -k 10 600 ./run-B.sh /bin/sh /work/guest.sh W2 
+04:44:49 own pid=10358 start=374608 sig=QUIT desc=cell: ./run-B.sh /bin/sh /work/guest.sh W3 cmdline=timeout -s QUIT -k 10 600 ./run-B.sh /bin/sh /work/guest.sh W3 
+04:44:50 own pid=10391 start=374696 sig=QUIT desc=cell: ./run-B.sh /bin/sh /work/guest.sh W4 cmdline=timeout -s QUIT -k 10 600 ./run-B.sh /bin/sh /work/guest.sh W4 
+04:44:51 own pid=10423 start=374786 sig=QUIT desc=cell: ./run-B.sh /bin/sh /work/guest.sh W5 cmdline=timeout -s QUIT -k 10 600 ./run-B.sh /bin/sh /work/guest.sh W5 
+04:44:51 own pid=10450 start=374791 sig=QUIT desc=cell: ./run-A.sh /bin/true cmdline=timeout -s QUIT -k 10 600 ./run-A.sh /bin/true 
+04:44:51 own pid=10463 start=374793 sig=QUIT desc=cell: ./run-A.sh /bin/true cmdline=timeout -s QUIT -k 10 600 ./run-A.sh /bin/true 
+04:44:51 own pid=10476 start=374794 sig=QUIT desc=cell: ./run-A.sh /bin/true cmdline=timeout -s QUIT -k 10 600 ./run-A.sh /bin/true 
+04:44:51 own pid=10489 start=374795 sig=QUIT desc=cell: ./run-A.sh /bin/true cmdline=timeout -s QUIT -k 10 600 ./run-A.sh /bin/true 
+04:44:51 own pid=10502 start=374796 sig=QUIT desc=cell: ./run-A.sh /bin/true cmdline=timeout -s QUIT -k 10 600 ./run-A.sh /bin/true 
+04:44:51 own pid=10515 start=374798 sig=QUIT desc=cell: ./run-A.sh /bin/true cmdline=timeout -s QUIT -k 10 600 ./run-A.sh /bin/true 
+04:44:51 own pid=10528 start=374799 sig=QUIT desc=cell: ./run-A.sh /bin/true cmdline=timeout -s QUIT -k 10 600 ./run-A.sh /bin/true 
+04:44:51 own pid=10541 start=374800 sig=QUIT desc=cell: ./run-A.sh /bin/true cmdline=timeout -s QUIT -k 10 600 ./run-A.sh /bin/true 
+04:44:51 own pid=10554 start=374802 sig=QUIT desc=cell: ./run-A.sh /bin/true cmdline=timeout -s QUIT -k 10 600 ./run-A.sh /bin/true 
+04:44:51 own pid=10567 start=374803 sig=QUIT desc=cell: ./run-A.sh /bin/true cmdline=timeout -s QUIT -k 10 600 ./run-A.sh /bin/true 
+04:44:51 own pid=10580 start=374804 sig=QUIT desc=cell: ./run-A.sh /bin/true cmdline=timeout -s QUIT -k 10 600 ./run-A.sh /bin/true 
+04:44:51 own pid=10593 start=374805 sig=QUIT desc=cell: ./run-A.sh /bin/true cmdline=timeout -s QUIT -k 10 600 ./run-A.sh /bin/true 
+04:44:51 own pid=10606 start=374806 sig=QUIT desc=cell: ./run-A.sh /bin/true cmdline=timeout -s QUIT -k 10 600 ./run-A.sh /bin/true 
+04:44:51 own pid=10619 start=374807 sig=QUIT desc=cell: ./run-A.sh /bin/true cmdline=timeout -s QUIT -k 10 600 ./run-A.sh /bin/true 
+04:44:51 own pid=10632 start=374808 sig=QUIT desc=cell: ./run-A.sh /bin/true cmdline=timeout -s QUIT -k 10 600 ./run-A.sh /bin/true 
+04:44:51 own pid=10645 start=374809 sig=QUIT desc=cell: ./run-A.sh /bin/true cmdline=timeout -s QUIT -k 10 600 ./run-A.sh /bin/true 
+04:44:51 own pid=10658 start=374810 sig=QUIT desc=cell: ./run-A.sh /bin/true cmdline=timeout -s QUIT -k 10 600 ./run-A.sh /bin/true 
+04:44:51 own pid=10671 start=374811 sig=QUIT desc=cell: ./run-A.sh /bin/true cmdline=timeout -s QUIT -k 10 600 ./run-A.sh /bin/true 
+04:44:51 own pid=10684 start=374812 sig=QUIT desc=cell: ./run-A.sh /bin/true cmdline=timeout -s QUIT -k 10 600 ./run-A.sh /bin/true 
+04:44:51 own pid=10697 start=374813 sig=QUIT desc=cell: ./run-A.sh /bin/true cmdline=timeout -s QUIT -k 10 600 ./run-A.sh /bin/true 
+04:44:51 own pid=10717 start=374817 sig=QUIT desc=cell: ./run-A.sh /bin/sh /work/guest.sh W2 cmdline=timeout -s QUIT -k 10 600 ./run-A.sh /bin/sh /work/guest.sh W2 
+04:44:52 own pid=11047 start=374884 sig=QUIT desc=cell: ./run-A.sh /bin/sh /work/guest.sh W3 cmdline=timeout -s QUIT -k 10 600 ./run-A.sh /bin/sh /work/guest.sh W3 
+04:44:53 own pid=11073 start=374974 sig=QUIT desc=cell: ./run-A.sh /bin/sh /work/guest.sh W4 cmdline=timeout -s QUIT -k 10 600 ./run-A.sh /bin/sh /work/guest.sh W4 
+04:44:54 own pid=11105 start=375061 sig=QUIT desc=cell: ./run-A.sh /bin/sh /work/guest.sh W5 cmdline=timeout -s QUIT -k 10 600 ./run-A.sh /bin/sh /work/guest.sh W5 
+04:44:55 own pid=11167 start=375152 sig=QUIT desc=cell: ./run-B.sh /bin/true cmdline=timeout -s QUIT -k 10 600 ./run-B.sh /bin/true 
+04:44:55 own pid=11180 start=375154 sig=QUIT desc=cell: ./run-B.sh /bin/true cmdline=timeout -s QUIT -k 10 600 ./run-B.sh /bin/true 
+04:44:55 own pid=11193 start=375156 sig=QUIT desc=cell: ./run-B.sh /bin/true cmdline=timeout -s QUIT -k 10 600 ./run-B.sh /bin/true 
+04:44:55 own pid=11206 start=375157 sig=QUIT desc=cell: ./run-B.sh /bin/true cmdline=timeout -s QUIT -k 10 600 ./run-B.sh /bin/true 
+04:44:55 own pid=11219 start=375159 sig=QUIT desc=cell: ./run-B.sh /bin/true cmdline=timeout -s QUIT -k 10 600 ./run-B.sh /bin/true 
+04:44:55 own pid=11232 start=375160 sig=QUIT desc=cell: ./run-B.sh /bin/true cmdline=timeout -s QUIT -k 10 600 ./run-B.sh /bin/true 
+04:44:55 own pid=11245 start=375161 sig=QUIT desc=cell: ./run-B.sh /bin/true cmdline=timeout -s QUIT -k 10 600 ./run-B.sh /bin/true 
+04:44:55 own pid=11258 start=375163 sig=QUIT desc=cell: ./run-B.sh /bin/true cmdline=timeout -s QUIT -k 10 600 ./run-B.sh /bin/true 
+04:44:55 own pid=11271 start=375164 sig=QUIT desc=cell: ./run-B.sh /bin/true cmdline=timeout -s QUIT -k 10 600 ./run-B.sh /bin/true 
+04:44:55 own pid=11284 start=375165 sig=QUIT desc=cell: ./run-B.sh /bin/true cmdline=timeout -s QUIT -k 10 600 ./run-B.sh /bin/true 
+04:44:55 own pid=11297 start=375167 sig=QUIT desc=cell: ./run-B.sh /bin/true cmdline=timeout -s QUIT -k 10 600 ./run-B.sh /bin/true 
+04:44:55 own pid=11310 start=375168 sig=QUIT desc=cell: ./run-B.sh /bin/true cmdline=timeout -s QUIT -k 10 600 ./run-B.sh /bin/true 
+04:44:55 own pid=11323 start=375169 sig=QUIT desc=cell: ./run-B.sh /bin/true cmdline=timeout -s QUIT -k 10 600 ./run-B.sh /bin/true 
+04:44:55 own pid=11336 start=375171 sig=QUIT desc=cell: ./run-B.sh /bin/true cmdline=timeout -s QUIT -k 10 600 ./run-B.sh /bin/true 
+04:44:55 own pid=11349 start=375172 sig=QUIT desc=cell: ./run-B.sh /bin/true cmdline=timeout -s QUIT -k 10 600 ./run-B.sh /bin/true 
+04:44:55 own pid=11362 start=375174 sig=QUIT desc=cell: ./run-B.sh /bin/true cmdline=timeout -s QUIT -k 10 600 ./run-B.sh /bin/true 
+04:44:55 own pid=11375 start=375175 sig=QUIT desc=cell: ./run-B.sh /bin/true cmdline=timeout -s QUIT -k 10 600 ./run-B.sh /bin/true 
+04:44:55 own pid=11388 start=375176 sig=QUIT desc=cell: ./run-B.sh /bin/true cmdline=timeout -s QUIT -k 10 600 ./run-B.sh /bin/true 
+04:44:55 own pid=11401 start=375178 sig=QUIT desc=cell: ./run-B.sh /bin/true cmdline=timeout -s QUIT -k 10 600 ./run-B.sh /bin/true 
+04:44:55 own pid=11414 start=375179 sig=QUIT desc=cell: ./run-B.sh /bin/true cmdline=timeout -s QUIT -k 10 600 ./run-B.sh /bin/true 
+04:44:55 own pid=11434 start=375182 sig=QUIT desc=cell: ./run-B.sh /bin/sh /work/guest.sh W2 cmdline=timeout -s QUIT -k 10 600 ./run-B.sh /bin/sh /work/guest.sh W2 
+04:44:55 own pid=11757 start=375242 sig=QUIT desc=cell: ./run-B.sh /bin/sh /work/guest.sh W3 cmdline=timeout -s QUIT -k 10 600 ./run-B.sh /bin/sh /work/guest.sh W3 
+04:44:56 own pid=11792 start=375325 sig=QUIT desc=cell: ./run-B.sh /bin/sh /work/guest.sh W4 cmdline=timeout -s QUIT -k 10 600 ./run-B.sh /bin/sh /work/guest.sh W4 
+04:44:57 own pid=11824 start=375418 sig=QUIT desc=cell: ./run-B.sh /bin/sh /work/guest.sh W5 cmdline=timeout -s QUIT -k 10 600 ./run-B.sh /bin/sh /work/guest.sh W5 
+04:44:57 own pid=11851 start=375423 sig=QUIT desc=cell: ./run-A.sh /bin/true cmdline=timeout -s QUIT -k 10 600 ./run-A.sh /bin/true 
+04:44:57 own pid=11864 start=375425 sig=QUIT desc=cell: ./run-A.sh /bin/true cmdline=timeout -s QUIT -k 10 600 ./run-A.sh /bin/true 
+04:44:57 own pid=11877 start=375426 sig=QUIT desc=cell: ./run-A.sh /bin/true cmdline=timeout -s QUIT -k 10 600 ./run-A.sh /bin/true 
+04:44:57 own pid=11890 start=375427 sig=QUIT desc=cell: ./run-A.sh /bin/true cmdline=timeout -s QUIT -k 10 600 ./run-A.sh /bin/true 
+04:44:57 own pid=11903 start=375428 sig=QUIT desc=cell: ./run-A.sh /bin/true cmdline=timeout -s QUIT -k 10 600 ./run-A.sh /bin/true 
+04:44:57 own pid=11916 start=375430 sig=QUIT desc=cell: ./run-A.sh /bin/true cmdline=timeout -s QUIT -k 10 600 ./run-A.sh /bin/true 
+04:44:57 own pid=11929 start=375431 sig=QUIT desc=cell: ./run-A.sh /bin/true cmdline=timeout -s QUIT -k 10 600 ./run-A.sh /bin/true 
+04:44:57 own pid=11942 start=375432 sig=QUIT desc=cell: ./run-A.sh /bin/true cmdline=timeout -s QUIT -k 10 600 ./run-A.sh /bin/true 
+04:44:57 own pid=11955 start=375433 sig=QUIT desc=cell: ./run-A.sh /bin/true cmdline=timeout -s QUIT -k 10 600 ./run-A.sh /bin/true 
+04:44:57 own pid=11968 start=375435 sig=QUIT desc=cell: ./run-A.sh /bin/true cmdline=timeout -s QUIT -k 10 600 ./run-A.sh /bin/true 
+04:44:57 own pid=11981 start=375436 sig=QUIT desc=cell: ./run-A.sh /bin/true cmdline=timeout -s QUIT -k 10 600 ./run-A.sh /bin/true 
+04:44:57 own pid=11994 start=375437 sig=QUIT desc=cell: ./run-A.sh /bin/true cmdline=timeout -s QUIT -k 10 600 ./run-A.sh /bin/true 
+04:44:57 own pid=12007 start=375438 sig=QUIT desc=cell: ./run-A.sh /bin/true cmdline=timeout -s QUIT -k 10 600 ./run-A.sh /bin/true 
+04:44:57 own pid=12020 start=375439 sig=QUIT desc=cell: ./run-A.sh /bin/true cmdline=timeout -s QUIT -k 10 600 ./run-A.sh /bin/true 
+04:44:57 own pid=12033 start=375441 sig=QUIT desc=cell: ./run-A.sh /bin/true cmdline=timeout -s QUIT -k 10 600 ./run-A.sh /bin/true 
+04:44:57 own pid=12046 start=375442 sig=QUIT desc=cell: ./run-A.sh /bin/true cmdline=timeout -s QUIT -k 10 600 ./run-A.sh /bin/true 
+04:44:58 own pid=12059 start=375443 sig=QUIT desc=cell: ./run-A.sh /bin/true cmdline=timeout -s QUIT -k 10 600 ./run-A.sh /bin/true 
+04:44:58 own pid=12072 start=375444 sig=QUIT desc=cell: ./run-A.sh /bin/true cmdline=timeout -s QUIT -k 10 600 ./run-A.sh /bin/true 
+04:44:58 own pid=12085 start=375445 sig=QUIT desc=cell: ./run-A.sh /bin/true cmdline=timeout -s QUIT -k 10 600 ./run-A.sh /bin/true 
+04:44:58 own pid=12098 start=375446 sig=QUIT desc=cell: ./run-A.sh /bin/true cmdline=timeout -s QUIT -k 10 600 ./run-A.sh /bin/true 
+04:44:58 own pid=12118 start=375450 sig=QUIT desc=cell: ./run-A.sh /bin/sh /work/guest.sh W2 cmdline=timeout -s QUIT -k 10 600 ./run-A.sh /bin/sh /work/guest.sh W2 
+04:44:58 own pid=12449 start=375506 sig=QUIT desc=cell: ./run-A.sh /bin/sh /work/guest.sh W3 cmdline=timeout -s QUIT -k 10 600 ./run-A.sh /bin/sh /work/guest.sh W3 
+04:44:59 own pid=12475 start=375591 sig=QUIT desc=cell: ./run-A.sh /bin/sh /work/guest.sh W4 cmdline=timeout -s QUIT -k 10 600 ./run-A.sh /bin/sh /work/guest.sh W4 
+04:45:00 own pid=12507 start=375676 sig=QUIT desc=cell: ./run-A.sh /bin/sh /work/guest.sh W5 cmdline=timeout -s QUIT -k 10 600 ./run-A.sh /bin/sh /work/guest.sh W5 
+04:45:01 own pid=12565 start=375762 sig=QUIT desc=cell: ./run-A.sh /bin/true cmdline=timeout -s QUIT -k 10 600 ./run-A.sh /bin/true 
+04:45:01 own pid=12578 start=375763 sig=QUIT desc=cell: ./run-A.sh /bin/true cmdline=timeout -s QUIT -k 10 600 ./run-A.sh /bin/true 
+04:45:01 own pid=12591 start=375764 sig=QUIT desc=cell: ./run-A.sh /bin/true cmdline=timeout -s QUIT -k 10 600 ./run-A.sh /bin/true 
+04:45:01 own pid=12604 start=375765 sig=QUIT desc=cell: ./run-A.sh /bin/true cmdline=timeout -s QUIT -k 10 600 ./run-A.sh /bin/true 
+04:45:01 own pid=12617 start=375766 sig=QUIT desc=cell: ./run-A.sh /bin/true cmdline=timeout -s QUIT -k 10 600 ./run-A.sh /bin/true 
+04:45:01 own pid=12630 start=375767 sig=QUIT desc=cell: ./run-A.sh /bin/true cmdline=timeout -s QUIT -k 10 600 ./run-A.sh /bin/true 
+04:45:01 own pid=12643 start=375768 sig=QUIT desc=cell: ./run-A.sh /bin/true cmdline=timeout -s QUIT -k 10 600 ./run-A.sh /bin/true 
+04:45:01 own pid=12656 start=375769 sig=QUIT desc=cell: ./run-A.sh /bin/true cmdline=timeout -s QUIT -k 10 600 ./run-A.sh /bin/true 
+04:45:01 own pid=12669 start=375771 sig=QUIT desc=cell: ./run-A.sh /bin/true cmdline=timeout -s QUIT -k 10 600 ./run-A.sh /bin/true 
+04:45:01 own pid=12682 start=375772 sig=QUIT desc=cell: ./run-A.sh /bin/true cmdline=timeout -s QUIT -k 10 600 ./run-A.sh /bin/true 
+04:45:01 own pid=12695 start=375773 sig=QUIT desc=cell: ./run-A.sh /bin/true cmdline=timeout -s QUIT -k 10 600 ./run-A.sh /bin/true 
+04:45:01 own pid=12708 start=375774 sig=QUIT desc=cell: ./run-A.sh /bin/true cmdline=timeout -s QUIT -k 10 600 ./run-A.sh /bin/true 
+04:45:01 own pid=12721 start=375775 sig=QUIT desc=cell: ./run-A.sh /bin/true cmdline=timeout -s QUIT -k 10 600 ./run-A.sh /bin/true 
+04:45:01 own pid=12734 start=375776 sig=QUIT desc=cell: ./run-A.sh /bin/true cmdline=timeout -s QUIT -k 10 600 ./run-A.sh /bin/true 
+04:45:01 own pid=12747 start=375778 sig=QUIT desc=cell: ./run-A.sh /bin/true cmdline=timeout -s QUIT -k 10 600 ./run-A.sh /bin/true 
+04:45:01 own pid=12760 start=375779 sig=QUIT desc=cell: ./run-A.sh /bin/true cmdline=timeout -s QUIT -k 10 600 ./run-A.sh /bin/true 
+04:45:01 own pid=12773 start=375780 sig=QUIT desc=cell: ./run-A.sh /bin/true cmdline=timeout -s QUIT -k 10 600 ./run-A.sh /bin/true 
+04:45:01 own pid=12786 start=375781 sig=QUIT desc=cell: ./run-A.sh /bin/true cmdline=timeout -s QUIT -k 10 600 ./run-A.sh /bin/true 
+04:45:01 own pid=12799 start=375782 sig=QUIT desc=cell: ./run-A.sh /bin/true cmdline=timeout -s QUIT -k 10 600 ./run-A.sh /bin/true 
+04:45:01 own pid=12812 start=375784 sig=QUIT desc=cell: ./run-A.sh /bin/true cmdline=timeout -s QUIT -k 10 600 ./run-A.sh /bin/true 
+04:45:01 own pid=12834 start=375787 sig=QUIT desc=cell: ./run-A.sh /bin/sh /work/guest.sh W2 cmdline=timeout -s QUIT -k 10 600 ./run-A.sh /bin/sh /work/guest.sh W2 
+04:45:02 own pid=13157 start=375845 sig=QUIT desc=cell: ./run-A.sh /bin/sh /work/guest.sh W3 cmdline=timeout -s QUIT -k 10 600 ./run-A.sh /bin/sh /work/guest.sh W3 
+04:45:02 own pid=13190 start=375935 sig=QUIT desc=cell: ./run-A.sh /bin/sh /work/guest.sh W4 cmdline=timeout -s QUIT -k 10 600 ./run-A.sh /bin/sh /work/guest.sh W4 
+04:45:03 own pid=13222 start=376020 sig=QUIT desc=cell: ./run-A.sh /bin/sh /work/guest.sh W5 cmdline=timeout -s QUIT -k 10 600 ./run-A.sh /bin/sh /work/guest.sh W5 
+04:45:04 own pid=13280 start=376097 sig=QUIT desc=cell: ./run-B.sh /bin/true cmdline=timeout -s QUIT -k 10 600 ./run-B.sh /bin/true 
+04:45:04 own pid=13293 start=376098 sig=QUIT desc=cell: ./run-B.sh /bin/true cmdline=timeout -s QUIT -k 10 600 ./run-B.sh /bin/true 
+04:45:04 own pid=13306 start=376099 sig=QUIT desc=cell: ./run-B.sh /bin/true cmdline=timeout -s QUIT -k 10 600 ./run-B.sh /bin/true 
+04:45:04 own pid=13319 start=376100 sig=QUIT desc=cell: ./run-B.sh /bin/true cmdline=timeout -s QUIT -k 10 600 ./run-B.sh /bin/true 
+04:45:04 own pid=13332 start=376101 sig=QUIT desc=cell: ./run-B.sh /bin/true cmdline=timeout -s QUIT -k 10 600 ./run-B.sh /bin/true 
+04:45:04 own pid=13345 start=376103 sig=QUIT desc=cell: ./run-B.sh /bin/true cmdline=timeout -s QUIT -k 10 600 ./run-B.sh /bin/true 
+04:45:04 own pid=13358 start=376104 sig=QUIT desc=cell: ./run-B.sh /bin/true cmdline=timeout -s QUIT -k 10 600 ./run-B.sh /bin/true 
+04:45:04 own pid=13371 start=376105 sig=QUIT desc=cell: ./run-B.sh /bin/true cmdline=timeout -s QUIT -k 10 600 ./run-B.sh /bin/true 
+04:45:04 own pid=13384 start=376106 sig=QUIT desc=cell: ./run-B.sh /bin/true cmdline=timeout -s QUIT -k 10 600 ./run-B.sh /bin/true 
+04:45:04 own pid=13397 start=376108 sig=QUIT desc=cell: ./run-B.sh /bin/true cmdline=timeout -s QUIT -k 10 600 ./run-B.sh /bin/true 
+04:45:04 own pid=13410 start=376109 sig=QUIT desc=cell: ./run-B.sh /bin/true cmdline=timeout -s QUIT -k 10 600 ./run-B.sh /bin/true 
+04:45:04 own pid=13423 start=376110 sig=QUIT desc=cell: ./run-B.sh /bin/true cmdline=timeout -s QUIT -k 10 600 ./run-B.sh /bin/true 
+04:45:04 own pid=13436 start=376111 sig=QUIT desc=cell: ./run-B.sh /bin/true cmdline=timeout -s QUIT -k 10 600 ./run-B.sh /bin/true 
+04:45:04 own pid=13449 start=376112 sig=QUIT desc=cell: ./run-B.sh /bin/true cmdline=timeout -s QUIT -k 10 600 ./run-B.sh /bin/true 
+04:45:04 own pid=13462 start=376114 sig=QUIT desc=cell: ./run-B.sh /bin/true cmdline=timeout -s QUIT -k 10 600 ./run-B.sh /bin/true 
+04:45:04 own pid=13475 start=376115 sig=QUIT desc=cell: ./run-B.sh /bin/true cmdline=timeout -s QUIT -k 10 600 ./run-B.sh /bin/true 
+04:45:04 own pid=13488 start=376116 sig=QUIT desc=cell: ./run-B.sh /bin/true cmdline=timeout -s QUIT -k 10 600 ./run-B.sh /bin/true 
+04:45:04 own pid=13501 start=376117 sig=QUIT desc=cell: ./run-B.sh /bin/true cmdline=timeout -s QUIT -k 10 600 ./run-B.sh /bin/true 
+04:45:04 own pid=13514 start=376119 sig=QUIT desc=cell: ./run-B.sh /bin/true cmdline=timeout -s QUIT -k 10 600 ./run-B.sh /bin/true 
+04:45:04 own pid=13527 start=376120 sig=QUIT desc=cell: ./run-B.sh /bin/true cmdline=timeout -s QUIT -k 10 600 ./run-B.sh /bin/true 
+04:45:04 own pid=13547 start=376123 sig=QUIT desc=cell: ./run-B.sh /bin/sh /work/guest.sh W2 cmdline=timeout -s QUIT -k 10 600 ./run-B.sh /bin/sh /work/guest.sh W2 
+04:45:05 own pid=13870 start=376175 sig=QUIT desc=cell: ./run-B.sh /bin/sh /work/guest.sh W3 cmdline=timeout -s QUIT -k 10 600 ./run-B.sh /bin/sh /work/guest.sh W3 
+04:45:06 own pid=13896 start=376256 sig=QUIT desc=cell: ./run-B.sh /bin/sh /work/guest.sh W4 cmdline=timeout -s QUIT -k 10 600 ./run-B.sh /bin/sh /work/guest.sh W4 
+04:45:06 own pid=13935 start=376332 sig=QUIT desc=cell: ./run-B.sh /bin/sh /work/guest.sh W5 cmdline=timeout -s QUIT -k 10 600 ./run-B.sh /bin/sh /work/guest.sh W5 
+04:45:06 VERDICT: NO-GO-COMPAT (id_u, sh_c, ls_root, pipe, symlink, rename, hardlink, apt, git, python3, node)
+04:45:06 done
+04:45:06 exit rc=0

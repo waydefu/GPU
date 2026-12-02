@@ -1,0 +1,26 @@
+4c4
+< 日期：
+---
+> 日期：2026-12-02（雲端乾跑 mismatch，替身，不是 fake-chroot-ng）
+16c16
+< FCNG_BIN=（fake-chroot-ng 執行檔，相對 job 的路徑，例：fcng/build/fake-chroot-ng）
+---
+> FCNG_BIN=fcng/fake-chroot-ng
+37,44d36
+< INPUT_SHA256=<填入>  dp-fcng-run.sh
+< INPUT_SHA256=<填入>  dp-fcng-guest.sh
+< INPUT_SHA256=<填入>  dp-fcng-judge.py
+< INPUT_SHA256=<填入>  f8x-guard.sh
+< INPUT_SHA256=<填入>  run-A.sh
+< INPUT_SHA256=<填入>  run-B.sh
+< INPUT_SHA256=<填入>  out8/bin/proot-fast8
+< INPUT_SHA256=<填入>  （FCNG_BIN 的路徑）
+50a43,50
+> INPUT_SHA256=356df1521dc2fd308446faf59fa578bd4bc74de60005b7ff1f4d9cf82ffb5be5  dp-fcng-run.sh
+> INPUT_SHA256=2168c4e26a60c61c380cef6945a763378a0ac64dc1b5fc327d1f3e0d4aff75aa  dp-fcng-guest.sh
+> INPUT_SHA256=48a6484cae798df17a81f40921e20e06366383d6d40340198fba87f97c4d2641  dp-fcng-judge.py
+> INPUT_SHA256=af44a7684a0243fe841bdc65e27e6d64df0370884532cb2e3c2a28bd871cb076  f8x-guard.sh
+> INPUT_SHA256=cbe50373df04a21f1d6dad4f9ed8b21c7f4aafbe146664102380ca7668f00618  run-A.sh
+> INPUT_SHA256=a9ba638c2c095b650c26bc643d39221cbccf1c1e9ae755bd44f4a5fd65ce2cbf  run-B.sh
+> INPUT_SHA256=fc17728e535d715592f77fbc687ba45f3a3515a1550bd9ad218a85156b165002  out8/bin/proot-fast8
+> INPUT_SHA256=8a63c98320173f79e263115e10cefc170155e47d1fd4b5a70e4429d2699cae28  fcng/fake-chroot-ng
