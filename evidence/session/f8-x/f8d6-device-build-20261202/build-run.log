@@ -1,0 +1,18 @@
+native readlink /proc/31088/exe = /data/data/com.termux/files/home/build/proot-fast/out8/bin/proot-fast8
+canonical = /data/data/com.termux/files/home/build/proot-fast/out8/bin/proot-fast8
+same_as_guest=yes
+4a6bc67723d9517771ea602e61caa98a4ac7cb7cf75f932d85fa1a5038ae7660  /data/data/com.termux/files/home/build/proot-fast/out8/bin/proot-fast8
+f8d6 hardening check: /data/data/com.termux/files/home/f8x-f8d6-build-20261202/f8d6
+cc: clang version 21.1.8
+flags: -O2 -Wall -Wextra -fstack-protector-strong -D_FORTIFY_SOURCE=2 -fPIE -pie -Wl,-z,relro,-z,now
+allowlist: /data/data/com.termux/files/home/build/proot-fast/out8/bin/proot-fast8
+sha256: 0b093540ab368012498231e236c9d3e7447d5767e1954140760cd4fc11e05ec2
+warnings: 0
+PASS  PIE (ELF type DYN)
+PASS  RELRO (GNU_RELRO segment)
+PASS  BIND_NOW (full RELRO)
+PASS  stack protector (__stack_chk_fail)
+PASS  FORTIFY (__*_chk other than stack)
+PASS  non-executable stack (GNU_STACK RW)
+fortified symbols: __memchr_chk __ppoll_chk __read_chk __strcpy_chk __strlen_chk __strrchr_chk __vsnprintf_chk __write_chk 
+build_rc=0
