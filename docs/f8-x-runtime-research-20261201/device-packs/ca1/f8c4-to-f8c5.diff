@@ -1,0 +1,20 @@
+--- f8c4.c	2026-12-02 17:13:35.737998460 +0800
++++ f8c5.c	2026-12-02 17:25:10.437998195 +0800
+@@ -1,3 +1,4 @@
++// f8c5 = f8c4 + F8C_FALLBACK（見 here()）。以下為 f8c4 原註解。
+ // S2b client：H3S2-4（只有「確定尚未啟動」才 in-place；其餘未知狀態回 125 並報錯，不重跑）、H3S2-5（路徑過長拒絕）。
+ // f8c4＝f8c3 加 MSG_NOSIGNAL（2026-12-02，雲端重跑 f8d6 時發現）：daemon 在 accept 後、讀請求前就拒絕（記憶體閘、
+ //   並行上限）時，會回「rc 125」並立刻關閉連線。client 若在關閉之後才 sendmsg，f8c3 會被 SIGPIPE 殺掉（rc 141），
+@@ -15,7 +16,11 @@
+ #include <sys/socket.h>
+ #include <sys/un.h>
+ extern char **environ;
+-static void here(const char*sc){ execl("/bin/bash","bash","-c",sc,(char*)0); _exit(127); }
++// f8c5（2026-12-02，D1 部署設計審查）：F8C_FALLBACK 設定時，所有「確定尚未啟動」的路徑改為 exec 該程式並帶同一份腳本
++// （部署時是 f8-offload，它再走 v1 shard），不在介面 tracer 上原地執行。daemon 啟動後的行為與 f8c4 完全相同。
++static void here(const char*sc){ const char*fb=getenv("F8C_FALLBACK");
++  if(fb&&*fb){ setenv("F8D7_SKIP","1",1); execl(fb,fb,sc,(char*)0); }   // exec 失敗才落到原地執行
++  execl("/bin/bash","bash","-c",sc,(char*)0); _exit(127); }
+ int main(int argc,char**argv){
+   if(argc!=2){fprintf(stderr,"f8c: need exactly one script\n");return 2;}
+   const char*sc=argv[1]; const char*sock=getenv("F8C_SOCK"); if(!sock) sock="ctl.sock";
