@@ -1,0 +1,30 @@
+== 判準 1：redC
+redC-s1: crash檔=444 elapsed=120.1s
+    348 x heap-buffer-overflow WRITE @handle/LLVMFuzzerTestOneInput
+    92 x stack-buffer-overflow READ @split0/handle
+    4 x no-report -
+redC-s2: crash檔=462 elapsed=120.3s
+    458 x heap-buffer-overflow WRITE @handle/LLVMFuzzerTestOneInput
+    3 x stack-buffer-overflow READ @split0/handle
+    1 x no-report -
+redC-s3: crash檔=438 elapsed=120.3s
+    385 x heap-buffer-overflow WRITE @handle/LLVMFuzzerTestOneInput
+    49 x stack-buffer-overflow READ @split0/handle
+    4 x no-report -
+判準 1: MET
+== 判準 2：unfixed（身分閘紅對照）
+unfixed-s1: crash檔=1 elapsed=120.7s
+    1 x IDENTITY-BYPASS -
+unfixed-s2: crash檔=1 elapsed=120.4s
+    1 x IDENTITY-BYPASS -
+unfixed-s3: crash檔=2 elapsed=135.5s
+    2 x IDENTITY-BYPASS -
+判準 2: MET (3/3 seeds found FZ IDENTITY BYPASS)
+== 判準 3、4：fixed／fixed-wrongexe
+fixed-s1: rc=0 elapsed=121.0s errors=0 crash/timeout/oom檔=0 execs=554135 FZ_STATS calls=554134 reached_end=221944 last_cov=('79', '2490')
+fixed-s2: rc=0 elapsed=121.0s errors=0 crash/timeout/oom檔=0 execs=311508 FZ_STATS calls=311507 reached_end=109119 last_cov=('79', '2472')
+fixed-s3: rc=0 elapsed=121.0s errors=0 crash/timeout/oom檔=0 execs=646128 FZ_STATS calls=646127 reached_end=235543 last_cov=('79', '2496')
+fixed-wrongexe-s1: rc=0 elapsed=61.0s errors=0 crash/timeout/oom檔=0 execs=3804979 FZ_STATS calls=3804978 reached_end=0 last_cov=('42', '774')
+判準 4: MET (reached_end=0)
+VERDICT fixed (memory): PASS
+VERDICT fixed (identity gate): PASS [oracle MET]

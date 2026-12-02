@@ -49,7 +49,9 @@ DP-CA1B 第二輪判 `GO` 的是 `f8d4`。部署前要先補完 ET-03 的剩餘�
 - 允許清單的值要用**實際的** tracer 路徑：從一個 Bash 呼叫讀 `readlink /proc/<TracerPid>/exe`，不要手寫。腳本會確認每一項是絕對路徑、可執行，而且等於 `readlink -f` 的結果。
 - `CC=clang bash build-f8d6.sh <out> <allowlist> /data/data/com.termux/files/usr/bin/env`
 
-雲端證據：`evidence/session/f8-x/cloud-lab-20261202-hardening/`。
+6. **client 改用 `f8c4`**（2026-12-02，雲端重跑時發現，見 `f8c3-to-f8c4.diff`）：daemon 在讀取請求之前就拒絕（記憶體閘、並行上限）時，會回 `rc 125` 並立刻關閉連線。`f8c3` 若在連線關閉之後才 `sendmsg`，會被 SIGPIPE 殺掉（rc 141），**指令完全沒有執行**；雲端記憶體閘 40 次中 36 次如此，並行上限 20 次中 19 次。`f8c4` 改用 `MSG_NOSIGNAL`，送不出去時照既有邏輯在原地執行，結果 40/40、20/20，每次剛好執行一次。部署時 `f8d6` 必須搭配 `f8c4`。DP-CA1B 量的是 `f8c3`，但它沒碰到拒絕路徑，所以結果不受影響。
+
+雲端證據：`evidence/session/f8-x/cloud-lab-20261202-hardening/`（第一次加固）、`evidence/session/f8-x/cloud-lab-20261202b-f8d6fix/`（TracerPid 修正之後的重跑、端到端冒充測試、`f8c4`）。
 
 ## 雲端乾跑（CLOUD-x86_64-VM；已完成，見 `../packs-report.md`）
 `cloud-dryrun.sh <ca1a|ca1b> <job>` 以上游 PRoot 代替 fast9+09c 建 job；`cloud-run.sh` 持量測鎖執行。與裝置包的**全部差異**：`cloud.env`（路徑）、雲端版 `run-copy-l2s.sh`、FREEZE 的 N 縮小與 `out8` 雜湊、`F8X_ALLOW_NO_THERMAL`／假感測器；差異以 `dry-overrides.txt` 與 `ca1/*.diff` 留存。

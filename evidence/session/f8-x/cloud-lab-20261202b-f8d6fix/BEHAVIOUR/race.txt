@@ -1,0 +1,23 @@
+== daemon rejects at accept: memory gate (fake MemAvailable 1 GB)
+-- client=c-f8c3 x40 (rc counts; script runs counted in a file)
+      4 0
+     36 141
+   runs=4
+-- client=c-f8c4 x40 (rc counts; script runs counted in a file)
+     40 0
+   runs=40
+-- client=c-red-delay x40 (rc counts; script runs counted in a file)
+     40 141
+/tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/harden2/race.sh: line 5: /tmp/claude-0/-home-user-GPU/ac438e39-9fff-5545-8da5-74847b604f1b/scratchpad/harden2/ctr: No such file or directory
+   runs=0
+-- client=c-f8c4-delay x40 (rc counts; script runs counted in a file)
+     40 0
+   runs=40
+daemon stopped; rejects logged=160
+== daemon rejects at accept: concurrency cap (max_active=1, slot held by a 6 s command)
+      1 c-f8c3 0
+     19 c-f8c3 141
+   runs=1
+     20 c-f8c4 0
+   runs=20
+daemon stopped; cap rejects logged=40
