@@ -1,0 +1,8 @@
+*** *** *** *** *** *** *** *** *** *** *** *** *** *** *** ***
+Timestamp: 2026-12-02 16:04:15.370684335+0800
+Process uptime: 1s
+Cmdline: build/chroot-ng / build/tests/recurse overflow
+pid: 21562, tid: 21562, name: recurse  >>> build/chroot-ng <<<
+signal 11 (SIGSEGV), code 2 (SEGV_ACCERR), fault addr 0x0000007677707ff0
+----
+*** java.util.zip.ZipException: Not in GZIP format

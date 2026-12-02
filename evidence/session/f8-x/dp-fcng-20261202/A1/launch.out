@@ -1,0 +1,9 @@
+launcher signal state (inherited): SigBlk=0000000080001204 SigIgn=0000002000000001 
+evidence: heartbeat pid=21829 logcat pid=22464
+runner signal state: SigBlk=0000000080000000 SigIgn=0000002000000001
+16:22:28 guard ok: FREEZE 7c87683eb26fdd47387cb74363cce867f56c5cf18cc13437aed61005d15128e4, pinned 8
+16:23:01 ABORT cpu 91500mC >= 85000
+16:23:01 exit rc=10
+construction: TERM logcat pid=22464 heartbeat pid=21829 (own)
+adb kill-server rc=0
+runner rc=10
