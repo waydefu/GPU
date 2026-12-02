@@ -1,0 +1,6 @@
+Get:1 https://termux.danyael.xyz/termux/termux-main stable InRelease [14.0 kB]
+Get:2 https://termux.danyael.xyz/termux/termux-x11 x11 InRelease [14.0 kB]
+Get:3 https://termux.danyael.xyz/termux/termux-main stable/main aarch64 Packages [593 kB]
+Get:4 https://termux.danyael.xyz/termux/termux-x11 x11/main aarch64 Packages [237 kB]
+Fetched 858 kB in 5s (169 kB/s)
+Reading package lists...
