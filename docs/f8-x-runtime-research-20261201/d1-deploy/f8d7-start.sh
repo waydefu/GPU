@@ -26,7 +26,9 @@ probe() { "$PY" -I -c 'import socket,sys; s=socket.socket(socket.AF_UNIX); s.set
 # health monitor (f8d7-supervise.py, §13): one instance by its own flock, so starting it every time is harmless.
 # Also on the "already running" path, so a supervisor that died is brought back by the next start (fable review M4).
 SUP=${F8D7_SUPERVISE:-/data/data/com.termux/files/home/build/f8d7/f8d7-supervise.py}
-sup() { [ -r "$SUP" ] && setsid "$PY" -I "$SUP" < /dev/null > /dev/null 2>> "$RUN/health.log" 9>&- & }
+# The background job must be setsid itself: "[ -r ] && setsid … &" backgrounds a bash SUBSHELL that keeps fd 9 (the
+# start lock) and waits for the supervisor, so every later start found the lock taken (P1 step 0, device run).
+sup() { [ -r "$SUP" ] || return 0; setsid "$PY" -I "$SUP" < /dev/null > /dev/null 2>> "$RUN/health.log" 9>&- & }
 p= st=; { read -r p st < "$RUN/f8d7.pid"; } 2>/dev/null
 if [ -n "$p" ] && [ "$(pstat "$p")" = "$st" ]; then
   [ -S "$RUN/f8d7.sock" ] && { sup; exit 0; }
