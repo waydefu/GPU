@@ -11,7 +11,7 @@ It is a seatbelt against mistakes, not a sandbox against an adversary: it judges
 | 3 | adb/scrcpy without `-P 5038` (or `ANDROID_ADB_SERVER_PORT=5038`), any 5037 | deny; `adb install` / device `pm install` → ask |
 | 4 | Modifying live `proot-fast/out8`, `shard2`, `$PREFIX/bin/f8desk*`, `/usr/local/bin/f8-shard`; `f8desk stop\|restart\|kill` | ask |
 | 5 | Writing, re-judging or re-running frozen `evidence/session/gate-a-a1/` (Bash and Write/Edit) | deny; read-only commands are allowed |
-| 6 | Agent/Task while `MemAvailable` < 1500 MB | deny |
+| 6 | Agent/Task/Workflow while `MemAvailable` < 1500 MB | deny |
 
 **How it judges:**
 - It tokenises the command with `shlex`. Quotes, comments and here-docs are handled, along with `$((…))`.
@@ -21,6 +21,7 @@ It is a seatbelt against mistakes, not a sandbox against an adversary: it judges
 - Protected targets may only be touched by read-only commands.
 - A deny anywhere beats an ask.
 - Bad input → allow. An internal error → ask.
+- `Monitor` and `mcp__terminal__run_in_terminal` commands are judged like Bash. The terminal tool's absolute `tool_input.cwd` replaces the session `cwd`. Known limit: when a terminal tab is reused, the shell's own cwd and variables are invisible to the hook; it is a seatbelt, not a sandbox.
 
 ## Two implementations
 
@@ -42,7 +43,7 @@ Run every harness under `ulimit -v`. An exponential `A=$A$A` input against a bui
 Add this entry to `~/.claude/settings.json` → `hooks.PreToolUse`, alongside the existing `rtk` entry. If the binary is missing, not executable or cannot run (exit 126/127), the hook falls back to Python:
 
 ```json
-{"matcher": "Bash|Write|Edit|MultiEdit|NotebookEdit|Agent|Task",
+{"matcher": "Bash|Write|Edit|MultiEdit|NotebookEdit|Agent|Task|Workflow|Monitor|mcp__terminal__run_in_terminal",
  "hooks": [{"type": "command", "command": "b=/root/.claude/hooks/bin/f8-redline; if [ -x \"$b\" ]; then \"$b\"; rc=$?; [ $rc -ne 126 ] && [ $rc -ne 127 ] && exit $rc; fi; exec python3 -I /root/.claude/hooks/f8-redline.py", "timeout": 5}]}
 ```
 
@@ -94,7 +95,7 @@ The same rules guard the other agents on this box. Each agent's PreToolUse hook 
 
 ## Tests
 
-`./f8-redline.test.sh` feeds all cases (250 with the built-in checks) in `f8-redline.cases.tsv` (`expected<TAB>tool<TAB>command-or-path`, with `\n` for newlines) to the hook. It also checks the memory gate with a fake meminfo (`F8_MEMINFO`) fail-open on garbage input and the session `cwd` field. It exits 1 on any mismatch.
+`./f8-redline.test.sh` feeds all cases (264 with the built-in checks) in `f8-redline.cases.tsv` (`expected<TAB>tool<TAB>command-or-path`, with `\n` for newlines) to the hook. It also checks the memory gate with a fake meminfo (`F8_MEMINFO`) fail-open on garbage input and the session `cwd` field. It exits 1 on any mismatch.
 
 `./f8-redline.client-test.sh` feeds `f8-redline.client-cases.tsv` (`expected<TAB>client<TAB>raw stdin`) in `--client` mode; `HOOK=` swaps the implementation.
 

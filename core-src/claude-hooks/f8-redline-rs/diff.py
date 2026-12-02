@@ -5,7 +5,7 @@ Usage: f8-heavy python3 -I diff.py [N_MUTATIONS] [SEED]   (SEED defaults to a ra
 Every hook run is capped at 1.5 GB of address space (lmkd kills all of Termux on OOM).
 Inputs: every case of ../f8-redline.cases.tsv, N random mutations of them (splice, quote,
 shell-operator/here-doc/non-ASCII insertion), other tools, non-string JSON values, malformed
-and edge-case JSON, invalid UTF-8 under two locales, and Agent/Task with odd meminfo files.
+and edge-case JSON, invalid UTF-8 under two locales, and Agent/Task/Workflow with odd meminfo files.
 """
 import atexit, json, os, random, resource, shutil, subprocess, sys, tempfile
 from concurrent.futures import ThreadPoolExecutor
@@ -85,16 +85,20 @@ def js(obj):
         obj = dict(obj, cwd=c)
     return json.dumps(obj, ensure_ascii=rnd.random() < 0.5).encode('utf-8', 'surrogatepass')
 
+SHELL = ('Bash', 'Monitor', 'mcp__terminal__run_in_terminal')  # tools whose tool_input.command is judged
 inputs = []  # (label, stdin bytes, extra env)
 for tool, v in cases:
-    key = 'command' if tool == 'Bash' else 'file_path'
+    key = 'command' if tool in SHELL else 'file_path'
     inputs.append(('case', js({'tool_name': tool, 'tool_input': {key: v}}), {}))
 for _ in range(N):
     v = mutate(rnd.choice(values))
-    tool = rnd.choice(['Bash'] * 8 + ['Write', 'Edit', 'MultiEdit', 'NotebookEdit'])
-    key = 'command' if tool == 'Bash' else rnd.choice(['file_path', 'notebook_path'])
+    tool = rnd.choice(['Bash'] * 8 + ['Monitor', 'mcp__terminal__run_in_terminal'] * 2 + ['Write', 'Edit', 'MultiEdit', 'NotebookEdit'])
+    key = 'command' if tool in SHELL else rnd.choice(['file_path', 'notebook_path'])
+    ti = {key: v}
+    if tool == 'mcp__terminal__run_in_terminal' and rnd.random() < 0.6:  # the new tab's start directory
+        ti['cwd'] = rnd.choice(CWDS[6:])
     try:
-        b = js({'tool_name': tool, 'tool_input': {key: v}})
+        b = js({'tool_name': tool, 'tool_input': ti})
     except UnicodeEncodeError:
         continue
     inputs.append(('mut', b, {}))
@@ -110,8 +114,10 @@ odd_vals = [['/x/gate-a-a1/y'], {'a': 'adb devices'}, ['adb', 'devices'], 1, 0, 
             True, False, None, [], {}, '', ["it's", 'q"', '\x01é​'], {'k': ['/usr/bin/f8-shard']}, 5037,
             ['com.termux.x11'], [1e300, -1e-5, 123456789012345678.0]]
 for v in odd_vals:
-    for tool, key in [('Bash', 'command'), ('Write', 'file_path'), ('NotebookEdit', 'notebook_path')]:
+    for tool, key in [('Bash', 'command'), ('Write', 'file_path'), ('NotebookEdit', 'notebook_path'), ('Monitor', 'command')]:
         inputs.append(('odd', json.dumps({'tool_name': tool, 'tool_input': {key: v}}).encode(), {}))
+    inputs.append(('odd', json.dumps({'tool_name': 'mcp__terminal__run_in_terminal', 'cwd': '/root',
+                                      'tool_input': {'command': 'echo x > v.json', 'cwd': v}}).encode(), {}))
 raw = [
     b'', b'not json', b'{}', b'[]', b'null', b'"x"', b'1', b'{"tool_name":"Bash"}', b'{"tool_name":"Bash","tool_input":null}',
     b'{"tool_name":"Bash","tool_input":"adb devices"}', b'{"tool_name":"Bash","tool_input":[]}',
@@ -154,7 +160,7 @@ for name, content in mems.items():
     p = os.path.join(tmpd, name)
     with open(p, 'wb') as f:
         f.write(content)
-    for tool in ('Agent', 'Task'):
+    for tool in ('Agent', 'Task', 'Workflow'):
         inputs.append(('mem', json.dumps({'tool_name': tool, 'tool_input': {'prompt': 'x'}}).encode(), {'F8_MEMINFO': p}))
 inputs.append(('mem', b'{"tool_name":"Agent","tool_input":{}}', {'F8_MEMINFO': os.path.join(tmpd, 'missing')}))
 inputs.append(('mem', b'{"tool_name":"Agent","tool_input":"x"}', {'F8_MEMINFO': os.path.join(tmpd, 'lo')}))
