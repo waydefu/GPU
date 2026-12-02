@@ -1,0 +1,13 @@
+f8d7 build check: /data/data/com.termux/files/home/f8x-f8d7-build-20261202/f8d7.bin
+rustc: rustc 1.100.1 (20ddd0171 2026-11-25) (built from a source tarball)
+cargo: cargo 1.100.1 (3acc79c0c 2026-11-05) (built from a source tarball)
+allowlist: /data/data/com.termux/files/home/build/proot-fast/out8/bin/proot-fast8
+sha256: acd21d1e6f2f1cd002dfa1b968a540fe2c21255f6993b476592d68153f63bf2a
+warnings: 0
+PASS  PIE (ELF type DYN)
+PASS  RELRO (GNU_RELRO segment)
+PASS  BIND_NOW (full RELRO)
+PASS  non-executable stack (GNU_STACK RW)
+PASS  release profile: panic=abort, overflow-checks
+PASS  libc pinned =0.2.191 with checksum in Cargo.lock
+PASS  no unsafe outside src/sys.rs

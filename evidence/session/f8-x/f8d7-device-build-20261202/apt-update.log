@@ -1,0 +1,9 @@
+Ign:1 https://termux.danyael.xyz/termux/termux-main stable InRelease
+Ign:2 https://termux.danyael.xyz/termux/termux-x11 x11 InRelease
+Err:3 https://termux.danyael.xyz/termux/termux-main stable Release
+  Cannot initiate the connection to termux.danyael.xyz:443 (2605:6400:20:fac:8f3a:298e:d07d:405a). - connect (13: Permission denied) Cannot initiate the connection to termux.danyael.xyz:443 (205.185.115.33). - connect (13: Permission denied)
+Err:4 https://termux.danyael.xyz/termux/termux-x11 x11 Release
+  Cannot initiate the connection to termux.danyael.xyz:443 (2605:6400:20:fac:8f3a:298e:d07d:405a). - connect (13: Permission denied) Cannot initiate the connection to termux.danyael.xyz:443 (205.185.115.33). - connect (13: Permission denied)
+Reading package lists...
+E: The repository 'https://termux.danyael.xyz/termux/termux-main stable Release' no longer has a Release file.
+E: The repository 'https://termux.danyael.xyz/termux/termux-x11 x11 Release' no longer has a Release file.

@@ -1,0 +1,44 @@
+launcher signal state (inherited): SigBlk=0000000080001204 SigIgn=0000002000000001 
+runner signal state: SigBlk=0000000080000000 SigIgn=0000002000000001
+== signal state: SigBlk=0000000080000000 SigIgn=0000002000000001 
+== G0 install
+apt_update_rc=100
+apt_install_rc=0
+rustc 1.100.1 (20ddd0171 2026-11-25) (built from a source tarball)
+binary: rustc
+commit-hash: 20ddd01716a87c0fcf06ae4752d85a4abc15bcdf
+commit-date: 2026-11-25
+host: aarch64-linux-android
+release: 1.100.1
+LLVM version: 21.1.8
+cargo 1.100.1 (3acc79c0c 2026-11-05) (built from a source tarball)
+clang version 21.1.8
+== cargo fetch --locked
+fetch_rc=0
+allowlist=/data/data/com.termux/files/home/build/proot-fast/out8/bin/proot-fast8 sha256=4a6bc67723d95177
+== G6 build
+f8d7 build check: /data/data/com.termux/files/home/f8x-f8d7-build-20261202/f8d7.bin
+rustc: rustc 1.100.1 (20ddd0171 2026-11-25) (built from a source tarball)
+cargo: cargo 1.100.1 (3acc79c0c 2026-11-05) (built from a source tarball)
+allowlist: /data/data/com.termux/files/home/build/proot-fast/out8/bin/proot-fast8
+sha256: acd21d1e6f2f1cd002dfa1b968a540fe2c21255f6993b476592d68153f63bf2a
+warnings: 0
+PASS  PIE (ELF type DYN)
+PASS  RELRO (GNU_RELRO segment)
+PASS  BIND_NOW (full RELRO)
+PASS  non-executable stack (GNU_STACK RW)
+PASS  release profile: panic=abort, overflow-checks
+PASS  libc pinned =0.2.191 with checksum in Cargo.lock
+PASS  no unsafe outside src/sys.rs
+build_rc=0
+== cargo test
+test_rc=0
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+== G2 layout
+layout_test_rc=0
+layout_c_rc=0
+lines rust=60 c=60 red=60
+G2 SAME (rust == c)
+red control differs (expected)
+== done
+runner rc=0

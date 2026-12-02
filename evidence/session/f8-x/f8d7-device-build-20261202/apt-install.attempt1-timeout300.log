@@ -1,0 +1,14 @@
+Reading package lists...
+Building dependency tree...
+Reading state information...
+The following additional packages will be installed:
+  rust-std-aarch64-linux-android
+Suggested packages:
+  rust-analyzer
+The following NEW packages will be installed:
+  rust rust-std-aarch64-linux-android
+0 upgraded, 2 newly installed, 0 to remove and 101 not upgraded.
+Need to get 132 MB of archives.
+After this operation, 621 MB of additional disk space will be used.
+Get:1 https://termux.danyael.xyz/termux/termux-main stable/main aarch64 rust-std-aarch64-linux-android aarch64 1.100.1 [3567 kB]
+Get:2 https://termux.danyael.xyz/termux/termux-main stable/main aarch64 rust aarch64 1.100.1 [128 MB]
