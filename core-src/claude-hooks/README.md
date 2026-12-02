@@ -59,6 +59,12 @@ Live check of the Rust build (2026-12-01, evening):
 - With the settings above, `killall <nonexistent>` was blocked, and a logging wrapper around the binary showed the Rust binary ran.
 - With the binary's execute bits removed, the same probe was still blocked, this time by the Python fallback.
 
+Live check of the Workflow/Monitor/terminal rules (2026-12-02):
+- With the matcher above, `Monitor` and `mcp__terminal__run_in_terminal` were each given `killall <nonexistent>`: both were blocked (`PreToolUse:Monitor hook error: F8 redline: no broad kill …`, and the same for the terminal tool). The settings change reached the open session without a restart.
+- At that moment the installed binary was still the previous build, so the decision came from the Python through the drift guard.
+- `Workflow` under low memory was not live-tested (it needs real memory pressure); `test.sh` covers it with a fake meminfo.
+- `install.sh` now puts `~/.cargo/bin` first on PATH: on this box Termux's Android `rustc` precedes rustup's, and the build failed to link (`cannot find -llog`).
+
 ## Other agents: Codex, Hermes, AGY (`--client`)
 
 The same rules guard the other agents on this box. Each agent's PreToolUse hook runs `f8-redline-client <client>`, which is installed as `/root/.claude/hooks/bin/f8-redline-client` and maps to the binary's `--client codex|hermes|agy` mode. That mode maps the agent's payload onto Claude-shaped items and answers in the agent's own format. Config examples are in `clients/`.
