@@ -6,6 +6,7 @@
 # 0x80001206) and a background start ignores SIGINT/SIGQUIT; f8d7 only resets SIGPIPE before exec, so anything else
 # would reach every guest command. Exit codes: 0 running, 3 no binary, 4 did not become ready, 5 alive without socket,
 # 6 pidfile not written. Failures are counted in start.failcount (f8-offload stops auto-starting at 5).
+# After a successful start it also launches the health monitor f8d7-supervise.py (single instance).
 set -u
 P=/data/data/com.termux/files/usr
 RUN=${F8D7_RUN:-$P/var/run/f8d7}
@@ -50,3 +51,6 @@ if [ -z "$st" ]; then kill "$pid" 2>/dev/null; L "not ready after 5 s; construct
 if ! { echo "$pid $st" > "$RUN/f8d7.pid.tmp" && mv -f "$RUN/f8d7.pid.tmp" "$RUN/f8d7.pid"; } 2>/dev/null; then
   kill "$pid" 2>/dev/null; rm -f "$RUN/f8d7.sock"; L "pidfile not written; construction: TERM pid=$pid"; exit 6; fi
 L "started pid=$pid $(sed -n 's/^\(SigBlk\|SigIgn\):[[:space:]]*/\1=/p' "/proc/$pid/status" | tr '\n' ' ')"
+# health monitor (f8d7-supervise.py, §13): one instance by its own flock, so starting it every time is harmless
+SUP=${F8D7_SUPERVISE:-/data/data/com.termux/files/home/build/f8d7/f8d7-supervise.py}
+[ -r "$SUP" ] && setsid "$PY" -I "$SUP" < /dev/null > /dev/null 2>> "$RUN/health.log" 9>&- &

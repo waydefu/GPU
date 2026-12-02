@@ -5,7 +5,7 @@
 # bind after 0.5 s and serve / never bind. Every daemon this test starts is killed by pid at the end (construction).
 set -u
 H=$(cd "$(dirname "$0")" && pwd); S=$H/f8d7-start.sh; t=$(mktemp -d); pass=0; fail=0
-export F8D7_RUN=$t/run F8D7_BIN=$t/f8d7 F8D7_PY=$(command -v python3)
+export F8D7_RUN=$t/run F8D7_BIN=$t/f8d7 F8D7_PY=$(command -v python3) F8D7_SUPERVISE=/nonexistent
 cat > "$t/stub.c" <<'C'
 #include <stdlib.h>
 #include <string.h>

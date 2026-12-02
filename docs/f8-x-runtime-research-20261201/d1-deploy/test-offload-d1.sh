@@ -55,12 +55,15 @@ run env F8D7_SKIP=1; chk "INPLACE|shard|1" "$out|$got|$(wc -l < "$t/conf/fallbac
 if gcc -O2 -o "$t/f8c5" "$H/../device-packs/ca1/f8c5.c" 2>/dev/null; then
   CL=$t/f8c5; rm -f "$t/conf/fallback.log"
   run;             chk "INPLACE|shard|1" "$out|$got|$(wc -l < "$t/conf/fallback.log" 2>/dev/null)" "real f8c5, connect refused -> back to f8-offload -> v1 (never in place first)"
+  chk "conn" "$(awk '{print $2}' "$t/conf/fallback.log")" "hand-back reason logged (conn) for reconciliation"
   CL=$t/client
 else chk built not-built "build f8c5"; fi
 # starter chain fails before f8d7-start.sh runs (no start.rc) -> f8-offload counts it; with start.rc it does not
 rm -f "$t/conf/start.stamp" "$t/run/start.failcount" "$t/run/start.rc"; echo "$sp 1" > "$t/run/f8d7.pid"
 printf '#!/bin/bash\nexit 4\n' > "$t/starter-bad"; printf '#!/bin/bash\necho 4 > %s/run/start.rc; exit 4\n' "$t" > "$t/starter-ran"; chmod +x "$t/starter-bad" "$t/starter-ran"
 run env F8D7_STARTER="$t/starter-bad"; chk "1" "$(cat "$t/run/start.failcount" 2>/dev/null)" "starter chain failed before the script -> failcount +1"
+rm -f "$t/conf/start.stamp" "$t/run/start.failcount"; echo 0 > "$t/run/start.rc"   # stale rc of an earlier success
+run env F8D7_STARTER="$t/starter-bad"; chk "1" "$(cat "$t/run/start.failcount" 2>/dev/null)" "chain failed with a stale start.rc=0 left over -> still counted (P0 red control)"
 rm -f "$t/conf/start.stamp" "$t/run/start.failcount"
 run env F8D7_STARTER="$t/starter-ran"; chk "" "$(cat "$t/run/start.failcount" 2>/dev/null)" "script ran (start.rc exists) -> f8-offload does not count again"
 # f8c5 does not forward F8C_* into the command's environment (daemon side stand-in records the request)
@@ -80,4 +83,8 @@ c.sendall(b"pid 1\nrc 0\n"); c.close()' "$t/envd.sock" "$t/envd.out" & ep=$!; sl
   F8C_SOCK=$t/envd.sock F8C_FALLBACK=$O F8C_OTHER=x "$t/f8c5" true; r=$?; wait $ep 2>/dev/null
   chk "0|clean" "$r|$(cat "$t/envd.out" 2>/dev/null)" "f8c5 strips F8C_* from the forwarded environment"
 fi
+# supervisor's unhealthy flag: a live daemon is bypassed while it is set
+rm -f "$t/conf/start.stamp"; echo "$sp $(st $sp)" > "$t/run/f8d7.pid"; touch "$t/run/unhealthy"
+run;               chk "INPLACE|shard" "$(echo "$out")|${got%+starter}" "unhealthy flag -> v1 even though the daemon looks alive"
+rm -f "$t/run/unhealthy"
 echo "summary: $pass passed, $fail failed"; [ "$fail" = 0 ]
