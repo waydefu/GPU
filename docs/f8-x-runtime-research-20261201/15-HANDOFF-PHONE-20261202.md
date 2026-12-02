@@ -16,12 +16,19 @@
    - Fable 改判的理由見 ADR §7.5：手機有 Rust；兩天內審查三次都找到缺陷；原本的 fuzz 有結構盲區；client 又找到一個記憶體錯誤，觸發 Fable 舊閘門第 6 條。
 2. **允許一個固定版本的 crate**：`libc =0.2.191`，checksum 由 `Cargo.lock` 釘住。除此之外不用任何外部 crate。
 3. **修 client 的溢位**：`f8c4.c` 已修。腳本太長時改在原地執行，不再寫出 128 KiB 緩衝區（雲端 ASan 紅綠對照）。
-4. **fake-chroot-ng 研究任務包 DP-FCNG**：只做研究比較，不部署。
+4. **fake-chroot-ng（`chroot-ng`）研究任務包 DP-FCNG**：只做研究比較，不部署。
+
+**D1 與 chroot-ng 的關係（使用者 2026-12-02 補充）：兩者互補，不互相取代。**
+- **D1** 處理「每個指令從 Claude 送到 PRoot guest」的派送成本：`f8-offload` 的 shell 編排與輪詢，手機實測約 200 ms。
+- **chroot-ng** 處理 Linux 執行環境的底層成本：PRoot 對每個系統呼叫都要 ptrace 停兩次。
+- 兩者可以並行研究，也可以同時採用。
+- **要注意的耦合**：`f8d7` 的身分閘與啟動方式是以 ptrace tracer 為前提設計的：用 `TracerPid` 認定呼叫者，讀 `/proc/<T>/exe` 比對允許清單，複製 T 的 cmdline 選項與 `PROOT_L2S_DIR`。在 chroot-ng 底下沒有 tracer，`TracerPid` 是 0，`f8c4` 會直接在原地執行。所以若日後改用 chroot-ng，D1 的身分與啟動介面要另外設計（例如改以 chroot-ng 執行檔加上別的身分依據），派送本身的設計不受影響。
+
 
 **沒有授權的事**：
 - 任何部署：換掉 `f8-offload`、補丁 15 套到 `out8/`、`core.createObject=rename` 寫入 `/etc/gitconfig`；
 - 任何現役變更；
-- 以 fake-chroot-ng 取代 PRoot。
+- 以 chroot-ng 取代 PRoot（安裝到 `$PREFIX/bin` 或改 `PRUN_RUNTIME` 都算）。
 
 ## 2. 雲端已完成的部分（可以直接用；都是 `CLOUD-x86_64-VM`，不是手機實測）
 
@@ -32,7 +39,7 @@
 | `layout.c`＋`cargo test layout` | 同上 | 雲端 x86 的 60 行逐行相同。**手機的 aarch64-android 還沒比**（G2） |
 | `f8c4.c` | `device-packs/ca1/` | 修了兩次：拒絕路徑的 SIGPIPE、溢位 |
 | `dp-ca1b-run.sh` v3 | `device-packs/ca1/` | FREEZE 設 `V2_DAEMON=f8d7`，v2 臂就改用預先建好的 `ca1/v2/f8d7`。雲端完整乾跑見下面第 5 節 |
-| DP-FCNG 任務包 | `device-packs/dp-fcng-*`（說明見 `device-packs/README.md` 的 DP-FCNG 節） | 雲端只能用替身乾跑（fake-chroot-ng 只支援 AArch64），見第 5 節 |
+| DP-FCNG 任務包 | `device-packs/dp-fcng-*`（說明見 `device-packs/README.md` 的 DP-FCNG 節） | 判讀用替身乾跑與離線自測驗證（第 5 節）。chroot-ng 本身已用 ARM64 交叉編譯加 qemu 做部分驗證：App Installer 的固定版 `a41aa92` 與上游 v1.6.0 都能建置；本包 guest 腳本的 W3、W4 內容正確；上游測試套件在 qemu 上的失敗項目見 `evidence/session/f8-x/cloud-lab-20261202e-chroot-ng-qemu/` |
 
 ## 3. 手機要做的事（依序；每一步開跑前先問使用者）
 
@@ -66,8 +73,10 @@
 
 ### 步驟 3：DP-FCNG（另外徵得使用者同意；需要網路）
 步驟寫在 `device-packs/README.md` 的 DP-FCNG 節。要點：
-1. **取得與建置 fake-chroot-ng**：在 job 內 `git clone https://github.com/sylirre/fake-chroot-ng`，記錄完整 commit sha，照它 README 的指令以 Termux clang 建置，逐字記下建置指令。
-2. **rootfs 必須是 job 內的新副本**，不能用日常 proot-distro 的 rootfs。可以用 proot-distro 下載快取裡的 tarball，以 job 內的 proot 複本搭配 job 私有 L2S 目錄解壓。要不要在 job rootfs 裡裝 git，由使用者決定。
+1. **取得與建置 chroot-ng**：照 App Installer 的做法，以固定 commit 取得原始碼（預設 `a41aa92e183adbb7806f269369393f229ccdba52`），核對 `rev-parse HEAD`，再 `make CC=clang`。
+   - 另外在 Termux 原生跑一次上游的 `make test`，保存摘要與失敗項目，對照雲端 qemu 的結果。
+   - **安裝前驗收**：`--probe` 要同時有 `LIKELY VIABLE` 與 `filter RET_ERRNO WORKS`，而且能在 job rootfs 跑 `/bin/true`。任一不過就判 NO-GO-COMPAT，不開跑計時。
+2. **rootfs 必須是 job 內的新副本**，不能用日常 proot-distro 的 rootfs。建議先用 Alpine aarch64 minirootfs（上游實機驗證的就是 Alpine），也可以用 proot-distro 下載快取裡的 ubuntu tarball。`PROOT_L2S_DIR` 放在 `<job>/rootfs/.l2s`。要不要在 job rootfs 裡裝 git、gcc，由使用者決定。
 3. **兩個包裝腳本必須等價**：`run-A.sh`（proot-fast8 複本）與 `run-B.sh`（fake-chroot-ng）的 rootfs、bind、cwd、環境、假 root 選項都要相同；不同處要在 FREEZE §0 寫出原因。
 4. **遇到環境限制要誠實記錄**：若 fake-chroot-ng 因 SELinux 不允許 `execmem` 或其他原因起不來，判 `NO-GO-COMPAT` 並如實記錄。**不得繞過**：不改 SELinux，不用 root。
 5. **判決只是研究結果**：PROMISING 不授權取代 PRoot。

@@ -139,32 +139,60 @@ python3 dp-gitcfg-probe.py --seconds 300 --out gitcfg.jsonl
 - v3 乾跑（已撤回）：`cloud-lab-20261201c/EXITKILL-V3/`。
 - 手機首輪（v2，標籤來源）：`evidence/session/f8-x/dp-exitkill-20261201/`。
 
-## DP-FCNG：fake-chroot-ng 對 proot-fast8 複本（`dp-fcng-run.sh`；研究用，2026-12-02 新增）
+## DP-FCNG：fake-chroot-ng（`chroot-ng`）對 proot-fast8 複本（`dp-fcng-run.sh`；研究用，2026-12-02 新增）
 
-目的：比較不用 ptrace 的 fake-chroot-ng（`sylirre/fake-chroot-ng`）與現役 `proot-fast8`（fast9+09c 複本）。兩者在**同一個 job 專用 rootfs** 上跑：
-- 相容性檢查：uname、id、管線、symlink、rename、硬連結，以及 apt／git／python3／node（有才測）；
+目的：比較不用 ptrace 的 chroot-ng（`sylirre/fake-chroot-ng`）與現役 `proot-fast8`（fast9+09c 複本）。兩者在**同一個 job 專用 rootfs** 上跑：
+- 相容性檢查：uname、id、管線、symlink、rename、硬連結，以及 apt／git／python3／node／gcc／go（有才測）；
 - 五個計時工作負載：W1 啟動、W2 exec 迴圈、W3 `find /usr`、W4 讀檔、W5 git（有 git 才跑）。
 
-每輪 ABBA，判決寫死在 [`dp-fcng-judge.py`](dp-fcng-judge.py) 與 [`dp-fcng-FREEZE.template.md`](dp-fcng-FREEZE.template.md)：INVALID／NO-GO-COMPAT／PROMISING／NOT-PROMISING／INCONCLUSIVE。**任何判決都只是研究結果，不授權取代 PRoot。**
+每輪 ABBA，判決寫死在 [`dp-fcng-judge.py`](dp-fcng-judge.py) 與 [`dp-fcng-FREEZE.template.md`](dp-fcng-FREEZE.template.md)：INVALID／NO-GO-COMPAT／PROMISING／NOT-PROMISING／INCONCLUSIVE。**任何判決都只是研究結果，不授權以 chroot-ng 取代 PRoot。**
+
+**與 D1 的關係（使用者 2026-12-02 更正）：兩者互補，不互相取代。**
+- **D1** 處理「每個指令從 Claude 送到 PRoot guest」的派送成本：`f8-offload` 的 shell 編排與輪詢，手機實測約 200 ms。
+- **chroot-ng** 處理 Linux 執行環境的底層成本：PRoot 對每個系統呼叫都要 ptrace 停兩次。
+- 兩者可以並行研究，也可以同時採用。
+- **要注意的耦合**：`f8d7` 的身分閘與啟動方式是以 ptrace tracer 為前提設計的：用 `TracerPid` 認定呼叫者，讀 `/proc/<T>/exe` 比對允許清單，複製 T 的 cmdline 選項與 `PROOT_L2S_DIR`。在 chroot-ng 底下沒有 tracer，`TracerPid` 是 0，`f8c4` 會直接在原地執行。所以若日後改用 chroot-ng，D1 的身分與啟動介面要另外設計（例如改以 chroot-ng 執行檔加上別的身分依據），派送本身的設計不受影響。
+
+**上游已知事實**（使用者讀過；Opus 2026-12-02 依上游 `docs/STATUS.md`、`docs/DESIGN.md` 核對）：
+- 已在 Android 15、kernel 5.15、rootless、SELinux、沒有 user namespace 的實機上驗證：Alpine aarch64 rootfs 的 `apk`（含 `-l` 硬連結）、git HTTPS clone、gcc、Go 與 cgo。
+- 已實作的元件：ELF 載入器、System V IPC、程序內 syscall 攔截（seccomp `RET_TRAP`→`SIGSYS`）、AArch64 `svc` 改寫（`-R`）、guest ptrace 模擬。
+- 已考慮 Android 自己的 seccomp（被擋的呼叫直接模擬、啟動時探測封鎖清單）與 SELinux 的 `execmem` 前提。
+
+**App Installer 的參考價值**（`yanghoeg/App-Installer` 的 `domain/installers/chroot_ng.sh`）：
+- 固定 commit `a41aa92e…`，並核對拉下來的版本；
+- 以 `make CC=clang` 建置；
+- 安裝前驗收：`--probe` 判 `LIKELY VIABLE`，並能在 rootfs 跑 `/usr/bin/true`；
+- 只有在 `PRUN_RUNTIME=chroot-ng` 時才生效，移除時會改回 proot。
+
+本包的準備流程沿用前三點，但驗收是在 **job 專用 rootfs** 上做（App Installer 是在日常的 proot-distro rootfs 上做），並且另外檢查 seccomp 那一行。
 
 準備（Termux 原生，新 job 目錄；開跑前先向使用者確認，需要網路）：
-1. **建置 fake-chroot-ng**：`git clone https://github.com/sylirre/fake-chroot-ng <job>/fcng`，記錄完整 commit sha；照它的 README 以 Termux clang 建置，逐字記錄指令。FREEZE 的 `FCNG_BIN=` 填執行檔相對 job 的路徑。
-2. **rootfs**：`<job>/rootfs/` 是新解壓的副本，**不能**用日常的 proot-distro rootfs。
-   - 例如用 proot-distro 下載快取的 tarball，以 job 內的 proot 複本 `-0 --link2symlink` 解壓。
+1. **建置 chroot-ng**：照 App Installer 的做法，以固定 commit 取得原始碼（預設 `a41aa92e183adbb7806f269369393f229ccdba52`，即 App Installer 的固定版；要改測上游較新版本就另開 attempt），核對 `rev-parse HEAD`，再 `make CC=clang`。FREEZE 的 `FCNG_BIN=` 填 `fcng/build/chroot-ng`。
+2. **上游測試套件**（記錄用，不參與判決）：在 Termux 原生跑 `make test`，保存摘要與失敗項目。雲端 qemu 跑出的失敗項目，可以在這裡對照是不是 qemu 造成的。
+3. **rootfs**：`<job>/rootfs/` 是新解壓的副本，**不能**用日常的 proot-distro rootfs。
+   - 建議先用 Alpine aarch64 minirootfs，因為上游實機驗證的就是 Alpine。
+   - 也可以用 proot-distro 下載快取的 ubuntu tarball，以 job 內的 proot 複本 `-0 --link2symlink` 解壓。
    - `PROOT_L2S_DIR` 要放在 rootfs **裡面**（`<job>/rootfs/.l2s`，與 proot-distro 相同）。放在外面，guest 會看不到硬連結的目標（雲端乾跑實際踩到）。
-   - 要不要裝 git 由使用者決定，裝的話記錄版本。
-3. **`run-A.sh`／`run-B.sh`**：兩者的 rootfs、bind（`/proc`、`/dev`、`<job>/work`→`/work`）、cwd（`/work`）、環境（`env -i` 加相同 PATH／HOME／LC_ALL）、假 root 選項都要相同；不同處寫在 FREEZE §0。
-4. **其餘檔案**：`out8/bin/proot-fast8`（雜湊 `4a6bc677…`）、`dp-fcng-*`、`f8x-guard.sh`、由 [`launch.template.sh`](launch.template.sh) v3 填好的 `launch.sh`。
-5. **FREEZE**（雜湊記在 job 外）。開跑前關閉效能模式，並用 [`burst-probe.py`](burst-probe.py) 預檢。
+   - 要不要裝 git、gcc 由使用者決定，裝的話記錄版本。
+4. **安裝前驗收**（任一不過 → NO-GO-COMPAT，不開跑計時）：
+   - `chroot-ng --probe` 同時有 `LIKELY VIABLE` 與 `filter RET_ERRNO WORKS`。`LIKELY VIABLE` 只看核心與 execmem，seccomp 要另外看。
+   - `chroot-ng <job>/rootfs /bin/true` rc=0。
+5. **`run-A.sh`／`run-B.sh`**：兩者的 rootfs、bind、cwd（`/work`）、環境（`env -i` 加相同 PATH／HOME／LC_ALL）、假 root 都要等價。
+   - B 的寫法類似：`chroot-ng -u -l -b <job>/work:/work -w /work <job>/rootfs …`。chroot-ng 預設會模擬 `/proc` 並傳遞 `/dev`；確切選項以 `chroot-ng --help` 為準。
+   - 是否使用 `-R` 寫在 FREEZE §0。
+6. **其餘檔案**：`out8/bin/proot-fast8`（雜湊 `4a6bc677…`）、`dp-fcng-*`、`f8x-guard.sh`、由 [`launch.template.sh`](launch.template.sh) v3 填好的 `launch.sh`。
+7. **FREEZE**（雜湊記在 job 外）。開跑前關閉效能模式，並用 [`burst-probe.py`](burst-probe.py) 預檢。
 
 執行：`termux-bg-run <job>/launch.sh`。
 
 **紅線**：
-- 只寫 job 目錄。
-- fake-chroot-ng 若因 SELinux 不允許 `execmem` 等原因起不來，判 NO-GO-COMPAT。**不得繞過**：不改 SELinux，不用 root。
-- guest 只跑固定腳本，不跑不可信程式碼（fake-chroot-ng 自述不是沙箱）。
+- 只寫 job 目錄，不安裝到 `$PREFIX/bin`，不改 `PRUN_RUNTIME`。
+- chroot-ng 若因 SELinux 不允許 `execmem`、seccomp 過濾器被拒等原因起不來，判 NO-GO-COMPAT。**不得繞過**：不改 SELinux，不用 root。
+- guest 只跑固定腳本，不跑不可信程式碼（chroot-ng 自述不是沙箱）。
 
-雲端乾跑（fake-chroot-ng 只支援 AArch64，所以用替身驗證判讀）：`evidence/session/f8-x/cloud-lab-20261202d-packs-dryrun/`。判讀程式的離線自測：`python3 dp-fcng-judge-selftest.py`（五種判決，6 個案例）。
+雲端驗證：
+- **判讀**：用替身乾跑（`evidence/session/f8-x/cloud-lab-20261202d-packs-dryrun/`），並以 `python3 dp-fcng-judge-selftest.py` 離線自測。
+- **chroot-ng 本身**：以 ARM64 交叉編譯加 qemu-aarch64 做部分功能驗證（`evidence/session/f8-x/cloud-lab-20261202e-chroot-ng-qemu/`）。驗到載入器、路徑翻譯、`-R`，以及本包 guest 腳本的 W3、W4 內容正確。qemu-user 不執行 seccomp 過濾器，所以 seccomp 行為與效能只能在手機量。
 
 ## DP-CA1A／DP-CA1B 派送分解與 v1／v1.5／v2 同場比較（`ca1/`；ADR D1、V2、V3）
 

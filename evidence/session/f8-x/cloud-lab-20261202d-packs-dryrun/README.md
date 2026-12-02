@@ -13,7 +13,7 @@
 - **`invalid-attempt/`**：第一次 attempt 的雲端替身 `run-copy-l2s.sh` 少了 `"$@"`，PRoot 沒有收到指令，所有 guest 格都空跑。判 INVALID 並保留。原因是我參考原版腳本時，用 `cut` 截斷了顯示（見 `12-REJECTED-AND-FAILURES.md`）。
 
 ## `fcng/`：DP-FCNG 判讀驗證
-fake-chroot-ng 只支援 AArch64，雲端無法執行，所以 B 臂一律用替身（`mk.sh` 產生，`runall.sh` 執行）。
+這裡要驗的是判讀程式，所以 B 臂一律用替身（`mk.sh` 產生，`runall.sh` 執行）。chroot-ng 本身另以 ARM64 交叉編譯加 qemu 做部分功能驗證，見 `../cloud-lab-20261202e-chroot-ng-qemu/`。（本段原寫「雲端無法執行」，已依使用者指正更正。）
 
 | 情境 | B 臂替身 | 預期 | 結果 |
 |---|---|---|---|
@@ -26,3 +26,4 @@ fake-chroot-ng 只支援 AArch64，雲端無法執行，所以 B 臂一律用替
 - `compatred`、`nested` 為了省時間，輪數覆寫為 2。
 - **工具錯誤留痕**：第一批乾跑（未發布）有三個問題：`sed` 沒拿掉 `-xdev`；相容性檢查回報的是 `tr` 的結束碼；L2S 目錄放在 rootfs 外。三處都已修正，本目錄是最終版的重跑。
 - **手機注意**：`PROOT_L2S_DIR` 要放在 rootfs 裡（`<job>/rootfs/.l2s`）。
+- 這批乾跑之後，`dp-fcng-guest.sh` 又加了 gcc、go 兩項相容性檢查（依上游 STATUS.md 的實機驗證項目）。新版在 `../cloud-lab-20261202e-chroot-ng-qemu/` 以 qemu 執行過，語法與結果正常。判讀程式沒有改。

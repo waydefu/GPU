@@ -21,6 +21,9 @@ compat)
   chk git sh -c 'command -v git >/dev/null && git --version || echo absent'
   chk python3 sh -c 'command -v python3 >/dev/null && python3 -c "print(6*7)" || echo absent'
   chk node sh -c 'command -v node >/dev/null && node -e "console.log(6*7)" || echo absent'
+  # chroot-ng's STATUS.md lists gcc, Go and cgo as verified on-device; check them when the rootfs has them
+  chk gcc sh -c 'command -v gcc >/dev/null || { echo absent; exit 0; }; cd /work && printf "int main(void){return 42;}\n" > t.c && gcc -o t t.c && { ./t; echo "rc=$?"; }; rm -f t t.c'
+  chk go sh -c 'command -v go >/dev/null && go version || echo absent'
   ;;
 W2) i=0; while [ "$i" -lt 300 ]; do /bin/true; i=$((i+1)); done; echo "OUT=$i" ;;
 W3) echo "OUT=$(find /usr 2>/dev/null | wc -l)" ;;   # no -xdev: the two runtimes may report device ids differently

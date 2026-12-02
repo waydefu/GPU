@@ -36,6 +36,9 @@
 | O9「daemon 停止後 git 自動退回完整掃描且結果正確」（不應變對照） | **不成立**：`core.fsmonitor=true` 時 `git status` 會自動重啟 daemon，那一步其實有 daemon 在；正確性證據只剩 1 情境的一致性比對 | [`rounds/OPUS-POST-VERDICT.md`](rounds/OPUS-POST-VERDICT.md) P1 |
 | 「PRoot 吞 SIGSYS」稱根因 | 措辭改為「原始碼定位的機制＋雲端重現；裝置未驗」 | Haiku H4-07 |
 | 2.1× 的來源 | 與 R03 的 1.58–1.70× 分開列（兩種配置） | Haiku H2-02 |
+| 雲端無法驗證 fake-chroot-ng（「只支援 AArch64，雲端跑不了」），只能用替身 | **撤回**：使用者指出，可用 ARM64 交叉編譯加 qemu 做部分功能驗證。上游 DESIGN.md 寫的建置與測試方式正是如此，只有 seccomp 行為與效能要在手機量。已補做 | `cloud-lab-20261202e-chroot-ng-qemu/` |
+| App Installer「跟我們的研究無關」（對話中的說法） | **撤回**：它含 chroot-ng 的固定版本、裝置能力探針與安裝前驗收流程，已納入 DP-FCNG | `device-packs/README.md`（DP-FCNG 節） |
+| fake-chroot-ng「沒提 git、node、Electron 能不能用」（只讀了 README 就下結論） | **更正**：上游 STATUS.md 列出已在 Android 實機驗證 git HTTPS clone、gcc、Go、cgo、Alpine `apk`；node 與 Electron 確實沒有列 | 上游 `docs/STATUS.md` |
 
 ### 2.2 研究員
 

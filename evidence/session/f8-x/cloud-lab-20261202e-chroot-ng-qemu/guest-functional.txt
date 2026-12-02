@@ -1,0 +1,41 @@
+expected W3=249  W4=15070  (host computation over the rootfs dir)
+== chroot-ng pinned (qemu-user, -R, -u, -l)
+W2 Terminated
+
+W3 OUT=249 
+W4 OUT=15070 
+W5 OUT=nogit 
+C_uname=rc0:Linux aarch64
+C_id_u=rc0:0
+C_sh_c=rc0:ok
+C_ls_root=rc0:bin dev etc home lib media mnt opt proc root run sbin srv sys tmp usr var work 
+C_proc_self=rc0:readable
+C_pipe=rc0:1 ps=0
+C_symlink=rc0:guest.sh
+C_rename=rc0:a
+C_hardlink=rc0:a
+C_apt=rc0:absent
+C_git=rc0:absent
+C_python3=rc0:absent
+C_node=rc0:absent
+== chroot-ng head (qemu-user, -R, -u, -l)
+W2 Terminated
+
+W3 OUT=249 
+W4 OUT=15070 
+W5 OUT=nogit 
+C_uname=rc0:Linux aarch64
+C_id_u=rc0:0
+C_sh_c=rc0:ok
+C_ls_root=rc0:bin dev etc home lib media mnt opt proc root run sbin srv sys tmp usr var work 
+C_proc_self=rc0:readable
+C_pipe=rc0:1 ps=0
+C_symlink=rc0:guest.sh
+C_rename=rc0:a
+C_hardlink=rc0:a
+C_apt=rc0:absent
+C_git=rc0:absent
+C_python3=rc0:absent
+C_node=rc0:absent
+
+[exited with code 0]
