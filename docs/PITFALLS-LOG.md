@@ -6,6 +6,22 @@
 
 ---
 
+## 2026-12-02　桌面資料夾打不開：測試 fixture 讓 Thunar 空轉
+
+### G1. PRoot 下權限 555 的資料夾，每被 stat 一次 ctime 就更新
+- **症狀**：XFCE 桌面上的資料夾圖示雙擊沒反應。`Thunar --daemon` 還在、D-Bus `Ping` 有回，但 `org.xfce.FileManager.DisplayFolder` 10 秒逾時；主執行緒持續吃 CPU（停在 `ptrace_stop`），重啟後新的 Thunar 一開視窗又掉進同一個狀態。
+- **原因**：快速通道 glue 測試的 fixture `/root/fp-ro`（`mk-jobs.sh` 的 `chmod 555`，見 E2）。在 PRoot 假 root 下，555 的資料夾外表顯示 `drwxr-xr-x`，但每次 stat 都把它的 ctime 改成當下（實測：連 stat 三次 ctime 各差 8 ms；改回 755 後就不再變）。Thunar 監看家目錄 `/root`：stat `fp-ro` → ctime 變 → 收到屬性變更 → 重載 `/root` → 再 stat……無限循環，主迴圈沒空處理開資料夾請求。取樣 `/proc/<pid>/syscall` 加 `/proc/<pid>/mem`，`newfstatat`／`faccessat` 幾乎全打在 `/root/fp-ro`。
+- **修法**：`chmod 755 /root/fp-ro` 當場止血；`mk-jobs.sh` 把 fixture 改到 `/var/tmp/fp-ro`（rootfs 內、非 bind、沒人監看），glue 跑完 `chmod 755` 再 `rmdir`。
+- **避免**：唯讀 fixture 不放在家目錄或桌面這類被檔案管理器監看的地方，測試結束要收掉。查「程式卡住」時先別殺程序：PRoot 下 `/proc/<pid>/task/*/syscall` 讀得到，殺掉就沒現場了。
+
+### G2. glue 測試拿共用的 `$PREFIX/tmp` 當 bind 來源，結果受別的程式干擾
+- **症狀**：搬 fixture 後重跑，正確版 `glue new` 出現 FAIL；差異只有 bind 來源本身的 nlink（364↔365）、目錄項數（894↔895）和 mtime。
+- **原因**：`/fpglue/a/b` 和 `fp-ro/a/b` 都 bind 到 `$PREFIX/tmp`，也就是 guest 的 `/tmp`。別的程式在比對進行中改動它，「有／沒有 preload」兩次讀到的就不一樣。
+- **修法**：bind 來源改成專用的空資料夾 `~/build/proot-fastpath/glue-src`；重跑後 4 項全過（正確版 0 差異，`mut-noglue` 仍有 3 處差異）。
+- **避免**：差異比對的輸入不要用會被其他程式改動的共用目錄。
+
+---
+
 ## 2026-12-01（晚）　快速通道 P1 上線（Claude 的 git 簿記）
 
 ### F1. 繞道探測在「同名 bind」下誤判
@@ -59,7 +75,7 @@
 
 ### E2. 安全檢查不讓刪 rootfs 根層目錄
 - `rmdir /fpro` 被內建安全檢查擋下，必須由使用者本人核准，不可繞過。`/fpro` 只好留著當固定 fixture。
-- **避免**：需要上層目錄唯讀的 fixture，放在 `/root/` 底下（例如 `/root/fp-ro/a/b`），不要放在 rootfs 根目錄。
+- **避免**：需要上層目錄唯讀的 fixture，不要放在 rootfs 根目錄，也不要放在 `/root/` 底下（2026-12-02 更正：`/root/fp-ro` 讓 Thunar 空轉，見 G1）；改用 `/var/tmp/fp-ro`，測試結束移除。
 
 ### E3. 已發布的證據不能改
 - 第 2 刀的報告已隨 PR #66 發布，而 repo 規定 `evidence/` 只能新增、不得修改。第 3 刀因此另寫新檔 `PTRACE-HOTPATH-STEP1C-20261201.md`，資料也放在新目錄。
