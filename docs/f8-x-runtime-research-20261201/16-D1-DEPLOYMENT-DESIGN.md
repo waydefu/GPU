@@ -95,13 +95,20 @@ Claude Code ──CLAUDE_CODE_SHELL_PREFIX──▶ /root/.local/bin/f8-offload 
 5. Stable `:1` 與 6 個現役雜湊前後不變。
 
 ### P1：切換（**現役變更**；需要授權 2）
-0. **P0 增補**（現役不變，P1 授權內先做，任一不過就停）：P0 之後依審查與 §13 改過的檔案要重裝並重驗——`f8c5` v2（加退回原因碼；P0 裝的是 v1）、`f8d7-start.sh` v2（啟動後帶起 supervisor）、新檔 `f8d7-supervise.py`。重跑 P0 第 3 步的語意清單、並行上限與 40 KB 交回（並核對 `fallback.log` 的原因碼）、第 4 步補啟鏈；另做 §13 的實機卡死測試：一個長指令（`sleep 120` 加每秒輸出）執行中，對 daemon 主程序送 SIGSTOP——門檻：約 45 s 內 supervisor 判定卡死並重啟 daemon、卡死期間的新指令走 v1、**長指令照常跑完並拿到正確 rc**、重啟後新指令回到 D1。應紅對照：supervisor 不在時同樣的 SIGSTOP，新指令必須卡住或走 v1，且不會自動恢復。
+0. **P0 增補**（現役不變，P1 授權內先做；任一門檻不過就停、不進第 1 步）。全部用**測試用**的執行期目錄與開關目錄（`F8D7_RUN`、`F8D7_CONF_NATIVE` 指到 job 內），不碰正式的 `$PREFIX/var/run/f8d7` 與 `/root/.config/f8d7`。門檻在此凍結：
+   - 0a 重裝 `f8c5` v2、`f8d7-start.sh` v3、新檔 `f8d7-supervise.py`，記錄雜湊。
+   - 0b 語意清單（同 P0 第 3 步的 adapter）：v2 22／22 G PASS；應紅對照 `f8c5x` 至少 1 項 G FAIL。
+   - 0c 交回原因碼（`F8C_FALLBACK` 替身記錄 `F8D7_SKIP`）：並行上限 → `125`、40 KB → `125`、socket 不存在 → `conn`；每次指令只執行 1 次。
+   - 0d 補啟鏈：同 P0 第 4 步，含應紅對照。
+   - 0e **實機卡死**（測試 daemon＋由啟動腳本帶起的 supervisor，探測週期 15 s）：先起一個長指令（每秒輸出 1 行、共 120 行、最後 `exit 7`），10 s 後對 daemon 主程序送 SIGSTOP。門檻：① SIGSTOP 後 **≤ 20 s** 出現 `unhealthy`；② **≤ 75 s** 內 supervisor 記錄 HANG、結束主程序並起新 daemon（新 pid）；③ 長指令拿到 **120 行輸出與 rc 7**；④ 恢復後新請求 rc 0、在自己的 tracer 下；⑤ SIGSTOP 後 2 s 送出的冪等探針請求（只往計數檔寫一行）得到 rc 125「狀態不明」，而且計數檔在 SIGSTOP 後 **150 s 時仍是 0 行**（沒有被延後執行）。應紅對照：不起 supervisor 做同樣的 SIGSTOP（不送新請求），**90 s** 內 pidfile 不變、沒有 `unhealthy`；之後 SIGCONT＋TERM 清掉（construction）。
+   - 0f **實機對帳**：測試 daemon 健康時，在測試的 `fallback.log` 手動加一行 `<epoch> 125`，**≤ 2 個週期（≤ 40 s）**內出現 `anomaly` 與測試開關目錄的 `disabled`。應紅對照：先送一個格式錯誤的請求（daemon 會記一行 reject），再加一行 `125`，**3 個週期**內不得出現 `anomaly`。
+   - 0g Stable `:1` 與 6 個現役雜湊不變。
 1. 備份 `f8-offload` 為 `f8-offload.pre-d1-YYYYMMDD`，換成 `d1-deploy/f8-offload`，建立 `/root/.config/f8d7/enabled`。
 2. 計時：同一個 Bash 呼叫內，`enabled` 與 `disabled` 輪流各 30 次執行 `f8-offload '<探針>'`。探針印出自己的 `TracerPid` 與該 tracer 的父程序 `comm`。外層的 Bash 呼叫在切換後本身就走 D1，所以只看父程序 `comm` 不夠：巢狀呼叫若原地執行，探針的 tracer 就是外層 tracer，父程序同樣是 `f8d7`（fable F1）。
    - 門檻：`enabled` 的 30 次都必須「`TracerPid` ≠ 外層的 `TracerPid`，而且父程序 `comm` 是 `f8d7`」；p50 比值 ≤ **0.40**（與 DP-CA1B 同門檻，這次含 `f8-offload` 本身）。
    - 應紅對照：把 pidfile 指向一支已結束的 daemon（另一個執行期目錄）跑 5 次，探針必須**全部**判為 v1；再以 `F8_NO_OFFLOAD=1` 跑 5 次，探針必須**全部**判為原地執行（`TracerPid` 等於外層）。
    - 不過 → 建立 `disabled` 回到 v1，回報。
-3. 觀察 1 天，記錄：`fallback.log` 行數（退回 v1 的次數）、`f8d7.log` 的拒絕與「handler 被訊號結束」次數、`start.log` 的重啟次數、Claude Desktop `main.log` 的 `[event-loop-stall]` 次數（與切換前一天比，只記錄）。發現重複執行、rc 錯誤或輸出遺失（使用者回報或語意抽查）→ 立刻 `disabled` 並回報。重複執行由 supervisor 的對帳自動偵測（§13）：一旦出現 `anomaly`，D1 會被自動關閉，並回報。另記錄 supervisor 的 `health.json`（探測成功／失敗、恢復次數、對帳）。
+3. 觀察 1 天。**停止條件**（任一成立 → 建立 `disabled`、回報，不再嘗試）：出現 `anomaly`；使用者回報重複執行、rc 錯誤或輸出遺失；24 h 內 supervisor 恢復 > 3 次；`fallback.log` 的 `125` 一天 > 50 行。**通過**：24 h 內沒有停止條件、第 2 步已過 → D1 維持開啟（仍可一個檔案回退）。另記錄：`fallback.log` 行數（退回 v1 的次數）、`f8d7.log` 的拒絕與「handler 被訊號結束」次數、`start.log` 的重啟次數、Claude Desktop `main.log` 的 `[event-loop-stall]` 次數（與切換前一天比，只記錄）。發現重複執行、rc 錯誤或輸出遺失（使用者回報或語意抽查）→ 立刻 `disabled` 並回報。重複執行由 supervisor 的對帳自動偵測（§13）：一旦出現 `anomaly`，D1 會被自動關閉，並回報。另記錄 supervisor 的 `health.json`（探測成功／失敗、恢復次數、對帳）。
 
 v1 不移除，永遠是退路。
 
@@ -123,10 +130,11 @@ v1 不移除，永遠是退路。
 
 1. **原生 daemon 的記憶體安全**：`f8d7` 是 Rust，`unsafe` 只在 `sys.rs`（系統呼叫包裝），解析與流程禁止 `unsafe`；雲端差分、fuzz、手機 7 項建置檢查都通過。剩下的風險在 `sys.rs` 與 `libc` crate（固定 `=0.2.191`、checksum 釘住）。
 2. **信任邊界**：socket 只開給同一個 UID（0700 目錄）。同 UID 的程式本來就能做任何事（包括 ptrace），daemon 沒有增加權限；身分閘（`TracerPid`＋允許清單＋事後再核對）防的是誤用與 pid 重用，不是防同 UID 的惡意程式。
-3. **可用性**：daemon 在、但行為錯誤時（例如重複執行、rc 錯），會影響所有 Claude 指令。DP-CA1B 與 P0 的 `exactly-once`、拒絕路徑、rc 語意都通過。重複執行只有一條可能路徑（client 收到 daemon 沒記錄的 `rc 125` 後交回 v1），由 §13 的對帳偵測並自動關閉 D1；rc 錯誤或輸出遺失沒有自動偵測，靠 P1 觀察期與一個檔案就能回退。
+3. **可用性**：daemon 在、但行為錯誤時（例如重複執行、rc 錯），會影響所有 Claude 指令。DP-CA1B 與 P0 的 `exactly-once`、拒絕路徑、rc 語意都通過。重複執行只有一條可能路徑（client 收到 daemon 沒記錄的 `rc 125` 後交回 v1），由 §13 的對帳**盡力**偵測並自動關閉 D1（時間窗內若剛好有一筆良性多出的 reject，會遮住一筆真的異常）；rc 錯誤或輸出遺失沒有自動偵測，靠 P1 觀察期與一個檔案就能回退。
 4. **daemon 卡住**：§13 的 supervisor 在約 45 s 內偵測並只重啟 daemon 主程序，期間新指令走 v1；正在跑的指令不受影響。仍有缺口：(a) 卡住時已排進 backlog、還沒被接受的指令，重啟時會收到「狀態不明（125）」而**不會**自動重跑，要使用者重試；(b) 個別指令的 handler 卡住（relay 迴圈）時，該指令的輸出會停住，supervisor 不處理（避免誤殺長指令），要使用者中斷；(c) supervisor 自己死掉時沒有人監看它（下次 daemon 重啟時會被帶起）。
-5. **沒量到的**：Claude Code 真正逾時時送的訊號（DP-CA1B 以 TERM 給 client 行程群組模擬）；長時間（數天）的常駐行為；真的 `f8d7` 在手機重啟後的自動補啟（只有替身測試）；介面 tracer 作為呼叫端（P1 才第一次走到）。
-6. **`f8c5` 是新 client**：與 A5 的 `f8c4` 只差退路（`here()`），交給 daemon 之後的行為相同；P0 的語意清單會在 `f8c5` 上重跑。
+5. **§13 新增的元件與副作用**：supervisor 是常駐的 python（每 15 s 醒來一次，讓 daemon fork 一次並記一行 reject，`f8d7.log` 每天約 120 KB，只在 daemon 重啟時輪替）；記憶體吃緊、daemon 回應變慢時可能被誤判成卡死而重啟，當時排隊中的指令會拿到 125（不重跑）；自動關閉 D1 是**靜默**的，要看 `$RUN/anomaly` 或 `health.log` 才知道；`fork()` 失敗會誤報（方向安全）；真 `f8d7` 對無 fd 探測的回應目前只有讀碼與替身測試，P1 第 0 步才第一次實機跑；supervisor 健康時若自己死掉，要等下一次 daemon 被判不在或 unhealthy 才會被帶回。
+6. **沒量到的**：Claude Code 真正逾時時送的訊號（DP-CA1B 以 TERM 給 client 行程群組模擬）；長時間（數天）的常駐行為；真的 `f8d7` 在手機重啟後的自動補啟（只有替身測試）；介面 tracer 作為呼叫端（P1 才第一次走到）。
+7. **`f8c5` 是新 client**：與 A5 的 `f8c4` 只差退路（`here()`），交給 daemon 之後的行為相同；P0 的語意清單會在 `f8c5` 上重跑。
 
 ## 11. 需要的授權
 
@@ -164,6 +172,23 @@ v1 不移除，永遠是退路。
 
 兩輪都確認沒問題的部分：不會重複執行（`rc 125` 且沒有 `pid` 只出現在起 tracer 之前）、部分送出、fd 1／2、`F8D7_SKIP` 沒有來回跳轉、訊號、巢狀 D1 的 argv 解析。
 
+**第三輪：fable 獨立複審（唯讀，2026-12-02，P0 之後）**：判 **NOT_READY**（無 blocker；沒有會重複執行或傷到執行中指令的路徑）。修正後重跑全部離線測試。
+
+| # | 等級 | 問題 | 處理 |
+|---|---|---|---|
+| M1 | major | 對帳先讀 `f8d7.log` 再讀 `fallback.log`，正常使用會誤關 D1（注入重現） | 順序對調；單元測試＋應紅對照 |
+| M2 | major | `anomaly` 存在狀態檔，清掉後不再偵測；第 0 步會自己踩到 | 改看 `$RUN/anomaly` 檔；第 0 步用測試開關目錄 |
+| M3 | major | P1 第 0 步門檻沒有數字、應紅對照過寬、對帳沒有實機對照、第 3 步沒有停止條件 | 第 0 步 0a–0g 寫死數字；第 3 步加停止與通過條件 |
+| M4 | major | supervisor 死後不會被帶回；迴圈沒有例外保護 | 啟動腳本在 daemon 已在跑時也帶起它；每個週期包例外保護 |
+| m1 | minor | 全新狀態把舊 `125` 當成新事件 | 從檔尾開始 |
+| m2 | minor | 恢復時在鎖外刪 socket／pidfile | 拿掉，交給啟動腳本 |
+| m3 | minor | 探測送出遇 EPIPE 就判失敗 | 送出失敗後仍讀回覆 |
+| m4 | minor | `f8d7.log` copy-truncate 有競態；`health.log` 不輪替；啟動失敗沒有退避 | supervisor 不再輪替 `f8d7.log`；`health.log` 自己輪替；啟動退避 |
+| m5 | minor | P0 RESULT 的 2-紅 實測 `0x80001204`，沒註明與事前寫的 `0x80001206` 字面不符 | RESULT 補註 |
+| m6 | minor | 對帳有假陰性 | §10、§13 改寫為「盡力偵測」 |
+
+修正時另外抓到兩個缺陷（整合測試抓到）：KILL 後沒等程序結束就呼叫啟動腳本（看到「還活著」就不重啟）；`recover()` 裡 `pid, st = d` 把狀態變數蓋掉（例外保護把它記進 log 才被發現）。都已修正，測試會紅的情況已確認。
+
 ## 13. 卡死監測、自動恢復與重複執行偵測（使用者 2026-12-02 要求的研究；不限制長指令）
 
 **前提事實**（讀 `f8d7` 原始碼）：主程序只做 accept 與 fork；每個指令由各自的 handler 子程序負責，起 tracer 之後先送 `pid`，再 relay 到結束。所以「daemon 卡住」與「指令跑很久」在程序上是分開的：前者是主程序不再 accept／fork，後者只是某個 handler 還在 relay。
@@ -172,14 +197,14 @@ v1 不移除，永遠是退路。
 |---|---|---|
 | **偵測卡死** | `f8d7-supervise.py`（Termux 原生、常駐、單一實例）每 15 s 送一個**格式錯誤**的請求。daemon 必須從新 fork 的 handler 在 3 s 內回 `rc 125`；這條路走過 accept、fork、handler，卻**不會起 tracer、不會執行任何東西**（`daemon.rs` 的 `reject("parse")`；沒有附 fd 時 `recv_request` 也會走到這裡）。 | 探測不碰既有連線，也不看指令跑了多久 |
 | **卡死期間** | 第一次探測失敗就建立 `$RUN/unhealthy`；`f8-offload` 看到這個檔就把新指令送 v1（只多一次 `[ -e ]`）。下一次探測成功就刪掉。 | 只影響**新**指令的路由 |
-| **自動恢復** | 連續 3 次失敗（約 45 s）→ 記錄 `stat`／`wchan`／`status` 診斷 → 對**主程序 pid** 送 TERM，2 s 後還在就 KILL（construction，記錄 pid）→ 刪 socket／pidfile → 執行啟動腳本。 | handler 是獨立程序，主程序被結束後照常 relay 到指令結束；新 daemon 重新 bind 新 socket，不影響舊連線 |
+| **自動恢復** | 連續 3 次失敗（最壞約 55–60 s：3×(15 s 週期＋3 s 逾時)＋TERM 等待）→ 記錄 `stat`／`wchan`／`status` 診斷 → 對**主程序 pid** 送 TERM，2 s 後還在就 KILL，再等它真的結束（construction，記錄 pid）→ 執行啟動腳本（舊 socket／pidfile 由啟動腳本在鎖內清除）。啟動一直失敗時退避（15 s 加倍到 15 min）。supervisor 每個週期包在例外保護裡：出錯只記 log、繼續跑；daemon 已在跑時，啟動腳本也會順便帶起死掉的 supervisor。 | handler 是獨立程序，主程序被結束後照常 relay 到指令結束；新 daemon 重新 bind 新 socket，不影響舊連線 |
 | **daemon 死掉** | supervisor 看到 pidfile 對不上就直接重啟（D1 關閉時不啟動）；`f8-offload` 的補啟仍保留作為第二道。 | — |
-| **重複執行偵測** | **對帳**，不改 daemon：daemon 每次拒絕都會寫一行 `f8d7: reject (…)`；client 收到 `rc 125` 交回 v1 時，`f8c5` 帶原因碼（`125`／`conn`／`big`／`send`／`sock`），`f8-offload` 把 `<epoch> <原因>` 寫進 `fallback.log`；supervisor 每個週期把每個 `125` 交回與每個成功探測，配對到最近 3 個週期內的一行 reject。**找不到配對 = 唯一可能重複執行的情況**（client 收到 daemon 沒有記錄的「尚未啟動」，卻交回 v1）→ 寫 `$RUN/anomaly`、建立 D1 的 `disabled`（全部回 v1）並記錄。 | 只讀 log |
+| **重複執行偵測** | **對帳**，不改 daemon：daemon 每次拒絕都會寫一行 `f8d7: reject (…)`；client 收到 `rc 125` 交回 v1 時，`f8c5` 帶原因碼（`125`／`conn`／`big`／`send`／`sock`），`f8-offload` 把 `<epoch> <原因>` 寫進 `fallback.log`；supervisor 每個週期把每個 `125` 交回與每個成功探測，配對到最近 3 個週期內的一行 reject（先讀 `fallback.log` 再讀 `f8d7.log`：daemon 先記 reject 才回覆，所以已讀到的 125 一定找得到它的 reject）。`anomaly` 以檔案為準，使用者清掉後會重新偵測；全新狀態從既有 log 的檔尾開始，不把舊紀錄當新事件。**找不到配對 = 唯一可能重複執行的情況**（client 收到 daemon 沒有記錄的「尚未啟動」，卻交回 v1）→ 寫 `$RUN/anomaly`、建立 D1 的 `disabled`（全部回 v1）並記錄。 | 只讀 log |
 
 - 為什麼用時間窗：用累計數字比對時，較早的良性多出（例如 client 在收到 `rc 125` 之前就被結束）會一直當成額度，蓋掉之後真正的異常。離線測試就是這樣抓到初版的缺陷，所以改成 3 個週期的時間窗，過期就作廢。
 - 已知會誤報的情況（方向是安全的）：`f8d7` 的 accept 迴圈在 `fork()` 失敗時會回 `rc 125` 但**不記 log**，會被當成異常、關掉 D1。這只會在極度缺記憶體時發生。
 - 沒有採用的做法：
   - client 端等 `pid` 的逾時：逾時當下無法判斷 daemon 會不會稍後才啟動指令，退回 v1 就可能重複執行。要安全就得改協定（兩階段：daemon 回「準備好」、client 回「開始」後才起 tracer），這要改 daemon 並重做 B2 閘門。目前由 supervisor 在約 45 s 內恢復來處理，等確實觀察到卡死再考慮。
   - daemon 端記錄請求 nonce 做精確比對：同樣要改 daemon。只有在對帳真的報出異常時才需要。
-- 離線測試：[`d1-deploy/test-supervise-d1.sh`](d1-deploy/test-supervise-d1.sh) **10／10**。用 C 替身（收到請求就回 `rc 125` 並記 reject；有旗標檔時卡在 accept 迴圈且忽略 TERM）測：自動啟動、健康、D1 關閉時不啟動、卡死 → `unhealthy` → 第 3 次失敗 KILL 並重啟、恢復後清除、未配對的 125 → 異常且 D1 被關閉（較早的多出已過期，不會遮住它）、`conn` 不算 125、有配對的 125 不誤報。`test-offload-d1.sh` 增至 **22／22**（原因碼、`unhealthy`）。
+- 離線測試：[`d1-deploy/test-supervise-unit.py`](d1-deploy/test-supervise-unit.py) **8／8**（讀檔順序競態、`anomaly` 重新偵測、全新狀態、例外後繼續、啟動退避；應紅對照：讀檔順序改回舊版，競態那一項會紅）；[`d1-deploy/test-supervise-d1.sh`](d1-deploy/test-supervise-d1.sh) **10／10**。用 C 替身（收到請求就回 `rc 125` 並記 reject；有旗標檔時卡在 accept 迴圈且忽略 TERM）測：自動啟動、健康、D1 關閉時不啟動、卡死 → `unhealthy` → 第 3 次失敗 KILL 並重啟、恢復後清除、未配對的 125 → 異常且 D1 被關閉（較早的多出已過期，不會遮住它）、`conn` 不算 125、有配對的 125 不誤報。`test-offload-d1.sh` 增至 **22／22**（原因碼、`unhealthy`）。
   - 在 PRoot guest 裡無法用 SIGSTOP 模擬卡死（guest 的 tracer 會讓被停的程序繼續），所以用旗標檔；手機上原生 daemon 沒有被 trace，P1 第 0 步用真的 SIGSTOP。

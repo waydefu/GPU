@@ -23,9 +23,13 @@ exec 9> "$RUN/start.lock"; flock -n 9 || { trap - EXIT; exit 0; }   # another st
 for f in start.log f8d7.log; do [ -f "$RUN/$f" ] && [ "$(stat -c %s "$RUN/$f")" -gt 1048576 ] && mv -f "$RUN/$f" "$RUN/$f.1"; done
 pstat() { { read -r -a a < "/proc/$1/stat"; } 2>/dev/null && [ "${a[1]}" = "(f8d7)" ] && [ "${a[2]}" != Z ] && echo "${a[21]}"; }
 probe() { "$PY" -I -c 'import socket,sys; s=socket.socket(socket.AF_UNIX); s.settimeout(1); s.connect(sys.argv[1])' "$1" 2>/dev/null; }
+# health monitor (f8d7-supervise.py, §13): one instance by its own flock, so starting it every time is harmless.
+# Also on the "already running" path, so a supervisor that died is brought back by the next start (fable review M4).
+SUP=${F8D7_SUPERVISE:-/data/data/com.termux/files/home/build/f8d7/f8d7-supervise.py}
+sup() { [ -r "$SUP" ] && setsid "$PY" -I "$SUP" < /dev/null > /dev/null 2>> "$RUN/health.log" 9>&- & }
 p= st=; { read -r p st < "$RUN/f8d7.pid"; } 2>/dev/null
 if [ -n "$p" ] && [ "$(pstat "$p")" = "$st" ]; then
-  [ -S "$RUN/f8d7.sock" ] && exit 0
+  [ -S "$RUN/f8d7.sock" ] && { sup; exit 0; }
   L "pid $p alive but no socket: not starting a second daemon (stop it by hand)"; exit 5
 fi
 [ -x "$BIN" ] || { L "no executable $BIN"; exit 3; }
@@ -51,6 +55,4 @@ if [ -z "$st" ]; then kill "$pid" 2>/dev/null; L "not ready after 5 s; construct
 if ! { echo "$pid $st" > "$RUN/f8d7.pid.tmp" && mv -f "$RUN/f8d7.pid.tmp" "$RUN/f8d7.pid"; } 2>/dev/null; then
   kill "$pid" 2>/dev/null; rm -f "$RUN/f8d7.sock"; L "pidfile not written; construction: TERM pid=$pid"; exit 6; fi
 L "started pid=$pid $(sed -n 's/^\(SigBlk\|SigIgn\):[[:space:]]*/\1=/p' "/proc/$pid/status" | tr '\n' ' ')"
-# health monitor (f8d7-supervise.py, §13): one instance by its own flock, so starting it every time is harmless
-SUP=${F8D7_SUPERVISE:-/data/data/com.termux/files/home/build/f8d7/f8d7-supervise.py}
-[ -r "$SUP" ] && setsid "$PY" -I "$SUP" < /dev/null > /dev/null 2>> "$RUN/health.log" 9>&- &
+sup
