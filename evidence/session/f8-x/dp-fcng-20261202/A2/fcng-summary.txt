@@ -1,0 +1,3 @@
+ratios B/A (median over rounds): {'W1': 0.862, 'W2': 1.449, 'W3': 0.53, 'W4': 0.818, 'W5': 0.512}
+compat: A pass, B fail: none | text differs: none
+VERDICT: INCONCLUSIVE (W2 1.449, W3 0.53)

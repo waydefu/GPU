@@ -1,0 +1,20 @@
+launcher signal state (inherited): SigBlk=0000000080001204 SigIgn=0000002000000001 
+runner signal state: SigBlk=0000000080000000 SigIgn=0000002000000001
+allowlist=/data/data/com.termux/files/home/f8x-dp-ca1b-20261202-A5/out8/bin/proot-fast8
+f8d7 build check: /data/data/com.termux/files/home/f8x-dp-ca1b-20261202-A5/ca1/v2/f8d7
+rustc: rustc 1.100.1 (20ddd0171 2026-11-25) (built from a source tarball)
+cargo: cargo 1.100.1 (3acc79c0c 2026-11-05) (built from a source tarball)
+allowlist: /data/data/com.termux/files/home/f8x-dp-ca1b-20261202-A5/out8/bin/proot-fast8
+sha256: 8bd16677e2c447ff8b1d2a41b60229cb18d08c06b9d051301fbd259f65ab46c9
+warnings: 0
+PASS  PIE (ELF type DYN)
+PASS  RELRO (GNU_RELRO segment)
+PASS  BIND_NOW (full RELRO)
+PASS  non-executable stack (GNU_STACK RW)
+PASS  release profile: panic=abort, overflow-checks
+PASS  libc pinned =0.2.191 with checksum in Cargo.lock
+PASS  no unsafe outside src/sys.rs
+build_rc=0
+test_rc=0
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+runner rc=0

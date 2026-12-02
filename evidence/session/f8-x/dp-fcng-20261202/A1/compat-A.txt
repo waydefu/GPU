@@ -1,0 +1,16 @@
+16:22:29 own pid=22619 start=105711 sig=QUIT desc=cell: ./run-A.sh /bin/sh /work/guest.sh compat cmdline=timeout -s QUIT -k 10 600 ./run-A.sh /bin/sh /work/guest.sh compat 
+C_uname=rc0:Linux aarch64
+C_id_u=rc0:0
+C_sh_c=rc0:ok
+C_ls_root=rc0:bin dev etc home lib media mnt opt proc root run sbin srv sys tmp usr var work 
+C_proc_self=rc0:readable
+C_pipe=rc0:1 ps=0
+C_symlink=rc0:guest.sh
+C_rename=rc0:a
+C_hardlink=rc0:a
+C_apt=rc0:absent
+C_git=rc0:git version 2.49.1
+C_python3=rc0:absent
+C_node=rc0:absent
+C_gcc=rc0:rc=42
+C_go=rc0:absent

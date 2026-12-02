@@ -1,0 +1,1 @@
+2026-12-02 15:45:40 user: 效能模式關了，可以跑步驟 2 (A5, V2_DAEMON=f8d7); no thermal settle (user standing instruction 12-01); preflight burst peaks 60.2/60.2 C, battery 34.9 C

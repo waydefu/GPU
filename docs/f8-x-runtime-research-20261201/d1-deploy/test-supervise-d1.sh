@@ -43,6 +43,7 @@ sup; chk "yes|1" "$([ -e "$t/run/unhealthy" ] && echo yes || echo no)|$(j fails)
 sup; rm -f "$t/hang"; sup; read -r p3 _ < "$t/run/f8d7.pid"
 chk "1|yes|1" "$(j recoveries)|$([ "$p3" != "$p2" ] && echo yes || echo no)|$(pids | wc -l)" "3rd failure -> main pid killed (TERM ignored, then KILL), new daemon"
 grep -q "construction: KILL main pid=$p2" "$t/run/health.log" && chk 1 1 "KILL logged as construction" || chk 1 0 "KILL logged as construction"
+! grep -q "supervisor error" "$t/run/health.log" && chk 1 1 "no supervisor error during recovery" || chk 1 0 "no supervisor error during recovery ($(grep "supervisor error" "$t/run/health.log" | head -1))"
 sup; chk "no" "$([ -e "$t/run/unhealthy" ] && echo yes || echo no)" "good probe clears unhealthy"
 # reconciliation: two extra client "125" hand-backs the daemon never logged -> anomaly after two checks
 echo "$EPOCHSECONDS 125" >> "$t/conf/fallback.log"; echo "$EPOCHSECONDS conn" >> "$t/conf/fallback.log"
