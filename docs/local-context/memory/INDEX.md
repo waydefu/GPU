@@ -1,0 +1,45 @@
+- [使用者總目標](user-goal-unleash-phone.md) — 解放手機效能；11-30 起優先：Claude 不卡、Chromium 影片順、Hermes 減重；剪片／Blender 暫緩。
+- [最新交接檔](latest-handoff.md) — 入口改為根目錄 HANDOFF.md；11-27 fast9+09c 現役並凍結為基準，GPU 戰線 PAUSED。
+- [GPU 研究期記憶索引](archive-gpu-research.md) — 33 筆已暫停軌道的記憶：Gate A（DE_RESET 與 `-noreset`、nonce、R9、PGA-GAP、PictOpOver）、EXA、XFCE、GL present、X3、Electron GPU、已取代產物；回顧舊決策時先讀。
+- [Stage 6 ADB 基線發現](stage6-adb-baseline-findings.md) — adb shell 也讀不到 PSI／zram mm_stat、vmstat 只有 adb 才真；省電會鎖 cpu6/7 768 MHz；adb pair 不帶 -P 會偷開 5037；6.2 門檻 11-27 已凍結（PR #46）。
+- [Termux am 環境陷阱](termux-am-env-trap.md) — am／termux-bg-run 靜默 exit 0＝缺 ANDROID_ART_ROOT／BOOTCLASSPATH 等 7 變數；11-27 restart-desktop.py 造成。
+- [追蹤器分流＋proot-fast7／8](tracer-shard-v7.md) — 日常卡頓＝Electron 塞滿單追蹤器；09-26 17:05 起日常是 proot-fast8 自動分流（Electron＋終端機，AUTO-SHARD-01 PASS）；proot-distro 會丟掉非白名單 PROOT_* → 用包裝程式；量不分流要設 F8_NO_SHARD=1。
+- [推證據 PR 的三個陷阱](gpu-repo-pr-pitfalls.md) — 疊層 PR 進 base 不進 main；使用者秒合併後的 push 不會進 main；公開 repo 別推 raw logcat。
+- [hybrid2 唯讀優先](hybrid2-readonly-first.md) — /root/projects 唯讀查詢先用 repo_tree_scan／repo_text_search／git_ro；Policy/admission refused 或要寫入就改用一般工具，不重試。
+- [Claude 上下文精簡 11-29](claude-context-trim-20261129.md) — 消融測試後 first-call 91k→83–85k、五題前後都 PASS；方法與題庫可重用，回退檔 *.pre-trim-20261129。
+- [GPT 側指令最佳化 11-29](gpt-config-optimization-20261129.md) — Sol 改 7 檔、前後判定相同、429 中斷；基線 restore.sh；Codex CLI bwrap、Hermes stream-json 拒 --run-budget。
+- [任務完成判定準則](completion-gate-rule.md) — 四家桌面版全域 md 已加；結案前 6 項逐項核對；單一正本在 shared-rules，`f8-rules sync/check` 管漂移；GPT 6.2 常過早結案。
+- [用繁體中文回覆](reply-in-traditional-chinese.md) — 散文用繁中；file:line／counter 名／verdict token／commit／PR 保持英文。
+- [裝置執行陷阱 09-23](device-run-hazards-20260923.md) — 鎖屏、mdns 舊 endpoint、Monitor 殺子程序、/proc 迴圈殺到自己；PRoot 起 adb server 要帶 Termux 金鑰（ADB_VENDOR_KEYS）；Termux pgrep 把名稱截成 7 字。
+- [lmkd 會殺掉整個 Termux](lmk-kills-termux-stable.md) — 主機分析吃爆（已修 safe-run）與裝置測試本身（B.3 S 模式）都會觸發；runner 需記憶體 watchdog。
+- [Termux 套件用 adb run-as 裝](termux-pkg-via-adb-run-as.md) — PRoot 假 root 被 apt 擋；run-as com.termux 可行（Termux 是 debuggable）。
+- [Ubuntu 程式可用 GPU（/opt/mesa-kgsl）](mesa-kgsl-ubuntu.md) — 自編 Mesa 26.0.6 Turnip KGSL+Zink；手機回報 UBWC 6，沒修補就靜默 0 裝置。
+- [kompat 白攔 futex（真正大頭）](proot-kompat-traps-futex.md) — --kernel-release 讓 PRoot 攔 futex/epoll 並拿掉 vDSO；proot-fast2 修掉，別刪 out2。
+- [proot-fast 的 getifaddrs 回歸](proot-fast-getifaddrs-shim.md) — 加速版讓 Node networkInterfaces 丟例外；/etc/ld.so.preload 的 f8ifaddrs 修好 Node，Python ifaddr 仍壞（ADB 改掃埠）。
+- [argv[0] 整串命令列陷阱](argv0-whole-cmdline-trap.md) — termux-x11／Claude 把命令列用空格塞進 argv[0]；比對前先 NUL→空格，否則永遠找不到 X3。
+- [Wi-Fi 漫遊關掉無線偵錯](adbwifi-roaming-disable.md) — 家裡同 SSID 兩台 BSSID，每次漫遊 AdbDebuggingManager 就關 adbwifi；另含「手機忘配對」與掃描假陽性。
+- [裝置 run 前先驗完、跑時逐 cell 檢查](verify-before-device-runs.md) — 使用者要求：工具先用真實資料重播／短 dry 驗證，chain 每 cell 檢查不過就停；GL-PRESENT-01/02 因判定器漏洞白燒 2×15 分鐘。
+- [F8 外接小工具修正](f8-widgets-external-display.md) — mDNS 查不到 adb→f8-adb-port 改掃埠＋協定驗證；滑鼠描述碼在 Event Hub 區塊；setsid 要 -f；外接 HDMI 1920×1080。
+- [子程序限制要關](phantom-process-killer.md) — 新手機裝 Termux 桌面第一步：沒關時桌面約 3 秒就消失；用 getprop persist.sys.fflag.override.settings_enable_monitor_phantom_procs 查。
+- [證據 log 已 zstd 壓縮](evidence-logs-zstd.md) — 09-27 起 evidence 裡 ≥1 MiB 的 txt/log 是 .zst（275 個）；用 zstdcat 讀，清單在 COMPRESSED-LOGS-20260927.tsv。
+- [Hermes 更新在 PRoot 的坑](hermes-update-proot-uv-hardlink.md) — 10-27 升到 edfa1c2a：淺層 fetch＋HTTP/1.1、uv hardlink EPERM 要補 pm/index_config.py（update 會洗掉）、finish-update 30+ 分鐘；Ponytail 兩邊都已裝（Claude＋Hermes）。
+- [效能基線 10-27](perf-baseline-20261027.md) — 8 核擴展正常；慢在路徑類 syscall（stat 46µs）與網路；RAM 可用 4.3G、磁碟 95%；PRoot 內 /proc/stat 不可信。
+- [Stage 7.5/7.6 分級治理結果](stage75-tiered-governance.md) — PR #55 已合併 68d60fd；4 路試點 7.6 版，Claude／Codex／AGY／Hermes 桌面版經 f8_hybrid2_launch.py 接入（共用 4 租約）；量後代要 PPID 掃描。
+- [PRoot 會隱藏 .l2s 連結](proot-l2s-hides-links.md) — 指向 `.l2s.*` 的連結讓 lstat/realpath 失效，Termux home 下連 readlink 都 EINVAL；只剩 d_type 可靠；/tmp 測試會誤判安全。
+- [agy CLI 派工](agy-cli-dispatch.md) — ~/.gemini/bin/agy 原生 arm64、-p 可派工；hybrid2 未驗證；11-28 額度用完至 ~12-03；不裝 Paseo。
+- [Claude 卡頓＝介面 tracer 被檔案 I/O 塞住](claude-ui-lag-cold-scan.md) — 11-30 f8-offload 分 Bash；12-01 f8-git 把桌面版自己的 git 移走並改英文（介面 tracer 0.06→0.04 核）；BFS、memory:snapshot 不是主因
+- [Hermes 重在啟動](hermes-heavy-change-watcher.md) — 11-30：firebase MCP（48 工具、232 MB）已關；serena 啟動漏 3 份；watcher 穩態只 0.05 核（0.45 是啟動期誤讀）
+- [Serena 延遲啟動](serena-lazy-proxy.md) — 11-30：f8-mcp-lazy 代理讓 Claude 會話連線只用 13 MB，首次呼叫才拉起 Serena＋clangd（5 s、520 MB）
+- [Claude 團隊實測與安裝](claude-team-pilot.md) — 11-30：6 子代理同時改碼＋審查 0 卡頓；已裝 f8-* 角色（寫入後下一輪才載入）、f8-heavy 佇列、f8-shot；上限改唯讀 8／writer 3
+- [AVF 被 Gunyah 擋](avf-blocked-gunyah.md) — 11-30 實查：F8 只開受保護 VM，Linux Terminal 跑不了；韌體不改無解，大改版後重查一個 getprop。
+- [熱路徑去 ptrace 第 0 步](ptrace-step0-20261201.md) — 12-01：同一執行檔 PRoot 對原生，路徑類 10–19×、CPU 類 1.6× → 第 1 步 GO；Ubuntu glibc 原生被 seccomp 殺。
+- [熱路徑去 ptrace 第 1 步原型](ptrace-step1-fastpath.md) — 12-01 最終 3be2f97：proot-fp 補丁 10–13＋libf8fp.so，git status 3.9×、走訪 4.6×、0 差異、9 紅色對照；fd 900 封印 memfd 計數；記多個坑。
+- [快速通道第 2、3 刀](ptrace-step1b-open-dir.md) — 12-01 晚：唯讀開檔＋自寫 DIR＋fstat＋結尾斜線、補丁 14 loader 先佔 trampoline；第 3 刀 ENOENT 自答（git grep 7.6×、status 8.8×、node 1.33×）；下一刀 .l2s。
+- [快速通道 P1 已上線](fastpath-p1-live.md) — 12-01 15:08：Claude 的 git 簿記走 proot-fp＋libf8fp；關閉 touch /root/.config/f8fp/disabled；還原用 git.pre-fp-20261201。（PR #71 已合併）
+- [pnpm copy＋hoisted 試驗](pnpm-copy-hoisted-trial.md) — 12-01：node_modules 不再有 .l2s／連結，Node 載入 582→127 ms，測試與 isolated 相同；已全域套用 copy 並重裝 clinic（攔截 2018→832）；hoisted 會讓容器 pnpm deploy --legacy 不讀 lockfile → 不採用。
+- [紅線 hook](redline-hook.md) — 12-01 啟用；晚間改 Rust 版 15 ms（退路 Python、內嵌 .py 防漂移，PR #65）；f8-offload 曾讓所有 hook 讀空 stdin（rtk、hybrid2 hook 11-30 起空轉），已修。
+- [審查用 opus](review-model-opus.md) — 審查一律 opus；fable 只用於極端或整體一次總審，不分段送（12-02）
+- [踩坑日誌](pitfalls-log.md) — 總表在 GPU加速/docs/PITFALLS-LOG.md；新坑修好後在最上面補一段（症狀→原因→修法→避免）；repo 有副本＋本機限制總表（PR #73）
+- [紅線擴到其他代理](redline-other-agents-todo.md) — Codex／Hermes 上線並實測、程式碼工具也管（PR #65 已合併 cd8aee3）；電腦操作依使用者決定不擋；AGY 12-02 實測＋紅色對照 PASS（PR #93）；agy run_command 在本機 exec 失敗。
+- [F8-X 手機實驗 12-01](f8x-device-run-20261201.md) — PR #76：7 包判決；guard 讀 cpu-hw-trip 95°C、電池節點讀不到、EXITKILL 要 glibc regress 等 5 個裝置坑
+- [ultracode 要正確與省額度並重](ultracode-balanced.md) — workflow 依階段難度動態選 haiku/sonnet/opus/fable 與 effort；審查與反證用 opus，機械性的工作用 haiku 加 low
