@@ -8,6 +8,7 @@ Project root `/root/projects/GPU加速` is a plain folder holding source trees (
 2. Read [`WORKTREE-MAP.md`](WORKTREE-MAP.md) when selecting, comparing, or modifying a source tree. For a fully specified, bounded read-only lookup or an unrelated task launched from this cwd, use the named evidence directly; do not reload project history, a worktree map, or runtime instructions unless a decision depends on them. This is not an exception to any repo's own governance.
 3. Read [`TEST-MATRIX.md`](TEST-MATRIX.md) and historical ledgers in `docs/archive/handoffs/` only when touching historical Gate A / GL / PRoot artifacts.
 4. F8 workstation redlines: `/root/.serena/memories/global/f8-workstation.md`.
+   Cloud / remote sessions cannot read that path: use the snapshot copy in [`docs/local-context/`](docs/local-context/README.md) (machine redlines, subagent rules, memory, pitfalls). The local file wins on conflict.
 
 ## Current Track Boundary (2026-12-01)
 
