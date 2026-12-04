@@ -1,4 +1,4 @@
-# Worktree / 倉庫地圖 — 2026-12-01
+# Worktree / 倉庫地圖 — 2026-12-05
 
 專案根目錄 `/root/projects/GPU加速` 本身**不是 Git 倉庫**，而是文件、證據與獨立原始碼工作樹的集合。
 
@@ -21,7 +21,8 @@
 | `src/f8-proot-fast-fast9-fixes` | 本機同庫工作樹（`fix/fast9-fd-deploy`） | `23f9bdc` | PR #42 匯入的原始快照 |
 | `src/f8-proot-fast-stage5` | 同庫隔離 worktree（`stage5/isolated-fast8-20261126`） | `5541ef7` | Stage 5 測試修正與原生隔離基線，詳見 [Stage 5 交接](evidence/session/proot/STAGE5-ISOLATED-20261126.md) |
 | `src/f8-proot-fast-offload` | 同庫 worktree（`feat/f8-offload-20261130`） | `bd52646` | `f8-offload`／`f8-git` 開發樹 |
-| `src/f8-proot-fast-fastpath` | 同庫 worktree（`feat/fastpath-20261201`） | `2b8423e` | 熱路徑快速通道原型（未部署） |
+| `src/f8-proot-fast-fastpath` | 同庫 worktree（`feat/fastpath-20261201`） | `3b415a9` | 熱路徑快速通道開發樹。**P1 已上線**（只給 Claude 的 git，2026-12-01 15:08）；部署物在 `~/build/proot-fast/outfp-*`，不在這棵樹。 |
+| `~/build/f8d7/` | Termux 原生（非 git 樹） | — | D1 的 supervisor 與啟動腳本（`f8d7-supervise.py`、`f8d7-start.sh`），2026-12-02 18:50 上線；原始碼與證據在遠端 `docs/f8-x-runtime-research-20261201/d1-deploy/`。 |
 | `src/termux-proot-upstream` | `termux/proot` + `waydefu/proot`（`stat-at-enter`） | `edc3319` | 上游 [PR #430](https://github.com/termux/proot/pull/430)（`CLOSED / WITHDRAWN`；保留 `stat-at-enter` `STAT_SYSCALL` enter-time 移植與對比實測分支） |
 | `src/upstream` | `waydefu/termux-x11`（`f8-control`） | `11b82d9` | 對照基準主庫（凍結不改） |
 | `src/f8-ahb` | `waydefu/termux-x11`（`qualification/d0a-narrow-20260912`） | `a6cc795` | Serena `gpu-f8-ahb` 專案綁定路徑（保留不刪） |
