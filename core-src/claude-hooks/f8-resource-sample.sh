@@ -1,8 +1,8 @@
 #!/bin/bash
 # Claude Code hook (UserPromptSubmit, Stop): append one resource sample per event for the task ledger.
 # Prints nothing (UserPromptSubmit stdout would enter the model's context) and always exits 0.
-# Bash builtins only: no external program is started.
-# Unreadable values are written as null, never 0. Battery is not readable without root: always null.
+# Bash builtins only, except `timeout` for the battery command (skipped when that command is absent).
+# Unreadable values are written as null, never 0. Battery comes from termux-battery-status (3 s cap); null if missing, hung or unparsable.
 out=${F8_LEDGER_DIR:-/root/.local/share/f8-ledger}/resources.jsonl
 tz=${F8_THERMAL_DIR:-/sys/class/thermal}
 IFS= read -r -d '' -t 1 in || true
@@ -24,10 +24,16 @@ sample() {
   done
   load=null
   { read -r l _ < /proc/loadavg; } 2>/dev/null && [[ $l =~ ^[0-9.]+$ ]] && load=$l
+  bat=null
+  bcmd=${F8_BATTERY_CMD:-/data/data/com.termux/files/usr/bin/termux-battery-status}
+  if [[ -x $bcmd ]]; then
+    bo=$(timeout 3 "$bcmd" 2>/dev/null < /dev/null)
+    [[ $bo =~ \"percentage\"[[:space:]]*:[[:space:]]*([0-9]+) ]] && bat=${BASH_REMATCH[1]}
+  fi
   printf -v now '%(%s)T' -1
   { [[ -d ${out%/*} ]] || mkdir -p "${out%/*}"; } 2>/dev/null
-  printf '{"ts":%s,"session":%s,"event":%s,"mem_available_kb":%s,"cpu_max_mc":%s,"gpu_max_mc":%s,"loadavg1":%s,"battery":null}\n' \
-    "$now" "$sid" "$ev" "$mem" "$cpu" "$gpu" "$load" >> "$out" 2>/dev/null
+  printf '{"ts":%s,"session":%s,"event":%s,"mem_available_kb":%s,"cpu_max_mc":%s,"gpu_max_mc":%s,"loadavg1":%s,"battery":%s}\n' \
+    "$now" "$sid" "$ev" "$mem" "$cpu" "$gpu" "$load" "$bat" >> "$out" 2>/dev/null
 }
 # Reading 96 thermal zones takes ~240 ms under PRoot: do it detached so the hook returns in ~50 ms.
 # F8_SAMPLE_SYNC=1 (tests) samples in the foreground.

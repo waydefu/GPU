@@ -1,6 +1,6 @@
 #!/bin/bash
 # Offline test for f8-resource-sample.sh. Run: bash f8-resource-sample.test.sh
-export F8_SAMPLE_SYNC=1; h=$(dirname "$0")/f8-resource-sample.sh; d=$(mktemp -d); trap 'rm -rf "$d"' EXIT; fail=0
+export F8_SAMPLE_SYNC=1 F8_BATTERY_CMD=/nonexistent; h=$(dirname "$0")/f8-resource-sample.sh; d=$(mktemp -d); trap 'rm -rf "$d"' EXIT; fail=0
 ok() { if eval "$2"; then echo "ok   $1"; else echo "FAIL $1"; fail=1; fi; }
 mkdir -p "$d/tz/thermal_zone0" "$d/tz/thermal_zone1" "$d/tz/thermal_zone2" "$d/tz/thermal_zone3"
 echo cpu-0-0-0 > "$d/tz/thermal_zone0/type"; echo 41000 > "$d/tz/thermal_zone0/temp"
@@ -20,4 +20,11 @@ ok "unwritable dir still silent, exit 0" '[ -z "$o" ] && [ $rc -eq 0 ]'
 n=$(wc -l < "$d/l/resources.jsonl"); echo '{"session_id":"bg","hook_event_name":"Stop"}' | F8_SAMPLE_SYNC= F8_LEDGER_DIR=$d/l F8_THERMAL_DIR=$d/tz "$h"
 for i in 1 2 3 4 5 6 7 8 9 10; do grep -q '"bg"' "$d/l/resources.jsonl" && break; read -r -t 0.3 _ < <(:) ; done
 ok "detached mode writes a sample too" 'grep -q "\"session\":\"bg\"" "$d/l/resources.jsonl"'
+bat() { echo '{"session_id":"bt"}' | F8_BATTERY_CMD=$1 F8_LEDGER_DIR=$d/b F8_THERMAL_DIR=$d/none "$h"; tail -1 "$d/b/resources.jsonl"; }
+printf '#!/bin/bash\necho "{"\necho "  \\"percentage\\": 92,"\necho "}"\n' > "$d/ok"; printf '#!/bin/bash\necho garbage\n' > "$d/junk"; printf '#!/bin/bash\nsleep 10\n' > "$d/hang"; chmod +x "$d/ok" "$d/junk" "$d/hang"
+ok "battery percentage parsed" 'bat "$d/ok" | grep -q "\"battery\":92}"'
+ok "missing battery command is null" 'bat "$d/missing" | grep -q "\"battery\":null}"'
+ok "garbage battery output is null" 'bat "$d/junk" | grep -q "\"battery\":null}"'
+t0=$SECONDS; r=$(bat "$d/hang"); el=$((SECONDS-t0))
+ok "hung battery command returns within ~3 s as null" '[ $el -le 4 ] && [[ $r == *"\"battery\":null}" ]]'
 exit $fail
