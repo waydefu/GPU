@@ -80,6 +80,14 @@
 - **Hybrid 2.0：GO 保留隔離候選／NO-GO 發行。** 本機獨立工作樹 `feat/hybrid2-standalone-pilot`，程式 `a4ab55b`，只有兩個唯讀工具、字面搜尋、無 `git_ro`、保留 F14/F15 路徑防護及拒絕 PRoot 本地回退。Android 原生與 PRoot→原生 MCP 有隔離證據；跨平台、AI 自動選用及公開授權仍未過關。詳細結果、矩陣與下一道閘門見[工程報告](docs/HYBRID2-STANDALONE-ENGINEERING-20261129.md)。不覆蓋四路日用或 fast9+09c；草稿只在本機、未推送。
 - **全原始碼研究與 Stage 7.7 路線圖**（docs-only，非實機驗收）：[`F8-FULL-SOURCE-RESEARCH-20261129.md`](docs/F8-FULL-SOURCE-RESEARCH-20261129.md)（[PR #57](https://github.com/waydefu/GPU/pull/57)，2026-11-30 合併 `b11de43`）。
 
+## 2026-12-05｜技能單一來源（agent-skills）
+
+- **四家桌面版只讀一份**：正本 `/root/.local/share/agent-skills`（`git archive` 匯出，`.pinned-commit` = `305530d`，即 [agent-skills #30](https://github.com/waydefu/agent-skills/pull/30)＋[#31](https://github.com/waydefu/agent-skills/pull/31) 合併後）。各家只裝 `agent-router` 入口：`~/.claude/skills`、`~/.agents/skills`（Codex 與 AGY 共用）、`~/.hermes/skills`；本機與 Hermes 技能共 29 個放在不註冊的 `library/`，用到才依路徑讀。五份規則檔加 `skills-source` 段；`f8-rules check` 驗入口與正本逐 byte 相同，`sync` 會補回。盤點見 [`docs/SKILL-INVENTORY-20261205.md`](docs/SKILL-INVENTORY-20261205.md)（[PR #97](https://github.com/waydefu/GPU/pull/97)）。
+- **已移除**：Claude 15、AGY 15、`~/.agents` 5、Codex 2、Hermes 預設 profile 全部（`hermes skills list` 74→1），以及 `f8-sync-hermes-skills`。Codex `.system` 與 Hermes `luna`／`muse` profile 依使用者決定不動。移除前整包備份到使用者雲端硬碟，下載回來逐檔比對 SHA 通過，本機不留副本。
+- **實測**：四家問只在 `library/` 的技能都讀到正本（Hermes、AGY 用 CLI；Codex、Claude 由使用者開桌面版新會話）。Codex CLI `-s read-only` 在 PRoot 因 bwrap 讀不了檔；改 `CLAUDE.md` 要開新會話才生效，舊會話的子代理仍用舊規則。
+- **量測（非凍結）**：每會話技能清單，Claude 使用者技能 2,058→123 字元、Codex 1,389→152、Hermes 預設 6,948→1,265、AGY 約 3,263→119；扣掉新規則段（約 +250–300 token）淨省約 0.2k／≈0／1.1k／0.5k token，首輪總量在雜訊內。Hermes 桌面版首輪與 AGY 切換前首輪為 `null`。大頭是內建外掛清單（Codex 約 38k 字元、Claude 約 20k），使用者決定先不處理。
+- **更新流程**：改技能就改 agent-skills repo → 合併 → 重新 archive 到正本並改 `.pinned-commit` → `f8-rules sync`。不要再往各客戶端目錄複製技能。進度記在 [agent-skills #11](https://github.com/waydefu/agent-skills/issues/11)。
+
 ## 2026-12-02｜D1 與紅線 hook
 
 - **D1 上線（18:50）**：`~/.local/bin/f8-offload` 換成 D1 版（`037b9e5e…`），Claude Bash 經 `f8c5` 交給 Termux 原生 `f8d7` supervisor 執行，失敗一律退回 v1。備份 `f8-offload.pre-d1-20261202`；關閉開關 `rootfs/root/.config/f8d7/disabled`（Termux 側 touch）。給其他代理用的唯讀研究（[PR #90](https://github.com/waydefu/GPU/pull/90)，三家 argv／PTY／stdin 皆未實測）：三家都沒有等同 `CLAUDE_CODE_SHELL_PREFIX` 的入口；Hermes 語意最接近、值得試，Codex 與 AGY 暫不做。均未授權。
