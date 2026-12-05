@@ -109,6 +109,17 @@ class Scoreboard(unittest.TestCase):
                 with open(os.path.join(sub, f"agent-{i}.meta.json"), "w") as f:
                     json.dump({"agentType": kind}, f)
         d = S.build(args(self.root))
+        self.assertEqual(d["2026-11-30"]["ultra_dispatches"], 0)
+        with open(os.path.join(self.root, "p", "b.jsonl"), "a") as f:      # ultracode on at 11:00, off at 12:00
+            for t, kind in (("11:00", "ultra_effort_enter"), ("12:00", "ultra_effort_exit")):
+                f.write(json.dumps({"type": "attachment", "timestamp": f"2026-12-02T{t}:00Z", "attachment": {"type": kind}}) + "\n")
+        for name, t in (("in", "11:30"), ("after", "12:30")):
+            with open(os.path.join(sub, f"agent-{name}.jsonl"), "w") as f:
+                f.write(json.dumps({"type": "assistant", "timestamp": f"2026-12-02T{t}:00Z", "effort": "xhigh",
+                                    "message": {"model": "claude-opus-5-5"}}) + "\n")
+        u = S.build(args(self.root))["2026-11-30"]
+        self.assertEqual((u["ultra_dispatches"], u["ultra_top8"], u["dispatches"], u["ladder"]["over"]),
+                         (1, {"None|opus|xhigh": 1}, 4, 1))
         self.assertIsNone(d["2026-11-23"]["dispatches"])
         self.assertIsNone(d["2026-11-23"]["ladder_fit_frac"])
         m = d["2026-11-30"]
