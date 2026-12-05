@@ -2,6 +2,10 @@
 
 Project root `/root/projects/GPU加速` is a plain folder holding source trees (see `WORKTREE-MAP.md`), research docs, and frozen evidence. It is itself NOT a Git repo — work per-repo/worktree.
 
+## 最高準則
+
+[`VISION.md`](VISION.md)（使用者 2026-12-05 訂定）是本專案的最高準則：所有設計、取捨與優先順序以它為前提，只由使用者修改。下面的 Redlines 是願景裡「遵守限制」的具體內容，不因任何最佳化放寬。
+
 ## Entry order by task scope
 
 1. Read [`HANDOFF.md`](HANDOFF.md) first for project changes, track status, acceptance, or any runtime/device work. It is the current status authority across tracks; this file's redlines apply even on narrow tasks.
