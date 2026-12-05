@@ -91,6 +91,30 @@ class Scoreboard(unittest.TestCase):
         self.assertTrue(lines[0].startswith("metric") and lines[0].endswith("2026-11-30"))
         self.assertIn("2026-11-23", lines[0])
 
+    def test_dispatch_ladder(self):
+        v = S.ladder_verdict
+        self.assertEqual([v("f8-reviewer", "opus", "high"), v("f8-reviewer", "opus", "medium"),   # 2nd must be red
+                          v("f8-implementer", "sonnet", "medium"), v("f8-implementer", "opus", "high"),
+                          v("f8-scout", "opus", "medium"), v("f8-scout", "haiku", "xhigh"),
+                          v("general-purpose", "sonnet", "medium"), v("f8-scout", "haiku", None), v("Explore", "haiku", "medium")],
+                         ["ok", "under", "ok", "escalated", "over", "over", "full_tools", "unknown", "unknown"])
+        sub = os.path.join(self.root, "p", "b", "subagents")
+        os.makedirs(sub)
+        for i, (kind, model, effort) in enumerate([("f8-reviewer", "claude-opus-5-5", "medium"),
+                                                   ("f8-implementer", "claude-sonnet-5-5", "medium"), (None, "claude-haiku-5-5", None)]):
+            with open(os.path.join(sub, f"agent-{i}.jsonl"), "w") as f:
+                f.write(json.dumps({"type": "user", "timestamp": "2026-12-02T10:00:00Z"}) + "\n")
+                f.write(json.dumps({"type": "assistant", "effort": effort, "message": {"model": model}}) + "\n")
+            if kind:
+                with open(os.path.join(sub, f"agent-{i}.meta.json"), "w") as f:
+                    json.dump({"agentType": kind}, f)
+        d = S.build(args(self.root))
+        self.assertIsNone(d["2026-11-23"]["dispatches"])
+        self.assertIsNone(d["2026-11-23"]["ladder_fit_frac"])
+        m = d["2026-11-30"]
+        self.assertEqual((m["dispatches"], m["ladder"], m["ladder_fit_frac"]), (3, {"under": 1, "ok": 1, "unknown": 1}, 0.5))
+        self.assertEqual(m["dispatch_top8"]["f8-reviewer|opus|medium"], 1)
+
 
 if __name__ == "__main__":
     unittest.main()
