@@ -80,6 +80,12 @@
 - **Hybrid 2.0：GO 保留隔離候選／NO-GO 發行。** 本機獨立工作樹 `feat/hybrid2-standalone-pilot`，程式 `a4ab55b`，只有兩個唯讀工具、字面搜尋、無 `git_ro`、保留 F14/F15 路徑防護及拒絕 PRoot 本地回退。Android 原生與 PRoot→原生 MCP 有隔離證據；跨平台、AI 自動選用及公開授權仍未過關。詳細結果、矩陣與下一道閘門見[工程報告](docs/HYBRID2-STANDALONE-ENGINEERING-20261129.md)。不覆蓋四路日用或 fast9+09c；草稿只在本機、未推送。
 - **全原始碼研究與 Stage 7.7 路線圖**（docs-only，非實機驗收）：[`F8-FULL-SOURCE-RESEARCH-20261129.md`](docs/F8-FULL-SOURCE-RESEARCH-20261129.md)（[PR #57](https://github.com/waydefu/GPU/pull/57)，2026-11-30 合併 `b11de43`）。
 
+## 2026-12-05 晚｜願景訂為最高準則、任務帳本盤點
+
+- **最高準則**：[`VISION.md`](VISION.md)（使用者訂定）。範圍是整套代理工作方式，優先只為這支手機；四大目標、全動態調度、七條原則，品質底線先於省。之後的工作（含 #99、#95）都以它為前提重新檢視。
+- **盤點**（唯讀、非凍結）：Claude Code 會話檔已記錄模型、思考程度、token、代理、工具與被擋下的動作，足以當「量測 → 回饋」的來源；缺任務結果、任務邊界、硬體資源、風險四類。26 天試算與看得到的現象見 [INVENTORY](evidence/session/agent-config/ledger-inventory-20261205/INVENTORY.md)。
+- **下一步（待使用者決定）**：定義任務邊界與結果標記 → 帳本擷取程式 → 固定考題基準 → 調度核心。
+
 ## 2026-12-05 晚｜發布安全：facts 弱點研究 → [#99](https://github.com/waydefu/GPU/issues/99)
 
 - **研究**：模型把需求整理成 router facts 時系統性低估 risk（37 題真實請求，opus 漏判 11/14，加三行定義後 3/14；投票與信心值無效）。數據與提案在 [agent-skills #19 留言](https://github.com/waydefu/agent-skills/issues/19#issuecomment-7432666088)；[#95](https://github.com/waydefu/GPU/issues/95)「已知弱點」已更新。
