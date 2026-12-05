@@ -53,6 +53,8 @@ jobs:
           python3 -B scripts/test_stage6_2_judge.py
           python3 -B scripts/test_stage6_adb.py
           python3 -B scripts/test_f8_task_ledger.py
+          python3 -B scripts/test_f8_ledger_outcomes.py
+          bash core-src/claude-hooks/f8-resource-sample.test.sh
           python3 -B core-src/f8-proot-fast/tests/test_autoshard_judge.py
           python3 -B core-src/f8-proot-fast/tests/test_deploy.py
 

@@ -1,0 +1,5 @@
+answers 202 expected 202 format OK
+labelled_Y=30 predicted_Y=11 tp=9 fp=2 fn=21 precision=0.818 recall=0.300 verdict=FAIL
+auto_n rows labelled Y by human: 0
+fp: [('c646367f', 7), ('c646367f', 73)]
+fn: [('16e8504c', 3), ('16e8504c', 7), ('16e8504c', 9), ('16e8504c', 13), ('2a318cb1', 7), ('2a318cb1', 15), ('51abd7ec', 11), ('51abd7ec', 19), ('53a21e3f', 4), ('8eb4b3ab', 11), ('8eb4b3ab', 19), ('8eb4b3ab', 30), ('8eb4b3ab', 31), ('8eb4b3ab', 34), ('8eb4b3ab', 35), ('c646367f', 22), ('c646367f', 49), ('c646367f', 56), ('c646367f', 74), ('e2052947', 4), ('e2052947', 16)]
