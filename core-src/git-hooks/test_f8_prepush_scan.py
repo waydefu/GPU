@@ -31,6 +31,11 @@ ENV.update(GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@example.invalid", GIT_COMMIT
 
 
 class PrePush(unittest.TestCase):
+    def add_remote(self, name, url):
+        # Newer git refuses `remote add` for a name nested under another remote; older gits and hand-edited configs allow it.
+        self.git("config", f"remote.{name}.url", url)
+        self.git("config", f"remote.{name}.fetch", f"+refs/heads/*:refs/remotes/{name}/*")
+
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
@@ -176,7 +181,7 @@ class PrePush(unittest.TestCase):
     def test_new_branch_ignores_refs_of_other_remote_with_prefix_name(self):
         self.git("checkout", "-q", "-b", "topic")
         bad = self.commit({"leak.txt": FAKE_GH + "\n"})
-        self.git("remote", "add", "origin/priv", self.remote + "-priv")
+        self.add_remote("origin/priv", self.remote + "-priv")
         self.git("update-ref", "refs/remotes/origin/priv/x", bad)
         code, err = self.push(bad, ZERO, "refs/heads/topic")
         self.assertEqual(code, 1)
@@ -187,7 +192,7 @@ class PrePush(unittest.TestCase):
         self.git("checkout", "-q", "-b", "topic")
         bad = self.commit({"leak.txt": FAKE_GH + "\n"})
         self.git("remote", "add", "a", self.remote + "-a")
-        self.git("remote", "add", "a/b", self.remote)
+        self.add_remote("a/b", self.remote)
         self.git("update-ref", "refs/remotes/a/b/x", bad)
         code, err = self.run_scan(f"refs/heads/topic {bad} refs/heads/topic {ZERO}\n", "a/b", self.remote)
         self.assertEqual(code, 1)
