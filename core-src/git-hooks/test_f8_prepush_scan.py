@@ -131,6 +131,21 @@ class PrePush(unittest.TestCase):
         for name in ("bom.txt", "le.txt", "be.txt"):
             self.assertIn(f"{name!r} line 2", err)
 
+    def test_utf16_mostly_cjk_without_bom_scanned(self):
+        # U+4E41 encodes to "AN"/"NA": after dropping NULs an alphanumeric byte sits right before the key.
+        text = "中文" * 300 + "\n乁" + FAKE_GH + "乁\n"
+        head = self.commit({"le.txt": text.encode("utf-16-le"), "be.txt": text.encode("utf-16-be")})
+        code, err = self.push(head, self.base)
+        self.assertEqual(code, 1)
+        for name in ("le.txt", "be.txt"):
+            self.assertIn(f"{name!r} line 2", err)
+
+    def test_nul_separated_non_utf16_scanned(self):
+        head = self.commit({"sep.bin": b"\0\0\0".join(bytes([c]) for c in FAKE_GH.encode())})
+        code, err = self.push(head, self.base)
+        self.assertEqual(code, 1)
+        self.assertIn("'sep.bin' line 1", err)
+
     def test_large_text_secret_scanned_despite_size_exemption(self):
         head = self.commit({".f8-prepush-allow": "TOO_LARGE big.txt\n",
                             "big.txt": "a\n" * 600000 + FAKE_AWS + "\n"})
@@ -166,6 +181,24 @@ class PrePush(unittest.TestCase):
         code, err = self.push(bad, ZERO, "refs/heads/topic")
         self.assertEqual(code, 1)
         self.assertIn("'leak.txt'", err)
+
+    def test_new_branch_does_not_trust_ambiguous_tracking_refs(self):
+        # Remote `a` (private) owns branch `b/x`; pushing to remote `a/b` must not treat it as public.
+        self.git("checkout", "-q", "-b", "topic")
+        bad = self.commit({"leak.txt": FAKE_GH + "\n"})
+        self.git("remote", "add", "a", self.remote + "-a")
+        self.git("remote", "add", "a/b", self.remote)
+        self.git("update-ref", "refs/remotes/a/b/x", bad)
+        code, err = self.run_scan(f"refs/heads/topic {bad} refs/heads/topic {ZERO}\n", "a/b", self.remote)
+        self.assertEqual(code, 1)
+        self.assertIn("'leak.txt'", err)
+
+    def test_non_utf8_tracking_ref_name(self):
+        subprocess.run([b"git", b"update-ref", b"refs/remotes/origin/\xff", self.base.encode()], cwd=self.repo,
+                       env=ENV, check=True)
+        self.git("checkout", "-q", "-b", "topic")
+        head = self.commit({"b.txt": "fine\n"})
+        self.assertEqual(self.push(head, ZERO, "refs/heads/topic"), (0, ""))
 
     def test_branch_deletion_passes(self):
         self.assertEqual(self.push(ZERO, self.base, "refs/heads/old"), (0, ""))
@@ -218,6 +251,12 @@ class PrePush(unittest.TestCase):
         code, err = self.push(blob, ZERO, "refs/tags/bt")
         self.assertEqual(code, 1)
         self.assertIn("SECRET", err)
+
+    def test_tag_to_tree_with_gitlink(self):
+        self.git("update-index", "--add", "--cacheinfo", f"160000,{self.base},sub")
+        tree = self.git("write-tree")
+        self.git("tag", "gt", tree)
+        self.assertEqual(self.push(tree, ZERO, "refs/tags/gt"), (0, ""))
 
     def test_multiple_refs_and_blank_lines(self):
         clean = self.commit({"a.txt": "fine\n"})

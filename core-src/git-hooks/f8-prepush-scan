@@ -45,16 +45,11 @@ def git(*args, input=None):
 
 
 def decode(data):
-    """Text for SECRET scanning; anything with NUL is still scanned (UTF-16 decoded, else NULs dropped)."""
-    if data[:2] in (b"\xff\xfe", b"\xfe\xff"):
-        return data.decode("utf-16", errors="replace")
-    if b"\0" in data:
-        head = data[:8000]
-        for codec, nuls, other in (("utf-16-le", head[1::2], head[0::2]), ("utf-16-be", head[0::2], head[1::2])):
-            if len(head) >= 4 and nuls.count(0) >= 0.9 * len(nuls) and other.count(0) <= 0.1 * len(other):
-                return data[: len(data) // 2 * 2].decode(codec, errors="replace")
-        data = data.replace(b"\0", b"")
-    return data.decode("utf-8", errors="replace")
+    """Texts for SECRET scanning: plain UTF-8, or for NUL/BOM content NUL-dropped plus both UTF-16 byte orders."""
+    if b"\0" not in data and data[:2] not in (b"\xff\xfe", b"\xfe\xff"):
+        return [data.decode("utf-8", errors="replace")]
+    return [data.replace(b"\0", b"").decode("utf-8", errors="replace"),
+            data.decode("utf-16-le", errors="replace"), data.decode("utf-16-be", errors="replace")]
 
 
 class Blobs:
@@ -76,7 +71,8 @@ class Blobs:
             data = self.proc.stdout.read(size + 1)
             if len(data) != size + 1 or data[-1:] != b"\n":
                 raise ScanError(f"truncated blob {sha[:10]}")
-            lines = [n for n, line in enumerate(decode(data[:size]).split("\n"), 1) if SECRET.search(line)]
+            lines = sorted({n for text in decode(data[:size])
+                            for n, line in enumerate(text.split("\n"), 1) if SECRET.search(line)})
             self.cache[sha] = (size, lines)
         return self.cache[sha]
 
@@ -168,15 +164,10 @@ def rev_list(*args, input=None):
 
 
 def remote_refs(remote):
-    """Tracking refs of exactly this remote, excluding refs of a longer remote name such as `<remote>/priv`."""
-    remotes = git("remote").decode().split()
-    refs = []
-    for ref in git("for-each-ref", "--format=%(refname)", f"refs/remotes/{remote}/").decode().split():
-        name = ref[len("refs/remotes/"):]
-        owner = max((r for r in remotes if name.startswith(r + "/")), key=len, default=None)
-        if owner == remote:
-            refs.append(ref)
-    return refs
+    """Tracking refs of this remote, skipping any ref another remote could also own (`a` vs `a/b`): scan more, never less."""
+    others = [r for r in git("remote").decode("utf-8", "surrogateescape").split() if r != remote]
+    refs = git("for-each-ref", "--format=%(refname)", f"refs/remotes/{remote}/").decode("utf-8", "surrogateescape")
+    return [ref for ref in refs.split() if not any(ref.startswith(f"refs/remotes/{r}/") for r in others)]
 
 
 def scan_ref(remote, local, remote_sha, label, blobs, reported):
@@ -185,7 +176,7 @@ def scan_ref(remote, local, remote_sha, label, blobs, reported):
     if kind == "commit":
         if ZERO.fullmatch(remote_sha):
             exclude = "".join(f"^{ref}\n" for ref in remote_refs(remote))
-            commits = rev_list("--stdin", input=f"{local}\n{exclude}".encode())
+            commits = rev_list("--stdin", input=f"{local}\n{exclude}".encode("utf-8", "surrogateescape"))
         else:
             commits = rev_list(f"{remote_sha}..{local}")
         return scan(commit_items(commits), allowlist(local), blobs, reported)
