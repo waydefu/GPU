@@ -138,7 +138,7 @@ L1、L2 最大，但都要實驗才知道能動多少；L3、L4 小一些，但�
 4. E0 的題目來源用一個私有 repo，不用 e2e。
 
 - 同日追加：`f8-prepush-scan` 裝在 `waydefu/GPU` 本機 clone 的 `.git/hooks/pre-push`（複本，移除刪該檔）；不堵 `--no-verify` 等繞過路徑；D1 補啟鏈不專門測，等 Termux 自然重啟時觀察；Figma、Gmail、Slides、`claude-artifacts` 四個連接器由使用者在 App 關閉；`fixed_after` 不投入人工標記。
-- 階梯符合度基準（11-30 那週，新階梯生效前）：428 次派工，可判定的 284 次中符合 31%；主要偏離是 `f8-reviewer` 用 `xhigh`（62 次）與 `general-purpose`（70 次）。`workflow-subagent` 等類型無法判定（144 次）。
+- 階梯符合度基準（11-30 那週，新階梯生效前）：428 次派工，其中 233 次在 ultracode 期間（另計為 `ultra_dispatches`，不拿階梯評）；其餘 195 次中可判定的 189 次符合 32%，主要偏離是 `f8-reviewer` 用 `xhigh`（48 次）與 `general-purpose`（48 次）。ultracode 期間依會話紀錄的 `ultra_effort_enter`／`ultra_effort_exit` 與 `workflow_keyword_request` 判定。
 
 ## 已知限制
 

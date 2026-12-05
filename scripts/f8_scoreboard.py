@@ -76,19 +76,43 @@ def ladder_verdict(agent_type, model, effort):
     return "unknown"
 
 
+def ultra_spans(session_log):
+    """[start, end) timestamp pairs during which ultracode applied in one session: between the ultra_effort_enter and
+    ultra_effort_exit attachments, and from a workflow_keyword_request (keyword typed in one turn) to the next human turn."""
+    spans, on, kw = [], None, None
+    try:
+        for r in L.records(session_log):
+            ts, kind = r.get("timestamp"), (r.get("attachment") or {}).get("type")
+            if not ts:
+                continue
+            if kind == "ultra_effort_enter":
+                on = on or ts
+            elif kind == "ultra_effort_exit" and on:
+                spans.append((on, ts))
+                on = None
+            elif kind == "workflow_keyword_request":
+                kw = kw or ts
+            elif kw and r.get("type") == "user" and r.get("turnOrigin") == "human":
+                spans.append((kw, ts))
+                kw = None
+    except OSError:
+        pass
+    return spans + [(t, "9999") for t in (on, kw) if t]
+
+
 def dispatches(root):
-    """One row per subagent log: (day, agent type, model family, effort); values the log lacks are None."""
-    rows = []
+    """One row per subagent log: (day, (agent type, model family, effort, under ultracode)); values the log lacks are None."""
+    rows, spans = [], {}
     for log in glob.glob(os.path.join(root, "*", "*", "subagents", "**", "*.jsonl"), recursive=True):
         try:
             with open(log[:-6] + ".meta.json") as f:
                 kind = json.load(f).get("agentType")
         except (OSError, ValueError):
             kind = None
-        day = model = effort = None
+        ts = model = effort = None
         try:
             for r in L.records(log):
-                day = day or day_of(r.get("timestamp"))
+                ts = ts or r.get("timestamp")
                 if r.get("type") == "assistant":
                     name = (r.get("message") or {}).get("model") or ""
                     model = next((m for m in ("haiku", "sonnet", "opus", "fable") if m in name), None)
@@ -96,7 +120,11 @@ def dispatches(root):
                     break
         except OSError:
             continue
-        rows.append((day, (kind, model, effort)))
+        session = log.split(os.sep + "subagents" + os.sep)[0] + ".jsonl"
+        if session not in spans:
+            spans[session] = ultra_spans(session)
+        ultra = bool(ts) and any(a <= ts < b for a, b in spans[session])
+        rows.append((day_of(ts), (kind, model, effort, ultra)))
     return rows
 
 
@@ -122,10 +150,16 @@ def interval(tasks, samples, prs, subs=()):
     m["tool_err_rate"] = ratio(sum(t["tool_errors"] for t in tasks), sum(t["tool_calls"] for t in tasks))
     # model|effort counts cover main and subagent calls together: the ledger does not keep them apart
     m["model_effort_top8"] = dict(mix.most_common(8)) if mix else None
-    verdicts = collections.Counter(ladder_verdict(*d) for d in subs)
-    known = len(subs) - verdicts["unknown"]
-    m["dispatches"] = len(subs) if subs else None
-    m["dispatch_top8"] = dict(collections.Counter("|".join(str(x) for x in d) for d in subs).most_common(8)) or None
+    # ultracode has its own rules (xhigh allowed, workflow agents): counted apart, not judged against the ladder
+    top8 = lambda rows: dict(collections.Counter("|".join(str(x) for x in d[:3]) for d in rows).most_common(8)) or None
+    ultra = [d for d in subs if d[3]]
+    plain = [d for d in subs if not d[3]]
+    verdicts = collections.Counter(ladder_verdict(*d[:3]) for d in plain)
+    known = len(plain) - verdicts["unknown"]
+    m["dispatches"] = len(plain) if subs else None
+    m["dispatch_top8"] = top8(plain)
+    m["ultra_dispatches"] = len(ultra) if subs else None
+    m["ultra_top8"] = top8(ultra)
     m["ladder"] = dict(verdicts) or None
     m["ladder_fit_frac"] = ratio(verdicts["ok"] + verdicts["escalated"], known)
     m["mem_avail_min_kb"] = stat([s.get("mem_available_kb") for s in samples], min)
