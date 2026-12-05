@@ -84,7 +84,8 @@
 
 - **最高準則**：[`VISION.md`](VISION.md)（使用者訂定）。範圍是整套代理工作方式，優先只為這支手機；四大目標、全動態調度、七條原則，品質底線先於省。之後的工作（含 #99、#95）都以它為前提重新檢視。
 - **盤點**（唯讀、非凍結）：Claude Code 會話檔已記錄模型、思考程度、token、代理、工具與被擋下的動作，足以當「量測 → 回饋」的來源；缺任務結果、任務邊界、硬體資源、風險四類。26 天試算與看得到的現象見 [INVENTORY](evidence/session/agent-config/ledger-inventory-20261205/INVENTORY.md)。
-- **下一步（待使用者決定）**：定義任務邊界與結果標記 → 帳本擷取程式 → 固定考題基準 → 調度核心。
+- **任務帳本 v1**（只含 Claude）：`scripts/f8_task_ledger.py`，測試 14/14。回合層量測可用（去重後 1,123 個人類回合、涵蓋約 95% 的 API 呼叫）；**任務邊界規則對人工標記 FAIL**（precision／recall 0.00，門檻 0.80），以任務為單位的數字不可引用。見 [RESULT](evidence/session/agent-config/task-ledger-20261205/RESULT.md)。
+- **下一步（待使用者決定）**：邊界 v2（離線模型判斷，或改以回合為單位）→ 固定考題基準 → 調度核心。
 
 ## 2026-12-05 晚｜發布安全：facts 弱點研究 → [#99](https://github.com/waydefu/GPU/issues/99)
 

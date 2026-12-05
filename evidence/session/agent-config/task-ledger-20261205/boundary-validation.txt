@@ -1,0 +1,9 @@
+16e8504c turns=19 labelled_Y=4 program=1 tp=0 fp=1 fn=4
+2a318cb1 turns=22 labelled_Y=4 program=1 tp=0 fp=1 fn=4
+51abd7ec turns=24 labelled_Y=3 program=0 tp=0 fp=0 fn=3
+53a21e3f turns=11 labelled_Y=1 program=0 tp=0 fp=0 fn=1
+8eb4b3ab turns=35 labelled_Y=8 program=0 tp=0 fp=0 fn=8
+c5059038 turns=12 labelled_Y=1 program=0 tp=0 fp=0 fn=1
+c646367f turns=80 labelled_Y=7 program=2 tp=0 fp=2 fn=7
+e2052947 turns=19 labelled_Y=2 program=0 tp=0 fp=0 fn=2
+TOTAL tp=0 fp=4 fn=30 precision=0.0 recall=0.0 verdict=FAIL
