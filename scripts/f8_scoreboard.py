@@ -53,8 +53,55 @@ def stat(vals, fn):
     return fn(vals) if vals else None
 
 
-def interval(tasks, samples, prs):
-    """One column of metrics. tasks/samples/prs: already filtered to the interval (prs None = no outcomes file)."""
+LEVEL = {("haiku", "medium"): 1, ("sonnet", "medium"): 2, ("sonnet", "high"): 3, ("opus", "medium"): 4, ("opus", "high"): 5}
+
+
+def ladder_verdict(agent_type, model, effort):
+    """Does one subagent dispatch fit the model ladder of the global dispatch rules? The work category is not in the
+    logs, so the agent type stands in for it: ok / escalated (above the type's start level; whether the acceptance
+    failure that justifies it happened is not checkable) / over / under / full_tools / unknown."""
+    if not model or not effort:
+        return "unknown"
+    if model == "fable" or effort in ("xhigh", "max"):
+        return "over"
+    lv = LEVEL.get((model, effort))
+    if agent_type in ("general-purpose", "claude"):
+        return "full_tools"
+    if agent_type in ("f8-reviewer", "f8-visual-qa"):
+        return "ok" if lv == 5 else "under"
+    if agent_type == "f8-implementer":
+        return "under" if lv in (None, 1) else "ok" if lv == 2 else "escalated"
+    if agent_type == "f8-scout":
+        return "over" if model == "opus" else "ok"
+    return "unknown"
+
+
+def dispatches(root):
+    """One row per subagent log: (day, agent type, model family, effort); values the log lacks are None."""
+    rows = []
+    for log in glob.glob(os.path.join(root, "*", "*", "subagents", "**", "*.jsonl"), recursive=True):
+        try:
+            with open(log[:-6] + ".meta.json") as f:
+                kind = json.load(f).get("agentType")
+        except (OSError, ValueError):
+            kind = None
+        day = model = effort = None
+        try:
+            for r in L.records(log):
+                day = day or day_of(r.get("timestamp"))
+                if r.get("type") == "assistant":
+                    name = (r.get("message") or {}).get("model") or ""
+                    model = next((m for m in ("haiku", "sonnet", "opus", "fable") if m in name), None)
+                    effort = r.get("effort")
+                    break
+        except OSError:
+            continue
+        rows.append((day, (kind, model, effort)))
+    return rows
+
+
+def interval(tasks, samples, prs, subs=()):
+    """One column of metrics. tasks/samples/prs/subs: already filtered to the interval (prs None = no outcomes file)."""
     side = {k: L.new_usage() for k in ("usage", "subagent_usage")}
     mix = collections.Counter()
     for t in tasks:
@@ -75,6 +122,12 @@ def interval(tasks, samples, prs):
     m["tool_err_rate"] = ratio(sum(t["tool_errors"] for t in tasks), sum(t["tool_calls"] for t in tasks))
     # model|effort counts cover main and subagent calls together: the ledger does not keep them apart
     m["model_effort_top8"] = dict(mix.most_common(8)) if mix else None
+    verdicts = collections.Counter(ladder_verdict(*d) for d in subs)
+    known = len(subs) - verdicts["unknown"]
+    m["dispatches"] = len(subs) if subs else None
+    m["dispatch_top8"] = dict(collections.Counter("|".join(str(x) for x in d) for d in subs).most_common(8)) or None
+    m["ladder"] = dict(verdicts) or None
+    m["ladder_fit_frac"] = ratio(verdicts["ok"] + verdicts["escalated"], known)
     m["mem_avail_min_kb"] = stat([s.get("mem_available_kb") for s in samples], min)
     m["cpu_max_mc"] = stat([s.get("cpu_max_mc") for s in samples], max)
     m["battery_min"] = stat([s.get("battery") for s in samples], min)
@@ -107,11 +160,13 @@ def build(args, dedupe=True):
     samples = [(datetime.datetime.fromtimestamp(s["ts"], datetime.timezone.utc).date(), s)
                for s in read_jsonl(args.resources) if isinstance(s.get("ts"), (int, float))]
     prs = [(day_of(r.get("first_seen")), r) for r in read_jsonl(args.outcomes)] if args.outcomes else None
+    subs = dispatches(args.root)
     inside = lambda rows, a, b: [x for d, x in rows if d and a <= d < b]
     out = {}
     for a, b in cols:
         label = f"{a}" if args.weeks else f"{a if since else 'start'}..{until or 'now'}"
-        out[label] = interval(inside(tasks, a, b), inside(samples, a, b), None if prs is None else inside(prs, a, b))
+        out[label] = interval(inside(tasks, a, b), inside(samples, a, b), None if prs is None else inside(prs, a, b),
+                              inside(subs, a, b))
     return out
 
 

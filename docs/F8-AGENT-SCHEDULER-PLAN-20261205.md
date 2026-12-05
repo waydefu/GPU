@@ -126,7 +126,7 @@ L1、L2 最大，但都要實驗才知道能動多少；L3、L4 小一些，但�
 | M0 | 帳本（回合、會話、PR）、資源取樣（含電量）、題庫 | 完成 |
 | M1 | 記分板：`scripts/f8_scoreboard.py --weeks N` | 完成 |
 | M2 | E0、E3 完成；E4 只完成使用統計 | 部分 |
-| M3 | 調度核心 v0：資源與代理類型由程式決定，模型與思考程度先用現有靜態表 | 未做 |
+| M3 | 調度核心 v0：`scripts/f8_dispatch.py --kind K [--failed N]` 現場量記憶體，輸出模型、思考程度、代理類型與並行上限（查表，只給建議、不強制）；記分板加 `dispatches`／`ladder`／`ladder_fit_frac`（以代理類型代替工作類別判斷是否照階梯） | v0 完成 |
 | M4 | 用日常工作累積「工作類別 × 配置」的成敗，找出開始失敗的邊界；定壓縮與中止門檻 | 未做 |
 | M5 | 回饋：帳本定期重算那張表；品質治理 | `core-src/git-hooks/f8-prepush-scan` 已入庫，未安裝 |
 
@@ -137,7 +137,8 @@ L1、L2 最大，但都要實驗才知道能動多少；L3、L4 小一些，但�
 3. 子代理思考程度依官方文件設定：scout、implementer `medium`；reviewer、visual-qa `high`。frontmatter 是否生效要在新會話確認；確認前審查類派工每次都帶 `effort: high`。
 4. E0 的題目來源用一個私有 repo，不用 e2e。
 
-仍待決定：E4 之後要關哪些連接器；`fixed_after` 要不要投入人工標記。
+- 同日追加：`f8-prepush-scan` 裝在 `waydefu/GPU` 本機 clone 的 `.git/hooks/pre-push`（複本，移除刪該檔）；不堵 `--no-verify` 等繞過路徑；D1 補啟鏈不專門測，等 Termux 自然重啟時觀察；Figma、Gmail、Slides、`claude-artifacts` 四個連接器由使用者在 App 關閉；`fixed_after` 不投入人工標記。
+- 階梯符合度基準（11-30 那週，新階梯生效前）：428 次派工，可判定的 284 次中符合 31%；主要偏離是 `f8-reviewer` 用 `xhigh`（62 次）與 `general-purpose`（70 次）。`workflow-subagent` 等類型無法判定（144 次）。
 
 ## 已知限制
 
