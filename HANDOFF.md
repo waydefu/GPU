@@ -80,6 +80,22 @@
 - **Hybrid 2.0：GO 保留隔離候選／NO-GO 發行。** 本機獨立工作樹 `feat/hybrid2-standalone-pilot`，程式 `a4ab55b`，只有兩個唯讀工具、字面搜尋、無 `git_ro`、保留 F14/F15 路徑防護及拒絕 PRoot 本地回退。Android 原生與 PRoot→原生 MCP 有隔離證據；跨平台、AI 自動選用及公開授權仍未過關。詳細結果、矩陣與下一道閘門見[工程報告](docs/HYBRID2-STANDALONE-ENGINEERING-20261129.md)。不覆蓋四路日用或 fast9+09c；草稿只在本機、未推送。
 - **全原始碼研究與 Stage 7.7 路線圖**（docs-only，非實機驗收）：[`F8-FULL-SOURCE-RESEARCH-20261129.md`](docs/F8-FULL-SOURCE-RESEARCH-20261129.md)（[PR #57](https://github.com/waydefu/GPU/pull/57)，2026-11-30 合併 `b11de43`）。
 
+## 2026-12-05 晚｜發布安全：facts 弱點研究 → [#99](https://github.com/waydefu/GPU/issues/99)
+
+- **研究**：模型把需求整理成 router facts 時系統性低估 risk（37 題真實請求，opus 漏判 11/14，加三行定義後 3/14；投票與信心值無效）。數據與提案在 [agent-skills #19 留言](https://github.com/waydefu/agent-skills/issues/19#issuecomment-7432666088)；[#95](https://github.com/waydefu/GPU/issues/95)「已知弱點」已更新。
+- **動作時觸發實測**（原型只放在會話暫存區，未部署；測試用 hook 已移除，`settings.json` SHA 與原本相同）：
+  - 只提醒無效：PreToolUse `additionalContext` 在工具執行後才送到。
+  - 「先擋一次」能讓模型改走審查，但有兩個問題：
+    - 時間從 25 秒變 157 秒，71% 是同步等審查；
+    - 重試就放行，可以繞過。
+- **結論（第一性原則）**：不讓模型判斷風險，改走單一發布出口 `f8-ship`：
+  - 確定性檢查與外洩掃描；
+  - 紅線加一條無狀態硬規則；
+  - 合併後背景審查，加欠審帳本。
+  - 設計與驗收見 [#99](https://github.com/waydefu/GPU/issues/99)，**未實作**。
+  - 平台事實：背景子代理的結論 PostToolUse 讀不到，要用 SubagentStop。
+- **待使用者授權**：#99 實作、agent-skills #19 三行定義 PR、#95 薄層、agent-skills #28（rebase 或關閉）、R1 #17。
+
 ## 2026-12-05｜技能單一來源（agent-skills）
 
 - **四家桌面版只讀一份**：正本 `/root/.local/share/agent-skills`（`git archive` 匯出，`.pinned-commit` = `305530d`，即 [agent-skills #30](https://github.com/waydefu/agent-skills/pull/30)＋[#31](https://github.com/waydefu/agent-skills/pull/31) 合併後）。各家只裝 `agent-router` 入口：`~/.claude/skills`、`~/.agents/skills`（Codex 與 AGY 共用）、`~/.hermes/skills`；本機與 Hermes 技能共 29 個放在不註冊的 `library/`，用到才依路徑讀。五份規則檔加 `skills-source` 段；`f8-rules check` 驗入口與正本逐 byte 相同，`sync` 會補回。盤點見 [`docs/SKILL-INVENTORY-20261205.md`](docs/SKILL-INVENTORY-20261205.md)（[PR #97](https://github.com/waydefu/GPU/pull/97)）。
