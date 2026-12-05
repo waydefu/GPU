@@ -1,0 +1,222 @@
+#!/usr/bin/env python3
+"""git pre-push scanner: block forbidden evidence names, large blobs and credential patterns in objects about to be pushed.
+
+Exit 0 clean, 1 hit (one stderr line per hit, never the matched text), 2 any unexpected failure (push is blocked).
+"""
+import fnmatch
+import os
+import re
+import subprocess
+import sys
+
+ZERO = re.compile(r"0{40}(?:0{24})?")
+OID = re.compile(r"[0-9a-f]{40}(?:[0-9a-f]{24})?")
+MAX_BYTES = 1048576
+FORBIDDEN_NAMES = ("raw-logcat.txt", "collect-input.txt", "x3.maps")
+ALLOW_FILE = ".f8-prepush-allow"
+EXEMPTABLE = ("TOO_LARGE", "SECRET")
+# Replace refs could swap a leaked blob for clean content only in the scanner's view.
+GIT_ENV = dict(os.environ, GIT_NO_REPLACE_OBJECTS="1")
+# Bounds exclude letters and digits but allow `_`, so TOKEN_<key> still matches.
+SECRET = re.compile(
+    r"-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----"
+    r"|-----BEGIN PGP PRIVATE KEY[ ]BLOCK-----"
+    r"|(?<![A-Za-z0-9])(?:"
+    r"gh[pousr]_[A-Za-z0-9]{36,}"
+    r"|github_pat_[A-Za-z0-9_]{22,}"
+    r"|sk-ant-[A-Za-z0-9_-]{32,}"
+    r"|sk-[A-Za-z0-9_-]{40,}"
+    r"|AKIA[0-9A-Z]{16}"
+    r"|AIza[0-9A-Za-z_-]{35}"
+    r"|xox[a-z]-[0-9A-Za-z-]{10,}"
+    r")(?![A-Za-z0-9])"
+)
+
+
+class ScanError(Exception):
+    pass
+
+
+def git(*args, input=None):
+    proc = subprocess.run(["git", *args], capture_output=True, input=input, env=GIT_ENV)
+    if proc.returncode:
+        raise ScanError(f"git {args[0]} failed with exit {proc.returncode}")
+    return proc.stdout
+
+
+def decode(data):
+    """Texts for SECRET scanning: plain UTF-8, or for NUL/BOM content NUL-dropped plus both UTF-16 byte orders."""
+    if b"\0" not in data and data[:2] not in (b"\xff\xfe", b"\xfe\xff"):
+        return [data.decode("utf-8", errors="replace")]
+    return [data.replace(b"\0", b"").decode("utf-8", errors="replace"),
+            data.decode("utf-16-le", errors="replace"), data.decode("utf-16-be", errors="replace")]
+
+
+class Blobs:
+    """One `git cat-file --batch` process; each blob is read and classified once."""
+
+    def __init__(self):
+        self.proc = subprocess.Popen(["git", "cat-file", "--batch"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                     env=GIT_ENV)
+        self.cache = {}
+
+    def info(self, sha):
+        if sha not in self.cache:
+            self.proc.stdin.write(sha.encode() + b"\n")
+            self.proc.stdin.flush()
+            header = self.proc.stdout.readline().split()
+            if len(header) != 3 or header[1] != b"blob":
+                raise ScanError(f"cannot read blob {sha[:10]}")
+            size = int(header[2])
+            data = self.proc.stdout.read(size + 1)
+            if len(data) != size + 1 or data[-1:] != b"\n":
+                raise ScanError(f"truncated blob {sha[:10]}")
+            lines = sorted({n for text in decode(data[:size])
+                            for n, line in enumerate(text.split("\n"), 1) if SECRET.search(line)})
+            self.cache[sha] = (size, lines)
+        return self.cache[sha]
+
+    def close(self):
+        self.proc.stdin.close()
+        if self.proc.wait():
+            raise ScanError("git cat-file failed")
+
+
+def allowlist(tip):
+    """Allowlist as committed in the pushed tip, so an exemption is itself published and reviewable."""
+    if not git("ls-tree", tip, "--", ALLOW_FILE).strip():
+        return []
+    rules = []
+    for raw in git("cat-file", "blob", f"{tip}:{ALLOW_FILE}").decode("utf-8", errors="replace").splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        parts = line.split()
+        if len(parts) != 2 or parts[0] not in EXEMPTABLE + ("FORBIDDEN_NAME",):
+            raise ScanError(f"malformed {ALLOW_FILE} line")
+        if parts[0] in EXEMPTABLE:  # FORBIDDEN_NAME entries are ignored on purpose
+            rules.append((parts[0], parts[1]))
+    return rules
+
+
+def changed_blobs(commit):
+    """(path, blob) the commit adds or modifies; for merges only paths differing from every parent (-c)."""
+    fields = git("diff-tree", "-r", "-c", "-z", "--root", "--no-renames", "--no-commit-id", commit).split(b"\0")
+    out = []
+    i = 0
+    while i < len(fields) and fields[i]:
+        meta = fields[i].decode()
+        if not meta.startswith(":") or i + 1 >= len(fields):
+            raise ScanError("unexpected diff-tree output")
+        parents = len(meta) - len(meta.lstrip(":"))
+        parts = meta.lstrip(":").split()
+        mode, sha = parts[parents], parts[2 * parents + 1]
+        path = os.fsdecode(fields[i + 1])
+        i += 2
+        if not ZERO.fullmatch(sha) and mode != "160000":
+            out.append((path, sha))
+    return out
+
+
+def tree_blobs(tree):
+    out = []
+    for entry in git("ls-tree", "-r", "-z", tree).split(b"\0"):
+        if entry:
+            meta, _, path = entry.partition(b"\t")
+            _mode, kind, sha = meta.decode().split()
+            if kind == "blob":  # gitlinks are commits in another repo
+                out.append((os.fsdecode(path), sha))
+    return out
+
+
+def scan(items, allow, blobs, reported):
+    """items: (object the hit is attributed to, path, blob sha)."""
+    hits = 0
+    for owner, path, sha in items:
+        size, lines = blobs.info(sha)
+        found = []
+        if os.path.basename(path) in FORBIDDEN_NAMES:
+            found.append(("FORBIDDEN_NAME", ""))
+        if size > MAX_BYTES:
+            found.append(("TOO_LARGE", ""))
+        shown = repr(path)
+        if SECRET.search(path):
+            shown = "<redacted path>"
+            found.append(("SECRET", " (path name)"))
+        found += [("SECRET", f" line {n}") for n in lines]
+        for rule, where in found:
+            if rule in EXEMPTABLE and any(r == rule and fnmatch.fnmatchcase(path, g) for r, g in allow):
+                continue
+            if (rule, path, sha, where) in reported:
+                continue
+            reported.add((rule, path, sha, where))
+            print(f"f8-prepush-scan: {rule} {owner[:10]} {shown}{where}", file=sys.stderr)
+            hits += 1
+    return hits
+
+
+def commit_items(commits):
+    return [(c, path, sha) for c in commits for path, sha in changed_blobs(c)]
+
+
+def rev_list(*args, input=None):
+    return git("rev-list", "--reverse", *args, input=input).decode().split()
+
+
+def remote_refs(remote):
+    """Tracking refs of this remote, skipping any ref another remote could also own (`a` vs `a/b`): scan more, never less."""
+    others = [r for r in git("remote").decode("utf-8", "surrogateescape").split() if r != remote]
+    refs = git("for-each-ref", "--format=%(refname)", f"refs/remotes/{remote}/").decode("utf-8", "surrogateescape")
+    return [ref for ref in refs.split() if not any(ref.startswith(f"refs/remotes/{r}/") for r in others)]
+
+
+def scan_ref(remote, local, remote_sha, label, blobs, reported):
+    peeled = git("rev-parse", "--verify", "--quiet", f"{local}^{{}}").decode().strip()
+    kind = git("cat-file", "-t", peeled).decode().strip()
+    if kind == "commit":
+        if ZERO.fullmatch(remote_sha):
+            exclude = "".join(f"^{ref}\n" for ref in remote_refs(remote))
+            commits = rev_list("--stdin", input=f"{local}\n{exclude}".encode("utf-8", "surrogateescape"))
+        else:
+            commits = rev_list(f"{remote_sha}..{local}")
+        return scan(commit_items(commits), allowlist(local), blobs, reported)
+    if kind == "tree":
+        return scan([(peeled, path, sha) for path, sha in tree_blobs(peeled)], allowlist(peeled), blobs, reported)
+    if kind == "blob":
+        return scan([(peeled, label, peeled)], [], blobs, reported)
+    raise ScanError(f"cannot scan pushed object of type {kind!r}")
+
+
+def main(argv):
+    blobs = Blobs()
+    try:
+        reported = set()
+        hits = 0
+        if len(argv) == 2 and argv[0] == "--scan-range":
+            a, sep, b = argv[1].partition("..")
+            if not sep or not a or not b or b.startswith("."):
+                raise ScanError("expected --scan-range A..B")
+            hits = scan(commit_items(rev_list(f"{a}..{b}")), allowlist(b), blobs, reported)
+        elif len(argv) == 2:
+            for raw in sys.stdin.read().splitlines():
+                if not raw.strip():
+                    continue
+                parts = raw.split()
+                if len(parts) != 4 or not (OID.fullmatch(parts[1]) and OID.fullmatch(parts[3])):
+                    raise ScanError("cannot parse pre-push stdin")
+                if ZERO.fullmatch(parts[1]):
+                    continue  # ref deletion publishes no content
+                hits += scan_ref(argv[0], parts[1], parts[3], parts[2], blobs, reported)
+        else:
+            raise ScanError("usage: f8-prepush-scan <remote> <url> < refs | --scan-range A..B")
+        return 1 if hits else 0
+    finally:
+        blobs.close()
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main(sys.argv[1:]))
+    except Exception as error:  # fail closed: any surprise blocks the push
+        print(f"f8-prepush-scan: ERROR {type(error).__name__}: {error}; push blocked", file=sys.stderr)
+        sys.exit(2)
