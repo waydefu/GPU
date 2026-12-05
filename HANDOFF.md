@@ -84,8 +84,9 @@
 
 - **最高準則**：[`VISION.md`](VISION.md)（使用者訂定）。範圍是整套代理工作方式，優先只為這支手機；四大目標、全動態調度、七條原則，品質底線先於省。之後的工作（含 #99、#95）都以它為前提重新檢視。
 - **盤點**（唯讀、非凍結）：Claude Code 會話檔已記錄模型、思考程度、token、代理、工具與被擋下的動作，足以當「量測 → 回饋」的來源；缺任務結果、任務邊界、硬體資源、風險四類。26 天試算與看得到的現象見 [INVENTORY](evidence/session/agent-config/ledger-inventory-20261205/INVENTORY.md)。
-- **任務帳本 v1**（只含 Claude）：`scripts/f8_task_ledger.py`，測試 14/14。回合層量測可用（去重後 1,123 個人類回合、涵蓋約 95% 的 API 呼叫）；**任務邊界規則對人工標記 FAIL**（precision／recall 0.00，門檻 0.80），以任務為單位的數字不可引用。見 [RESULT](evidence/session/agent-config/task-ledger-20261205/RESULT.md)。
-- **下一步（待使用者決定）**：邊界 v2（離線模型判斷，或改以回合為單位）→ 固定考題基準 → 調度核心。
+- **帳本**（只含 Claude）：`scripts/f8_task_ledger.py`（回合層用量，14 項測試）、`scripts/f8_ledger_outcomes.py`（PR 的合併、CI、revert，28 項測試）。量測單位是回合、會話、PR；「任務」邊界兩次驗證都 FAIL（[v1](evidence/session/agent-config/task-ledger-20261205/RESULT.md)、[v2](evidence/session/agent-config/task-ledger-v2-20261205/RESULT.md)），不使用。`fixed_after` 有誤判，不可引用。
+- **資源取樣 hook 已上線**（18:40，使用者授權）：`~/.claude/hooks/f8-resource-sample.sh` 掛在 `UserPromptSubmit` 與 `Stop`，寫 `~/.local/share/f8-ledger/resources.jsonl`；還原 `cp ~/.claude/settings.json.pre-resource-hook-20261205 ~/.claude/settings.json`。37 題題庫存在同目錄 `exam/`（只留本機）。
+- **規劃草案（待使用者決定）**：[現況基準與調度核心](docs/F8-AGENT-SCHEDULER-PLAN-20261205.md)。下一步是 E0（做出能判定「做對了」的題目）。
 
 ## 2026-12-05 晚｜發布安全：facts 弱點研究 → [#99](https://github.com/waydefu/GPU/issues/99)
 
