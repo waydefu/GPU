@@ -146,3 +146,20 @@ Every reviewer repro is in the cases file.
 **Not verified:**
 - How `ask` behaves under headless or subagent runs.
 - The output contract against the current official docs.
+
+## no-pgrep-wait.py
+
+A second, small `PreToolUse` hook. It denies a Bash command that has a `while`/`until` keyword, a `pgrep -f`, and a `done` right after `;` or a newline. `pgrep -f` matches full command lines, including the loop's own `bash -c` line, so such a wait loop never ends and outlives the subagent that wrote it (seen 2026-12-07 in several projects; see `docs/PITFALLS-LOG.md` H1). The deny reason tells the agent to run in the foreground with a timeout, or to background the command and wait for its completion notice.
+
+Known limits:
+- It judges text only. Prose that names all three parts with a semicolon before `done` (a shell here-doc writing docs about this hook) is also denied; write such text with the Edit tool.
+- Other polling styles (`ps | grep`) are not detected; the wait rule in `dispatch-limits` covers them.
+
+Self-check: `python3 no-pgrep-wait.py --check`. Install: copy to `/root/.claude/hooks/` and add to `hooks.PreToolUse`:
+
+```json
+{"matcher": "Bash|mcp__terminal__run_in_terminal",
+ "hooks": [{"type": "command", "command": "/root/.claude/hooks/no-pgrep-wait.py", "timeout": 5}]}
+```
+
+Live check (2026-12-07): a real loop was denied with the reason above.
