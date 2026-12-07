@@ -6,6 +6,24 @@
 
 ---
 
+## 2026-12-07　輸入法切不到中文、上下工作列不見
+
+### I1. GTK 程式沒挑到 fcitx5，Shift／Ctrl+Space 都沒反應
+- **症狀**：fcitx5 在跑、新酷音已載入，但 Thunar 和 Claude 桌面版按 Shift 都切不到中文，系統匣也沒有鍵盤圖示；重啟 fcitx5（`fcitx5 -r`）後紀錄正常，仍然不行。英文照常可打。
+- **原因**：桌面工作階段沒有設 `GTK_IM_MODULE`／`XMODIFIERS`，GTK3 只能依語系自己挑輸入法模組。`immodules.cache` 裡 fcitx、ibus 都標 `ja:ko:zh:*`，xim 也標了 `zh`，在 zh_TW 下 GTK 沒有選到 fcitx（ibus 沒在跑；xim 少了 `XMODIFIERS` 也接不上），按鍵根本沒送到 fcitx5。D-Bus 通道沒問題：Claude 桌面版經 `f8-shard` 啟動，環境變數有完整帶到。
+- **修法**：`xfconf-query -c xsettings -p /Gtk/IMModule -n -t string -s fcitx`，xfsettingsd 即時推給 GTK 程式。新開的 Thunar 和已在跑的 Claude 桌面版都不必重開就能打中文。設定存進 `xsettings.xml`，重開機仍有效。另外在 `~/.config/fcitx5/config` 的 TriggerKeys 加了 `Control+space`，Shift 也保留（備份 `config.bak-20261207`）。
+- **避免**：fcitx5 在跑卻沒反應時，先看程式有沒有選到它（`/Gtk/IMModule`、`GTK_IM_MODULE`），不要先懷疑 fcitx5 本身。Qt 程式與舊式 X 程式還要 `QT_IM_MODULE=fcitx`、`XMODIFIERS=@im=fcitx`；這得改 `f8desk`（現役工具），目前沒遇到就沒改。
+
+### I2. 上下工作列「不見了」其實是程式開成全螢幕
+- **症狀**：上下兩條工作列都看不到，滑鼠移到邊緣也叫不出來。
+- **原因**：Claude 桌面版開成全螢幕（F11），全螢幕視窗蓋在工作列上面，跟工作列的自動隱藏設定無關。`xfce4-panel` 和外掛都正常在跑。兩條工作列另設了 `autohide-behavior=1`（視窗蓋到就隱藏），12-06 20:51 改的，找不到紀錄；上方那條已改回 `0`。
+- **避免**：工作列不見先按 F11 或 Super+D 確認是不是全螢幕，再查 `xfce4-panel`。
+
+### 代理操作注意
+- 紅線 hook 會擋下代理對 `:1` 下的指令，連 `xfconf-query`、`fcitx5-remote` 這種只走 D-Bus 的也擋。所以這次的修改都由使用者在終端機執行，代理只讀 `/proc` 與設定檔。
+
+---
+
 ## 2026-12-07　子代理留下永不結束的背景等待迴圈
 
 ### H1. `while pgrep -f X; do sleep …; done` 比對到自己
