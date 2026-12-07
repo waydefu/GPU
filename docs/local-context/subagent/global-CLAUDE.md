@@ -23,7 +23,7 @@
   - 派工說明要寫明介面與驗收條件（要匯出的名稱、函式簽名、錯誤訊息的關鍵字、要通過的測試檔）。實測：同樣三題，沒寫明時過 2／9，寫明後 9／9，影響遠大於換模型。
   - 依據與限制：`waydefu/GPU` 的 `evidence/session/agent-config/e1-pilot-20261205/RESULT.md`。只有第 2、5 級與 `opus`／`medium` 在 300 行內的實作題實測過；其餘級距依官方定位排定，有新資料就改這張表。
 - **Hermes**（`--provider openai-codex`，`--reasoning` 明確指定）：`gpt-6.2-sol`／`gpt-6.1-terra`／`gpt-6-luna-900k`；`gpt-6.2-astra` 只用於極端規劃。
-- **AGY**（`/root/.gemini/bin/agy -p --output-format json`，不在 PATH）：`gemini-4-hydrogen-*` 一般、`gemini-4-neon-*` 超複雜，明確指定。
+- **AGY**（`~/.gemini/bin/agy -p --output-format json`，不在 PATH）：`gemini-4-hydrogen-*` 一般、`gemini-4-neon-*` 超複雜，明確指定。
 - 品質門檻不打折，其上取最省的規模與模型。團隊角色 `~/.claude/agents/f8-{implementer,reviewer,visual-qa,scout}`；細節 `mem:global/dispatch-roster`、`mem:global/hermes-luna-subagent-sop`。
 
 ### 省額度（2026-12-02）

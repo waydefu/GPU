@@ -10,7 +10,7 @@ Standing user request: proactively delegate safely-splittable work to subagents.
 | | `fable` | big-architecture decisions or an important holistic final review only (hand it the whole batch once, never piece by piece); otherwise only when opus is genuinely not enough (user 2026-12-02) |
 | Hermes (default profile, `--provider openai-codex`) | `gpt-6.2-sol` / `gpt-6.1-terra` / `gpt-6-luna-900k` | normal → heavy; set effort via `--reasoning <level>` per task |
 | | `gpt-6.2-astra` | extreme-case planning ONLY |
-| AGY (`/root/.gemini/bin/agy -p --output-format json`; not on PATH) | `gemini-4-hydrogen-{low,medium,high,xhigh}` | normal agent work; pass it explicitly (CLI default = Neon High) |
+| AGY (`~/.gemini/bin/agy -p --output-format json`; not on PATH) | `gemini-4-hydrogen-{low,medium,high,xhigh}` | normal agent work; pass it explicitly (CLI default = Neon High) |
 | | `gemini-4-neon-{low,medium,high,xhigh}` | very complex engineering |
 
 Claude subagents (user 2026-12-05): start level by task class and escalate one level only on an objective acceptance failure — haiku/medium → sonnet/medium (default for well-specified implementation) → sonnet/high → opus/medium → opus/high (review, root cause, cross-file design, security start here). Always pass `model` and `effort` explicitly. The table and its evidence live in `~/.claude/CLAUDE.md` § 管道與模型; that file wins on conflict.
