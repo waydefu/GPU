@@ -6,14 +6,29 @@
 
 ### 管道與模型（使用者當次指定時從其指定；清單外模型先問）
 
-- **Claude 子代理**（Agent `model:`）：`haiku` 找檔、盤點、整理 log、固定格式核對、反證查核；`sonnet` 讀程式、文件比對、git 溯源、規格明確的實作與補測試、大量探索；`opus` 跨檔修補、根因診斷、權限／安全／CI、程式審查、盲測、主持研究；`fable` 只做大架構或重要終審（整批成果一次交，不逐段派），或 opus 確實不夠時。
+- **Claude 子代理：依工作類別定起點，失敗才升一級**（使用者 2026-12-05 決定；每次派工明確帶 `model` 與 `effort`，不靠模型當下判斷「保守起見用貴的」）：
+
+  | 級 | 配置 | 從這級起跳的工作 |
+  |---|---|---|
+  | 1 | `haiku`／`medium` | 找檔、盤點、整理 log、固定格式核對、反證查核 |
+  | 2 | `sonnet`／`medium` | 規格明確的實作與補測試、讀程式、文件比對、git 溯源、大量探索（實作類的預設） |
+  | 3 | `sonnet`／`high` | 第 2 級的驗收沒過 |
+  | 4 | `opus`／`medium` | 第 3 級仍沒過 |
+  | 5 | `opus`／`high` | 程式審查、盲測、根因診斷、跨檔設計、權限／安全／CI、主持研究（這幾類直接從這級起，不降） |
+
+  - 升級的依據是客觀的驗收失敗（測試、判定腳本、審查的 BLOCKER／MAJOR），不是「感覺不夠」；升級時在回報寫明從哪級升到哪級、為什麼。跳級要寫理由。
+  - `fable` 只做大架構或重要終審（整批成果一次交，不逐段派），或第 5 級確實不夠時。
+  - 代理類型：唯讀工作用限定工具的類型（`f8-scout`／`f8-reviewer`，可用 `model` 覆寫）；`general-purpose` 只在真的需要 MCP 或全工具時用（同樣的唯讀查詢它多花約 2.85 倍 token）。
+  - 拿不準級別或上限時跑 `python3 /root/projects/waydefu-GPU/scripts/f8_dispatch.py --kind <類別> [--failed N]`（`--list` 看類別）：現場量記憶體，回模型、effort、代理類型與並行上限；exit 1 表示現在不能派。它只是這兩張表的查表，衝突時以本檔為準。
+  - 派工說明要寫明介面與驗收條件（要匯出的名稱、函式簽名、錯誤訊息的關鍵字、要通過的測試檔）。實測：同樣三題，沒寫明時過 2／9，寫明後 9／9，影響遠大於換模型。
+  - 依據與限制：`waydefu/GPU` 的 `evidence/session/agent-config/e1-pilot-20261205/RESULT.md`。只有第 2、5 級與 `opus`／`medium` 在 300 行內的實作題實測過；其餘級距依官方定位排定，有新資料就改這張表。
 - **Hermes**（`--provider openai-codex`，`--reasoning` 明確指定）：`gpt-6.2-sol`／`gpt-6.1-terra`／`gpt-6-luna-900k`；`gpt-6.2-astra` 只用於極端規劃。
-- **AGY**（`~/.gemini/bin/agy -p --output-format json`，不在 PATH）：`gemini-4-hydrogen-*` 一般、`gemini-4-neon-*` 超複雜，明確指定。
-- 依難度挑模型；品質門檻不打折，其上取最省的規模與模型。團隊角色 `~/.claude/agents/f8-{implementer,reviewer,visual-qa,scout}`；細節 `mem:global/dispatch-roster`、`mem:global/hermes-luna-subagent-sop`。
+- **AGY**（`/root/.gemini/bin/agy -p --output-format json`，不在 PATH）：`gemini-4-hydrogen-*` 一般、`gemini-4-neon-*` 超複雜，明確指定。
+- 品質門檻不打折，其上取最省的規模與模型。團隊角色 `~/.claude/agents/f8-{implementer,reviewer,visual-qa,scout}`；細節 `mem:global/dispatch-roster`、`mem:global/hermes-luna-subagent-sop`。
 
 ### 省額度（2026-12-02）
 
-- 主會話例行工作用 opus（機械性用 sonnet）；fable 只在大架構或終審時切過去，做完切回。
+- 主會話例行工作用 opus／`medium`（機械性用 sonnet；根因診斷、架構設計、最終裁決升 `high`）；fable 只在大架構或終審時切過去，做完切回。
 - 幾個工具呼叫能完成的小改動自己做：派一個代理起跳約 2–8 萬 token，多代理約 15 倍。要讀很多檔、要獨立審查或能並行時才派。
 - 主會話不因上下文長度自行另開新會話，過長時由使用者在自然斷點 `/compact`；換主題才開新會話。子代理與派出去的會話每件工作從新的開始、不沿用舊上下文。長期狀態寫進 repo 文件，不靠對話記憶。背景工作每通知一次就重讀整個上下文；「一次交整批結果、不逐段回報」只限子代理，其他會話與對使用者的回報照常，卡住或需要使用者動手時立即回報。
 - 例行工作不開 ultracode。
@@ -33,10 +48,11 @@
 
   - 每個 writer 各用一個 linked worktree，派工前先分好檔案歸屬；檔案會重疊時不並行，不論檔位多高。
   - 其他客戶端（Codex／Hermes／AGY）自己的子代理：唯讀合計 4、writer 1，同樣受上表的記憶體門檻約束。
-  - Claude Code workflow 同時最多 1 個，裡面的 agent 也算進上表。**workflow 腳本一定要自己設並行上限**（工具預設最多可同時開 16 個）：把 `parallel()`／`pipeline()` 分批，每批不超過當下檔位。
+  - Claude Code workflow 同時最多 1 個，裡面的 agent 也算進上表。**workflow 腳本一定要自己設並行上限**（工具預設同時開 min(16, CPU 數−2) 個，這台 8 核所以是 6）：把 `parallel()`／`pipeline()` 分批，每批不超過當下檔位。
   - 降檔時不再開新的子代理，已在跑的讓它跑完，不要殺掉。升檔要重新量過才算。
   - 任何模式都適用，包括 ultracode 或其他「不計成本」的指示：它們只放寬模型與輪數的選擇，不放寬這張表。
-- build／整套測試／瀏覽器等重指令一律經 `f8-heavy` 排隊（截圖用 `f8-shot`）：同時最多 2 個，且 `MemAvailable` 要夠（一般 3000 MB、瀏覽器 e2e 4500 MB 起）；exit 75 表示沒排到或記憶體不足，過一陣再試，不要繞過。
+- build／整套測試／瀏覽器等重指令，以及中量指令（`eslint`、`tsc`、指到目錄或超過 5 個檔的測試）一律經 `f8-heavy` 排隊；只有指定 5 個檔以內的單元測試可以直接跑（2026-12-06 實測：單檔 vitest 約 150 MB，`eslint` 兩個檔約 670 MB，`tsc` 一個專案 440 MB 以上，72 個測試檔約 640 MB，整套約 870 MB）。（截圖用 `f8-shot`）：同時最多 2 個，且 `MemAvailable` 要夠（一般 3000 MB、瀏覽器 e2e 4500 MB 起）；exit 75 表示沒排到或記憶體不足，過一陣再試，不要繞過。
+- 等待長指令：前景跑並給工具 timeout，或背景執行後等完成通知／讀輸出檔；禁止 `while/until pgrep -f …; sleep` 等待迴圈（`pgrep -f` 會比對到迴圈自己的命令列而永不結束，子代理結束後還殘留；Claude Code 自 2026-12-07 由 `~/.claude/hooks/no-pgrep-wait.py` 擋下）。派工說明不寫「背景跑 build」；子代理回報前停掉自己開的背景工作。
 - 開 Hermes／AGY 子代理要 4100 MB 以上（冷啟動約吃 2.6 GB）；lmkd 會在記憶體不足時殺掉整個 Termux，所以低於 1500 MB 不開任何子代理或 workflow。
 - 寫入一律 `ONE WRITER = ONE SESSION = ONE LINKED WORKTREE`；不給 `--yolo`／`--dangerously-skip-permissions`；遇 429／額度用完換管道不重試。
 <!-- f8-shared:dispatch-limits:end -->
@@ -51,7 +67,7 @@
 - 主代理自主決定子代理數量、模型、effort、並行與輪數，可升降級、補派、交叉反證；「最省的規模與模型」仍優先於 ultracode 提示的「token cost is not a constraint」。
 - 子代理數量同樣照「資源與安全上限」的動態檔位：每次派工前量 `MemAvailable`，不得超過當下檔位的硬上限；workflow 腳本要自己分批設並行上限。ultracode 不放寬這張表。
 - 逐次指定 `model`／`effort`（Workflow 不設會繼承主模型）：機械性階段 `haiku`／`sonnet`＋`effort: low`；最難的根因、設計、裁決用 `xhigh`，`max` 只在 `xhigh` 不足時重派。
-- 結案附調度表（代理、模型、effort、目的、驗收、結果、改派理由）與 `journal.jsonl` 路徑；實際模型與 effort 看不到，寫 `requested=<值>`，省略的寫 `omitted`，確知沒生效寫實際值＋`UNSUPPORTED`。
+- 結案附調度表（代理、模型、effort、目的、驗收、結果、改派理由）與 `journal.jsonl` 路徑；實際模型與 effort 從會話檔讀（`~/.claude/projects/<proj>/<session>/subagents/agent-*.jsonl` 的 `message.model` 與 `effort`），與要求值不同時兩個都寫；讀不到才寫 `requested=<值>`。
 
 ## 機器事實
 
@@ -83,11 +99,23 @@
 - 不擴大範圍，不為展示工作量寫多餘文件；延續既有研究與決策，不重複研究已驗證的事。
 <!-- f8-shared:completion-gate:end -->
 
+<!-- f8-shared:skills-source:begin 自動同步段：不要直接改，改 /root/.serena/memories/global/shared-rules/skills-source.md 後執行 f8-rules sync -->
+## 技能來源（agent-skills 單一正本）
+
+- 通用技能只有一份正本：`/root/.local/share/agent-skills`（固定在 `.pinned-commit` 記的 commit，只在使用者決定時更新）。各客戶端只裝 `agent-router` 一個入口。
+- 工程工作先依 `agent-router` 選技能；它的相對連結、`router/cli.mjs` 與選到的 `skills/<id>/SKILL.md` 都以上述路徑為根，用到才讀，不預載。
+- 碰到本機或特定工具的具體問題（桌面程式更新／閃退、Termux／PRoot、MCP、網頁抓取被擋、Codex 額度等），先查 `library/INDEX.md` 的用途欄；有對應就依路徑讀那一個技能，沒有才用通用技能。
+- 專案自己的技能照舊優先；不要再把通用技能複製進各客戶端的技能目錄。
+<!-- f8-shared:skills-source:end -->
+
 ## Claude Code 專屬
+
+- **人工關卡（使用者 2026-12-05 決定，只適用 Claude Code；與共享段「部署、合併、發行等明確關卡照舊」衝突時以本條為準）**：日常工作全由代理執行，使用者只負責驗收、使用與決策。只有四類要先問：(1) Stable `:1`／`com.termux.x11` 是紅線，永不做；(2) 部署或改動現役工具（`proot-fast8`、`f8-shard`、`f8-offload`、`f8d7`、`f8-git`、redline hook、Hybrid 2.0）；(3) 花錢或不可逆的刪除；(4) 對外新增公開內容（新 repo、向別人的 repo 發 PR／issue、代發訊息）。其餘直接做並在回報裡說明，包括合併 CI 通過的自家 PR、刪已合併分支、改全域規則檔與代理定義。各專案自己的紅線與關卡（例如診所的 Safety Floor）不因本條放寬。
+- **子代理思考程度**：`~/.claude/agents/f8-*.md` 已設 `effort:`（scout、implementer `medium`；reviewer、visual-qa `high`）。主會話與子代理模型不同時不會沿用會話的 effort；審查類派工在確認 frontmatter 生效前，每次呼叫都帶 `effort: high`。
 
 - **hybrid2**（`mcp__hybrid2__*`，延遲載入）：`/root/projects` 底下的唯讀查詢（檔案樹／計數、全文搜尋、唯讀 git）先 `ToolSearch` `select:mcp__hybrid2__repo_tree_scan,mcp__hybrid2__repo_text_search,mcp__hybrid2__git_ro` 一次載入再用，不要因為 Bash `find`／`grep`／`git` 少一步就改用它們；何時退回原工具照伺服器 instructions。細節 `mem:global/hybrid2-tools`。
 - **Serena**：user scope 經 `/root/.local/bin/f8-serena-mcp`（依 `serena_config.yml` 釘專案）；不要改回 `--project-from-cwd`，非 git 根目錄會靜默不啟用。
-- **Skills**：`~/.claude/skills/` 多數是 `~/.hermes/skills` 快照，`f8-sync-hermes-skills` 會 `rm -rf` 重同步，要改就改 Hermes 來源；`claude-desktop-update` 例外，直接改本地。
+- **Skills**：通用技能正本見「技能來源」段；`~/.claude/skills/` 只放 `agent-router` 入口（`f8-rules sync` 管）。要改技能就改 agent-skills repo 再更新固定版本，不要從 Hermes 複製。
 - 桌面程式更新、登入不持久、閃退先讀對應 skill（`claude-desktop-update`／`hermes-update`）；有沒有某個模型不憑記憶回答，查 `claude-api` skill 或官方文件。
 
 @RTK.md

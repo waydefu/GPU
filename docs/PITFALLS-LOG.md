@@ -6,6 +6,16 @@
 
 ---
 
+## 2026-12-07　子代理留下永不結束的背景等待迴圈
+
+### H1. `while pgrep -f X; do sleep …; done` 比對到自己
+- **症狀**：子代理回報結束後，背景還掛著 `while pgrep -f "gradlew …"; do sleep 10; done` 這類 shell，跑了好幾小時；各專案都出現過。
+- **原因**：子代理把 build 丟到背景後收不到完成通知，就自己寫迴圈等。`pgrep -f` 比對完整命令列，而迴圈本身的 `bash -c "while pgrep -f gradlew…"` 就含有這個字，所以條件永遠成立。子代理結束時沒有人停掉它開的背景工作。觸發點之一是派工說明與專案技能寫了「背景跑 build」。
+- **修法**：`core-src/claude-hooks/no-pgrep-wait.py` 掛在 `~/.claude/settings.json` 的 PreToolUse（`Bash|mcp__terminal__run_in_terminal`），擋下 `while/until` + `pgrep -f` + `done` 的命令；共用規則 `dispatch-limits`（`f8-rules sync` 到各客戶端）與 `f8-implementer`／`f8-reviewer` 加上等待規則；nyxel-build 技能拿掉「背景跑 build」。
+- **避免**：長指令前景跑並給工具 timeout，或背景執行後等完成通知／讀輸出檔；子代理回報前停掉自己開的背景工作。hook 只認得這一種寫法，`ps | grep` 輪詢等其他寫法靠規則；Codex／Hermes／AGY 不讀 Claude hook。
+
+---
+
 ## 2026-12-02　桌面資料夾打不開：測試 fixture 讓 Thunar 空轉
 
 ### G1. PRoot 下權限 555 的資料夾，每被 stat 一次 ctime 就更新

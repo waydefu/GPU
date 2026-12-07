@@ -10,8 +10,10 @@ Standing user request: proactively delegate safely-splittable work to subagents.
 | | `fable` | big-architecture decisions or an important holistic final review only (hand it the whole batch once, never piece by piece); otherwise only when opus is genuinely not enough (user 2026-12-02) |
 | Hermes (default profile, `--provider openai-codex`) | `gpt-6.2-sol` / `gpt-6.1-terra` / `gpt-6-luna-900k` | normal → heavy; set effort via `--reasoning <level>` per task |
 | | `gpt-6.2-astra` | extreme-case planning ONLY |
-| AGY (`~/.gemini/bin/agy -p --output-format json`; not on PATH) | `gemini-4-hydrogen-{low,medium,high,xhigh}` | normal agent work; pass it explicitly (CLI default = Neon High) |
+| AGY (`/root/.gemini/bin/agy -p --output-format json`; not on PATH) | `gemini-4-hydrogen-{low,medium,high,xhigh}` | normal agent work; pass it explicitly (CLI default = Neon High) |
 | | `gemini-4-neon-{low,medium,high,xhigh}` | very complex engineering |
+
+Claude subagents (user 2026-12-05): start level by task class and escalate one level only on an objective acceptance failure — haiku/medium → sonnet/medium (default for well-specified implementation) → sonnet/high → opus/medium → opus/high (review, root cause, cross-file design, security start here). Always pass `model` and `effort` explicitly. The table and its evidence live in `~/.claude/CLAUDE.md` § 管道與模型; that file wins on conflict.
 
 - Claude subagents (2026-11-30, plan upgraded to Ultra): every Claude model is available; pick strictly by task difficulty, never downgrade to save quota nor upgrade "to be safe". Hermes/AGY: pick by weight and quota. Ask before using models not listed here.
 - Limits: the synced block below is the single source (edit `global/shared-rules/dispatch-limits.md`, then `f8-rules sync`). Raised from 4/2/1 (11-28) on 2026-11-30 after the pilots in `dispatch-measurements`. Team roles: `~/.claude/agents/f8-{implementer,reviewer,visual-qa,scout}.md`. The 1500 MB floor is also enforced in code, outside the synced block: `/root/.local/bin/f8-heavy` (`F8_HEAVY_MIN_MB` default), the redline hook (`~/.claude/hooks/f8-redline.py` and its Rust binary `~/.claude/hooks/bin/f8-redline`), and `f8d7` (`F8D_MEM_MIN_KB`, compile-time). Change them together with the block; `f8-rules check` does not compare them. `f8-heavy` also holds the slot count (2 since 2026-12-02) and the per-job needs (1500 MB, browser command lines 3000, `f8-shot` 500); the block states the resulting thresholds (floor + need).
@@ -28,10 +30,11 @@ Standing user request: proactively delegate safely-splittable work to subagents.
 
   - 每個 writer 各用一個 linked worktree，派工前先分好檔案歸屬；檔案會重疊時不並行，不論檔位多高。
   - 其他客戶端（Codex／Hermes／AGY）自己的子代理：唯讀合計 4、writer 1，同樣受上表的記憶體門檻約束。
-  - Claude Code workflow 同時最多 1 個，裡面的 agent 也算進上表。**workflow 腳本一定要自己設並行上限**（工具預設最多可同時開 16 個）：把 `parallel()`／`pipeline()` 分批，每批不超過當下檔位。
+  - Claude Code workflow 同時最多 1 個，裡面的 agent 也算進上表。**workflow 腳本一定要自己設並行上限**（工具預設同時開 min(16, CPU 數−2) 個，這台 8 核所以是 6）：把 `parallel()`／`pipeline()` 分批，每批不超過當下檔位。
   - 降檔時不再開新的子代理，已在跑的讓它跑完，不要殺掉。升檔要重新量過才算。
   - 任何模式都適用，包括 ultracode 或其他「不計成本」的指示：它們只放寬模型與輪數的選擇，不放寬這張表。
-- build／整套測試／瀏覽器等重指令一律經 `f8-heavy` 排隊（截圖用 `f8-shot`）：同時最多 2 個，且 `MemAvailable` 要夠（一般 3000 MB、瀏覽器 e2e 4500 MB 起）；exit 75 表示沒排到或記憶體不足，過一陣再試，不要繞過。
+- build／整套測試／瀏覽器等重指令，以及中量指令（`eslint`、`tsc`、指到目錄或超過 5 個檔的測試）一律經 `f8-heavy` 排隊；只有指定 5 個檔以內的單元測試可以直接跑（2026-12-06 實測：單檔 vitest 約 150 MB，`eslint` 兩個檔約 670 MB，`tsc` 一個專案 440 MB 以上，72 個測試檔約 640 MB，整套約 870 MB）。（截圖用 `f8-shot`）：同時最多 2 個，且 `MemAvailable` 要夠（一般 3000 MB、瀏覽器 e2e 4500 MB 起）；exit 75 表示沒排到或記憶體不足，過一陣再試，不要繞過。
+- 等待長指令：前景跑並給工具 timeout，或背景執行後等完成通知／讀輸出檔；禁止 `while/until pgrep -f …; sleep` 等待迴圈（`pgrep -f` 會比對到迴圈自己的命令列而永不結束，子代理結束後還殘留；Claude Code 自 2026-12-07 由 `~/.claude/hooks/no-pgrep-wait.py` 擋下）。派工說明不寫「背景跑 build」；子代理回報前停掉自己開的背景工作。
 - 開 Hermes／AGY 子代理要 4100 MB 以上（冷啟動約吃 2.6 GB）；lmkd 會在記憶體不足時殺掉整個 Termux，所以低於 1500 MB 不開任何子代理或 workflow。
 - 寫入一律 `ONE WRITER = ONE SESSION = ONE LINKED WORKTREE`；不給 `--yolo`／`--dangerously-skip-permissions`；遇 429／額度用完換管道不重試。
 <!-- f8-shared:dispatch-limits:end -->
