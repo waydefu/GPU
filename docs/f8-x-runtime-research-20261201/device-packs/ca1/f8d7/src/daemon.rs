@@ -138,11 +138,14 @@ fn fp_tracer(dir: Option<&str>) -> Result<(Vec<u8>, Vec<Vec<u8>>), String> {
     let (exe, ld, ld32) = (format!("{d}/bin/proot-fp"), format!("{d}/libexec/loader"), format!("{d}/libexec/loader32"));
     let exec_file = |p: &str| std::fs::metadata(p).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0);
     let canonical = std::fs::canonicalize(&exe).is_ok_and(|c| c.as_os_str().as_bytes() == exe.as_bytes());
-    if !exec_file(&exe) || !canonical || !std::fs::metadata(&ld).is_ok_and(|m| m.is_file()) {
-        return Err(format!("{exe} or {ld} missing, not executable or not canonical"));
+    // proot-fp execs the loaders: a loader that is present but not executable would make the command fail, so the
+    // whole fp tracer counts as unavailable (also for loader32: present but broken = a broken install, not "absent").
+    let has32 = std::fs::symlink_metadata(&ld32).is_ok();
+    if !exec_file(&exe) || !canonical || !exec_file(&ld) || (has32 && !exec_file(&ld32)) {
+        return Err(format!("{exe}, {ld} or {ld32} missing, not executable or not canonical"));
     }
     let mut add = vec![format!("PROOT_LOADER={ld}").into_bytes()];
-    if std::fs::metadata(&ld32).is_ok_and(|m| m.is_file()) {
+    if has32 {
         add.push(format!("PROOT_LOADER_32={ld32}").into_bytes());
     }
     Ok((exe.into_bytes(), add))
@@ -465,9 +468,11 @@ mod tests {
         fs::create_dir_all(d.join("libexec")).unwrap();
         fs::write(d.join("bin/proot-fp"), b"x").unwrap();
         fs::set_permissions(d.join("bin/proot-fp"), fs::Permissions::from_mode(mode)).unwrap();
-        fs::write(d.join("libexec/loader"), b"x").unwrap();
-        if loader32 {
-            fs::write(d.join("libexec/loader32"), b"x").unwrap();
+        for (f, on) in [("libexec/loader", true), ("libexec/loader32", loader32)] {
+            if on {
+                fs::write(d.join(f), b"x").unwrap();
+                fs::set_permissions(d.join(f), fs::Permissions::from_mode(0o700)).unwrap();
+            }
         }
         fs::canonicalize(&d).unwrap().to_str().unwrap().to_string()
     }
@@ -516,6 +521,14 @@ mod tests {
         let d = fp_dir("noexec", 0o600, false);
         assert_eq!(pick_tracer(true, Some(&d), EXE, &TENV), caller()); // not executable
         fs::set_permissions(format!("{d}/bin/proot-fp"), fs::Permissions::from_mode(0o700)).unwrap();
+        assert_ne!(pick_tracer(true, Some(&d), EXE, &TENV), caller()); // now available
+        fs::set_permissions(format!("{d}/libexec/loader"), fs::Permissions::from_mode(0o600)).unwrap();
+        assert_eq!(pick_tracer(true, Some(&d), EXE, &TENV), caller()); // loader not executable
+        fs::write(format!("{d}/libexec/loader32"), b"x").unwrap();
+        fs::set_permissions(format!("{d}/libexec/loader"), fs::Permissions::from_mode(0o700)).unwrap();
+        fs::set_permissions(format!("{d}/libexec/loader32"), fs::Permissions::from_mode(0o600)).unwrap();
+        assert_eq!(pick_tracer(true, Some(&d), EXE, &TENV), caller()); // loader32 present but not executable
+        fs::remove_file(format!("{d}/libexec/loader32")).unwrap();
         fs::remove_file(format!("{d}/libexec/loader")).unwrap();
         assert_eq!(pick_tracer(true, Some(&d), EXE, &TENV), caller()); // no loader
         fs::remove_dir_all(&d).unwrap();
