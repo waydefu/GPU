@@ -1,0 +1,3 @@
+{"ts": 1796694026.286, "ev": "conn", "decision": "open", "conn_id": 7, "peer_pid": 26552}
+{"ts": 1796694044.871, "ev": "tool", "req_id": 4, "tool": "repo_tree_scan", "decision": "ok", "elapsed_ms": 14.26, "bytes_out": 460}
+{"ts": 1796694048.014, "ev": "conn", "decision": "close", "conn_id": 7}
