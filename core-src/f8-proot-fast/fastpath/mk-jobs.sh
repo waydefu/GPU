@@ -2,7 +2,7 @@
 # mk-jobs.sh — the native job wrappers reg-all.sh / reg-rest.sh / run-review.sh hand to termux-bg-run (it takes a
 # script path only). Run after gen-runners.py has written job/run-fp.sh, job/run-live.sh and job/binds.txt.
 set -e
-W=/data/data/com.termux/files/home/build/proot-fastpath; J=$W/job
+W=${F8FP_BUILD_DIR:-/data/data/com.termux/files/home/build/proot-fastpath}; J=$W/job
 w() { printf '#!/data/data/com.termux/files/usr/bin/bash\n%s\n' "$2" > "$J/$1"; chmod +x "$J/$1"; }
 for t in review diff compat fpbase probe-review2; do w n-$t.sh "exec $J/run-fp.sh $J/g-$t.sh"; done
 w n-electron-fp.sh "exec $J/run-fp.sh $J/g-electron.sh"
@@ -25,6 +25,7 @@ chmod 755 $R/var/tmp/fp-ro && rmdir $R/var/tmp/fp-ro"
 w n-tblock.sh "$J/run-fp.sh $J/g-tblock.sh patch14-loader
 PROOT_LOADER=$W/out/libexec-pre14/loader $J/run-fp.sh $J/g-tblock.sh RED-pre14-loader"
 w n-glibclock.sh "exec $J/run-fp.sh $J/g-glibclock.sh"
+w n-wrdiff.sh "exec $J/run-fp.sh $J/g-wrdiff.sh"
 w n-stress.sh "exec $J/run-fp.sh $J/g-stress.sh"
 w n-count.sh "mkdir -p $W/count; for w in none git_status walk_lstat py_import node_require git_grep; do for m in '' ':fast'; do
   FP_VERBOSE=5 $J/run-fp.sh $J/g-count.sh \"\$w\$m\" 2> \"$W/count/\$w\${m#:}.log\" > \"$W/count/\$w\${m#:}.out\"; done; done; echo COUNT-DONE"

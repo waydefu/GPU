@@ -1,5 +1,5 @@
 set -u
-W=/data/data/com.termux/files/home/build/proot-fastpath; R=/data/data/com.termux/files/usr/var/lib/proot-distro/containers/ubuntu/rootfs
+W=${F8FP_BUILD_DIR:-/data/data/com.termux/files/home/build/proot-fastpath}; R=/data/data/com.termux/files/usr/var/lib/proot-distro/containers/ubuntu/rootfs
 export F8FP_ROOT=$R F8FP_BINDS=$(cat $W/job/binds.txt)
 FX=/root/fp-fixture; T=/tmp/fp-fixture-tmp
 rm -rf $FX $T; mkdir -p $FX/d/sub $T $FX/p; echo hi > $FX/d/file; echo x > $T/t

@@ -2,7 +2,7 @@
 # the current one, interleaved in rotating order (the same machine load for all three)
 import json, os, statistics, subprocess, sys, time
 reps, out = int(sys.argv[1]), sys.argv[2]
-W = "/data/data/com.termux/files/home/build/proot-fastpath"
+W = os.environ.get("F8FP_BUILD_DIR", "/data/data/com.termux/files/home/build/proot-fastpath")
 base = dict(os.environ, GIT_OPTIONAL_LOCKS="0", LC_ALL="C"); base.pop("LD_PRELOAD", None)   # the harness itself may run preloaded (as all processes would)
 fast = dict(base, LD_PRELOAD=W + "/libf8fp.so")
 prev = dict(base, LD_PRELOAD=W + "/dbg/libf8fp-prev.so")

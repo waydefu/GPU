@@ -2,6 +2,9 @@
 // through libc (the fast path when preloaded) and as a raw svc from this file (traced: proot answers). Both answers
 // must agree. Threads mix stat/lstat, open+read+fstat, opendir/readdir and missing names over a path list; one thread
 // keeps changing the cwd and checks relative names; a 1 ms SIGALRM handler stats; others fork and vfork+exec.
+// One of the <threads> (P2, 2026-12-08; FPS_NOWRITE: none) writes in a private directory nothing else touches:
+// create/write/rename/link (link2symlink's .l2s)/symlink/chmod/truncate/mkdir/rmdir/unlink, each step followed by the
+// same libc-vs-raw checks on every name involved and a listing of the directory.
 // usage: fpstress <paths file: absolute, non-volatile> <threads> <seconds>     exit 1 on any mismatch
 #define _GNU_SOURCE
 #include <dirent.h>
@@ -33,6 +36,7 @@ static long rawsys(long n, long a, long b, long c, long d, long e)
 static char **paths; static int npaths;
 static volatile int stop;
 static unsigned long checks[8], bad;
+static char wdir[64] = "/var/tmp/fpstress-wr.XXXXXX";   // rootfs, not a bind: the fast path answers there
 static pthread_mutex_t lk = PTHREAD_MUTEX_INITIALIZER;
 static void fail(const char *what, const char *p, const char *detail)
 {
@@ -147,6 +151,45 @@ static void *forker(void *arg)
 	}
 	return NULL;
 }
+// every name a step touched: stat, lstat, open (+fstat, read) and the directory listing, libc vs raw
+static void wchk(const char *a, const char *b)
+{
+	char p[128];
+	const char *n[2] = { a, b };
+	for (int i = 0; i < 2 && n[i]; i++) {
+		snprintf(p, sizeof p, "%s/%s", wdir, n[i]);
+		chk_stat(p, 0); chk_stat(p, 1); chk_open(p);
+	}
+	chk_dir(wdir);
+}
+static void wcall(const char *what, int r)
+{
+	if (r < 0) fail("write-step", what, strerror(errno));
+}
+static void *writer(void *arg)
+{
+	(void)arg;
+	char f[128], g[128], h[128], s[128], d[128];
+	snprintf(f, sizeof f, "%s/f", wdir); snprintf(g, sizeof g, "%s/g", wdir); snprintf(h, sizeof h, "%s/h", wdir);
+	snprintf(s, sizeof s, "%s/s", wdir); snprintf(d, sizeof d, "%s/d", wdir);
+	while (!stop) {
+		int fd = open(f, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
+		wcall("create", fd); wchk("f", NULL);
+		if (fd >= 0) { wcall("write", (int)write(fd, "hello write path\n", 17)); close(fd); } wchk("f", NULL);
+		wcall("rename", rename(f, g)); wchk("f", "g");
+		wcall("link", link(g, h)); wchk("g", "h");
+		wcall("symlink", symlink("g", s)); wchk("s", "g");
+		wcall("chmod", chmod(g, 0600)); wchk("g", "h");
+		wcall("truncate", truncate(h, 5)); wchk("g", "h");
+		wcall("rename-linked", rename(h, f)); wchk("h", "f");
+		wcall("mkdir", mkdir(d, 0755)); wchk("d", NULL);
+		wcall("rmdir", rmdir(d)); wchk("d", NULL);
+		wcall("unlink", unlink(f)); wchk("f", "g");
+		wcall("unlink", unlink(g)); wcall("unlink", unlink(s)); wchk("g", "s");
+		__atomic_fetch_add(&checks[6], 1, __ATOMIC_RELAXED);
+	}
+	return NULL;
+}
 static struct stat sig_expect;
 static void on_alarm(int sig)
 {
@@ -177,7 +220,13 @@ int main(int argc, char **argv)
 	if (!npaths) { fprintf(stderr, "no paths\n"); return 2; }
 	rawsys(SYS_newfstatat, AT_FDCWD, (long)"/etc/hostname", (long)&sig_expect, 0, 0);
 	int nt = atoi(argv[2]), secs = atoi(argv[3]);
-	pthread_t t[64];
+	int nwrite = !getenv("FPS_NOWRITE") && nt > 1;
+	pthread_t t[64], tw;
+	if (nwrite) {
+		if (!mkdtemp(wdir)) { perror("mkdtemp"); return 2; }
+		nt--;                               // the writer is one of the <threads>
+		pthread_create(&tw, NULL, writer, NULL);
+	}
 	for (int i = 0; i < nt && i < 60; i++) pthread_create(&t[i], NULL, worker, (void *)(long)(i + 1));
 	// FPS_NOCWD / FPS_NOFORK / FPS_NOALARM switch one component off (bisecting a stall)
 	int ncwd = !getenv("FPS_NOCWD"), nfork = !getenv("FPS_NOFORK"), nalarm = !getenv("FPS_NOALARM");
@@ -192,7 +241,13 @@ int main(int argc, char **argv)
 	for (int i = 0; i < nt && i < 60; i++) pthread_join(t[i], NULL);
 	if (ncwd) pthread_join(th, NULL);
 	if (nfork) pthread_join(tf, NULL);
-	printf("fpstress: paths=%d threads=%d secs=%d stat=%lu open=%lu dir=%lu cwd-rounds=%lu fork/exec=%lu signal-stats=%lu mismatches=%lu\n",
-	       npaths, nt, secs, checks[0], checks[1], checks[2], checks[3], checks[4], checks[5], bad);
+	if (nwrite) {
+		char p[128];
+		pthread_join(tw, NULL);
+		for (const char *n = "fghsd"; *n; n++) { snprintf(p, sizeof p, "%s/%c", wdir, *n); unlink(p); rmdir(p); }
+		if (rmdir(wdir)) fail("cleanup", wdir, strerror(errno));
+	}
+	printf("fpstress: paths=%d threads=%d secs=%d stat=%lu open=%lu dir=%lu cwd-rounds=%lu fork/exec=%lu signal-stats=%lu write-rounds=%lu mismatches=%lu\n",
+	       npaths, nt + nwrite, secs, checks[0], checks[1], checks[2], checks[3], checks[4], checks[5], checks[6], bad);
 	return bad ? 1 : 0;
 }

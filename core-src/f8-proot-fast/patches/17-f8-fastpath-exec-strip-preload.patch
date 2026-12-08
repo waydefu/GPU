@@ -1,0 +1,170 @@
+--- a/src/execve/enter.c
++++ b/src/execve/enter.c
+@@ -41,6 +41,7 @@
+ #include "path/temp.h"
+ #include "path/binding.h"
+ #include "tracee/tracee.h"
++#include "tracee/mem.h"
+ #include "syscall/syscall.h"
+ #include "syscall/sysnum.h"
+ #include "arch.h"
+@@ -588,6 +589,147 @@
+ }
+ 
+ /**
++ * f8 fast path: libf8fp.so is a glibc preload.  Bionic's linker refuses it (the program does not
++ * start) and nothing else may load it, so unless the program runs under glibc's ld.so, remove every
++ * LD_PRELOAD element whose basename is libf8fp.so from the new envp (split on ':' and ' ' like
++ * ld.so; the variable goes away when nothing is left).  Done here, not in the library, so that raw
++ * execve syscalls, posix_spawn and static programs are covered too.
++ *
++ * Anything unrelated to libf8fp.so (NULL envp, unreadable or oversized entries, our own allocations
++ * before a match) leaves envp untouched for the kernel to judge.  Only once an LD_PRELOAD value
++ * names libf8fp.so does a failure fail the execve (fail closed): -E2BIG when the new envp does not
++ * fit on the stack, otherwise the -errno of the failed step (-ENOMEM, -EFAULT), all errors execve
++ * itself reports for the same causes.
++ */
++static int f8_strip_preload(Tracee *tracee)
++{
++	const size_t w = sizeof_word(tracee);
++	char glibc_ldso[PATH_MAX];
++	word_t base, *old, tracee_ptr, table, address;
++	char **values;		/* NULL: untouched; "": dropped; else the new "LD_PRELOAD=..." */
++	uint8_t *buffer;
++	size_t n, i, k, kept, size;
++	bool changed = false;
++	int status;
++
++	if (tracee->load_info->interp != NULL
++	    && translate_and_check_exec(tracee, glibc_ldso, "/lib/ld-linux-aarch64.so.1") == 0
++	    && strcmp(glibc_ldso, tracee->load_info->interp->host_path) == 0)
++		return 0;
++
++	base = peek_reg(tracee, CURRENT, SYSARG_3);
++	if (base == 0)
++		return 0;
++
++	for (n = 0; ; n++) {
++		address = peek_word(tracee, base + n * w);
++		if (errno != 0)
++			return 0;
++		if (address == 0)
++			break;
++	}
++	old = talloc_array(tracee->ctx, word_t, n + 1);
++	values = talloc_zero_array(tracee->ctx, char *, n + 1);
++	if (old == NULL || values == NULL)
++		return 0;
++
++	for (i = 0; i < n; i++) {
++		char prefix[11] = { 0 };
++		char *entry, *copy, *value, *element, *rest, *slash;
++		bool removed = false;
++
++		old[i] = peek_word(tracee, base + i * w);
++		if (errno != 0)
++			return 0;
++
++		/* Only the prefix of every other variable is read.  */
++		status = read_string(tracee, prefix, old[i], sizeof(prefix));
++		if (status < 0 || memcmp(prefix, "LD_PRELOAD=", 11) != 0)
++			continue;
++
++		entry = talloc_size(tracee->ctx, ARG_MAX);
++		if (entry == NULL)
++			continue;
++		status = read_string(tracee, entry, old[i], ARG_MAX);
++		if (status <= 0 || status > ARG_MAX || entry[status - 1] != '\0')
++			continue;
++
++		if (strstr(entry + 11, "libf8fp.so") == NULL)
++			continue;
++
++		/* From here on the library may be in it: fail closed.  */
++		copy = talloc_strdup(tracee->ctx, entry + 11);
++		value = talloc_strdup(tracee->ctx, "LD_PRELOAD=");
++		if (copy == NULL || value == NULL)
++			return -ENOMEM;
++		for (rest = copy; (element = strsep(&rest, ": ")) != NULL; ) {
++			if (element[0] == '\0')
++				continue;
++			slash = strrchr(element, '/');
++			if (strcmp(slash != NULL ? slash + 1 : element, "libf8fp.so") == 0) {
++				removed = true;
++				continue;
++			}
++			value = talloc_asprintf_append(value, "%s%s", value[11] != '\0' ? ":" : "", element);
++			if (value == NULL)
++				return -ENOMEM;
++		}
++		if (removed) {
++			values[i] = value[11] != '\0' ? value : "";
++			changed = true;
++		}
++	}
++
++	if (!changed)
++		return 0;
++
++	/* New envp on the tracee's stack: an aligned pointer table, then the rewritten strings; the
++	 * other entries keep pointing at the caller's strings.  */
++	kept = 0;
++	size = 0;
++	for (i = 0; i < n; i++) {
++		if (values[i] != NULL && values[i][0] == '\0')
++			continue;
++		kept++;
++		if (values[i] != NULL)
++			size += strlen(values[i]) + 1;
++	}
++	tracee_ptr = alloc_mem(tracee, 16 + (kept + 1) * w + size);
++	if (tracee_ptr == 0)
++		return -E2BIG;
++	table = (tracee_ptr + 15) & ~(word_t) 15;
++	address = table + (kept + 1) * w;
++
++	buffer = talloc_zero_size(tracee->ctx, (kept + 1) * w);
++	if (buffer == NULL)
++		return -ENOMEM;
++	for (i = 0, k = 0; i < n; i++) {
++		word_t pointer = old[i];
++
++		if (values[i] != NULL && values[i][0] == '\0')
++			continue;
++		if (values[i] != NULL) {
++			status = write_data(tracee, address, values[i], strlen(values[i]) + 1);
++			if (status < 0)
++				return status;
++			pointer = address;
++			address += strlen(values[i]) + 1;
++		}
++		if (w == 4)
++			((uint32_t *) buffer)[k++] = pointer;
++		else
++			((word_t *) buffer)[k++] = pointer;
++	}
++
++	status = write_data(tracee, table, buffer, (kept + 1) * w);
++	if (status < 0)
++		return status;
++
++	poke_reg(tracee, SYSARG_3, table);
++	return 0;
++}
++
++/**
+  * Extract all the information that will be required by
+  * translate_load_*().  This function returns -errno if an error
+  * occured, otherwise 0.
+@@ -703,6 +845,11 @@
+ 		}
+ 	}
+ 
++	/* Fail safe: a program whose ELF could not be parsed returned above and never runs.  */
++	status = f8_strip_preload(tracee);
++	if (status < 0)
++		return status;
++
+ 	compute_load_addresses(tracee);
+ 
+ 	/* Execute the loader instead of the program.  */
