@@ -1,5 +1,5 @@
 # guest: $1 = <lib.so>:<label>. fpdiff-open with the preload (first), then without, in this one proot-fp instance
-W=/data/data/com.termux/files/home/build/proot-fastpath; O=$W/out-open
+W=${F8FP_BUILD_DIR:-/data/data/com.termux/files/home/build/proot-fastpath}; O=$W/out-open
 lib=${1%%:*}; lab=${1#*:}
 export F8FP_ROOT=/data/data/com.termux/files/usr/var/lib/proot-distro/containers/ubuntu/rootfs F8FP_BINDS=$(cat $W/job/binds.txt) LC_ALL=C
 cd /root; rm -f $O/$lab.stats

@@ -1,7 +1,7 @@
 # guest: multithreaded self-check. Paths: tracked files and dirs of a repo, system paths, the fp-fixture (symlinks,
 # link2symlink hard link, fifo, modes). Fast run with concurrent `git status` loops, a control without the preload,
 # and a red control (mut-nouid must mismatch).
-W=/data/data/com.termux/files/home/build/proot-fastpath
+W=${F8FP_BUILD_DIR:-/data/data/com.termux/files/home/build/proot-fastpath}
 export F8FP_ROOT=/data/data/com.termux/files/usr/var/lib/proot-distro/containers/ubuntu/rootfs F8FP_BINDS=$(cat $W/job/binds.txt) LC_ALL=C GIT_OPTIONAL_LOCKS=0
 repo=/root/projects/waydefu-GPU; P=/tmp/fp-stress-paths.txt
 { git -C $repo ls-files | sed "s#^#$repo/#" | awk 'NR % 7 == 0'; find $repo -path $repo/.git -prune -o -type d -print | head -300

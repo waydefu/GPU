@@ -52,7 +52,7 @@ body='[ -n "${LD_PRELOAD+x}" ] && echo "LD_PRELOAD=$LD_PRELOAD"; exit 0'
 printf '#!/bin/bash\n%s\n' "$body" > "$FX/sh-glibc"; printf '#!%s/bash\n%s\n' "$TX" "$body" > "$FX/sh-bionic"
 cp "$0" "$FX/g-execstrip.sh"; chmod +x "$FX/sh-glibc" "$FX/sh-bionic" "$FX/g-execstrip.sh"
 # runners with the current tracer's argv/env; gen-runners.py writes run-fp.sh for the build without patch 17
-python3 "$HERE/gen-runners.py" "$J" > /dev/null || exit 1
+env -u F8FP_BUILD_DIR python3 "$HERE/gen-runners.py" "$J" > /dev/null || exit 1
 sed "s#$OLD/out/bin/proot-fp#$P2/out/bin/proot-fp#" "$J/run-fp.sh" > "$J/run-p2.sh"; chmod +x "$J/run-p2.sh"
 grep -q "$P2/out/bin/proot-fp" "$J/run-p2.sh" || { echo "run-p2.sh not retargeted" >&2; exit 1; }
 for b in p2 fp; do

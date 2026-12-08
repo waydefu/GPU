@@ -2,7 +2,7 @@
 # run-review.sh — drives tests/g-review.sh: non-mount cases share one proot-fp instance; every case that changes
 # proot's bindings (or the root) gets a fresh instance, as a mount switches the fast path off for the whole instance.
 # Prints SAME/DIFF per case and RED-OK/RED-BLIND per mutant; exit 1 on any unexpected DIFF or RED-BLIND.
-W=/data/data/com.termux/files/home/build/proot-fastpath
+W=${F8FP_BUILD_DIR:-/data/data/com.termux/files/home/build/proot-fastpath}
 run() { echo "$1" | tr ' ' '\n' > $W/job/cases.txt; timeout 600 /usr/local/bin/termux-bg-run --timeout 550 --tail 60 $W/job/n-review.sh | grep -v "^===\|TERMUX_BG\|rm: cannot"; }
 {
 run "renamecwd setresuid dirfdlong mapfixed altstack sig m2 red:mut-nomapguard/mapfixed red:mut-notrunc/dirfdlong red:mut-nochmod/m2"

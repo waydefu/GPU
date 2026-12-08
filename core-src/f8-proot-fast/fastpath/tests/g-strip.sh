@@ -1,4 +1,4 @@
-W=/data/data/com.termux/files/home/build/proot-fastpath
+W=${F8FP_BUILD_DIR:-/data/data/com.termux/files/home/build/proot-fastpath}
 export F8FP_ROOT=/data/data/com.termux/files/usr/var/lib/proot-distro/containers/ubuntu/rootfs F8FP_BINDS=$(cat $W/job/binds.txt)
 cd /root
 echo "child sees LD_PRELOAD (no strip): $(LD_PRELOAD=$W/libf8fp.so bash -c 'echo ${LD_PRELOAD:-none}')"

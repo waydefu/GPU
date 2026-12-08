@@ -1,7 +1,7 @@
 # review regressions. Cases come from job/cases.txt (one proot instance per run: a mount bumps proot-fp's binding
 # counter for the whole instance, after which the fast path is off there). Each case runs without and with libf8fp;
 # "fast N" is how many lookups the preloaded run answered itself (0 = the comparison says nothing).
-W=/data/data/com.termux/files/home/build/proot-fastpath
+W=${F8FP_BUILD_DIR:-/data/data/com.termux/files/home/build/proot-fastpath}
 export F8FP_ROOT=/data/data/com.termux/files/usr/var/lib/proot-distro/containers/ubuntu/rootfs F8FP_BINDS=$(cat $W/job/binds.txt)
 LIB=${LIB:-$W/libf8fp.so}
 cd /root

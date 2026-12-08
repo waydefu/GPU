@@ -2,7 +2,7 @@
 # reg-all.sh — whole regression of the fast path under proot-fp. Needs job/run-fp.sh, run-live.sh, binds.txt
 # (gen-runners.py, from inside the guest) and the job wrappers (mk-jobs.sh). Each heavy step runs behind its own
 # f8-heavy memory gate (one long gated command once let Chromium and Electron exhaust memory and Termux was killed).
-W=/data/data/com.termux/files/home/build/proot-fastpath; cd $W
+W=${F8FP_BUILD_DIR:-/data/data/com.termux/files/home/build/proot-fastpath}; cd $W
 # red controls are rebuilt from the current source every time: stale mutant binaries once stayed off under a newer
 # proot-fp (patch 14 holds the trampoline page) and agreed with proot for the wrong reason
 ./make-mutants.sh libf8fp.c mut | tail -1 || exit 1

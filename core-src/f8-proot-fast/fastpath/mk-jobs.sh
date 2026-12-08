@@ -2,7 +2,7 @@
 # mk-jobs.sh — the native job wrappers reg-all.sh / reg-rest.sh / run-review.sh hand to termux-bg-run (it takes a
 # script path only). Run after gen-runners.py has written job/run-fp.sh, job/run-live.sh and job/binds.txt.
 set -e
-W=/data/data/com.termux/files/home/build/proot-fastpath; J=$W/job
+W=${F8FP_BUILD_DIR:-/data/data/com.termux/files/home/build/proot-fastpath}; J=$W/job
 w() { printf '#!/data/data/com.termux/files/usr/bin/bash\n%s\n' "$2" > "$J/$1"; chmod +x "$J/$1"; }
 for t in review diff compat fpbase probe-review2; do w n-$t.sh "exec $J/run-fp.sh $J/g-$t.sh"; done
 w n-electron-fp.sh "exec $J/run-fp.sh $J/g-electron.sh"

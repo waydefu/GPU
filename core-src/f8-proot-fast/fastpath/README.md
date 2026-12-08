@@ -61,6 +61,8 @@ Not deployed. Nothing here touches the live `out8/` tracer.
   controls rebuilt from the current source every run; heavy steps each behind their own memory gate). Slice 3:
   `g-glue.sh` (an instance with extra binds under a missing `/fpglue` and a read-only `/fpro`: placeholder and
   temporary-glue ancestors), `perf3.py` (no preload / previous library / current one interleaved under one load).
+  Every script takes its work dir from `F8FP_BUILD_DIR` (default `~/build/proot-fastpath`; the runners hand it to the
+  guest scripts); `stage-work.sh` fills a non-default one (scripts, test binaries, runners, jobs) after `build-fp.sh`.
 
 - P1 (deployed 2026-12-01 15:08, git only): `../shard/f8-git` runs the read-only git that Claude Desktop / Claude Code
   start under a `proot-fp` tracer (f8-shard's `F8_SHARD_PROOT`) with this library preloaded for that git alone; every
