@@ -163,3 +163,13 @@ Self-check: `python3 no-pgrep-wait.py --check`. Install: copy to `/root/.claude/
 ```
 
 Live check (2026-12-07): a real loop was denied with the reason above.
+
+## no-regex-bomb.py
+
+A third small `PreToolUse` hook. It denies a Bash command that names `grep`/`egrep`/`sed`/`awk` and contains a regex repeat count of 1000 or more, such as `[^"]{0,4000}`. GNU grep expands `{n,m}` into its automaton, so memory grows with the count rather than the input: on a 2 MB file `{0,400}` peaks at 8 MB and `{0,4000}` at 559 MB in 1.6 s (measured 2026-12-08 under a 1.5 GB `RLIMIT_AS`). The same day one such grep over 47 MB of transcripts took `MemAvailable` from 4411 MB to 2456 MB in 42 s, and all of Termux restarted a minute later (no lmkd record was readable from PRoot, so the kill itself is inferred from timing). The deny reason tells the agent to parse in Python or drop the upper bound.
+
+Known limits:
+- It judges text only. A command that names one of the tools and separately contains `{…,1000+}` (a commit message about this hook, a brace expansion next to a grep) is also denied; pass such text through a file.
+- `rg`, `perl` and Python regexes are not checked: they do not build the same automaton.
+
+Self-check: `python3 no-regex-bomb.py --check`. Install: copy to `/root/.claude/hooks/` and add it next to `no-pgrep-wait.py` in the same `hooks.PreToolUse` entry.
