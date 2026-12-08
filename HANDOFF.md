@@ -80,6 +80,14 @@
 - **Hybrid 2.0：GO 保留隔離候選／NO-GO 發行。** 本機獨立工作樹 `feat/hybrid2-standalone-pilot`，程式 `a4ab55b`，只有兩個唯讀工具、字面搜尋、無 `git_ro`、保留 F14/F15 路徑防護及拒絕 PRoot 本地回退。Android 原生與 PRoot→原生 MCP 有隔離證據；跨平台、AI 自動選用及公開授權仍未過關。詳細結果、矩陣與下一道閘門見[工程報告](docs/HYBRID2-STANDALONE-ENGINEERING-20261129.md)。不覆蓋四路日用或 fast9+09c；草稿只在本機、未推送。
 - **全原始碼研究與 Stage 7.7 路線圖**（docs-only，非實機驗收）：[`F8-FULL-SOURCE-RESEARCH-20261129.md`](docs/F8-FULL-SOURCE-RESEARCH-20261129.md)（[PR #57](https://github.com/waydefu/GPU/pull/57)，2026-11-30 合併 `b11de43`）。
 
+## 2026-12-08 晚｜`:1` 的鎖收窄、調度參數檔、CPU／GPU 接點
+
+- **`:1` 的紅線範圍（使用者決定）**：只針對 GPU 與顯示實驗弄壞日用桌面。不替換、不重裝、不停止 Stable 套件，不改 `:1` X server 的啟動方式，不把實驗 APK 或 GPU 測試程式指到 `:1`；`:1` 上的日常維修（鍵盤、輸入法、XFCE 設定、重開程式）可以做。規則文字已改（`AGENTS.md`、`.claude/rules/gpu-structure.md`、全域規則、`f8-workstation`）。
+- **守門 hook 原始碼已合併、尚未部署**（[#134](https://github.com/waydefu/GPU/pull/134)）：GPU 測試程式在 `:1` deny，`xkill`／`xfce4-session-logout` 在 `:1` ask，其餘 X11 工具不再判定。部署由使用者執行 `core-src/claude-hooks/f8-redline-rs/install.sh`（現在會連參考用的 `.py` 一起裝）。部署前，現役 hook 仍照舊規則擋。
+- **調度核心改讀參數檔**（[#133](https://github.com/waydefu/GPU/pull/133)）：`scripts/f8_dispatch_params.json` 收所有數值；新增只會降低上限的 CPU 溫度門檻（85 °C 減半、95 °C 不派）；`scripts/f8_dispatch_analyze.py` 分析既有子代理紀錄。第一次分析見[規劃](docs/F8-AGENT-SCHEDULER-PLAN-20261205.md)文末。
+- **CPU／GPU 接點地圖與可行性排序**：[`CPU-GPU-TOUCHPOINTS-20261208.md`](evidence/session/f8-x/CPU-GPU-TOUCHPOINTS-20261208.md)（非凍結量測）。要點：穩態下介面的成本主要是自己的軟體繪圖與 JS，tracer 只佔 3.8–7.7% 單核；Claude 桌面版還沒有逐幀時間的量測，這是排序第一的下一步。
+- **DNS**：PRoot 的 `/etc/resolv.conf` 加了 `options single-request-reopen timeout:1 attempts:3`，處理間歇性的 5 秒查詢逾時（備份 `/etc/resolv.conf.pre-f8-20261208`）。
+
 ## 2026-12-05 晚｜願景訂為最高準則、任務帳本盤點
 
 - **最高準則**：[`VISION.md`](VISION.md)（使用者訂定）。範圍是整套代理工作方式，優先只為這支手機；四大目標、全動態調度、七條原則，品質底線先於省。之後的工作（含 #99、#95）都以它為前提重新檢視。
