@@ -1,0 +1,15 @@
+probe A=0,0, B=4,1, rc=0
+SAME git rc=0
+SAME rg rc=0
+SAME grep rc=0
+SAME find rc=0
+SAME python3 ["a.txt", "c.md", "sub"]rc=0
+SAME node rc=0
+UNSTABLE pnpm (A1 != A2; not judged) rc=0
+UNSTABLE cargo (A1 != A2; not judged) rc=127
+SAME make rc=0
+SAME tarzstd rc=0
+SAME apt rc=0
+SAME bionic rc=0
+SAME termuxbgrun rc=0
+not-under-proot-fp log lines: 0

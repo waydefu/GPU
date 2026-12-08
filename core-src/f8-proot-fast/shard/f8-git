@@ -91,7 +91,8 @@ N=${F8FP_SAMPLE:-50}
 if [ "$N" -gt 0 ] && [ $((RANDOM % N)) -eq 0 ]; then
   ( t=$(mktemp -d "${TMPDIR:-/tmp}/f8fp-sample.XXXXXX") || exit 0
     trap 'rm -rf -- "$t"' EXIT
-    old() { ( unset F8_SHARD_PROOT F8_SHARD_TRACER_ENV; exec "$OFF" "$CMD" ) > "$t/$1" 2>/dev/null; echo $? >> "$t/$1"; }
+    # F8_NO_FP: under D1 with Bash preload on (P2), f8-offload would otherwise run the "old" side on proot-fp too
+    old() { ( unset F8_SHARD_PROOT F8_SHARD_TRACER_ENV; export F8_NO_FP=1; exec "$OFF" "$CMD" ) > "$t/$1" 2>/dev/null; echo $? >> "$t/$1"; }
     old o1; "$OFF" "$FCMD" > "$t/f" 2>/dev/null; echo $? >> "$t/f"; old o2
     log() { printf '%(%F %T)T %s %s\n' -1 "$sub" "$*" >> "$FPC/log" 2>/dev/null; }
     if cmp -s "$t/o1" "$t/o2" && ! cmp -s "$t/o1" "$t/f"; then

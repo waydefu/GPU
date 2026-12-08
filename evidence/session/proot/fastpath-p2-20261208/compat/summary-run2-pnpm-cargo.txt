@@ -1,0 +1,4 @@
+probe A=0,0, B=4,1, rc=0
+SAME pnpm rc=0
+SAME cargo rc=0
+not-under-proot-fp log lines: 0

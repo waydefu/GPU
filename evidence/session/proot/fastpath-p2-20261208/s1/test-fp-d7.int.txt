@@ -1,0 +1,24 @@
+started fp daemon pid=24601
+started nofp daemon pid=24656
+started mut daemon pid=24728
+ok   (a): rc, stdout, stderr relayed by a new tracer
+ok   (a) fp build + F8C_FP=1: proot-fp, PROOT_LOADER(_32) from outfp only
+ok   (b): rc, stdout, stderr relayed by a new tracer
+ok   (b) fp build, no flag: proot-fast8, caller's loader env
+ok   (b2): rc, stdout, stderr relayed by a new tracer
+ok   (b2) fp build, F8C_FP=yes (not exactly 1): proot-fast8
+ok   (b) fp build logged no fallback line
+ok   (c): rc, stdout, stderr relayed by a new tracer
+ok   (c) no-fp build + F8C_FP=1: proot-fast8
+ok   (c) no-fp build logged exactly one fallback line
+f8d7: +fp requested but unavailable (F8D_FP_DIR not compiled in); running the caller's tracer
+ok   (c2): rc, stdout, stderr relayed by a new tracer
+ok   (c2) no-fp build, no flag: proot-fast8, no new log line
+ok   (e1): rc, stdout, stderr relayed by a new tracer
+ok   (e1) RED mutant daemon (ignores +fp) fails (a): got /data/data/com.termux/files/home/build/proot-fast/out8/bin/proot-fast8
+ok   (e2): rc, stdout, stderr relayed by a new tracer
+ok   (e2) RED f8c5 client (no flag) fails (a): got /data/data/com.termux/files/home/build/proot-fast/out8/bin/proot-fast8
+summary: 16 passed, 0 failed
+construction: TERM pid=24601 cmdline=/data/data/com.termux/files/home/build/f8d7-p2/bin/int/f8d7 /data/data/com.termux/files/home/build/f8d7-p2/run-test/fp/f8d7.sock relay 4 
+construction: TERM pid=24656 cmdline=/data/data/com.termux/files/home/build/f8d7-p2/bin/nofp/f8d7 /data/data/com.termux/files/home/build/f8d7-p2/run-test/nofp/f8d7.sock relay 4 
+construction: TERM pid=24728 cmdline=/data/data/com.termux/files/home/build/f8d7-p2/bin/mut/f8d7 /data/data/com.termux/files/home/build/f8d7-p2/run-test/mut/f8d7.sock relay 4 

@@ -1,0 +1,57 @@
+PASS [1] A/glibc-env: rc=0 LD_PRELOAD=/data/data/com.termux/files/home/build/proot-fastpath-p2/execstrip/libf8fp.so:/data/data/com.termux/files/home/build/proot-fastpath-p2/execstrip/libdummy.so
+PASS [1] A/glibc-python: rc=0 LD_PRELOAD=/data/data/com.termux/files/home/build/proot-fastpath-p2/execstrip/libf8fp.so:/data/data/com.termux/files/home/build/proot-fastpath-p2/execstrip/libdummy.so
+PASS [2] A/bionic-env: rc=0 LD_PRELOAD=/data/data/com.termux/files/home/build/proot-fastpath-p2/execstrip/libdummy.so
+PASS [2] A/bionic-printenv: rc=0 LD_PRELOAD=/data/data/com.termux/files/home/build/proot-fastpath-p2/execstrip/libdummy.so
+PASS [2] A/bionic-cat: rc=0 LD_PRELOAD=/data/data/com.termux/files/home/build/proot-fastpath-p2/execstrip/libdummy.so
+PASS [2] A/system-env: rc=0 LD_PRELOAD=/data/data/com.termux/files/home/build/proot-fastpath-p2/execstrip/libdummy.so
+PASS [2] A/bionic-ls: rc=0 -
+PASS [3] A/static: rc=0 LD_PRELOAD=/data/data/com.termux/files/home/build/proot-fastpath-p2/execstrip/libdummy.so
+PASS [4] A/sh-glibc: rc=0 LD_PRELOAD=/data/data/com.termux/files/home/build/proot-fastpath-p2/execstrip/libf8fp.so:/data/data/com.termux/files/home/build/proot-fastpath-p2/execstrip/libdummy.so
+PASS [4] A/sh-bionic: rc=0 LD_PRELOAD=/data/data/com.termux/files/home/build/proot-fastpath-p2/execstrip/libdummy.so
+PASS [5] B/glibc-env: rc=0 LD_PRELOAD=/data/data/com.termux/files/home/build/proot-fastpath-p2/execstrip/libdummy.so
+PASS [5] B/glibc-python: rc=0 LD_PRELOAD=/data/data/com.termux/files/home/build/proot-fastpath-p2/execstrip/libdummy.so
+PASS [5] B/sh-glibc: rc=0 LD_PRELOAD=/data/data/com.termux/files/home/build/proot-fastpath-p2/execstrip/libdummy.so
+PASS [5] B/bionic-env: rc=0 LD_PRELOAD=/data/data/com.termux/files/home/build/proot-fastpath-p2/execstrip/libdummy.so
+PASS [5] B/bionic-printenv: rc=0 LD_PRELOAD=/data/data/com.termux/files/home/build/proot-fastpath-p2/execstrip/libdummy.so
+PASS [5] B/bionic-cat: rc=0 LD_PRELOAD=/data/data/com.termux/files/home/build/proot-fastpath-p2/execstrip/libdummy.so
+PASS [5] B/system-env: rc=0 LD_PRELOAD=/data/data/com.termux/files/home/build/proot-fastpath-p2/execstrip/libdummy.so
+PASS [5] B/static: rc=0 LD_PRELOAD=/data/data/com.termux/files/home/build/proot-fastpath-p2/execstrip/libdummy.so
+PASS [5] B/sh-bionic: rc=0 LD_PRELOAD=/data/data/com.termux/files/home/build/proot-fastpath-p2/execstrip/libdummy.so
+PASS [5] B/bionic-ls: rc=0 -
+PASS [x] C/glibc-env: rc=0 LD_PRELOAD=/data/data/com.termux/files/home/build/proot-fastpath-p2/execstrip/libf8fp.so
+PASS [x] D/glibc-env: rc=0 LD_PRELOAD=/data/data/com.termux/files/home/build/proot-fastpath-p2/execstrip/libdummy.so /data/data/com.termux/files/home/build/proot-fastpath-p2/execstrip/libf8fp.so
+PASS [x] C/glibc-python: rc=0 LD_PRELOAD=/data/data/com.termux/files/home/build/proot-fastpath-p2/execstrip/libf8fp.so
+PASS [x] D/glibc-python: rc=0 LD_PRELOAD=/data/data/com.termux/files/home/build/proot-fastpath-p2/execstrip/libdummy.so /data/data/com.termux/files/home/build/proot-fastpath-p2/execstrip/libf8fp.so
+PASS [x] C/sh-glibc: rc=0 LD_PRELOAD=/data/data/com.termux/files/home/build/proot-fastpath-p2/execstrip/libf8fp.so
+PASS [x] D/sh-glibc: rc=0 LD_PRELOAD=/data/data/com.termux/files/home/build/proot-fastpath-p2/execstrip/libdummy.so /data/data/com.termux/files/home/build/proot-fastpath-p2/execstrip/libf8fp.so
+PASS [x] C/bionic-env: rc=0 unset
+PASS [x] D/bionic-env: rc=0 LD_PRELOAD=/data/data/com.termux/files/home/build/proot-fastpath-p2/execstrip/libdummy.so
+PASS [x] C/bionic-printenv: rc=0 unset
+PASS [x] D/bionic-printenv: rc=0 LD_PRELOAD=/data/data/com.termux/files/home/build/proot-fastpath-p2/execstrip/libdummy.so
+PASS [x] C/bionic-cat: rc=0 unset
+PASS [x] D/bionic-cat: rc=0 LD_PRELOAD=/data/data/com.termux/files/home/build/proot-fastpath-p2/execstrip/libdummy.so
+PASS [x] C/system-env: rc=0 unset
+PASS [x] D/system-env: rc=0 LD_PRELOAD=/data/data/com.termux/files/home/build/proot-fastpath-p2/execstrip/libdummy.so
+PASS [x] C/static: rc=0 unset
+PASS [x] D/static: rc=0 LD_PRELOAD=/data/data/com.termux/files/home/build/proot-fastpath-p2/execstrip/libdummy.so
+PASS [x] C/sh-bionic: rc=0 unset
+PASS [x] D/sh-bionic: rc=0 LD_PRELOAD=/data/data/com.termux/files/home/build/proot-fastpath-p2/execstrip/libdummy.so
+PASS [x] E/glibc-env: rc=0 LD_PRELOAD=/data/data/com.termux/files/home/build/proot-fastpath-p2/execstrip/libf8fp.so
+PASS [x] E/bionic-env: rc=0 unset
+PASS [null] N/glibc-env: rc=0 unset
+PASS [null] N/bionic-env: rc=0 unset
+PASS [big] G/glibc-env: rc=0 LD_PRELOAD=/data/data/com.termux/files/home/build/proot-fastpath-p2/execstrip/libf8fp.so:/data/data/com.termux/files/home/build/proot-fastpath-p2/execstrip/libdummy.so big=131071
+PASS [big] G/bionic-env: rc=0 LD_PRELOAD=/data/data/com.termux/files/home/build/proot-fastpath-p2/execstrip/libdummy.so big=131071
+PASS [6] A/glibc-env: rc=0 LD_PRELOAD=/data/data/com.termux/files/home/build/proot-fastpath-p2/execstrip/libf8fp.so:/data/data/com.termux/files/home/build/proot-fastpath-p2/execstrip/libdummy.so
+PASS [6] red A/bionic-env rc=1 unset LINKERR
+PASS [6] red A/bionic-printenv rc=1 unset LINKERR
+PASS [6] red A/bionic-cat rc=1 unset LINKERR
+PASS [6] red A/system-env rc=1 unset LINKERR
+PASS [6] red A/static rc=0 LD_PRELOAD=/data/data/com.termux/files/home/build/proot-fastpath-p2/execstrip/libf8fp.so:/data/data/com.termux/files/home/build/proot-fastpath-p2/execstrip/libdummy.so
+PASS [6] red A/sh-bionic rc=1 unset LINKERR
+PASS [6] red A/bionic-ls rc=1 - LINKERR
+PASS [v1] A/bionic-env: rc=0 LD_PRELOAD=/data/data/com.termux/files/home/build/proot-fastpath-p2/execstrip/libdummy.so
+PASS [v1] red N/bionic-env rc=127 unset execve: Bad address
+PASS [v1] red G/bionic-env rc=127 unset execve: Cannot allocate memory
+EXECSTRIP PASS
+MEMWATCH execstrip rc=0 min_mem=4803 invalid=0

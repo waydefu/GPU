@@ -16,7 +16,7 @@ printf '%s\0' PATH=/bin "PROOT_L2S_DIR=$W/rootfs/.l2s" > $W/environ
 # stub f8-offload: records, then answers like git would; FAKE_RC / FAKE_DIFF / FAKE_SLEEP steer it
 cat > $W/off <<'EOS'
 #!/bin/bash
-{ printf 'SCRIPT %s\n' "$1"; printf 'PROOT %s\nTENV %s\n' "${F8_SHARD_PROOT-unset}" "${F8_SHARD_TRACER_ENV-unset}"; } >> "$STUB_LOG"
+{ printf 'SCRIPT %s\n' "$1"; printf 'PROOT %s\nTENV %s\nNOFP %s\n' "${F8_SHARD_PROOT-unset}" "${F8_SHARD_TRACER_ENV-unset}" "${F8_NO_FP-unset}"; } >> "$STUB_LOG"
 [ -n "${FAKE_SLEEP:-}" ] && { trap 'echo TERMED >> "$STUB_LOG"; exit 143' TERM; sleep "$FAKE_SLEEP" & wait $!; echo AFTER >> "$STUB_LOG"; }
 [ -n "${FAKE_EXEC:-}" ] && { F8_GIT_REAL= bash -c "$1" > /dev/null 2>&1; }
 case $1 in *LD_PRELOAD=*) [ -n "${FAKE_DIFF:-}" ] && echo "fast-answer" || echo "same-answer" ;; *) echo "same-answer" ;; esac
@@ -46,6 +46,8 @@ reset; echo "$FP" > $W/conf/enabled; o=$(run "$DESK" "${base[@]}" FAKE_EXEC=1); 
 # 7 sample: old/fast/old agree -> "sample ok", stays on; the sample's temp dir is removed
 reset; rm -rf $W/tmp/*; echo "$FP" > $W/conf/enabled; o=$(run "$DESK" "${base[@]}" F8FP_SAMPLE=1)
 waitfor '[ -s $W/conf/log ]'; check U7.sample_ok_stays_on $([ ! -e $W/conf/disabled ] && grep -q "sample ok" $W/conf/log && grep -q "same-answer" <<< "$o" && [ -z "$(ls $W/tmp)" ] && echo 1) "$o $(cat $W/conf/log 2>/dev/null) tmp=$(ls $W/tmp)"
+# P2: the sample's two "old" runs must opt out of fp (F8_NO_FP=1), the fast run must not
+check U7b.sample_old_runs_opt_out_of_fp $([ "$(grep -c '^NOFP 1$' $W/log)" = 2 ] && [ "$(grep -c '^NOFP unset$' $W/log)" = 2 ] && echo 1) "$(grep NOFP $W/log | tr '\n' ' ')"
 # 8 sample: the fast run differs from two agreeing old runs -> off, evidence kept
 reset; rm -rf $W/tmp/*; echo "$FP" > $W/conf/enabled; o=$(run "$DESK" "${base[@]}" F8FP_SAMPLE=1 FAKE_DIFF=1)
 waitfor '[ -e $W/conf/disabled ]'; check U8.sample_mismatch_disables $([ -e $W/conf/disabled ] && grep -q "SAMPLE MISMATCH" $W/conf/log && [ -n "$(ls $W/tmp)" ] && echo 1) "$o $(cat $W/conf/log 2>/dev/null)"
