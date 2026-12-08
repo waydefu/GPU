@@ -1,0 +1,74 @@
+#!/data/data/com.termux/files/usr/bin/bash
+
+# proot-fast (2026-09-25; GPU加速/evidence/session/proot/PROOT-FAST6-STATX-AT-ENTER-01.md): the same proot without
+# kompat's no-op futex/epoll traps (v2) and answering stat/fstat (v5) and statx (v6) at the enter stop.
+# v7 (2026-09-25, GPU加速/evidence/session/proot/TRACER-SHARD-01-FREEZE.md): v6 + SO_PEERCRED for same-uid peers under
+# another tracer (f8-shard), so D-Bus works across tracers.
+# proot-distro honours PD_PROOT_BIN. Order: v8, else v7, else v6, else v5, else v2, else the stock proot; stock also when ~/.f8-proot-stock exists
+# (shortcut "F8 設定" toggles it). Revert entirely: delete this block (backups: <this file>.bak-2026092*).
+PF=/data/data/com.termux/files/home/build/proot-fast
+if [ ! -e /data/data/com.termux/files/home/.f8-proot-stock ]; then
+    if [ -x "$PF/out8/auto/proot-fast8" ] && [ -x "$PF/out8/bin/proot-fast8" ] && [ -x "$PF/out8/libexec/loader" ]; then
+        export PD_PROOT_BIN="$PF/out8/auto/proot-fast8"
+    elif [ -x "$PF/out7/bin/proot-fast7" ] && [ -x "$PF/out7/libexec/loader" ]; then
+        export PD_PROOT_BIN="$PF/out7/bin/proot-fast7"
+    elif [ -x "$PF/out6/bin/proot-fast6" ] && [ -x "$PF/out6/libexec/loader" ]; then
+        export PD_PROOT_BIN="$PF/out6/bin/proot-fast6"
+    elif [ -x "$PF/out5/bin/proot-fast5" ] && [ -x "$PF/out5/libexec/loader" ]; then
+        export PD_PROOT_BIN="$PF/out5/bin/proot-fast5"
+    elif [ -x "$PF/out2/bin/proot-fast2" ] && [ -x "$PF/out2/libexec/loader" ]; then
+        export PD_PROOT_BIN="$PF/out2/bin/proot-fast2"
+    fi
+fi
+# v8 (2026-09-26, GPU加速/evidence/session/proot/AUTO-SHARD-01-RESULT.md): v7 + automatic shards. An execve of an
+# Electron/Chromium binary or of a terminal emulator gets a proot tracer of its own through f8-shard v2, with no
+# launcher block. The switch (PROOT_F8_AUTOSHARD=1 + log) is set by the wrapper out8/auto/proot-fast8: proot-distro
+# hands proot only PROOT_NO_SECCOMP, PROOT_VERBOSE and PROOT_L2S_DIR, so an export here would never reach it
+# (fix 1, 2026-09-26: the first v8 apply exported it here and the daily tracer came up without it).
+# shard-daemon.sh (outside every tracer) makes a shard start in ~0.1 s. Revert: <this file>.bak-20260926-v8.
+if [ "${PD_PROOT_BIN:-}" = "$PF/out8/auto/proot-fast8" ]; then
+    mkdir -p /data/data/com.termux/files/usr/tmp/f8-shard
+    # -f (fix 2): setsid always forks, so this shell does not end up waiting on the daemon (plain `setsid ... &`
+    # left the desktop's proot waiting forever on that background subshell).
+    [ -x "$PF/shard2/shard-daemon.sh" ] && setsid -f "$PF/shard2/shard-daemon.sh" > /dev/null 2>&1 < /dev/null
+fi
+
+termux-wake-lock
+
+# Start Termux PulseAudio (AAudio sink + loopback TCP for PRoot PULSE_SERVER=127.0.0.1).
+# Also restarts if wedged (PID alive but the daemon does not answer; a bare TCP connect to 4713 succeeds even when it is hung).
+if command -v pulseaudio >/dev/null 2>&1; then
+    if ! pulseaudio --check >/dev/null 2>&1 || ! timeout 3 pactl -s 127.0.0.1 info >/dev/null 2>&1; then
+        [ -x /data/data/com.termux/files/usr/bin/f8-pulse-restart ] && /data/data/com.termux/files/usr/bin/f8-pulse-restart || true
+    fi
+fi
+
+x11_alive() {
+    pgrep -f 'termux-x11.*:1' >/dev/null 2>&1
+}
+
+xfce_alive() {
+    proot-distro login ubuntu --shared-tmp -- /bin/bash -lc 'pgrep -x xfce4-session >/dev/null 2>&1' >/dev/null 2>&1
+}
+
+show_x11() {
+    am start --user 0 -n com.termux.x11/com.termux.x11.MainActivity >/dev/null 2>&1
+}
+
+if ! x11_alive; then
+    rm -f "$TMPDIR/.X1-lock" "$TMPDIR/.X11-unix/X1"
+    termux-x11 :1 -legacy-drawing >/dev/null 2>&1 &
+    sleep 2
+fi
+
+if xfce_alive; then
+    show_x11
+    exit 0
+fi
+
+(
+    sleep 4
+    show_x11
+) &
+
+exec proot-distro login ubuntu --shared-tmp -- /bin/bash -lc 'export DISPLAY=:1; exec /usr/local/bin/f8-xfce-session'

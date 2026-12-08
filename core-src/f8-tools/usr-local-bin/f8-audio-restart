@@ -1,0 +1,132 @@
+#!/bin/bash
+# Restart Termux PulseAudio natively via termux-bg-run from PRoot desktop,
+# optionally switch Android media route first, and reconnect Chromium AudioService
+# without closing browser windows/tabs.
+set -u
+
+if [ -z "${ANDROID_ART_ROOT:-}" ] && [ -r /etc/profile.d/termux-profile.sh ]; then
+    # shellcheck source=/dev/null
+    source /etc/profile.d/termux-profile.sh
+fi
+
+ROUTE=""
+REFRESH_BROWSER=1
+
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --route)
+            ROUTE="${2:-}"
+            shift 2
+            ;;
+        --route=*)
+            ROUTE="${1#--route=}"
+            shift
+            ;;
+        --no-browser)
+            REFRESH_BROWSER=0
+            shift
+            ;;
+        -h|--help)
+            echo "Usage: f8-audio-restart [--route bt|speaker|hdmi|auto] [--no-browser]"
+            exit 0
+            ;;
+        *)
+            echo "Unknown option: $1" >&2
+            exit 2
+            ;;
+    esac
+done
+
+say() {
+    command -v notify-send >/dev/null 2>&1 && notify-send -a "F8 音訊" "F8 音訊" "$1" 2>/dev/null || true
+    echo "$1"
+}
+
+# 1. Optional Android route switch BEFORE restarting PulseAudio (avoids aaudio-sink deadlock on route change).
+if [ -n "$ROUTE" ]; then
+    if [ -x /usr/local/bin/f8-audio-route ]; then
+        if ! /usr/local/bin/f8-audio-route --no-restart "$ROUTE" >/dev/null; then
+            say "切換音訊輸出 ($ROUTE) 失敗，將繼續重啟 PulseAudio" >&2
+        fi
+    fi
+fi
+
+# 2. Restart native Termux PulseAudio.
+if ! /usr/local/bin/termux-bg-run --timeout 20 --tail 10 /data/data/com.termux/files/usr/bin/f8-pulse-restart >/dev/null 2>&1; then
+    rc=$?
+    say "PulseAudio 重啟失敗（rc=$rc）" >&2
+    exit "$rc"
+fi
+
+# 3. Verify PulseAudio daemon is genuinely responsive (not just TCP port open).
+pa_ok=0
+for _ in 1 2 3 4; do
+    if timeout 3 pactl -s 127.0.0.1 info >/dev/null 2>&1; then
+        pa_ok=1
+        break
+    fi
+    sleep 0.3
+done
+
+if [ "$pa_ok" -ne 1 ]; then
+    say "PulseAudio 已啟動但 127.0.0.1:4713 無回應" >&2
+    exit 1
+fi
+
+# 4. Restart ONLY Chromium/Chrome's audio.mojom.AudioService utility process by exact PID (keeps all tabs open).
+# Note: under proot-fast8 /proc/<pid>/exe points to proot's loader, AND Chromium collapses cmdline into a single
+# space-separated argv[0] (nul_count=1), so match both /proc/<pid>/comm and the first space-delimited token.
+restarted_browser=0
+if [ "$REFRESH_BROWSER" -eq 1 ]; then
+    for proc_dir in /proc/[0-9]*; do
+        pid="${proc_dir##*/}"
+        [ -r "$proc_dir/cmdline" ] || continue
+        comm=$(cat "$proc_dir/comm" 2>/dev/null || true)
+        cmdline=$(tr '\0' ' ' < "$proc_dir/cmdline" 2>/dev/null || true)
+        first_tok="${cmdline%% *}"
+        tok_base="${first_tok##*/}"
+        case "$comm:$tok_base" in
+            chrome:*|chromium:*|chromium-browser:*|*:chrome|*:chromium|*:chromium-browser|*:brave|*:vivaldi-bin|*:msedge|antigravity:*|*:antigravity|claude-desktop:*|*:claude-desktop|cursor:*|*:cursor|electron:*|*:electron)
+                case "$cmdline" in
+                    *"--type=utility"*"--utility-sub-type=audio.mojom.AudioService"*)
+                        if kill -TERM "$pid" 2>/dev/null; then
+                            restarted_browser=$((restarted_browser + 1))
+                        fi
+                        ;;
+                esac
+                ;;
+        esac
+    done
+    if [ "$restarted_browser" -gt 0 ]; then
+        sleep 1.2
+    fi
+fi
+
+# 5. Best-effort check Android media volume and active route hint.
+extra=""
+if [ -x /data/data/com.termux/files/usr/bin/termux-volume ]; then
+    vol=$(timeout 5 /data/data/com.termux/files/usr/bin/termux-volume 2>/dev/null | python3 -c '
+import json, sys
+try:
+    for item in json.load(sys.stdin):
+        if item.get("stream") == "music":
+            print(item.get("volume"), item.get("max_volume"), sep="/")
+            break
+except Exception:
+    pass
+' 2>/dev/null || true)
+    if [ -n "$vol" ]; then
+        if [ "${vol%%/*}" = "0" ]; then
+            extra="；警告：Android 媒體音量為 $vol（靜音）"
+        else
+            extra="；媒體音量 $vol"
+        fi
+    fi
+fi
+
+if [ "$restarted_browser" -gt 0 ]; then
+    say "音訊已重啟並自動重連瀏覽器音訊（不關分頁${extra}）"
+else
+    say "Termux PulseAudio 已重啟（127.0.0.1:4713 就緒${extra}）"
+fi
+exit 0

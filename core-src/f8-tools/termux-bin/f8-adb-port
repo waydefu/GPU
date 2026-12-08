@@ -1,0 +1,155 @@
+#!/data/data/com.termux/files/usr/bin/python
+"""f8-adb-port — print the port of this phone's wireless-debugging (adb over TLS) listener, exit 1 if none.
+
+fix 3 (2026-09-26): the mDNS lookup (_adb-tls-connect) finds nothing on this phone any more — the original script
+timed out after 6 s while adbd was listening on 44319 — so scan first (the last good port is tried before anything else). adbd listens on every interface, so a port in
+30000-50000 that accepts on the Wi-Fi address AND on 127.0.0.1 is taken (a service bound to 127.0.0.1 only is not).
+An open port is not enough either (44319 was some other service): the candidate must answer an adb CNXN with an
+adb packet. A scan of the local address can "connect" to itself when the kernel picks the scanned port as the source port (TCP
+self-connect, seen 2026-09-23), so such hits are dropped. mDNS stays as the fallback."""
+import socket
+import struct
+import sys
+import time
+
+CNXN, STLS, AUTH = 0x4e584e43, 0x534c5453, 0x48545541
+
+
+def local_ip():
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        s.connect(("192.0.2.1", 9))  # UDP connect sends nothing; it only picks the outgoing interface
+        return s.getsockname()[0]
+    except OSError:
+        return None
+    finally:
+        s.close()
+
+
+def accepts(host, port, timeout=0.5):
+    c = socket.socket()
+    c.settimeout(timeout)
+    try:
+        if c.connect_ex((host, port)) != 0:
+            return False
+        return c.getsockname() != c.getpeername()  # not a self-connect
+    except OSError:
+        return False
+    finally:
+        c.close()
+
+
+def scan(host, lo=30000, hi=50000, batch=256, wait=0.3):
+    """Yields listening ports, non-blocking connects `batch` at a time (a sequential scan took 4-6 s)."""
+    import errno
+    import selectors
+    for start in range(lo, hi + 1, batch):
+        sel = selectors.DefaultSelector()
+        found = []
+        pending = 0
+        for port in range(start, min(start + batch, hi + 1)):
+            s = socket.socket()
+            s.setblocking(False)
+            if s.connect_ex((host, port)) in (0, errno.EINPROGRESS):
+                sel.register(s, selectors.EVENT_WRITE, port)
+                pending += 1
+            else:
+                s.close()
+        end = time.time() + wait
+        while pending and time.time() < end:
+            for key, _ in sel.select(timeout=max(0.0, end - time.time())):
+                s = key.fileobj
+                try:
+                    if s.getsockopt(socket.SOL_SOCKET, socket.SO_ERROR) == 0 and s.getsockname() != s.getpeername():
+                        found.append(key.data)
+                except OSError:
+                    pass
+                sel.unregister(s)
+                s.close()
+                pending -= 1
+        for key in list(sel.get_map().values()):
+            key.fileobj.close()
+        sel.close()
+        yield from sorted(found)
+
+
+def is_adbd(port, timeout=1.0):
+    """fix 3b: an open port is not enough (2026-09-26: 44319 listened on every interface and was not adbd). Send an
+    adb CNXN and require an adb packet back (STLS for wireless debugging, or CNXN/AUTH)."""
+    payload = b"host::\x00"
+    pkt = struct.pack("<6I", CNXN, 0x01000001, 256 * 1024, len(payload), 0, CNXN ^ 0xffffffff) + payload
+    try:
+        with socket.create_connection(("127.0.0.1", port), timeout=timeout) as s:
+            s.settimeout(timeout)
+            s.sendall(pkt)
+            hdr = b""
+            while len(hdr) < 24:
+                chunk = s.recv(24 - len(hdr))
+                if not chunk:
+                    break
+                hdr += chunk
+    except OSError:
+        return False
+    if len(hdr) < 24:
+        return False
+    cmd, _, _, _, _, magic = struct.unpack("<6I", hdr)
+    return cmd in (CNXN, STLS, AUTH) and magic == cmd ^ 0xffffffff
+
+
+def good(ip, port):
+    return accepts(ip, port) and is_adbd(port)
+
+
+CACHE = "/data/data/com.termux/files/home/.cache/f8-adb-port.last"
+ip = local_ip()
+if ip and not ip.startswith("127."):
+    try:
+        last = int(open(CACHE).read().strip())
+    except (OSError, ValueError):
+        last = None
+    if last and good(ip, last):  # the port only changes when wireless debugging is turned on again
+        print(last)
+        sys.exit(0)
+    for port in scan(ip):
+        if accepts("127.0.0.1", port) and is_adbd(port):
+            try:
+                import os
+                os.makedirs(os.path.dirname(CACHE), exist_ok=True)
+                open(CACHE, "w").write(f"{port}\n")
+            except OSError:
+                pass
+            print(port)
+            sys.exit(0)
+
+try:
+    from zeroconf import Zeroconf, ServiceBrowser, ServiceListener
+
+    class Listener(ServiceListener):
+        def __init__(self):
+            self.found = []
+
+        def add_service(self, zc, type_, name):
+            info = zc.get_service_info(type_, name, timeout=2000)
+            if info and info.port:
+                self.found.append(info.port)
+
+        def update_service(self, zc, type_, name):
+            self.add_service(zc, type_, name)
+
+        def remove_service(self, zc, type_, name):
+            pass
+
+    zc = Zeroconf()
+    listener = Listener()
+    ServiceBrowser(zc, "_adb-tls-connect._tcp.local.", listener)
+    deadline = time.time() + 3
+    while time.time() < deadline and not listener.found:
+        time.sleep(0.2)
+    zc.close()
+    for port in sorted(set(listener.found)):
+        if is_adbd(port):
+            print(port)
+            sys.exit(0)
+except Exception:
+    pass
+sys.exit(1)

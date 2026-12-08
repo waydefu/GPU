@@ -1,0 +1,2 @@
+#!/bin/sh
+exec cursor --no-sandbox --disable-dev-shm-usage --user-data-dir=/root/.cursor-data "$@"

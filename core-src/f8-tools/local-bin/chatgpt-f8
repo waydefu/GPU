@@ -1,0 +1,14 @@
+#!/bin/bash
+# ChatGPT desktop (Codex) launcher, 2026-09-26: f8-shard + fcitx, then the packaged /usr/bin/chatgpt (untouched).
+set -u
+# f8-shard (TRACER-SHARD-01: SHARD_REMOVES_STUTTER, 2026-09-26): run this app under a proot tracer of its own,
+# so its launch does not stall the rest of the desktop. F8_NO_SHARD=1 bypasses.
+if [ -z "${F8_SHARDED:-}" ] && [ -z "${F8_NO_SHARD:-}" ] && [ -x /usr/local/bin/f8-shard ]; then
+  export F8_SHARDED=1
+  /usr/local/bin/f8-shard "$0" "$@"
+  rc=$?
+  [ "$rc" -ne 3 ] && exit "$rc"
+  unset F8_SHARDED   # f8-shard refused: start in place as before
+fi
+export XMODIFIERS=@im=fcitx GTK_IM_MODULE=fcitx QT_IM_MODULE=fcitx
+exec /usr/bin/chatgpt --no-sandbox --ozone-platform=x11 --disable-gpu --disable-dev-shm-usage "$@"

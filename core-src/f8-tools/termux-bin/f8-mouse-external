@@ -1,0 +1,93 @@
+#!/data/data/com.termux/files/usr/bin/sh
+
+set -u
+
+ADB=/data/data/com.termux/files/usr/bin/adb
+TOAST=/data/data/com.termux/files/usr/bin/termux-toast
+# The wireless-debugging port changes every time it is turned on (this was a fixed 127.0.0.1:37985 before fix 2).
+PORT=$(/data/data/com.termux/files/usr/bin/f8-adb-port 2>/dev/null) || {
+    [ -x "$TOAST" ] && "$TOAST" "F8：找不到 Wireless ADB" >/dev/null 2>&1
+    exit 1
+}
+DEVICE=127.0.0.1:$PORT
+
+say() {
+    if [ -x "$TOAST" ]; then
+        "$TOAST" "$1" >/dev/null 2>&1 || true
+    fi
+}
+
+fakeroot env ANDROID_NO_USE_FWMARK_CLIENT=1 "$ADB" connect "$DEVICE" >/dev/null 2>&1 || true
+
+dump=$($ADB -s "$DEVICE" shell dumpsys input 2>&1) || {
+    say "F8：ADB 連線失敗"
+    exit 1
+}
+
+# fix 4 (2026-09-26): on Android 16 the InputReader block ("Device N: ...") has no plain Descriptor line, and
+# /Descriptor:/ matched "AssociatedDisplayUniqueIdByDescriptor: <none>", so the binding was sent for "<none>".
+# The descriptor is in the Event Hub block ("N: <name>" ... "Descriptor: <hex>"); take the first external pointer
+# device (Classes has CURSOR and EXTERNAL) instead of one mouse model. Transaction 42 is
+# addUniqueIdAssociationByDescriptor on this build (IInputManager$Stub in /system/framework/framework.jar).
+mouse_descriptor=$(printf '%s\n' "$dump" | awk '
+    /^Event Hub State:/ { hub=1; next }
+    hub && /^Input Reader State/ { exit }
+    hub && /^ +[0-9]+: / { cursor=0; next }
+    hub && /^ +Classes:/ { cursor = ($0 ~ /CURSOR/ && $0 ~ /EXTERNAL/) }
+    hub && cursor && /^ +Descriptor: / { print $2; exit }
+')
+
+external=$(printf '%s\n' "$dump" | awk '
+    /Viewport EXTERNAL:/ {
+        display_id=""
+        unique_id=""
+        for (i = 1; i <= NF; i++) {
+            if ($i ~ /^displayId=/) {
+                display_id=$i
+                sub(/^displayId=/, "", display_id)
+                sub(/,$/, "", display_id)
+            }
+            if ($i ~ /^uniqueId=/) {
+                unique_id=$i
+                sub(/^uniqueId=/, "", unique_id)
+                sub(/,$/, "", unique_id)
+            }
+        }
+        if (display_id != "" && unique_id != "") {
+            print display_id "|" unique_id
+            exit
+        }
+    }
+')
+
+if [ -z "$mouse_descriptor" ] || [ -z "$external" ]; then
+    say "F8：找不到滑鼠或外接螢幕"
+    exit 1
+fi
+
+display_id=${external%%|*}
+display_uid=${external#*|}
+
+result=$($ADB -s "$DEVICE" shell service call input 42 \
+    s16 "$mouse_descriptor" s16 "$display_uid" 2>&1)
+
+if printf '%s\n' "$result" | grep -qiE 'securityexception|exception while|error'; then
+    say "F8：Android 拒絕綁定"
+    exit 1
+fi
+
+# Keep Termux:X11 pointer capture enabled and focus X11 on the external display.
+$ADB -s "$DEVICE" shell am broadcast --user 0 \
+    -a com.termux.x11.CHANGE_PREFERENCE -p com.termux.x11 \
+    --es pointerCapture true >/dev/null 2>&1 || true
+$ADB -s "$DEVICE" shell am start --display "$display_id" \
+    -n com.termux.x11/.MainActivity >/dev/null 2>&1 || true
+
+sleep 0.4
+after=$($ADB -s "$DEVICE" shell dumpsys input 2>&1)
+if printf '%s\n' "$after" | grep -q "Pointer Display ID: $display_id"; then
+    say "F8：外接滑鼠已套用"
+else
+    say "F8：指令送出，但游標狀態未確認"
+    exit 1
+fi

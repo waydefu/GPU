@@ -1,0 +1,88 @@
+#!/bin/bash
+# Serena MCP launcher for Claude Code, Antigravity, and Cursor.
+#
+# Why: `--project-from-cwd` only auto-activates when the cwd tree contains
+# `.git` or `.serena/project.yml`. This machine keeps Serena project configs
+# centrally (serena_config.yml: project_serena_folder_location), so non-git
+# roots such as /root/projects/GPU加速 never activate. This wrapper walks up
+# from $PWD, matches the nearest existing path registered in serena_config.yml,
+# and pins it with --project — unless an inner `.git`/`.serena/project.yml`
+# repo is closer than that registered parent (so unregistered worktrees under
+# GPU加速/src/* are not hijacked by the parent docs root).
+set -euo pipefail
+
+SERENA="${SERENA_BIN:-/root/.local/bin/serena}"
+CFG="${SERENA_CONFIG:-/root/.serena/serena_config.yml}"
+CONTEXT="${SERENA_CONTEXT:-claude-code}"
+
+EXTRA_ARGS=()
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --context)
+            [ $# -ge 2 ] || { echo "f8-serena-mcp: --context requires a value" >&2; exit 2; }
+            CONTEXT="$2"
+            shift 2
+            ;;
+        --context=*)
+            CONTEXT="${1#--context=}"
+            shift
+            ;;
+        *)
+            EXTRA_ARGS+=("$1")
+            shift
+            ;;
+    esac
+done
+
+pick_project() {
+    [ -r "$CFG" ] || return 1
+    python3 - "$CFG" "$PWD" <<'PY'
+import sys, os, yaml
+cfg, cwd = sys.argv[1], os.path.realpath(sys.argv[2])
+try:
+    roots = yaml.safe_load(open(cfg, encoding="utf-8")).get("projects") or []
+except Exception:
+    sys.exit(1)
+roots = [os.path.realpath(r) for r in roots if isinstance(r, str) and os.path.isdir(r)]
+best = max((r for r in roots if cwd == r or cwd.startswith(r + os.sep)),
+           key=len, default=None)
+if not best:
+    sys.exit(1)
+
+cur = cwd
+repo_root = None
+while True:
+    if os.path.exists(os.path.join(cur, ".git")) or os.path.exists(os.path.join(cur, ".serena", "project.yml")):
+        repo_root = cur
+        break
+    parent = os.path.dirname(cur)
+    if parent == cur:
+        break
+    cur = parent
+
+if repo_root is not None and len(repo_root) > len(best):
+    sys.exit(1)
+
+print(best)
+PY
+}
+
+if proj=$(pick_project 2>/dev/null) && [ -n "$proj" ]; then
+    CMD=("$SERENA" start-mcp-server --context "$CONTEXT" --project "$proj")
+    KEYPROJ="$proj"
+else
+    CMD=("$SERENA" start-mcp-server --context "$CONTEXT" --project-from-cwd)
+    KEYPROJ="cwd:$PWD"
+fi
+CMD+=(--enable-web-dashboard False --open-web-dashboard False "${EXTRA_ARGS[@]}")
+
+# 2026-11-30: start Serena (and its clangd / tsserver) only on the first tool call; f8-mcp-lazy answers
+# initialize and the list queries from a cache. F8_MCP_EAGER=1 (or no proxy) runs Serena at once as before.
+LAZY=/root/.local/bin/f8-mcp-lazy
+if [ -x "$LAZY" ] && [ -z "${F8_MCP_EAGER:-}" ]; then
+    mt() { { stat -c %Y "$@" 2>/dev/null || true; } | tr '\n' .; }   # a missing project.yml is fine
+    ver=$(cd /root/.local/share/uv/tools/serena-agent/lib/python3*/site-packages 2>/dev/null && ls -d serena_agent-*.dist-info 2>/dev/null)
+    KEY="serena|$CONTEXT|$KEYPROJ|$ver|$(mt "$CFG" "$KEYPROJ/.serena/project.yml")|${CMD[*]}"
+    exec "$LAZY" --key "$KEY" -- "${CMD[@]}"
+fi
+exec "${CMD[@]}"

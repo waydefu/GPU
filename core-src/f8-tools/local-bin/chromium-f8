@@ -1,0 +1,43 @@
+#!/bin/bash
+# chromium-f8 — standalone personal Chromium launcher (separate from Hermes profile & CDP).
+set -u
+
+if [ -z "${F8_SHARDED:-}" ] && [ -z "${F8_NO_SHARD:-}" ] && [ -x /usr/local/bin/f8-shard ]; then
+    export F8_SHARDED=1
+    /usr/local/bin/f8-shard "$0" "$@"
+    rc=$?
+    [ "$rc" -ne 3 ] && exit "$rc"
+    unset F8_SHARDED
+fi
+
+CHROME="$HOME/.cache/ms-playwright/chromium-1228/chrome-linux/chrome"
+PROFILE="$HOME/.config/chromium-user"
+if [ ! -x "$CHROME" ]; then
+    echo "chromium-f8:找不到 $CHROME" >&2
+    exit 1
+fi
+
+export DISPLAY="${DISPLAY:-:1}"
+export LANGUAGE="${LANGUAGE:-zh_TW}"
+export PULSE_SERVER="${PULSE_SERVER:-127.0.0.1}"
+export XMODIFIERS="@im=fcitx"
+export GTK_IM_MODULE="fcitx"
+export QT_IM_MODULE="fcitx"
+
+mkdir -p "$PROFILE"
+
+if [ $# -eq 0 ]; then
+    set -- "chrome://newtab"
+fi
+
+exec "$CHROME" \
+    --no-sandbox \
+    --test-type \
+    --disable-dev-shm-usage \
+    --disable-gpu \
+    --disable-features=OptimizationGuideOnDeviceModel \
+    --user-data-dir="$PROFILE" \
+    --lang=zh-TW \
+    --no-first-run \
+    --disable-default-apps \
+    "$@"

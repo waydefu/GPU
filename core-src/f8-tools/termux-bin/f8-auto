@@ -1,0 +1,51 @@
+#!/data/data/com.termux/files/usr/bin/bash
+# f8-auto (2026-09-26) — the "F8 自動" widget. One tap: when an external display is connected (seen through wireless
+# debugging), the Linux desktop goes there and an external mouse, if there is one, is bound to it; otherwise the
+# desktop opens on the phone. It only chains the tools the other three widgets already use (f8desk, f8desk-external,
+# f8-mouse-external), which stay as they are.
+# f8-adb-port gets at most 4 s: with the port cached it answers in ~0.1 s and a fresh scan takes ~2.4 s, while with
+# wireless debugging off it would take ~10 s — then the desktop just opens on the phone.
+# F8_BIN replaces the tool directory (tests only).
+P=${F8_BIN:-/data/data/com.termux/files/usr/bin}
+say() { "$P/termux-toast" "$1" >/dev/null 2>&1 || true; }
+
+PORT=$(timeout 4 "$P/f8-adb-port" 2>/dev/null)
+if [ -z "$PORT" ]; then
+    say "F8：沒有無線偵錯，桌面開在手機上"
+    exec "$P/f8desk"
+fi
+ADB=(fakeroot env ANDROID_NO_USE_FWMARK_CLIENT=1 "$P/adb")
+"${ADB[@]}" connect "127.0.0.1:$PORT" >/dev/null 2>&1
+ADB+=(-s "127.0.0.1:$PORT")
+
+DISPLAY_ID=$("${ADB[@]}" shell dumpsys display 2>/dev/null |
+    grep 'mBaseDisplayInfo=DisplayInfo' | grep 'type EXTERNAL' |
+    sed -n 's/.*displayId \([0-9][0-9]*\).*/\1/p' | head -n 1)
+if [ -z "$DISPLAY_ID" ]; then
+    exec "$P/f8desk"
+fi
+
+# Once f8desk-external has put Termux:X11 on the external display, bind the first external pointer device to it
+# (Event Hub block of dumpsys input: Classes has CURSOR and EXTERNAL); no such device, nothing to bind.
+(
+    for i in $(seq 1 40); do
+        sleep 0.5
+        "${ADB[@]}" shell dumpsys activity activities 2>/dev/null | awk -v d="$DISPLAY_ID" '
+            $0 ~ "^Display #" d " " { inside = 1; next }
+            inside && /^Display #/ { exit }
+            inside && /topResumedActivity=.*com\.termux\.x11/ { found = 1; exit }
+            END { exit !found }' && break
+    done
+    if "${ADB[@]}" shell dumpsys input 2>/dev/null | awk '
+            /^Event Hub State:/ { hub = 1; next }
+            hub && /^Input Reader State/ { exit }
+            hub && /^ +[0-9]+: / { cursor = 0; next }
+            hub && /^ +Classes:/ { cursor = ($0 ~ /CURSOR/ && $0 ~ /EXTERNAL/) }
+            hub && cursor && /^ +Descriptor: / { found = 1; exit }
+            END { exit !found }'; then
+        "$P/f8-mouse-external"
+    fi
+) > /dev/null 2>&1 &
+
+say "F8：桌面開到外接螢幕"
+exec "$P/f8desk-external"

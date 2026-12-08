@@ -1,0 +1,30 @@
+#!/bin/bash
+# Cursor GPU launcher (Turnip/Zink via f8-gpu env).
+set -u
+# f8-shard (TRACER-SHARD-01: SHARD_REMOVES_STUTTER, 2026-09-26): run this app under a proot tracer of its own,
+# so its launch does not stall the rest of the desktop. F8_NO_SHARD=1 bypasses; revert: <this file>.bak-20260926-shard.
+if [ -z "${F8_SHARDED:-}" ] && [ -z "${F8_NO_SHARD:-}" ] && [ -x /usr/local/bin/f8-shard ]; then
+  export F8_SHARDED=1
+  /usr/local/bin/f8-shard "$0" "$@"
+  rc=$?
+  [ "$rc" -ne 3 ] && exit "$rc"
+  unset F8_SHARDED   # f8-shard refused: start in place as before
+fi
+export DISPLAY="${DISPLAY:-:1}"
+# 認命法（2026-09-09）：PRoot 看不到 GPU 裝置節點，Turnip/Zink 點不著火還害
+# gpu-process 原地空轉，先全部停用。原設定見 cursor-gpu.bak.20260909。
+#export VK_LOADER_LAYERS_DISABLE="~implicit~"
+#export MESA_LOADER_DRIVER_OVERRIDE=zink
+#export VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/freedreno_icd.json
+#export TU_DEBUG=noconform
+
+BIN=/usr/share/cursor/cursor
+[ -x "$BIN" ] || { echo "cursor-gpu: 找不到 $BIN（Cursor 裝了嗎？）" >&2; exit 1; }
+
+exec "$BIN" \
+  --no-sandbox \
+  --disable-gpu-sandbox \
+  --disable-dev-shm-usage \
+  --user-data-dir=/root/.cursor-data \
+  --disable-gpu \
+  "$@"

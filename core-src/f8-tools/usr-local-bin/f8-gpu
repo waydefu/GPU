@@ -1,0 +1,15 @@
+#!/bin/bash
+# Run an Ubuntu (glibc) program on the Adreno 840 through /opt/mesa-kgsl (Mesa 26.0.6: Turnip on KGSL + Zink).
+# Ubuntu's own Mesa has no KGSL backend (0 Vulkan devices). glxinfo/vulkaninfo on PATH are Termux (bionic)
+# builds that load Termux's Mesa, so they are not evidence for Ubuntu programs.
+# Chromium/Electron also needs LD_PRELOAD=/root/build/electron-probe/nopci/libnopci.so (ANGLE's libpci exit(1)s).
+# Evidence: GPU加速/evidence/session/gl/MESA-KGSL-UBUNTU-BUILD-01.md, ELECTRON-GPU-PROBE-RESULT.md.
+# Previous version (Ubuntu ICD, ineffective for glibc programs): f8-gpu.bak-20260925.
+export VK_ICD_FILENAMES=/opt/mesa-kgsl/share/vulkan/icd.d/freedreno_icd.aarch64.json
+export VK_LOADER_LAYERS_DISABLE='*'
+export LD_LIBRARY_PATH=/opt/mesa-kgsl/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}
+export __EGL_VENDOR_LIBRARY_FILENAMES=/opt/mesa-kgsl/share/glvnd/egl_vendor.d/50_mesa.json
+export __GLX_VENDOR_LIBRARY_NAME=mesa
+export MESA_LOADER_DRIVER_OVERRIDE=zink
+export GALLIUM_DRIVER=zink
+exec "$@"

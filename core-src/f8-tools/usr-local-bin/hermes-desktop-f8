@@ -1,0 +1,40 @@
+#!/bin/bash
+export UV_LINK_MODE="${UV_LINK_MODE:-copy}"  # f8: PRoot uv hardlink EPERM (f8-update fix-uv)
+# f8-shard (TRACER-SHARD-01: SHARD_REMOVES_STUTTER, 2026-09-26): run this app under a proot tracer of its own,
+# so its launch does not stall the rest of the desktop. F8_NO_SHARD=1 bypasses; revert: <this file>.bak-20260926-shard.
+if [ -z "${F8_SHARDED:-}" ] && [ -z "${F8_NO_SHARD:-}" ] && [ -x /usr/local/bin/f8-shard ]; then
+  export F8_SHARDED=1
+  /usr/local/bin/f8-shard "$0" "$@"
+  rc=$?
+  [ "$rc" -ne 3 ] && exit "$rc"
+  unset F8_SHARDED   # f8-shard refused: start in place as before
+fi
+
+export DISPLAY="${DISPLAY:-:1}"
+export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/tmp/runtime-root}"
+# Input method (fcitx5) for CJK input in Electron/Chromium.
+export XMODIFIERS=@im=fcitx
+export GTK_IM_MODULE=fcitx
+export QT_IM_MODULE=fcitx
+
+# The packaged desktop otherwise probes `hermes --version` to discover the
+# existing CLI. That command performs a synchronous network update check and
+# can exceed the desktop's probe timeout on this Termux/PRoot host, causing a
+# false "not installed" result and an accidental first-launch bootstrap.
+# An explicit CLI override is trusted by the desktop and avoids that probe.
+export HERMES_DESKTOP_HERMES=/usr/local/bin/hermes
+
+# f8hb (2026-12-08, waydefu/GPU d1-deploy/hermes): Hermes finds `bash` on PATH; this one hands the backend's
+# terminal-tool commands (`bash -c`) to f8-offload/D1, a tracer per command, so they stop stalling this app's tracer.
+# Everything else runs /usr/bin/bash unchanged. Off: touch /root/.config/f8hb/disabled (next command); revert: <this file>.bak-20261208-hb.
+[ -x /root/.local/lib/f8hb/bin/bash ] && export PATH="/root/.local/lib/f8hb/bin:$PATH"
+
+mkdir -p "$XDG_RUNTIME_DIR"
+chmod 700 "$XDG_RUNTIME_DIR"
+
+exec /usr/local/lib/hermes-agent/apps/desktop/release/linux-arm64-unpacked/Hermes \
+  --no-sandbox \
+  --ozone-platform=x11 \
+  --disable-gpu \
+  --disable-dev-shm-usage \
+  "$@"

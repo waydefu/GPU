@@ -1,0 +1,182 @@
+#!/data/data/com.termux/files/usr/bin/bash
+# f8-devmode (2026-12-02) — the "F8 開發模式" widget, the counterpart to f8-gamemode. One tap to get the phone back
+# into a state where adb and mock location work, after wireless debugging drops (Wi-Fi roaming switches it off) or
+# developer options got turned off by hand.
+#
+# What it can and cannot do, measured on this phone 2026-12-02:
+#   - It CANNOT enable developer options. That is Build number x7 in Settings, with no shell path.
+#   - It CANNOT pair adb. The pairing code is entered by the user and never leaves the local prompt.
+#   - It CANNOT write any setting while MIUI "USB 偵錯（安全設定）" is off (persist.security.adbinput=0): every
+#     `settings put` from shell returns rc=255 with SecurityException even though com.android.shell holds
+#     WRITE_SECURE_SETTINGS. Reads work. Same finding as f8-gamemode's 2026-10-27 note.
+#   - It CAN tell you which of those gates is shut, open the right Settings screen, and once they are all open,
+#     apply every setting in one go.
+# persist.security.adbinput survives reboots, so turning that switch on by hand once is what makes this widget a
+# real one-tap from then on.
+#
+# ADB lane, per ADB-CONNECT.md: isolated server on port 5038, never 5037 (that one belongs to other F8 lanes). A
+# `-P` call auto-starts a server on that port, so a dead lane looks alive with an empty device list — hence the
+# get-state assertion. Client calls carry -H 127.0.0.1 -P 5038.
+#   HOME must be the Termux home: pair and connect have to use the same key, and the phone authorised the key in
+#   that directory. Without it the TLS fingerprint does not match and connect fails with CERTIFICATE_UNKNOWN.
+#   Do NOT wrap the native adb in fakeroot — libc preload conflict (bionic adb vs glibc libfakeroot).
+# F8_BIN replaces the tool directory and F8_DEVMODE_LOG the log file (tests only).
+P=${F8_BIN:-/data/data/com.termux/files/usr/bin}
+TERMUX_HOME=/data/data/com.termux/files/home
+LOG=${F8_DEVMODE_LOG:-$TERMUX_HOME/.cache/f8-devmode.log}
+ADB_PORT=5038
+
+# Package to be granted mock location. Skipped when it is not installed, so this stays harmless before the app ships.
+MOCK_PKG=${F8_MOCK_PKG:-dev.stuntloc}
+
+say() { "$P/termux-toast" "$1" >/dev/null 2>&1 || echo "$1"; }
+log() { printf '%s %s\n' "$(date '+%F %T')" "$1" >> "$LOG" 2>/dev/null || true; }
+open_dev_options() { am start -a android.settings.APPLICATION_DEVELOPMENT_SETTINGS >/dev/null 2>&1; }
+
+# Reports a shut gate, opens Developer options, and leaves. Nothing after a gate is worth attempting.
+blocked() {
+    log "blocked: $1"
+    say "F8 開發模式：$1"
+    open_dev_options
+    exit 1
+}
+
+mkdir -p "${LOG%/*}"
+log "start"
+
+# Gate 1 — MIUI secure-adb. NOT fatal. The 2026-10-27 finding is about `settings put` specifically; `appops set`
+# is a different command and is not known to be refused. The settings writes below only re-assert switches the user
+# can flip by hand, while the appops grant is the one thing this widget exists for, so a shut gate 1 skips the
+# former and still attempts the latter. Read first because it needs no adb.
+SETTINGS_OK=1
+if [ "$(getprop persist.security.adbinput)" != 1 ]; then
+    SETTINGS_OK=0
+    log "secure-adb off: settings writes will be skipped"
+fi
+
+# Gate 2 — wireless debugging. No port means it is off, or Wi-Fi roaming switched it off.
+PORT=$(timeout 6 "$P/f8-adb-port" 2>/dev/null)
+[ -n "$PORT" ] || blocked "無線偵錯沒開（Wi-Fi 漫遊會把它關掉），到開發人員選項打開"
+log "port $PORT"
+
+# Gate 3 — authorisation.
+#
+# ADB-CONNECT.md prescribes `-H 127.0.0.1 -P 5038` for client calls, with the lane started separately by
+# `adb -L tcp:5038 server nodaemon`. This uses bare `-P 5038` instead, deliberately: with `-H` the client refuses
+# to start a missing server ("cannot start server on remote host"), so once the lane dies every call fails with a
+# connection error — and a widget then reports "pairing expired" for what is really a dead server. Bare `-P` does
+# auto-start the server on that port, which is the documented behaviour, and never touches 5037. The hazard the SOP
+# warns about (an auto-started empty lane looking alive) is covered by the get-state assertion below.
+ADB=(env "HOME=$TERMUX_HOME" ANDROID_NO_USE_FWMARK_CLIENT=1 "$P/adb" -P "$ADB_PORT")
+
+# Detect a poisoned lane-5038 server (e.g. previously auto-started from PRoot under HOME=/root without the Termux
+# adbkey or ANDROID_NO_USE_FWMARK_CLIENT=1). Only inspects lane $ADB_PORT; never touches 5037.
+lane_server_env_bad() {
+    local p cmd env_dump
+    for p in /proc/[0-9]*; do
+        [ -r "$p/comm" ] || continue
+        [ "$(cat "$p/comm" 2>/dev/null)" = "adb" ] || continue
+        cmd=$(tr '\0' ' ' < "$p/cmdline" 2>/dev/null || true)
+        case "$cmd" in
+            *"tcp:$ADB_PORT"*"fork-server"*)
+                env_dump=$(tr '\0' '\n' < "$p/environ" 2>/dev/null || true)
+                if ! printf '%s\n' "$env_dump" | grep -qx "HOME=$TERMUX_HOME" || \
+                   ! printf '%s\n' "$env_dump" | grep -qx "ANDROID_NO_USE_FWMARK_CLIENT=1"; then
+                    return 0
+                fi
+                ;;
+        esac
+    done
+    return 1
+}
+
+# Separate the two failures. A connect that cannot even reach the daemon is not an auth problem, and saying so
+# would send the user off to re-pair for nothing.
+CONNECT_OUT=$("${ADB[@]}" connect "127.0.0.1:$PORT" 2>&1)
+case $CONNECT_OUT in
+    *"cannot connect to daemon"*|*"cannot start server"*)
+        log "daemon unreachable: $CONNECT_OUT"
+        blocked "adb daemon 起不來（port $ADB_PORT）。在原生 Termux 跑一次 adb -P $ADB_PORT start-server 再試"
+        ;;
+esac
+
+# Self-heal once if lane $ADB_PORT was previously auto-started with wrong HOME/env (2026-12-05 pitfall); leaves 5037 untouched.
+if [ "$("${ADB[@]}" -s "127.0.0.1:$PORT" get-state 2>/dev/null)" != device ] && lane_server_env_bad; then
+    log "lane $ADB_PORT server env mismatch; restarting ONLY port $ADB_PORT with Termux HOME"
+    "${ADB[@]}" kill-server >/dev/null 2>&1 || true
+    sleep 0.3
+    "${ADB[@]}" start-server >/dev/null 2>&1 || true
+    CONNECT_OUT=$("${ADB[@]}" connect "127.0.0.1:$PORT" 2>&1)
+fi
+
+# An expired pairing still answers the adb protocol on its port, so a found port is not proof; only
+# get-state = device is. This failure IS a DEVICE AUTH FAILURE: do not retry the same endpoint, the phone has to be
+# re-paired, and the pairing code is typed by the user, never by a script.
+ADB+=(-s "127.0.0.1:$PORT")
+if [ "$("${ADB[@]}" get-state 2>/dev/null)" != device ]; then
+    log "not authorised: $CONNECT_OUT"
+    blocked "adb 配對已過期，要重新配對：無線偵錯 → 使用配對碼配對裝置，取配對埠＋6 位碼自己跑 adb pair（配對埠與連線埠不同）"
+fi
+log "authorised"
+
+# Gate 4 — writability, also not fatal. Write adb_wifi_enabled with the value it already holds: SettingsProvider
+# skips an unchanged value so nothing is notified, and the exit code alone says whether the real writes would be
+# refused. f8-gamemode's precheck idiom; it exists because the MIUI refusal is silent in every other respect.
+# This is the authoritative answer, so it overrides whatever gate 1 guessed from the property.
+if "${ADB[@]}" shell '[ "$(settings get global adb_wifi_enabled)" = 1 ] && settings put global adb_wifi_enabled 1' >/dev/null 2>&1; then
+    SETTINGS_OK=1
+else
+    SETTINGS_OK=0
+fi
+log "settings writable: $SETTINGS_OK"
+
+# All gates open. Apply everything, reporting per line so a single refusal does not hide behind a summary.
+APPLIED=()
+FAILED=()
+apply() {
+    local label=$1; shift
+    if "${ADB[@]}" shell "$@" >/dev/null 2>&1; then
+        APPLIED+=("$label"); log "ok: $label"
+    else
+        FAILED+=("$label"); log "failed: $label"
+    fi
+}
+
+if [ "$SETTINGS_OK" = 1 ]; then
+    apply "開發人員選項" settings put global development_settings_enabled 1
+    apply "USB 偵錯" settings put global adb_enabled 1
+    apply "無線偵錯" settings put global adb_wifi_enabled 1
+else
+    SKIPPED="設定寫入被 MIUI 拒絕（「USB 偵錯（安全設定）」沒開）"
+    log "skip settings writes: secure-adb off"
+fi
+
+# The mock location grant. This is the whole reason this widget is worth having for StuntLoc work: it sets the same
+# AppOps op that "選擇模擬位置應用程式" sets in Developer options, so the picker can be skipped entirely.
+# Measured 2026-12-02: appops writes succeed even with persist.security.adbinput=0, i.e. the MIUI block is specific
+# to `settings put`. So this grant works without "USB 偵錯（安全設定）" — which makes that switch optional for
+# StuntLoc work, and makes this line the one thing the widget does that nothing else can.
+if "${ADB[@]}" shell "pm list packages $MOCK_PKG" 2>/dev/null | grep -q "package:$MOCK_PKG"; then
+    apply "模擬位置（$MOCK_PKG）" appops set "$MOCK_PKG" android:mock_location allow
+else
+    MOCK_SKIPPED="$MOCK_PKG 尚未安裝，模擬位置未授權"
+    log "skip mock location: $MOCK_PKG not installed"
+fi
+
+# Reporting. f8-gamemode's 2026-10-27 lesson was that a run which changed nothing announced success anyway, so a
+# run with nothing applied must say that, with the reason, and must not exit 0.
+PARTS=()
+[ ${#APPLIED[@]} -gt 0 ] && PARTS+=("已設定 ${APPLIED[*]}")
+[ ${#FAILED[@]} -gt 0 ] && PARTS+=("失敗 ${FAILED[*]}")
+[ -n "${SKIPPED:-}" ] && PARTS+=("跳過：$SKIPPED")
+[ -n "${MOCK_SKIPPED:-}" ] && PARTS+=("$MOCK_SKIPPED")
+
+if [ ${#APPLIED[@]} -eq 0 ] && [ ${#FAILED[@]} -eq 0 ]; then
+    say "F8 開發模式：adb 已連上，但沒有東西需要設定。${PARTS[*]}"
+    log "done: nothing applied"
+    exit 2
+fi
+
+say "F8 開發模式：$(IFS='；'; echo "${PARTS[*]}")"
+log "done: applied=${#APPLIED[@]} failed=${#FAILED[@]}"
+[ ${#FAILED[@]} -eq 0 ]

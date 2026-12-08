@@ -1,0 +1,112 @@
+#!/bin/bash
+# f8-doctor — read-only health check for POCO F8 Ultra Linux workstation.
+# No fixes, no mutations, never reads credential contents.
+# Output lines: PASS: / WARN: / FAIL:
+PASS=0; WARN=0; FAIL=0
+ok()   { PASS=$((PASS+1)); echo "PASS: $1"; }
+warn() { WARN=$((WARN+1)); echo "WARN: $1"; }
+bad()  { FAIL=$((FAIL+1)); echo "FAIL: $1"; }
+
+export DISPLAY="${DISPLAY:-:1}"
+
+# --- X11 / XFCE ---
+if pgrep -f 'termux-x11.*:1' >/dev/null 2>&1; then ok "X11 :1 running";
+else bad "X11 :1 not running (open the \"F8 工作站\" widget)"; fi
+if pgrep -x xfce4-session >/dev/null 2>&1 || \
+   proot-distro login ubuntu --shared-tmp -- /bin/bash -lc \
+  'pgrep -x xfce4-session >/dev/null 2>&1' >/dev/null 2>&1; then
+  ok "XFCE session running"
+else
+  bad "XFCE session not running"
+fi
+
+# --- GPU for Ubuntu (glibc) programs: Vulkan through the Ubuntu loader under f8-gpu (/opt/mesa-kgsl) ---
+# No window, no X. Not glxinfo/vulkaninfo: the ones on PATH are Termux (bionic) builds that load Termux's
+# Mesa and report the Adreno even when Ubuntu programs get 0 devices (2026-09-25).
+GPU_DEV=$(f8-gpu python3 - 2>/dev/null <<'PY'
+import ctypes as C
+vk = C.CDLL("/usr/lib/aarch64-linux-gnu/libvulkan.so.1")
+ci = (C.c_uint32 * 16)(); ci[0] = 1  # VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO, rest zero
+inst = C.c_void_p()
+if vk.vkCreateInstance(C.byref(ci), None, C.byref(inst)) == 0:
+    n = C.c_uint32(0); vk.vkEnumeratePhysicalDevices(inst, C.byref(n), None)
+    devs = (C.c_void_p * n.value)(); vk.vkEnumeratePhysicalDevices(inst, C.byref(n), devs)
+    for d in devs:
+        buf = C.create_string_buffer(4096); vk.vkGetPhysicalDeviceProperties(C.c_void_p(d), buf)
+        print(buf.raw[20:276].split(b"\0")[0].decode())
+PY
+)
+if [ -n "$GPU_DEV" ]; then ok "GPU visible to Ubuntu programs via f8-gpu (${GPU_DEV%%$'\n'*})"
+else bad "GPU not visible to Ubuntu programs via f8-gpu (/opt/mesa-kgsl missing or broken?)"; fi
+
+# --- GPU launchers ---
+for w in /root/.local/bin/cursor-gpu /root/.local/bin/hermes-gpu; do
+  if [ -x "$w" ]; then ok "wrapper $(basename "$w") executable";
+  else bad "wrapper $(basename "$w") missing/not executable"; fi
+done
+if [ -x /usr/local/bin/f8-gpu ]; then ok "f8-gpu present";
+else bad "f8-gpu missing"; fi
+for d in /root/.local/share/applications/cursor.desktop \
+         /root/.local/share/applications/hermes-gpu.desktop; do
+  if command -v desktop-file-validate >/dev/null 2>&1; then
+    if desktop-file-validate "$d" 2>&1 | grep -q "error:"; then
+      bad "$d has validation errors"
+    else
+      ok "$d validates"
+    fi
+  fi
+done
+
+# --- Browser automation chain (presence only; daemon may be idle) ---
+if [ -x /usr/local/bin/hermes-chrome ]; then ok "hermes-chrome present"; else bad "hermes-chrome missing"; fi
+if curl -s --max-time 3 "http://127.0.0.1:9222/json/version" >/dev/null 2>&1; then
+  ok "CDP :9222 up"
+else
+  warn "CDP :9222 idle (start with hermes-chrome when needed)"
+fi
+
+# --- Firebase / GitHub (presence + versions only, never credentials) ---
+if command -v firebase >/dev/null 2>&1; then ok "firebase-tools $(firebase --version 2>/dev/null)"; else bad "firebase-tools missing"; fi
+if [ -f /root/.cursor/mcp.json ]; then ok "Cursor mcp.json present"; else warn "Cursor mcp.json absent"; fi
+if command -v gh >/dev/null 2>&1; then ok "gh $(gh --version 2>/dev/null | head -1)"; else warn "gh missing"; fi
+
+# --- Tri-model lanes (presence only; quota-sensitive live tests live in regression.sh) ---
+for w in grok-ask grok-plan codex-review; do
+  if [ -x "/usr/local/bin/$w" ]; then ok "wrapper $w present+executable";
+  else bad "wrapper $w missing/not executable"; fi
+done
+if [ -f /root/tri-model-tests/regression.sh ]; then ok "tri-model regression.sh present";
+else warn "tri-model regression.sh absent"; fi
+
+# --- Resources ---
+DISK_USE=$(df / 2>/dev/null | awk 'NR==2{print $5}' | tr -d '%')
+if [ -n "$DISK_USE" ]; then
+  if [ "$DISK_USE" -ge 95 ]; then bad "disk ${DISK_USE}% full";
+  elif [ "$DISK_USE" -ge 85 ]; then warn "disk ${DISK_USE}% full";
+  else ok "disk ${DISK_USE}% used"; fi
+fi
+if command -v free >/dev/null 2>&1; then
+  SWAP_USED=$(free -m 2>/dev/null | awk '/^Swap:/{print $3}')
+  [ -n "$SWAP_USED" ] && echo "INFO: swap in use ${SWAP_USED} MB"
+fi
+ELECTRON_COUNT=$(ps -ef 2>/dev/null | grep -c -E "cursor/cursor|/ChatGPT |Hermes --" || true)
+echo "INFO: electron main-process lines: ${ELECTRON_COUNT} (keep simultaneous apps <= 2)"
+
+# --- Renderer runaway watch (ChatGPT 2026-09-06: single renderer pinned 36%+) ---
+# Two samples 10s apart; a renderer hot in BOTH is a stuck page/loop, not startup.
+HOG1=$(ps -eo pid,pcpu,comm,args 2>/dev/null | grep "type=render[e]r" | awk '$2>25{print $1}' | sort)
+if [ -n "$HOG1" ]; then
+  sleep 10
+  HOG2=$(ps -eo pid,pcpu,comm,args 2>/dev/null | grep "type=render[e]r" | awk '$2>25{print $1}' | sort)
+  STUCK=$(comm -12 <(echo "$HOG1") <(echo "$HOG2"))
+  if [ -n "$STUCK" ]; then
+    warn "renderer runaway suspected (PID$(echo " $STUCK" | tr '\n' ',' ) hot twice — restart that Electron app)"
+  else
+    ok "no sustained renderer hog (transient spike only)"
+  fi
+else
+  ok "no renderer over 25% CPU"
+fi
+
+echo "---"; echo "PASS=$PASS WARN=$WARN FAIL=$FAIL"
+[ "$FAIL" -eq 0 ]

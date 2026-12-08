@@ -1,0 +1,27 @@
+#!/bin/bash
+unset LD_LIBRARY_PATH LD_PRELOAD
+
+AM=/system/bin/am
+ACTION=com.termux.x11.CHANGE_PREFERENCE
+# optional arg: target package (default Stable). Experimental: com.waydefu.x11gpu
+PKG="${1:-com.termux.x11}"
+case "$PKG" in com.termux.x11|com.waydefu.x11gpu) ;; *) echo "f8-mousebar-toggle: 不支援的套件 $PKG" >&2; exit 2;; esac
+
+[ -x "$AM" ] || { echo "f8-mousebar-toggle: 找不到 $AM（需在 Termux/PRoot Android 環境執行）" >&2; exit 1; }
+
+current="$("$AM" broadcast --user 0 --include-stopped-packages -a "$ACTION" -p "$PKG" -e list null 2>/dev/null |
+    sed -n 's/.*"showMouseHelper"="\([^"]*\)".*/\1/p' |
+    head -n 1)"
+
+if [ "$current" = "true" ]; then
+    new=false
+else
+    new=true
+fi
+
+if "$AM" broadcast --user 0 --include-stopped-packages -a "$ACTION" -p "$PKG" -e showMouseHelper "$new" >/dev/null 2>&1; then
+    echo "f8-mousebar-toggle: $PKG showMouseHelper: $current -> $new"
+else
+    echo "f8-mousebar-toggle: 廣播失敗（Termux:X11 裝了嗎？）" >&2
+    exit 1
+fi

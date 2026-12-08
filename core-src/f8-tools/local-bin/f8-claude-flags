@@ -1,0 +1,31 @@
+#!/bin/bash
+# Re-apply F8 launch flags to Claude Desktop .desktop files.
+# Claude Desktop regenerates ~/.local/share/applications/com.anthropic.Claude.desktop
+# (X-Claude-Generated=true) on update, which drops these flags. Re-run after updates.
+#
+#   --password-store=gnome-libsecret : persist the login token via gnome-keyring
+#                                      (without it Electron safeStorage has no backend
+#                                       in PRoot -> re-login on every app start)
+#   --no-sandbox --disable-dev-shm-usage --ozone-platform=x11 --disable-gpu
+#                                    : the verified PRoot/Termux:X11 Electron recipe
+set -euo pipefail
+
+FLAGS="--password-store=gnome-libsecret --no-sandbox --disable-gpu --disable-dev-shm-usage --ozone-platform=x11"
+TS=$(date +%Y%m%d-%H%M%S)
+
+for f in /root/Desktop/Claude.desktop \
+         /root/.local/share/applications/com.anthropic.Claude.desktop; do
+    [ -f "$f" ] || { echo "SKIP  $f (absent)"; continue; }
+    if grep -q -- '--password-store=gnome-libsecret' "$f"; then
+        echo "OK    $f (already patched)"
+        continue
+    fi
+    cp -a "$f" "$f.bak-$TS"
+    # strip any existing chromium flags, then insert the canonical set
+    sed -i -E "s|^Exec=claude-desktop( --[^\"]*[^ \"])? ?|Exec=claude-desktop $FLAGS |" "$f"
+    echo "PATCH $f (backup: $f.bak-$TS)"
+done
+
+command -v update-desktop-database >/dev/null 2>&1 && \
+    update-desktop-database /root/.local/share/applications 2>/dev/null || true
+echo "done"

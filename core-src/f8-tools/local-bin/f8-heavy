@@ -1,0 +1,68 @@
+#!/bin/bash
+# f8-heavy <cmd> [args...] — run a heavy command (build, full test suite, headless browser) in one of
+# F8_HEAVY_SLOTS (default 2) machine-wide slots, and only when free RAM covers the job (2026-12-02; one slot
+# and a flat 1500 MB gate from 2026-11-30 until then).
+# Why: Claude subagents cost ~20-30 MB each, but what they run does not (browser e2e 1.7 GB with Chromium, about 3 GB with WebKit, emulator
+# test runs ~1 GB), lmkd kills ALL of Termux when RAM runs out, and under 1500 MB f8d7 (D1) rejects every command.
+# Admission: MemAvailable >= floor + need + the need of any job admitted to another slot less than F8_HEAVY_RAMP
+# seconds ago (its allocation is not visible in MemAvailable yet). need = F8_HEAVY_NEED_MB, default 3000 when
+# the command line names a browser, else 1500. It retries every 3 s for F8_HEAVY_WAIT seconds (default 900).
+# Exit 75 = refused (no free slot, or not enough RAM, in that time): retry later.
+# Slot 1 is /tmp/f8-heavy.lock, the lock of the one-slot version, so instances of it still queued count as a slot.
+# The command runs with the lock fds closed, so a daemon it leaves behind never blocks a slot.
+# F8_HEAVY_MIN_MB (floor, default 1500), F8_HEAVY_LOCK and F8_HEAVY_MEMINFO exist for tests and one-off tuning.
+# Test: H=/root/.local/bin/f8-heavy bash /root/.serena/archive/f8-heavy/f8-heavy.test.sh (own lock dir, fake meminfo).
+# Browser detection also reads what the args hide (2026-12-06): the cwd package.json line of any arg that is a
+# script name (`pnpm run test:e2e` is `playwright test`), and script files given as args.
+# shortcut: cwd package.json only and one level deep (a script that runs another script is not followed), and
+# `bash -c '...'` strings are not parsed; set F8_HEAVY_NEED_MB for those.
+# Every admission and refusal appends one line to F8_HEAVY_LOG (default ~/.local/state/f8-heavy/queue.tsv):
+# epoch, admitted|refused, seconds queued, need MB, MemAvailable MB, first reason it had to wait, command (80 chars).
+# shortcut: the log is never rotated (about 100 bytes a job).
+# shortcut: a job of the old one-slot version writes no .info, so a job starting right after it does not
+# reserve for it; that gap closes once the old queue has drained.
+[ $# -ge 1 ] || { echo "usage: f8-heavy <cmd> [args...]" >&2; exit 2; }
+L=${F8_HEAVY_LOCK:-/tmp/f8-heavy.lock}; slots=${F8_HEAVY_SLOTS:-2}; floor=${F8_HEAVY_MIN_MB:-1500}
+ramp=${F8_HEAVY_RAMP:-120}; wait=${F8_HEAVY_WAIT:-900}; need=${F8_HEAVY_NEED_MB:-}
+if [ -z "$need" ]; then
+  txt="$*"
+  prev=
+  for a in "$@"; do
+    if [[ $a =~ ^[A-Za-z0-9:_.-]+$ ]] && [ -r package.json ]; then txt+=" $(grep -m1 -F "\"$a\":" package.json 2>/dev/null)"; fi
+    # Read a file only when it is the program being run, not an argument to eslint/tsc/vitest (e2e specs mention playwright).
+    if [ -z "$prev" ] || [[ ${prev##*/} =~ ^(node|bash|sh|python3?|tsx|bun|deno)$ ]]; then
+      case $a in *.mjs|*.cjs|*.js|*.ts|*.sh|*.py)
+        [ -f "$a" ] && grep -qiE 'playwright|chromium|webkit|puppeteer' "$a" 2>/dev/null && txt+=" playwright";; esac
+    fi
+    prev=$a
+  done
+  case "$txt" in *playwright*|*chromium*|*webkit*|*firefox*|*headless*) need=3000;; *) need=1500;; esac
+fi
+log=${F8_HEAVY_LOG:-$HOME/.local/state/f8-heavy/queue.tsv}; cmd="$*"; w1=
+note() { mkdir -p "${log%/*}" 2>/dev/null && printf '%s\t%s\t%s\t%s\t%s\t%s\t%.80s\n' "$(date +%s)" "$1" "$SECONDS" "$need" "${m:-}" "$w1" "${cmd//[$'\t\n']/ }" >>"$log"; } 2>/dev/null
+lockf() { if [ "$1" = 1 ]; then echo "$L"; else echo "$L.$1"; fi; }
+while :; do
+  why="no free slot"
+  for ((i = 1; i <= slots; i++)); do
+    exec 9>>"$(lockf "$i")"; flock -n 9 || continue
+    exec 8>>"$L.gate"; flock 8   # one admission decision at a time
+    now=$(date +%s); extra=0
+    for ((k = 1; k <= slots; k++)); do
+      f="$(lockf "$k").info"; t=; n=
+      [ "$k" != "$i" ] && [ -r "$f" ] && read -r t n <"$f"
+      [[ $t =~ ^[0-9]+$ && $n =~ ^[0-9]+$ ]] && [ $((now - t)) -lt "$ramp" ] && extra=$((extra + n))
+    done
+    m=$(awk '/MemAvailable/{print int($2/1024)}' "${F8_HEAVY_MEMINFO:-/proc/meminfo}")
+    if [ "${m:-0}" -ge $((floor + need + extra)) ]; then
+      echo "$now $need" >"$(lockf "$i").info"; exec 8>&-; note admitted; break 2
+    fi
+    why="MemAvailable ${m:-?} MB < $((floor + need + extra)) MB (floor $floor + need $need + ramping $extra)"
+    exec 8>&- 9>&-; break   # not enough RAM: free the slot while waiting
+  done
+  [ -n "$w1" ] || w1=$why
+  [ "$SECONDS" -lt "$wait" ] || { note refused; echo "f8-heavy: $why after ${wait} s, refused" >&2; exit 75; }
+  sleep 3
+done
+"$@" 9>&- 8>&-; rc=$?
+: >"$(lockf "$i").info"
+exit $rc

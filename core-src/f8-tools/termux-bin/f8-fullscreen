@@ -1,0 +1,36 @@
+#!/data/data/com.termux/files/usr/bin/bash
+
+ADB="fakeroot env ANDROID_NO_USE_FWMARK_CLIENT=1 adb"
+
+say() { termux-toast "$1" >/dev/null 2>&1 || true; }
+PORT="$(f8-adb-port 2>/dev/null)" || { say "F8：找不到 Wireless ADB"; exit 1; }
+$ADB connect 127.0.0.1:"$PORT" >/dev/null 2>&1 || { say "F8：ADB 連線失敗"; exit 1; }
+# with more than one adb device every unpinned call fails (fix 2; f8-app-launcher already pins)
+ADB="$ADB -s 127.0.0.1:$PORT"
+
+DISPLAY_ID="$(
+    $ADB shell dumpsys display 2>/dev/null |
+    grep 'mBaseDisplayInfo=DisplayInfo' |
+    grep 'type EXTERNAL' |
+    sed -n 's/.*displayId \([0-9][0-9]*\).*/\1/p' |
+    head -n 1
+)"
+
+[ -n "$DISPLAY_ID" ] || { say "F8：沒有偵測到外接螢幕"; exit 2; }
+
+COMPONENT="$(
+    $ADB shell dumpsys activity activities 2>/dev/null |
+    awk -v d="$DISPLAY_ID" '
+        $0 ~ "^Display #" d " " { inside=1; next }
+        inside && /^Display #[0-9]+ / { exit }
+        inside && /topResumedActivity=/ { print; exit }
+    ' |
+    sed -n 's/.* u[0-9][0-9]* \([^ ]*\) t[0-9][0-9]*}.*/\1/p'
+)"
+
+[ -n "$COMPONENT" ] || { say "F8：外接螢幕上沒有開著的 App"; exit 3; }
+
+$ADB shell am start -S \
+    --display "$DISPLAY_ID" \
+    --windowingMode 1 \
+    -n "$COMPONENT"

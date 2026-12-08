@@ -1,0 +1,53 @@
+# F8 小工具（現役副本，2026-12-08）
+
+本機手寫的小工具，從安裝位置原樣複製，內容與當天的現役版本逐位元組相同。
+正本仍是安裝位置那一份：在本機改完後，再把檔案複製回這裡提交。
+
+| 目錄 | 安裝位置 |
+|---|---|
+| `termux-bin/` | Termux `$PREFIX/bin`（`/data/data/com.termux/files/usr/bin`） |
+| `usr-local-bin/` | PRoot Ubuntu `/usr/local/bin` |
+| `local-bin/` | PRoot Ubuntu `/root/.local/bin` |
+
+不在這裡、已收錄在別處的：
+
+- `f8-redline` 與 hooks：`core-src/claude-hooks/`
+- `f8-shard`、`proot-fast8`：`core-src/f8-proot-fast/`
+- `f8-offload`、`hermes-bash`：`docs/f8-x-runtime-research-20261201/d1-deploy/`；`f8c5`／`f8c6`、`f8d7`：同目錄下的 `device-packs/ca1/`
+
+`f8-update`（更新中心）與 `f8-rules` 尚未收錄：兩者內含 `~/.gemini` 的設定路徑，而 `scripts/check-governance.py` 會擋下任何含這個路徑的新增內容。
+
+## 清單
+
+| 檔案 | 用途 |
+|---|---|
+| `termux-bin/f8desk`、`f8desk-external` | 啟動日常桌面：proot-fast 加上 Termux:X11 `:1`；後者用於外接螢幕 |
+| `termux-bin/f8stop` | 結束 XFCE 與 `:1` |
+| `termux-bin/f8-auto` | 「F8 自動」小工具：依有無外接螢幕選桌面 |
+| `termux-bin/f8-devmode`、`f8-gamemode` | 「F8 開發模式」／「F8 遊戲模式」：一鍵切換無線偵錯等設定 |
+| `termux-bin/f8-adb-port` | 找出無線偵錯（adb over TLS）的埠 |
+| `termux-bin/f8-app-launcher`、`f8-app-launcher-phone` | 在外接螢幕或手機上開 Android App（固定 adb 裝置） |
+| `termux-bin/f8-fullscreen`、`f8-mouse-external` | 外接螢幕的全螢幕與滑鼠設定 |
+| `termux-bin/f8-pulse-restart` | 重啟 Termux PulseAudio（AAudio sink＋給 PRoot 的 localhost TCP） |
+| `termux-bin/f8-x11gpu` | 實驗版 `com.waydefu.x11gpu` 並排啟動器 |
+| `usr-local-bin/f8-doctor` | 工作站唯讀健康檢查 |
+| `usr-local-bin/f8-gpu` | 讓 glibc 程式經 `/opt/mesa-kgsl`（Turnip＋Zink）用 Adreno |
+| `usr-local-bin/f8-adb-port` | 從 PRoot 呼叫 Termux 端的 `f8-adb-port` |
+| `usr-local-bin/f8-android-apps` | rofi 選單開 Android App |
+| `usr-local-bin/f8-audio-route`、`f8-audio-restart` | 切換 Android 媒體音訊輸出（ADB lane 5038），切換後重啟 PulseAudio |
+| `usr-local-bin/f8-ekbar-toggle`、`f8-mousebar-toggle` | 切換 Termux:X11 額外鍵列／滑鼠列 |
+| `usr-local-bin/f8-xfce-session` | XFCE session 環境（`DISPLAY`、fcitx） |
+| `usr-local-bin/hermes-desktop-f8` | Hermes 桌面版：獨立 shard，PATH 前置 f8hb（指令走 D1） |
+| `usr-local-bin/cursor-f8` | Cursor（獨立 user-data-dir） |
+| `local-bin/f8-heavy` | 重指令排隊（build、整套測試、headless 瀏覽器） |
+| `local-bin/f8-shot` | 排隊的 headless Chromium 截圖 |
+| `local-bin/f8-mcp-lazy` | 延遲啟動的 stdio MCP 代理（Claude Code 用） |
+| `local-bin/f8-serena-mcp` | Serena MCP 啟動器（Claude Code、Antigravity、Cursor） |
+| `local-bin/f8-claude-flags` | 把 F8 啟動旗標補回 Claude Desktop 的 `.desktop` 檔 |
+| `local-bin/f8-web-open` | 用桌面 Chromium（`chromium-f8`）開網址或本機 HTML |
+| `local-bin/f8-r8-fixture` | 重建 Gate A P2 R8 lifecycle fixture |
+| `local-bin/chromium-f8` | 個人用 Chromium（與 Hermes profile、CDP 分開） |
+| `local-bin/chatgpt-f8`、`chatgpt-hud` | ChatGPT（Codex）桌面版；後者加用量 HUD |
+| `local-bin/antigravity-hub-zh` | Antigravity 繁中介面＋用量 HUD |
+| `local-bin/cursor-gpu` | Cursor GPU 版（Turnip／Zink） |
+| `local-bin/hermes-gpu`、`hermes-browser-gpu`、`hermes-hud` | Hermes 軟體算圖版、GPU 瀏覽器、用量 HUD 版 |
