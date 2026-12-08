@@ -21,6 +21,15 @@ Not deployed. Nothing here touches the live `out8/` tracer.
   (Electron's allocator, reserving a large randomly placed pool from another library's constructor, took the address
   now and then: the fast path then stayed off for the whole browser); unmapped again if it cannot be made executable.
   libf8fp uses that page when it holds exactly the trampoline code, making it read+exec itself.
+- `../patches/17-f8-fastpath-exec-strip-preload.patch` (P2 S4, 2026-12-08): on execve entry, once proot has resolved the
+  final program (for a script: its final interpreter) and parsed its ELF, a program that is static or whose PT_INTERP
+  is not glibc's `/lib/ld-linux-aarch64.so.1` (compared as canonical host paths) gets every LD_PRELOAD element whose
+  basename is `libf8fp.so` removed from its new envp (split on ':' and ' ' like ld.so; other elements kept; the
+  variable dropped when empty). glibc programs, and environments without `libf8fp.so`, are left as they are (envp is
+  not even read for glibc programs). An ELF proot cannot parse never runs (execve fails before this point). Bionic's
+  linker refuses the glibc preload, and doing it in the tracer also covers raw execve, posix_spawn and static programs.
+  Test: `tests/g-execstrip.sh` (+ `tests/execstrip-env.c`): glibc / bionic Termux and /system / static / both kinds of
+  shebang, preload with and without the library, red control against the build without patch 17.
 - `libf8fp.c` (LD_PRELOAD, glibc/aarch64): stat/lstat/fstatat(64)/statx and `syscall(SYS_statx|SYS_newfstatat)`.
   Slice 2: read-only open/openat/fortify variants and `fopen` "r" (validated O_PATH, reopened through
   /proc/self/fd/N, moved into the lowest free descriptor; O_NOFOLLOW, writes and creates stay with proot), its own
@@ -38,7 +47,7 @@ Not deployed. Nothing here touches the live `out8/` tracer.
   Chromium close every fd before exec) until the program dup()s its own file onto 900. Relative paths only while
   proot's cwd record matches the kernel cwd; slow path on a signal alternate stack, for host paths at the 1 KB
   buffer limit, and for objects without owner permissions (proot's stat and statx disagree on them).
-- `build-fp.sh`: native build of fast9+09c + 10 + 11 + 12 + 13 + 14 into `~/build/proot-fastpath/out` (`proot-fp`).
+- `build-fp.sh`: native build of fast9+09c + 10 + 11 + 12 + 13 + 14 + 17 into `$F8FP_BUILD_DIR/out` (default `~/build/proot-fastpath/out`; `proot-fp`).
 - `tests/`: `fptests.c` + `g-review.sh` (review cases: signal handler, chroot, bind mount by this or another
   process, renamed cwd, setresuid via syscall, long dirfd, MAP_FIXED over the trampoline, alternate stack, m2),
   `make-mutants.sh` (one guard removed each; must go red), `fpcompare.py`; `../fastpath/run-review.sh` drives

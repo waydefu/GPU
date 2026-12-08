@@ -1,0 +1,109 @@
+--- a/src/execve/enter.c
++++ b/src/execve/enter.c
+@@ -588,6 +588,94 @@
+ }
+ 
+ /**
++ * f8 fast path: libf8fp.so is a glibc preload.  Bionic's linker refuses it (the program does not
++ * start) and nothing else may load it, so unless the program runs under glibc's ld.so, remove every
++ * LD_PRELOAD element whose basename is libf8fp.so from the new envp (split on ':' and ' ' like
++ * ld.so; the variable goes away when nothing is left).  Done here, not in the library, so that raw
++ * execve syscalls, posix_spawn and static programs are covered too.  Returns -errno on error.
++ */
++static int f8_strip_preload(Tracee *tracee)
++{
++	char glibc_ldso[PATH_MAX];
++	ArrayOfXPointers *envp;
++	size_t old_length;
++	bool changed = false;
++	size_t i;
++	int status;
++
++	if (tracee->load_info->interp != NULL
++	    && translate_and_check_exec(tracee, glibc_ldso, "/lib/ld-linux-aarch64.so.1") == 0
++	    && strcmp(glibc_ldso, tracee->load_info->interp->host_path) == 0)
++		return 0;
++
++	status = fetch_array_of_xpointers(tracee, &envp, SYSARG_3, 0);
++	if (status < 0)
++		return status;
++	old_length = envp->length;
++
++	for (i = 0; i + 1 < envp->length; ) {
++		char *entry, *copy, *value, *element, *rest, *slash;
++		bool removed = false;
++
++		status = read_xpointee_as_string(envp, i, &entry);
++		if (status < 0)
++			return status;
++		if (entry == NULL || strncmp(entry, "LD_PRELOAD=", 11) != 0) {
++			i++;
++			continue;
++		}
++
++		copy = talloc_strdup(tracee->ctx, entry + 11);
++		value = talloc_strdup(tracee->ctx, "LD_PRELOAD=");
++		if (copy == NULL || value == NULL)
++			return -ENOMEM;
++		for (rest = copy; (element = strsep(&rest, ": ")) != NULL; ) {
++			if (element[0] == '\0')
++				continue;
++			slash = strrchr(element, '/');
++			if (strcmp(slash != NULL ? slash + 1 : element, "libf8fp.so") == 0) {
++				removed = true;
++				continue;
++			}
++			value = talloc_asprintf_append(value, "%s%s", value[11] != '\0' ? ":" : "", element);
++			if (value == NULL)
++				return -ENOMEM;
++		}
++		if (!removed) {
++			i++;
++			continue;
++		}
++		changed = true;
++
++		if (value[11] != '\0') {
++			status = write_xpointee(envp, i, value);
++			if (status < 0)
++				return status;
++			i++;
++		}
++		else {
++			status = resize_array_of_xpointers(envp, i + 1, -1);
++			if (status < 0)
++				return status;
++		}
++	}
++
++	if (!changed)
++		return 0;
++
++	/* Only the NULL is left: push_array_of_xpointers() would see nothing to write, so
++	 * point envp at the NULL that ends the caller's array instead.  */
++	if (envp->length == 1) {
++		poke_reg(tracee, SYSARG_3, peek_reg(tracee, CURRENT, SYSARG_3)
++			+ (old_length - 1) * sizeof_word(tracee));
++		return 0;
++	}
++
++	/* Every entry read above is a local copy now, so the whole new array is written.  */
++	return push_array_of_xpointers(envp, SYSARG_3);
++}
++
++/**
+  * Extract all the information that will be required by
+  * translate_load_*().  This function returns -errno if an error
+  * occured, otherwise 0.
+@@ -703,6 +791,11 @@
+ 		}
+ 	}
+ 
++	/* Fail safe: a program whose ELF could not be parsed returned above and never runs.  */
++	status = f8_strip_preload(tracee);
++	if (status < 0)
++		return status;
++
+ 	compute_load_addresses(tracee);
+ 
+ 	/* Execute the loader instead of the program.  */
