@@ -103,7 +103,7 @@
   - 設計與驗收見 [#99](https://github.com/waydefu/GPU/issues/99)，**未實作**。
   - 平台事實：背景子代理的結論 PostToolUse 讀不到，要用 SubagentStop。
   - 12-08 補充（[#99 留言](https://github.com/waydefu/GPU/issues/99#issuecomment-7492855674)）：近 14 天 9 個會話合併 25 個 PR 都沒派審查，依路徑規則 11 個免審、14 個該審（含 clinic #704 安全 hook、nyxel #4–#6），使用者決定不補審；並寫下依使用者習慣的建議做法（全域一份、依路徑判審、背景審＋欠審帳本、BLOCK 開 revert PR、分兩階段）。仍未實作。
-- **待使用者授權**：#99 實作、agent-skills #19 三行定義 PR、#95 薄層、agent-skills #28（rebase 或關閉）、R1 #17。
+- **待使用者授權**：#99 實作、agent-skills #19 三行定義 PR、#95 薄層（12-08 降級暫不做，見 [決策](https://github.com/waydefu/GPU/issues/95#issuecomment-7502349818)）、agent-skills #28（rebase 或關閉）、R1 #17。
 
 ## 2026-12-05｜技能單一來源（agent-skills）
 
