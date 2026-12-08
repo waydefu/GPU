@@ -27,6 +27,8 @@ CLOSED = (
 FROZEN_ROOTS = ("evidence/", "docs/archive/handoffs/", "docs/r8-*", "docs/r9-*")
 # Synthetic private addresses that a tool under test must handle. Only the endpoint check is skipped.
 LAN_FIXTURES = ("core-src/claude-hooks/f8-redline.cases.tsv",)
+# Live tool sources that read ~/.gemini config files (never session data). Only the local-path check is skipped.
+GEMINI_CONFIG_TOOLS = ("core-src/f8-tools/usr-local-bin/f8-update", "core-src/f8-tools/local-bin/f8-rules")
 # Records that are never rewritten, and trees that stay on the phone: their links are not checked.
 UNCHECKED_DOCS = ("evidence/", "docs/archive/")
 LOCAL_ONLY = ("src/", "docs/archive/handoffs/")
@@ -166,7 +168,7 @@ def lan_endpoint(text):
 def content_flags(text, path=""):
     return [
         kind for kind, violation in (
-            ("local session path", LOCAL_PATH.search(text)),
+            ("local session path", path not in GEMINI_CONFIG_TOOLS and LOCAL_PATH.search(text)),
             ("credential pattern", CREDENTIAL.search(text)),
             ("private LAN endpoint", path not in LAN_FIXTURES and lan_endpoint(text)),
         ) if violation
