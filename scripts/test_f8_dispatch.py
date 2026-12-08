@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
+import copy
 import importlib.util
+import json
 import os
+import tempfile
 import unittest
 
 spec = importlib.util.spec_from_file_location("d", os.path.join(os.path.dirname(__file__), "f8_dispatch.py"))
@@ -36,6 +39,42 @@ class Dispatch(unittest.TestCase):
         self.assertGreater(D.mem_available_kb(), 0)
         with self.assertRaises(SystemExit):
             D.main(["--kind", "nope"])
+
+    def test_temperature_only_lowers(self):
+        cool, warm, hot = (D.caps(5000 * MB, cpu_c=c) for c in (84.9, 85.0, 95.0))
+        self.assertEqual((tuple(cool.values()), tuple(warm.values()), tuple(hot.values())), ((12, 5, 2), (6, 2, 1), (0, 0, 0)))
+        self.assertEqual(tuple(D.caps(2000 * MB, cpu_c=90).values()), (2, 1, 0))     # a cap of 1 stays 1, a cap of 0 stays 0
+        self.assertEqual(D.advise("review", 0, 5000 * MB, cpu_c=90)["limited_by"], ["thermal_soft"])
+        self.assertEqual(D.main(["--kind", "review", "--mem-kb", str(5000 * MB), "--cpu-c", "96"]), 1)   # must be red
+        self.assertEqual(D.caps(5000 * MB, cpu_c=None), cool)                        # unreadable temperature: no gate
+
+    def test_per_agent_mb_only_lowers(self):
+        p = copy.deepcopy(D.P)
+        p["per_agent_mb"]["external"] = 2600
+        self.assertEqual(D.caps(4100 * MB, p=p)["external"], 1)          # (4100 - 1500) // 2600
+        self.assertEqual(D.caps(9000 * MB, p=p)["external"], 2)          # never above the tier
+        self.assertEqual(D.caps_explained(4100 * MB, p=p)[1], ["per_agent_mb:external"])
+
+    def test_expected_and_params_file(self):
+        self.assertEqual(D.advise("review", 0, 5000 * MB)["expected"], D.P["expected"]["f8-reviewer|opus|high"])
+        self.assertIsNone(D.advise("find", 0, 5000 * MB)["expected"])    # not measured: null, not a guess
+        bad = copy.deepcopy(D.P)
+        bad["mem_tiers"].reverse()
+        with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as f:
+            json.dump(bad, f)
+        self.addCleanup(os.unlink, f.name)
+        self.assertEqual(D.main(["--kind", "review", "--params", f.name]), 2)       # must be red
+        self.assertEqual(D.main(["--kind", "review", "--params", f.name + ".missing"]), 2)
+
+    def test_reads_temperature(self):
+        with tempfile.TemporaryDirectory() as d:
+            for i, (ty, t) in enumerate([("cpu-0-0-0", "61000"), ("cpu-hw-trip-0", "95000"), ("gpuss-0", "70000"), ("cpullc-0", "63500")]):
+                os.mkdir(os.path.join(d, f"thermal_zone{i}"))
+                for name, val in (("type", ty), ("temp", t)):
+                    with open(os.path.join(d, f"thermal_zone{i}", name), "w") as f:
+                        f.write(val + "\n")
+            self.assertEqual(D.cpu_max_c(d), 63.5)
+            self.assertIsNone(D.cpu_max_c(os.path.join(d, "none")))
 
 
 if __name__ == "__main__":

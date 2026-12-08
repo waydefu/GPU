@@ -1,0 +1,49 @@
+{
+  "_doc": "Tunable numbers of scripts/f8_dispatch.py. ladder, kinds and mem_tiers mirror the global dispatch rules: change them there first, then here. per_agent_mb (0 = off) and thermal can only lower a cap, never raise it. expected holds measured medians per 'agent type|model|effort'; refresh it from scripts/f8_dispatch_analyze.py.",
+  "ladder": [["haiku", "medium"], ["sonnet", "medium"], ["sonnet", "high"], ["opus", "medium"], ["opus", "high"]],
+  "kinds": {
+    "find": [1, "f8-scout", false],
+    "inventory": [1, "f8-scout", false],
+    "log": [1, "f8-scout", false],
+    "checklist": [1, "f8-scout", false],
+    "counter-check": [1, "f8-scout", false],
+    "read": [2, "f8-scout", false],
+    "doc-compare": [2, "f8-scout", false],
+    "git-trace": [2, "f8-scout", false],
+    "explore": [2, "f8-scout", false],
+    "implement": [2, "f8-implementer", true],
+    "test": [2, "f8-implementer", true],
+    "review": [5, "f8-reviewer", false],
+    "blind-test": [5, "f8-visual-qa", false],
+    "root-cause": [5, "f8-reviewer", false],
+    "security": [5, "f8-reviewer", false],
+    "ci": [5, "f8-reviewer", false],
+    "research-lead": [5, "f8-reviewer", false],
+    "design": [5, "f8-implementer", true]
+  },
+  "mem_tiers": [
+    {"floor_mb": 4500, "readonly": 12, "writer": 5, "external": 2, "no_browser": true},
+    {"floor_mb": 4100, "readonly": 8, "writer": 3, "external": 2},
+    {"floor_mb": 3000, "readonly": 8, "writer": 3, "external": 0},
+    {"floor_mb": 1500, "readonly": 4, "writer": 1, "external": 0},
+    {"floor_mb": 0, "readonly": 0, "writer": 0, "external": 0}
+  ],
+  "reserve_mb": 1500,
+  "per_agent_mb": {"readonly": 0, "writer": 0, "external": 0},
+  "thermal": {"soft_c": 85, "hard_c": 95, "soft_factor": 0.5},
+  "_provenance": {
+    "thermal": "soft 85 C = the G4 limit of Stage 6.2, above which cpu6 was cut to 2.23 GHz; hard 95 C = the cpu-hw-trip zones. Since 2026-12-05, 2% of 2153 samples were at or above 85 C and 0.2% at or above 95 C.",
+    "per_agent_mb": "off: in the 2026-12-05..08 samples MemAvailable does not fall as subagents are added (slope +146 MB per subagent, r2 0.054), so no cost per subagent is measurable yet.",
+    "expected": "f8_dispatch_analyze.py --since 2026-12-05, run 2026-12-08, configurations with at least 10 subagents"
+  },
+  "expected": {
+    "f8-reviewer|opus|high": {"n": 87, "wall_s_p50": 405, "out_tokens_p50": 30913},
+    "f8-scout|sonnet|medium": {"n": 54, "wall_s_p50": 184, "out_tokens_p50": 16266},
+    "f8-implementer|sonnet|medium": {"n": 50, "wall_s_p50": 185, "out_tokens_p50": 11437},
+    "general-purpose|sonnet|medium": {"n": 24, "wall_s_p50": 139, "out_tokens_p50": 8011},
+    "f8-implementer|opus|high": {"n": 20, "wall_s_p50": 241, "out_tokens_p50": 18910},
+    "general-purpose|haiku|medium": {"n": 11, "wall_s_p50": 34, "out_tokens_p50": 6661},
+    "f8-implementer|sonnet|high": {"n": 10, "wall_s_p50": 2338, "out_tokens_p50": 19296},
+    "f8-visual-qa|opus|high": {"n": 10, "wall_s_p50": 221, "out_tokens_p50": 20651}
+  }
+}
