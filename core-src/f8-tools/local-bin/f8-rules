@@ -32,6 +32,20 @@ BLOCKS = {"completion-gate": CLIENT_RULES, "dispatch-limits": CLIENT_RULES + [RO
 # One pinned agent-skills export; ~/.agents/skills serves Codex and AGY, the other two serve Claude and Hermes.
 PIN = "/root/.local/share/agent-skills"
 ROUTER_DIRS = ["/root/.claude/skills", "/root/.agents/skills", "/root/.hermes/skills"]
+# Claude Code loads the router from the agent-skills plugin once it is enabled (scripts/install-claude.sh --switch);
+# the entry in ~/.claude/skills would then load it twice.
+CLAUDE_SKILLS, CLAUDE_PLUGIN = "/root/.claude/skills", "agent-skills@waydefu-agent-skills"
+
+
+def claude_plugin_on():
+    try:
+        return json.loads(read("/root/.claude/settings.json")).get("enabledPlugins", {}).get(CLAUDE_PLUGIN) is True
+    except (OSError, ValueError):
+        return False
+
+
+def router_dirs():
+    return [d for d in ROUTER_DIRS if not (d == CLAUDE_SKILLS and claude_plugin_on())]
 HYBRID2_FACTS = ["repo_tree_scan", "repo_text_search", "git_ro", "Policy refused", ".gitignore", "hybrid2-tools"]
 CLAUDE_HYBRID2_FACTS = ["repo_tree_scan", "repo_text_search", "git_ro", "ToolSearch", "伺服器 instructions", "hybrid2-tools"]
 
@@ -121,7 +135,9 @@ def check_runtime():
 def check_skills():
     canon = read(f"{PIN}/skills/agent-router/SKILL.md")
     out = [(os.path.isfile(p(f"{PIN}/.pinned-commit")), "agent-skills pin", "missing .pinned-commit")]
-    for d in ROUTER_DIRS:
+    if claude_plugin_on():
+        out.append((not os.path.exists(p(f"{CLAUDE_SKILLS}/agent-router")), f"claude {CLAUDE_PLUGIN}", f"{CLAUDE_SKILLS}/agent-router also present: the router loads twice"))
+    for d in router_dirs():
         f = f"{d}/agent-router/SKILL.md"
         out.append((os.path.isfile(p(f)) and read(f) == canon, f"agent-router {d}", "missing or differs from pin (run: f8-rules sync)"))
     return out
@@ -149,7 +165,7 @@ def sync():
                 print(f"synced {name} -> {f}")
     if ROOT:  # selftest copies only rule files
         return
-    for d in ROUTER_DIRS:
+    for d in router_dirs():
         f = f"{d}/agent-router/SKILL.md"
         if not os.path.isfile(f) or read(f) != read(f"{PIN}/skills/agent-router/SKILL.md"):
             os.makedirs(os.path.dirname(f), exist_ok=True)
