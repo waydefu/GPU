@@ -101,6 +101,16 @@ pub fn tracer_argv<'a>(exe: &'a [u8], a: &[&'a [u8]], g: usize, genv: &[&'a [u8]
     v
 }
 
+/// Tracer environment for the fp tracer (P2 S1): the caller's tracer environment with every `PROOT_LOADER=`
+/// and `PROOT_LOADER_32=` entry removed, then `add` (the fp loader entries) appended.
+pub fn fp_env(tenv: &[&[u8]], add: &[Vec<u8>]) -> Vec<Vec<u8>> {
+    tenv.iter()
+        .filter(|e| !e.starts_with(b"PROOT_LOADER=") && !e.starts_with(b"PROOT_LOADER_32="))
+        .map(|e| e.to_vec())
+        .chain(add.iter().cloned())
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -135,5 +145,21 @@ mod tests {
         let e: Vec<&[u8]> = vec![b"A=1", b"PROOT_L2S_DIR=/data/x/.l2s"];
         assert_eq!(l2s_root(&e), Some(&b"/data/x"[..]));
         assert_eq!(l2s_root(&[&b"B=2"[..]]), None);
+    }
+    #[test]
+    fn fp_loader_env() {
+        let t: Vec<&[u8]> = vec![
+            b"PROOT_LOADER=/old/loader",
+            b"A=1",
+            b"PROOT_LOADER_32=/old/loader32",
+            b"PROOT_LOADER=/old/again",
+            b"PROOT_LOADER_X=keep",
+            b"PROOT_LOADERX=keep",
+            b"XPROOT_LOADER=keep",
+        ];
+        let add = vec![b"PROOT_LOADER=/fp/libexec/loader".to_vec()];
+        let want: Vec<&[u8]> =
+            vec![b"A=1", b"PROOT_LOADER_X=keep", b"PROOT_LOADERX=keep", b"XPROOT_LOADER=keep", b"PROOT_LOADER=/fp/libexec/loader"];
+        assert_eq!(fp_env(&t, &add), want);
     }
 }

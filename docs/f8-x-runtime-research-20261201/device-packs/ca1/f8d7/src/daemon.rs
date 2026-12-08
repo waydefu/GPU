@@ -1,11 +1,12 @@
 //! Accept loop and per-connection handler (relay mode). No unsafe here: all system calls go through `sys`.
 #![forbid(unsafe_code)]
 
-use crate::ident::{exe_allowed, l2s_root, options_end, tracer_argv, tracer_pid};
+use crate::ident::{exe_allowed, fp_env, l2s_root, options_end, tracer_argv, tracer_pid};
 use crate::proto::{parse_request, split0, RcAcc, RcState};
 use crate::sys::{self, Fd, PollFd};
 use std::os::fd::{AsRawFd, IntoRawFd};
 use std::os::unix::ffi::OsStrExt;
+use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::UnixListener;
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
@@ -13,6 +14,9 @@ use std::time::{Duration, Instant};
 /// Compile-time allowlist of tracer executables (colon-separated canonical paths). Required: a build without
 /// it fails, as f8d6's #error does.
 pub const TRACER_EXE: &str = env!("F8D_TRACER_EXE");
+/// Optional (P2 S1): an installed `outfp-*` directory (absolute, canonical; build-f8d7.sh checks it). Unset = no fp
+/// tracer: a `+fp` request runs the caller's tracer, as every request did before.
+const FP_DIR: Option<&str> = option_env!("F8D_FP_DIR");
 const MEMINFO: &str = match option_env!("F8D_MEMINFO") {
     Some(p) => p,
     None => "/proc/meminfo",
@@ -128,6 +132,37 @@ fn tracer_exe(t: i32) -> Option<Vec<u8>> {
     exe_allowed(&b, TRACER_EXE).then_some(b)
 }
 
+/// The fp tracer in `dir`, checked at request time: (exe, loader entries for its environment), or why not.
+fn fp_tracer(dir: Option<&str>) -> Result<(Vec<u8>, Vec<Vec<u8>>), String> {
+    let d = dir.filter(|d| !d.is_empty()).ok_or("F8D_FP_DIR not compiled in")?;
+    let (exe, ld, ld32) = (format!("{d}/bin/proot-fp"), format!("{d}/libexec/loader"), format!("{d}/libexec/loader32"));
+    let exec_file = |p: &str| std::fs::metadata(p).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0);
+    let canonical = std::fs::canonicalize(&exe).is_ok_and(|c| c.as_os_str().as_bytes() == exe.as_bytes());
+    // proot-fp execs the loaders: a loader that is present but not executable would make the command fail, so the
+    // whole fp tracer counts as unavailable (also for loader32: present but broken = a broken install, not "absent").
+    let has32 = std::fs::symlink_metadata(&ld32).is_ok();
+    if !exec_file(&exe) || !canonical || !exec_file(&ld) || (has32 && !exec_file(&ld32)) {
+        return Err(format!("{exe}, {ld} or {ld32} missing, not executable or not canonical"));
+    }
+    let mut add = vec![format!("PROOT_LOADER={ld}").into_bytes()];
+    if has32 {
+        add.push(format!("PROOT_LOADER_32={ld32}").into_bytes());
+    }
+    Ok((exe.into_bytes(), add))
+}
+
+/// Executable and environment of the new tracer: the caller's (verified) tracer unless `fp` was requested and the
+/// fp tracer is available. fp never causes a reject; when it is unavailable one line goes to the log.
+fn pick_tracer(fp: bool, dir: Option<&str>, exe: &[u8], tenv: &[&[u8]]) -> (Vec<u8>, Vec<Vec<u8>>) {
+    if fp {
+        match fp_tracer(dir) {
+            Ok((fexe, add)) => return (fexe, fp_env(tenv, &add)),
+            Err(why) => eprintln!("f8d7: +fp requested but unavailable ({why}); running the caller's tracer"),
+        }
+    }
+    (exe.to_vec(), tenv.iter().map(|e| e.to_vec()).collect())
+}
+
 fn handle(c: Fd, cfg: &Config) -> ! {
     // H3S2-7: identity (same uid) before receiving anything.
     match sys::peercred(c) {
@@ -172,8 +207,10 @@ fn handle(c: Fd, cfg: &Config) -> ! {
             None => reject(c, client, "no PROOT_L2S_DIR"),
         },
     };
-    let argv = tracer_argv(&exe, &a, g, &req.genv, req.cwd, req.script);
-    let Some(spec) = sys::ExecSpec::new(&exe, &argv, &tenv, &root) else { reject(c, client, "exec spec") };
+    let (run_exe, run_env) = pick_tracer(req.fp, FP_DIR, &exe, &tenv);
+    let run_env: Vec<&[u8]> = run_env.iter().map(Vec::as_slice).collect();
+    let argv = tracer_argv(&run_exe, &a, g, &req.genv, req.cwd, req.script);
+    let Some(spec) = sys::ExecSpec::new(&run_exe, &argv, &run_env, &root) else { reject(c, client, "exec spec") };
     relay(c, client, &spec, cfg.ttl_s)
 }
 
@@ -417,4 +454,91 @@ fn relay(c: Fd, client: [Fd; 2], spec: &sys::ExecSpec, ttl_s: u64) -> ! {
 
 fn is_retry(e: &std::io::Error) -> bool {
     matches!(e.raw_os_error(), Some(libc::EAGAIN) | Some(libc::EINTR))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    fn fp_dir(tag: &str, mode: u32, loader32: bool) -> String {
+        let d = std::env::temp_dir().join(format!("f8d7-fp-test-{}-{tag}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        fs::create_dir_all(d.join("bin")).unwrap();
+        fs::create_dir_all(d.join("libexec")).unwrap();
+        fs::write(d.join("bin/proot-fp"), b"x").unwrap();
+        fs::set_permissions(d.join("bin/proot-fp"), fs::Permissions::from_mode(mode)).unwrap();
+        for (f, on) in [("libexec/loader", true), ("libexec/loader32", loader32)] {
+            if on {
+                fs::write(d.join(f), b"x").unwrap();
+                fs::set_permissions(d.join(f), fs::Permissions::from_mode(0o700)).unwrap();
+            }
+        }
+        fs::canonicalize(&d).unwrap().to_str().unwrap().to_string()
+    }
+
+    const EXE: &[u8] = b"/caller/proot-fast8";
+    const TENV: [&[u8]; 3] = [b"PROOT_LOADER=/caller/loader", b"PROOT_L2S_DIR=/r/.l2s", b"PROOT_LOADER_32=/caller/l32"];
+
+    fn caller() -> (Vec<u8>, Vec<Vec<u8>>) {
+        (EXE.to_vec(), TENV.iter().map(|e| e.to_vec()).collect())
+    }
+
+    #[test]
+    fn no_fp_is_unchanged() {
+        let d = fp_dir("nofp", 0o755, true);
+        // Without the bit, or with it but no FP_DIR compiled in: exactly the caller's tracer and environment.
+        assert_eq!(pick_tracer(false, Some(&d), EXE, &TENV), caller());
+        assert_eq!(pick_tracer(false, None, EXE, &TENV), caller());
+        assert_eq!(pick_tracer(true, None, EXE, &TENV), caller());
+        assert_eq!(pick_tracer(true, Some(""), EXE, &TENV), caller());
+        // This build: unless built with F8D_FP_DIR, a +fp request runs the caller's tracer.
+        if FP_DIR.is_none() {
+            assert_eq!(pick_tracer(true, FP_DIR, EXE, &TENV), caller());
+        }
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn fp_available() {
+        let d = fp_dir("ok", 0o700, true);
+        let (exe, env) = pick_tracer(true, Some(&d), EXE, &TENV);
+        assert_eq!(exe, format!("{d}/bin/proot-fp").into_bytes());
+        let want: Vec<Vec<u8>> = vec![
+            b"PROOT_L2S_DIR=/r/.l2s".to_vec(),
+            format!("PROOT_LOADER={d}/libexec/loader").into_bytes(),
+            format!("PROOT_LOADER_32={d}/libexec/loader32").into_bytes(),
+        ];
+        assert_eq!(env, want);
+        fs::remove_file(format!("{d}/libexec/loader32")).unwrap();
+        let (_, env) = pick_tracer(true, Some(&d), EXE, &TENV);
+        assert_eq!(env, want[..2].to_vec()); // no loader32 file: no PROOT_LOADER_32 at all
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn fp_unavailable_falls_back() {
+        let d = fp_dir("noexec", 0o600, false);
+        assert_eq!(pick_tracer(true, Some(&d), EXE, &TENV), caller()); // not executable
+        fs::set_permissions(format!("{d}/bin/proot-fp"), fs::Permissions::from_mode(0o700)).unwrap();
+        assert_ne!(pick_tracer(true, Some(&d), EXE, &TENV), caller()); // now available
+        fs::set_permissions(format!("{d}/libexec/loader"), fs::Permissions::from_mode(0o600)).unwrap();
+        assert_eq!(pick_tracer(true, Some(&d), EXE, &TENV), caller()); // loader not executable
+        fs::write(format!("{d}/libexec/loader32"), b"x").unwrap();
+        fs::set_permissions(format!("{d}/libexec/loader"), fs::Permissions::from_mode(0o700)).unwrap();
+        fs::set_permissions(format!("{d}/libexec/loader32"), fs::Permissions::from_mode(0o600)).unwrap();
+        assert_eq!(pick_tracer(true, Some(&d), EXE, &TENV), caller()); // loader32 present but not executable
+        fs::remove_file(format!("{d}/libexec/loader32")).unwrap();
+        fs::remove_file(format!("{d}/libexec/loader")).unwrap();
+        assert_eq!(pick_tracer(true, Some(&d), EXE, &TENV), caller()); // no loader
+        fs::remove_dir_all(&d).unwrap();
+        assert_eq!(pick_tracer(true, Some(&d), EXE, &TENV), caller()); // gone
+        let d = fp_dir("link", 0o700, false);
+        let l = format!("{d}.lnk");
+        let _ = fs::remove_file(&l);
+        std::os::unix::fs::symlink(&d, &l).unwrap();
+        assert_eq!(pick_tracer(true, Some(&l), EXE, &TENV), caller()); // not canonical
+        fs::remove_file(&l).unwrap();
+        fs::remove_dir_all(&d).unwrap();
+    }
 }

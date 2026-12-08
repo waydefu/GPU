@@ -4,6 +4,9 @@
 # written to <out>.hardening.txt. Exits non-zero unless exactly 7 PASS and no FAIL (fail closed).
 #   <tracer-exe-allowlist>  colon-separated ABSOLUTE, CANONICAL paths of the PRoot tracer executables allowed to
 #                           call the daemon. On the phone use the value read with `readlink /proc/<TracerPid>/exe`.
+# Optional env F8D_FP_DIR (fast-path P2 S1): an installed outfp-* directory, ABSOLUTE and CANONICAL, holding an
+#   executable bin/proot-fp and libexec/loader; compiled in so a "T+fp" request runs that tracer. Unset or empty =
+#   the daemon has no fp tracer (same behaviour as before P2).
 # Needs cargo/rustc. The only crate (libc =0.2.191) is pinned with its checksum in Cargo.lock: run
 # `cargo fetch --locked` once with network, then this script builds with --locked (no other download).
 # Nothing is installed or started.
@@ -17,8 +20,16 @@ for e in "${E[@]}"; do
   [ -f "$e" ] && [ -x "$e" ] || { echo "allowlist entry is not an executable file here: $e"; exit 2; }
   [ "$(readlink -f "$e")" = "$e" ] || { echo "allowlist entry not canonical: $e (use: readlink -f)"; exit 2; }
 done
+FP=${F8D_FP_DIR:-}; unset F8D_FP_DIR   # never reaches cargo empty or unchecked
+if [ -n "$FP" ]; then
+  case "$FP" in /*) ;; *) echo "F8D_FP_DIR not absolute: $FP"; exit 2 ;; esac
+  [ "$(readlink -f "$FP")" = "$FP" ] || { echo "F8D_FP_DIR not canonical: $FP (use: readlink -f)"; exit 2; }
+  for f in bin/proot-fp libexec/loader; do
+    [ -f "$FP/$f" ] && [ -x "$FP/$f" ] || { echo "F8D_FP_DIR has no executable $f: $FP"; exit 2; }
+  done
+fi
 export CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-$OUT.cargo-target}
-( cd "$CRATE" && F8D_TRACER_EXE="$ALLOW" RUSTFLAGS="${RUSTFLAGS:-} -C link-arg=-Wl,-z,relro,-z,now" \
+( cd "$CRATE" && if [ -n "$FP" ]; then export F8D_FP_DIR="$FP"; fi; F8D_TRACER_EXE="$ALLOW" RUSTFLAGS="${RUSTFLAGS:-} -C link-arg=-Wl,-z,relro,-z,now" \
     cargo build --release --locked ) > "$OUT.build.log" 2>&1 || { cat "$OUT.build.log"; exit 4; }
 cp "$CARGO_TARGET_DIR/release/f8d7" "$OUT"
 RE=$(command -v readelf || command -v llvm-readelf || true)
@@ -32,6 +43,7 @@ check() { if [ "$2" = 1 ]; then echo "PASS  $1"; else echo "FAIL  $1"; fi; }
   echo "f8d7 build check: $OUT"
   echo "rustc: $(rustc -V)"; echo "cargo: $(cargo -V)"
   echo "allowlist: $ALLOW"
+  echo "fp_dir: ${FP:-none}"
   echo "sha256: $(sha256sum "$OUT" | cut -d' ' -f1)"
   echo "warnings: $(grep -c '^warning' "$OUT.build.log" || true)"
   check "PIE (ELF type DYN)"                  "$(grep -q 'DYN (' <<< "$h" && echo 1 || echo 0)"

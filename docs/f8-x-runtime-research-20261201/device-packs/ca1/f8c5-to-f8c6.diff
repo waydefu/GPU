@@ -1,0 +1,17 @@
+--- f8c5.c	2026-12-08 09:58:08.456997463 +0800
++++ f8c6.c	2026-12-08 10:03:45.604997334 +0800
+@@ -1,3 +1,5 @@
++// f8c6 = f8c5 + F8C_FP（快速通道 P2 S2，2026-12-08）：環境 F8C_FP 恰為 "1" 時第 0 欄送 "<T>+fp"，請 f8d7 改用 fp tracer。
++//   只有一個位元，不能指定路徑；F8C_* 照舊不轉進指令環境。其餘與 f8c5 相同。
+ // f8c5 = f8c4 + F8C_FALLBACK（見 here()）。以下為 f8c4 原註解。
+ // S2b client：H3S2-4（只有「確定尚未啟動」才 in-place；其餘未知狀態回 125 並報錯，不重跑）、H3S2-5（路徑過長拒絕）。
+ // f8c4＝f8c3 加 MSG_NOSIGNAL（2026-12-02，雲端重跑 f8d6 時發現）：daemon 在 accept 後、讀請求前就拒絕（記憶體閘、
+@@ -37,7 +39,7 @@
+   // 2026-12-02（Fable 審查）：原本以無界 sprintf 寫入 128 KiB 緩衝，腳本約 13 萬位元組即溢位（ASan 實證）。
+   // 改為逐欄檢查長度；放不下就在原地執行（daemon 尚未收到任何東西，不會重複執行）。
+   static char buf[1<<17]; int n=0;
+-  { char tb[16]; int tl=snprintf(tb,sizeof tb,"%d",T); size_t cl=strlen(cwd), sl=strlen(sc);
++  { const char*fp=getenv("F8C_FP"); char tb[16]; int tl=snprintf(tb,sizeof tb,"%d%s",T,fp&&!strcmp(fp,"1")?"+fp":""); size_t cl=strlen(cwd), sl=strlen(sc);
+     if(tl<0||(size_t)tl+1+cl+1+sl+1+32>sizeof buf-1){ why="big"; here(sc); }   // 32：留給 elen 欄位
+     memcpy(buf+n,tb,(size_t)tl+1); n+=tl+1; memcpy(buf+n,cwd,cl+1); n+=(int)cl+1; memcpy(buf+n,sc,sl+1); n+=(int)sl+1; }
+   char *eb=buf+n+32; size_t el=0; for(char**e=environ;*e;e++){ if(!strncmp(*e,"F8C_",4)) continue;   // f8c5: client settings are not the command's environment
