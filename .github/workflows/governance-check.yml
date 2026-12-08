@@ -58,6 +58,7 @@ jobs:
           python3 -B scripts/test_f8_scoreboard.py
           python3 -B scripts/test_f8_e0.py
           python3 -B scripts/test_f8_dispatch.py
+          python3 -B scripts/test_f8_dispatch_analyze.py
           bash core-src/claude-hooks/f8-resource-sample.test.sh
           python3 -B core-src/f8-proot-fast/tests/test_autoshard_judge.py
           python3 -B core-src/f8-proot-fast/tests/test_deploy.py
