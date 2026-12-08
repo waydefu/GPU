@@ -1,0 +1,6 @@
+/root/projects/GPU加速/src/termux-proot-upstream/src/ptrace/ptrace.c
+/root/projects/GPU加速/src/termux-proot-upstream/src/ptrace/ptrace.h
+/root/projects/GPU加速/src/termux-proot-upstream/src/ptrace/user.c
+/root/projects/GPU加速/src/termux-proot-upstream/src/ptrace/user.h
+/root/projects/GPU加速/src/termux-proot-upstream/src/ptrace/wait.c
+/root/projects/GPU加速/src/termux-proot-upstream/src/ptrace/wait.h
