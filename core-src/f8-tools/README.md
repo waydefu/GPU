@@ -13,7 +13,7 @@
 
 - `f8-redline` 與 hooks：`core-src/claude-hooks/`
 - `f8-shard`、`proot-fast8`：`core-src/f8-proot-fast/`
-- `f8-offload`、`hermes-bash`：`docs/f8-x-runtime-research-20261201/d1-deploy/`；`f8c5`／`f8c6`、`f8d7`：同目錄下的 `device-packs/ca1/`
+- `f8-offload`、`hermes-bash`：`docs/f8-x-runtime-research-20261201/d1-deploy/`；`f8c5`／`f8c6`、`f8d7`：`docs/f8-x-runtime-research-20261201/device-packs/ca1/`
 
 `f8-update`（更新中心）與 `f8-rules` 尚未收錄：兩者內含 `~/.gemini` 的設定路徑，而 `scripts/check-governance.py` 會擋下任何含這個路徑的新增內容。
 
