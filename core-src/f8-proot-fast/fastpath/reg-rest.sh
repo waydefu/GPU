@@ -8,6 +8,7 @@ echo "### open mutants"; B job/n-mut-open.sh
 echo "### review-2 probes"; B job/n-probe-review2.sh
 echo "### glue (missing bind ancestors)"; B job/n-glue.sh
 echo "### glibc lock"; B job/n-glibclock.sh
+echo "### write-then-read diff"; B job/n-wrdiff.sh
 echo "### multithread stress (5 min)"; B job/n-stress.sh
 echo "### tramp blocker"; B job/n-tblock.sh
 echo "### live vs fp (no preload)"; B job/n-fpbase.sh >/dev/null; B job/n-livebase.sh >/dev/null

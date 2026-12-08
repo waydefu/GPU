@@ -15,7 +15,7 @@ cp "$T"/g-*.sh "$W/job/"
 cd "$W"
 gcc -O2 -shared -fPIC -o libf8fp.so libf8fp.c
 gcc -O1 -shared -fPIC -o v-O1.so libf8fp.c; gcc -O0 -shared -fPIC -o v-O0.so libf8fp.c   # g-diff.sh's rev-parse line
-for b in fpdiff fpdiff-open fpstress fptests probe-review2 vforktest; do gcc -O2 -o $b $b.c; done
+for b in fpdiff fpdiff-open fpstress fptests probe-review2 vforktest fpwrdiff; do gcc -O2 -o $b $b.c; done
 gcc -O2 -shared -fPIC -o libtblock.so tblock.c; gcc -O2 -o tblockmain tblockmain.c -L"$W" -ltblock -Wl,-rpath,"$W"
 # n-tblock.sh's red control runs the loader from before patch 14 (patch 17 does not touch the loader)
 mkdir -p out/libexec-pre14; cp "$D/out/libexec-pre14/loader" out/libexec-pre14/loader

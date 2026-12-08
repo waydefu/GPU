@@ -25,6 +25,7 @@ chmod 755 $R/var/tmp/fp-ro && rmdir $R/var/tmp/fp-ro"
 w n-tblock.sh "$J/run-fp.sh $J/g-tblock.sh patch14-loader
 PROOT_LOADER=$W/out/libexec-pre14/loader $J/run-fp.sh $J/g-tblock.sh RED-pre14-loader"
 w n-glibclock.sh "exec $J/run-fp.sh $J/g-glibclock.sh"
+w n-wrdiff.sh "exec $J/run-fp.sh $J/g-wrdiff.sh"
 w n-stress.sh "exec $J/run-fp.sh $J/g-stress.sh"
 w n-count.sh "mkdir -p $W/count; for w in none git_status walk_lstat py_import node_require git_grep; do for m in '' ':fast'; do
   FP_VERBOSE=5 $J/run-fp.sh $J/g-count.sh \"\$w\$m\" 2> \"$W/count/\$w\${m#:}.log\" > \"$W/count/\$w\${m#:}.out\"; done; done; echo COUNT-DONE"

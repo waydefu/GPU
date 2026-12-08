@@ -1,6 +1,14 @@
 --- a/src/execve/enter.c
 +++ b/src/execve/enter.c
-@@ -588,6 +588,94 @@
+@@ -41,6 +41,7 @@
+ #include "path/temp.h"
+ #include "path/binding.h"
+ #include "tracee/tracee.h"
++#include "tracee/mem.h"
+ #include "syscall/syscall.h"
+ #include "syscall/sysnum.h"
+ #include "arch.h"
+@@ -588,6 +589,147 @@
  }
  
  /**
@@ -8,15 +16,23 @@
 + * start) and nothing else may load it, so unless the program runs under glibc's ld.so, remove every
 + * LD_PRELOAD element whose basename is libf8fp.so from the new envp (split on ':' and ' ' like
 + * ld.so; the variable goes away when nothing is left).  Done here, not in the library, so that raw
-+ * execve syscalls, posix_spawn and static programs are covered too.  Returns -errno on error.
++ * execve syscalls, posix_spawn and static programs are covered too.
++ *
++ * Anything unrelated to libf8fp.so (NULL envp, unreadable or oversized entries, our own allocations
++ * before a match) leaves envp untouched for the kernel to judge.  Only once an LD_PRELOAD value
++ * names libf8fp.so does a failure fail the execve (fail closed): -E2BIG when the new envp does not
++ * fit on the stack, otherwise the -errno of the failed step (-ENOMEM, -EFAULT), all errors execve
++ * itself reports for the same causes.
 + */
 +static int f8_strip_preload(Tracee *tracee)
 +{
++	const size_t w = sizeof_word(tracee);
 +	char glibc_ldso[PATH_MAX];
-+	ArrayOfXPointers *envp;
-+	size_t old_length;
++	word_t base, *old, tracee_ptr, table, address;
++	char **values;		/* NULL: untouched; "": dropped; else the new "LD_PRELOAD=..." */
++	uint8_t *buffer;
++	size_t n, i, k, kept, size;
 +	bool changed = false;
-+	size_t i;
 +	int status;
 +
 +	if (tracee->load_info->interp != NULL
@@ -24,23 +40,47 @@
 +	    && strcmp(glibc_ldso, tracee->load_info->interp->host_path) == 0)
 +		return 0;
 +
-+	status = fetch_array_of_xpointers(tracee, &envp, SYSARG_3, 0);
-+	if (status < 0)
-+		return status;
-+	old_length = envp->length;
++	base = peek_reg(tracee, CURRENT, SYSARG_3);
++	if (base == 0)
++		return 0;
 +
-+	for (i = 0; i + 1 < envp->length; ) {
++	for (n = 0; ; n++) {
++		address = peek_word(tracee, base + n * w);
++		if (errno != 0)
++			return 0;
++		if (address == 0)
++			break;
++	}
++	old = talloc_array(tracee->ctx, word_t, n + 1);
++	values = talloc_zero_array(tracee->ctx, char *, n + 1);
++	if (old == NULL || values == NULL)
++		return 0;
++
++	for (i = 0; i < n; i++) {
++		char prefix[11] = { 0 };
 +		char *entry, *copy, *value, *element, *rest, *slash;
 +		bool removed = false;
 +
-+		status = read_xpointee_as_string(envp, i, &entry);
-+		if (status < 0)
-+			return status;
-+		if (entry == NULL || strncmp(entry, "LD_PRELOAD=", 11) != 0) {
-+			i++;
-+			continue;
-+		}
++		old[i] = peek_word(tracee, base + i * w);
++		if (errno != 0)
++			return 0;
 +
++		/* Only the prefix of every other variable is read.  */
++		status = read_string(tracee, prefix, old[i], sizeof(prefix));
++		if (status < 0 || memcmp(prefix, "LD_PRELOAD=", 11) != 0)
++			continue;
++
++		entry = talloc_size(tracee->ctx, ARG_MAX);
++		if (entry == NULL)
++			continue;
++		status = read_string(tracee, entry, old[i], ARG_MAX);
++		if (status <= 0 || status > ARG_MAX || entry[status - 1] != '\0')
++			continue;
++
++		if (strstr(entry + 11, "libf8fp.so") == NULL)
++			continue;
++
++		/* From here on the library may be in it: fail closed.  */
 +		copy = talloc_strdup(tracee->ctx, entry + 11);
 +		value = talloc_strdup(tracee->ctx, "LD_PRELOAD=");
 +		if (copy == NULL || value == NULL)
@@ -57,45 +97,66 @@
 +			if (value == NULL)
 +				return -ENOMEM;
 +		}
-+		if (!removed) {
-+			i++;
-+			continue;
-+		}
-+		changed = true;
-+
-+		if (value[11] != '\0') {
-+			status = write_xpointee(envp, i, value);
-+			if (status < 0)
-+				return status;
-+			i++;
-+		}
-+		else {
-+			status = resize_array_of_xpointers(envp, i + 1, -1);
-+			if (status < 0)
-+				return status;
++		if (removed) {
++			values[i] = value[11] != '\0' ? value : "";
++			changed = true;
 +		}
 +	}
 +
 +	if (!changed)
 +		return 0;
 +
-+	/* Only the NULL is left: push_array_of_xpointers() would see nothing to write, so
-+	 * point envp at the NULL that ends the caller's array instead.  */
-+	if (envp->length == 1) {
-+		poke_reg(tracee, SYSARG_3, peek_reg(tracee, CURRENT, SYSARG_3)
-+			+ (old_length - 1) * sizeof_word(tracee));
-+		return 0;
++	/* New envp on the tracee's stack: an aligned pointer table, then the rewritten strings; the
++	 * other entries keep pointing at the caller's strings.  */
++	kept = 0;
++	size = 0;
++	for (i = 0; i < n; i++) {
++		if (values[i] != NULL && values[i][0] == '\0')
++			continue;
++		kept++;
++		if (values[i] != NULL)
++			size += strlen(values[i]) + 1;
++	}
++	tracee_ptr = alloc_mem(tracee, 16 + (kept + 1) * w + size);
++	if (tracee_ptr == 0)
++		return -E2BIG;
++	table = (tracee_ptr + 15) & ~(word_t) 15;
++	address = table + (kept + 1) * w;
++
++	buffer = talloc_zero_size(tracee->ctx, (kept + 1) * w);
++	if (buffer == NULL)
++		return -ENOMEM;
++	for (i = 0, k = 0; i < n; i++) {
++		word_t pointer = old[i];
++
++		if (values[i] != NULL && values[i][0] == '\0')
++			continue;
++		if (values[i] != NULL) {
++			status = write_data(tracee, address, values[i], strlen(values[i]) + 1);
++			if (status < 0)
++				return status;
++			pointer = address;
++			address += strlen(values[i]) + 1;
++		}
++		if (w == 4)
++			((uint32_t *) buffer)[k++] = pointer;
++		else
++			((word_t *) buffer)[k++] = pointer;
 +	}
 +
-+	/* Every entry read above is a local copy now, so the whole new array is written.  */
-+	return push_array_of_xpointers(envp, SYSARG_3);
++	status = write_data(tracee, table, buffer, (kept + 1) * w);
++	if (status < 0)
++		return status;
++
++	poke_reg(tracee, SYSARG_3, table);
++	return 0;
 +}
 +
 +/**
   * Extract all the information that will be required by
   * translate_load_*().  This function returns -errno if an error
   * occured, otherwise 0.
-@@ -703,6 +791,11 @@
+@@ -703,6 +845,11 @@
  		}
  	}
  
