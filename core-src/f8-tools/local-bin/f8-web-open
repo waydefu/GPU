@@ -1,0 +1,49 @@
+#!/bin/bash
+# Opens a web URL or a local HTML file in the desktop Chromium (chromium-f8); when that browser does not come up,
+# falls back to Android Chrome. Set up 2026-12-08; settings backup in ~/.config/f8-web-open-backup-20261208/.
+# f8-shard reports success even when the program dies at once, so success means a Chromium main process with the
+# chromium-f8 profile is running a few seconds later, not an exit code.
+# F8_WEB_DRYRUN=1 prints the Android fallback instead of opening it; F8_WEB_LAUNCHER overrides the launcher (tests).
+set -u
+target="${1:-}"
+[ -n "$target" ] || { echo "usage: f8-web-open <url-or-file>" >&2; exit 2; }
+launcher="${F8_WEB_LAUNCHER:-$HOME/.local/bin/chromium-f8}"
+profile="${F8_WEB_PROFILE:-$HOME/.config/chromium-user}"
+termux=/data/data/com.termux/files/usr/bin
+log="$HOME/.local/state/f8-web-open.log"
+mkdir -p "${log%/*}"
+say() { echo "$(date '+%F %T') $*" >> "$log"; }
+
+running() {
+  # By process name, so this check's own command line never counts.
+  ps -eo comm=,args= 2>/dev/null | awk -v p="--user-data-dir=$profile" '$1 == "chrome" && index($0, p) && !index($0, "--type=") { f = 1 } END { exit !f }'
+}
+
+android() {
+  case "$target" in
+    http://*|https://*)
+      [ -n "${F8_WEB_DRYRUN:-}" ] && { echo "android-url $target"; exit 0; }
+      say "android url $target"; exec "$termux/termux-open-url" "$target" ;;
+    *)
+      # Android cannot read files inside the Linux root: hand it a copy in shared storage.
+      local file="${target#file://}" dest="/sdcard/Download/f8-web-open"
+      [ -f "$file" ] || { say "missing $file"; echo "f8-web-open: no such file: $file" >&2; exit 1; }
+      [ -n "${F8_WEB_DRYRUN:-}" ] && { echo "android-file $dest/${file##*/}"; exit 0; }
+      mkdir -p "$dest" && cp -f "$file" "$dest/" || { say "copy failed $file"; exit 1; }
+      say "android file $dest/${file##*/}"; exec "$termux/termux-open" "$dest/${file##*/}" ;;
+  esac
+}
+
+if [ ! -x "$launcher" ]; then say "no launcher $launcher"; android; fi
+"$launcher" "$target" >> "$log" 2>&1 &
+pid=$!
+for _ in $(seq 16); do
+  sleep 0.5
+  running && { say "chromium $target"; exit 0; }
+  kill -0 "$pid" 2>/dev/null || break
+done
+# The launcher ended (or is still starting after 8 s): a hand-off to a running Chromium also ends it.
+running && { say "chromium $target"; exit 0; }
+if kill -0 "$pid" 2>/dev/null; then say "chromium slow, left running $target"; exit 0; fi
+say "chromium failed, fallback $target"
+android

@@ -1,0 +1,20 @@
+#!/bin/bash
+
+export DISPLAY="${DISPLAY:-:1}"
+export XMODIFIERS=@im=fcitx
+export GTK_IM_MODULE=fcitx
+export QT_IM_MODULE=fcitx
+
+if pgrep -x xfce4-session >/dev/null 2>&1; then
+    echo "f8-xfce-session: XFCE 已在跑，不重開（避免雙桌面搶同一個 DISPLAY）" >&2
+    exit 0
+fi
+
+export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/tmp/runtime-root}"
+mkdir -p "$XDG_RUNTIME_DIR"
+chmod 700 "$XDG_RUNTIME_DIR"
+
+exec dbus-launch --exit-with-session /bin/bash -lc '
+    fcitx5 -d >/tmp/fcitx5.log 2>&1
+    exec xfce4-session
+'

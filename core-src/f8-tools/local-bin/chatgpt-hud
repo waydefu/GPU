@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# ChatGPT / Codex with the usage/quota HUD, via Agent-Tool's launcher (main, merged in PR #22).
+# Starts ChatGPT through chatgpt-f8 (flags, fcitx, f8-shard) with debug port 127.0.0.1:9340.
+# If ChatGPT is already open without the port, it asks you to close it first.
+export DISPLAY="${DISPLAY:-:1}"
+export AGENT_TOOL_CHATGPT_EXE=/root/.local/bin/chatgpt-f8
+exec /usr/bin/node /root/projects/Agent-Tool/codex-cache-watch/launch-codex-hud.js

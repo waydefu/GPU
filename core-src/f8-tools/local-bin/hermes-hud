@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+# Hermes Desktop with GPT/Codex quota rings + Hermes cache hit HUD, via Agent-Tool's launcher.
+export DISPLAY="${DISPLAY:-:1}"
+export AGENT_TOOL_HERMES_EXE=/usr/local/bin/hermes-desktop-f8
+exec /usr/bin/node /root/projects/Agent-Tool/hermes-cache-watch/launch-hermes-hud.js

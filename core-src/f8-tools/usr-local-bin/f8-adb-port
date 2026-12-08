@@ -1,0 +1,4 @@
+#!/bin/bash
+T=/data/data/com.termux/files/usr/bin/f8-adb-port
+[ -x "$T" ] || { echo "f8-adb-port: 找不到 $T（Termux 端裝了嗎？）" >&2; exit 1; }
+exec /usr/bin/python3 "$T" "$@"

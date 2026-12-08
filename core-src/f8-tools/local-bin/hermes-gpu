@@ -1,0 +1,53 @@
+#!/bin/bash
+export UV_LINK_MODE="${UV_LINK_MODE:-copy}"  # f8: PRoot uv hardlink EPERM (f8-update fix-uv)
+# Hermes launcher (software rendering). Resolves the Hermes binary dynamically
+# so desktop-app updates don't break this entry.
+# 2026-09-25: the env below pointed Ubuntu programs at Ubuntu's own Mesa (no KGSL
+# backend, 0 Vulkan devices), so Hermes already ran in software; flags now say so.
+# Electron gains nothing from the GPU here (ELECTRON-BENCH-01 ELECTRON_GPU_NO_BENEFIT).
+# Previous version: hermes-gpu.bak-20260925.
+set -u
+# f8-shard (TRACER-SHARD-01: SHARD_REMOVES_STUTTER, 2026-09-26): run this app under a proot tracer of its own,
+# so its launch does not stall the rest of the desktop. F8_NO_SHARD=1 bypasses; revert: <this file>.bak-20260926-shard.
+if [ -z "${F8_SHARDED:-}" ] && [ -z "${F8_NO_SHARD:-}" ] && [ -x /usr/local/bin/f8-shard ]; then
+  export F8_SHARDED=1
+  /usr/local/bin/f8-shard "$0" "$@"
+  rc=$?
+  [ "$rc" -ne 3 ] && exit "$rc"
+  unset F8_SHARDED   # f8-shard refused: start in place as before
+fi
+export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/tmp/runtime-root}"
+export XMODIFIERS=@im=fcitx
+export GTK_IM_MODULE=fcitx
+export QT_IM_MODULE=fcitx
+#export VK_LOADER_LAYERS_DISABLE="~implicit~"
+#export MESA_LOADER_DRIVER_OVERRIDE=zink
+#export VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/freedreno_icd.json
+#export TU_DEBUG=noconform
+
+mkdir -p "$XDG_RUNTIME_DIR"
+chmod 700 "$XDG_RUNTIME_DIR"
+
+CANDIDATES=(
+  "/usr/local/lib/hermes-agent/apps/desktop/release/linux-arm64-unpacked/Hermes"
+)
+if [ -n "${HERMES_GPU_BIN:-}" ]; then
+  CANDIDATES=("$HERMES_GPU_BIN" "${CANDIDATES[@]}")
+fi
+
+BIN=""
+for c in "${CANDIDATES[@]}"; do
+  if [ -x "$c" ]; then BIN="$c"; break; fi
+done
+if [ -z "$BIN" ]; then
+  echo "hermes-gpu: no Hermes binary found" >&2
+  exit 1
+fi
+
+exec "$BIN" \
+  --no-sandbox \
+  --disable-gpu-sandbox \
+  --ozone-platform=x11 \
+  --disable-dev-shm-usage \
+  --disable-gpu \
+  "$@"

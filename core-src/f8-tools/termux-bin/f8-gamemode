@@ -1,0 +1,106 @@
+#!/data/data/com.termux/files/usr/bin/bash
+# f8-gamemode (2026-10-03) — the "F8 遊戲模式" widget. One tap before playing a game whose anti-cheat bans ADB and an
+# external mouse/keyboard on the phone (Garena Delta Force prohibited list, 2024-12-03, mobile: "ADB", "手機外接滑鼠鍵盤").
+# Developer options stay ON (user's choice); USB debugging and wireless debugging go OFF.
+# Order:
+#   1. ask first (it ends Termux, so this very app and every session in it go away);
+#   2. external mouse/keyboard still connected -> say which, and stop until it is unplugged;
+#   3. close the F8 desktop gracefully (f8stop: xfce4-session gets SIGTERM so it can save its session);
+#   4. one detached shell on the phone force-stops Termux:X11 and Termux (the force-stop ends every process of the
+#      app's cgroup: proot tracers, shard-daemon, the adb server, this script), then turns wireless and USB debugging
+#      off. Debugging goes off LAST: stopping adbd kills its whole cgroup, setsid included, so nothing after it would run.
+# Step 4 needs adb to be allowed to write settings. MIUI refuses every `settings put` from shell while "USB 偵錯（安全設定）"
+# is off, even with WRITE_SECURE_SETTINGS granted (2026-10-27: both puts of every earlier run returned rc=255, so
+# debugging was never turned off). That is checked before the hand-off, because after it nothing is left to report.
+# Manual mode — no wireless debugging, adb not authorized (an expired pairing still answers on its port), or settings
+# writes refused — does only steps 1 and 3 (2 too when adb works) plus `adb kill-server`, says why, and opens
+# Developer options so the two debugging switches can be turned off by hand.
+# F8_BIN replaces the tool directory and F8_GAMEMODE_LOG the log file (tests only).
+P=${F8_BIN:-/data/data/com.termux/files/usr/bin}
+LOG=${F8_GAMEMODE_LOG:-/data/data/com.termux/files/home/.cache/f8-gamemode.log}
+say() { "$P/termux-toast" "$1" >/dev/null 2>&1 || true; }
+log() { printf '%s %s\n' "$(date '+%F %T')" "$1" >> "$LOG" 2>/dev/null || true; }
+# sheet <title> <comma-separated items> -> prints the chosen index, or nothing when cancelled
+sheet() {
+    local r
+    r=$("$P/termux-dialog" sheet -t "$1" -v "$2" 2>/dev/null) || return 0
+    [ "$(printf '%s' "$r" | "$P/jq" -r '.code // -1')" = 0 ] || return 0
+    printf '%s' "$r" | "$P/jq" -r '.index // empty'
+}
+
+[ "$(sheet "F8 遊戲模式：會關掉桌面、Termux:X11、Termux，並關閉 USB／無線偵錯" "進入遊戲模式")" = 0 ] || exit 0
+mkdir -p "${LOG%/*}"
+log "start"
+
+PORT=$(timeout 4 "$P/f8-adb-port" 2>/dev/null)
+ADB=(fakeroot env ANDROID_NO_USE_FWMARK_CLIENT=1 "$P/adb")
+MANUAL="無線偵錯沒開"
+UNPLUG="、拔掉外接滑鼠／鍵盤"
+if [ -n "$PORT" ]; then
+    "${ADB[@]}" connect "127.0.0.1:$PORT" >/dev/null 2>&1
+    ADB+=(-s "127.0.0.1:$PORT")
+    MANUAL="adb 連不上（配對可能過期）"
+fi
+if [ -n "$PORT" ] && [ "$("${ADB[@]}" get-state 2>/dev/null)" = device ]; then
+    # Event Hub block of dumpsys input (the one f8-mouse-external reads): an external device whose Classes has CURSOR
+    # (mouse, touchpad) or ALPHAKEY (a real keyboard; a headset's media buttons are KEYBOARD without ALPHAKEY).
+    while :; do
+        if ! dump=$("${ADB[@]}" shell dumpsys input 2>/dev/null) || ! printf '%s\n' "$dump" | grep -q '^Event Hub State:'; then
+            log "dumpsys input failed"
+            say "F8 遊戲模式：讀不到輸入裝置，已取消"
+            exit 1
+        fi
+        ext=$(printf '%s\n' "$dump" | awk '
+            /^Event Hub State:/ { hub = 1; next }
+            hub && /^Input Reader State/ { exit }
+            hub && /^ +-?[0-9]+: / { name = $0; sub(/^ +-?[0-9]+: +/, "", name); next }
+            hub && /^ +Classes:/ && /EXTERNAL/ && (/CURSOR/ || /ALPHAKEY/) { printf "%s%s", sep, name; sep = "、" }')
+        [ -z "$ext" ] && break
+        log "external input: $ext"
+        # sheet items are comma-separated, so the device names go in the title
+        [ "$(sheet "還接著外接滑鼠／鍵盤：$ext（官方禁用），先拔掉或關藍牙" "已拔掉，重新檢查")" = 0 ] || exit 0
+    done
+    UNPLUG=
+    # Write adb_wifi_enabled with the value it already has (1: this connection is wireless). SettingsProvider skips an
+    # unchanged value, so nothing is notified; the exit code alone says whether the real writes would be refused.
+    if "${ADB[@]}" shell '[ "$(settings get global adb_wifi_enabled)" = 1 ] && settings put global adb_wifi_enabled 1' >/dev/null 2>&1; then
+        MANUAL=
+    else
+        MANUAL="系統不准 adb 改設定（MIUI「USB 偵錯（安全設定）」沒開）"
+    fi
+fi
+
+for c in /proc/[0-9]*/comm; do
+    read -r n < "$c" 2>/dev/null || continue
+    if [ "$n" = xfce4-session ]; then
+        log "f8stop"
+        "$P/f8stop"
+        break
+    fi
+done
+
+if [ -n "$MANUAL" ]; then
+    "$P/adb" kill-server >/dev/null 2>&1
+    log "manual: $MANUAL; adb server killed, opening Developer options"
+    say "F8 遊戲模式：$MANUAL，偵錯沒有關。請手動關閉「USB 偵錯」和「無線偵錯」$UNPLUG，再從 Termux 通知按 Exit"
+    am start -a android.settings.APPLICATION_DEVELOPMENT_SETTINGS >/dev/null 2>&1
+    exit 0
+fi
+
+# sleep 2: lets this adb client return and the toast show before the force-stop ends Termux. Each step is logged on
+# the phone (PHONE_LOG, readable over adb once debugging is back on) — the line for the last step may be missing when
+# adbd's stop kills the shell first. No single quotes in ON_PHONE: it goes inside sh -c '...'.
+# 2026-10-03 on this phone: a `setsid nohup sh -c` started this way survived `adb kill-server` and ran to the end.
+PHONE_LOG=/data/local/tmp/f8-gamemode-phone.log
+ON_PHONE='L='"$PHONE_LOG"'
+s() { "$@"; r=$?; echo "$(date +%T) rc=$r $*" >> $L; }
+echo "$(date "+%F %T") start" > $L
+sleep 2
+s am force-stop com.termux.x11
+s am force-stop com.termux.api
+s am force-stop com.termux
+s settings put global adb_wifi_enabled 0
+s settings put global adb_enabled 0'
+log "handing off to the phone (its log: $PHONE_LOG)"
+"${ADB[@]}" shell "setsid nohup sh -c '$ON_PHONE' </dev/null >/dev/null 2>&1 &"
+say "F8 遊戲模式：2 秒後關閉 Termux 與偵錯"

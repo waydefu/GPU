@@ -1,0 +1,100 @@
+#!/data/data/com.termux/files/usr/bin/bash
+
+ADB=(fakeroot env ANDROID_NO_USE_FWMARK_CLIENT=1 adb)
+CACHE_DIR="$HOME/.cache/f8-external-apps"
+CACHE="$CACHE_DIR/apps.tsv"
+HASH_FILE="$CACHE_DIR/components.sha256"
+
+fail() {
+    termux-toast "$1" >/dev/null 2>&1 || true
+    exit 1
+}
+
+mkdir -p "$CACHE_DIR"
+
+CONNECTED="$("${ADB[@]}" devices 2>/dev/null | awk '$1 ~ /^127\\.0\\.0\\.1:[0-9]+$/ && $2 == "device" {print $1; exit}')"
+
+if [ -z "$CONNECTED" ]; then
+    PORT="$(f8-adb-port 2>/dev/null)" || fail "F8：找不到 Wireless ADB"
+    "${ADB[@]}" connect 127.0.0.1:"$PORT" >/dev/null 2>&1 || fail "F8：ADB 連線失敗"
+fi
+
+DISPLAY_ID=0
+
+COMPONENTS_RAW="$(
+    "${ADB[@]}" shell cmd package query-activities --brief \
+        -a android.intent.action.MAIN \
+        -c android.intent.category.LAUNCHER 2>/dev/null |
+    tr -d '\r' |
+    grep -E '^[[:space:]]+[A-Za-z0-9._]+/[A-Za-z0-9._$]+' |
+    sed 's/^[[:space:]]*//'
+)"
+[ -n "$COMPONENTS_RAW" ] || fail "F8：讀不到 App 清單"
+
+HASH="$(printf '%s\n' "$COMPONENTS_RAW" | sha256sum | cut -d' ' -f1)"
+OLD_HASH="$(cat "$HASH_FILE" 2>/dev/null || true)"
+
+if [ ! -s "$CACHE" ] || [ "$HASH" != "$OLD_HASH" ]; then
+    termux-toast "F8：正在建立 App 清單…" >/dev/null 2>&1 || true
+    TMP_CACHE="$CACHE.tmp"
+    : > "$TMP_CACHE"
+
+    declare -A SEEN_PKG
+
+    for COMPONENT in $COMPONENTS_RAW; do
+        PKG="${COMPONENT%%/*}"
+
+        # 避免同一 App 的多個 Launcher Activity 重複出現在選單。
+        [ -n "${SEEN_PKG[$PKG]:-}" ] && continue
+        SEEN_PKG["$PKG"]=1
+
+        APK="$(cmd package path "$PKG" </dev/null 2>/dev/null | head -n 1 | cut -d: -f2)"
+        LABEL=""
+
+        if [ -n "$APK" ] && [ -r "$APK" ]; then
+            BADGING="$(aapt dump badging "$APK" </dev/null 2>/dev/null || true)"
+            LABEL="$(printf '%s\n' "$BADGING" | sed -n "s/^application-label-zh-TW:'\(.*\)'$/\1/p" | head -n 1)"
+            [ -n "$LABEL" ] || LABEL="$(printf '%s\n' "$BADGING" | sed -n "s/^application-label-zh-HK:'\(.*\)'$/\1/p" | head -n 1)"
+            [ -n "$LABEL" ] || LABEL="$(printf '%s\n' "$BADGING" | sed -n "s/^application-label:'\(.*\)'$/\1/p" | head -n 1)"
+        fi
+
+        [ -n "$LABEL" ] || LABEL="$PKG"
+
+        # termux-dialog sheet 以逗號分隔項目；避免 label 自己含逗號破壞清單。
+        LABEL="${LABEL//$'\t'/ }"
+        LABEL="${LABEL//$'\n'/ }"
+        LABEL="${LABEL//,/，}"
+
+        printf '%s\t%s\n' "$LABEL" "$COMPONENT" >> "$TMP_CACHE"
+    done
+
+    sort -f "$TMP_CACHE" > "$CACHE"
+    rm -f "$TMP_CACHE"
+    printf '%s\n' "$HASH" > "$HASH_FILE"
+fi
+
+mapfile -t ROWS < "$CACHE"
+[ "${#ROWS[@]}" -gt 0 ] || fail "F8：App 清單是空的"
+
+declare -a LABELS COMPONENTS
+for ROW in "${ROWS[@]}"; do
+    LABELS+=("${ROW%%$'\t'*}")
+    COMPONENTS+=("${ROW#*$'\t'}")
+done
+
+VALUES="$(IFS=,; printf '%s' "${LABELS[*]}")"
+
+RESULT="$(termux-dialog sheet -t 'F8 Android App' -v "$VALUES" 2>/dev/null)" || exit 0
+CODE="$(printf '%s' "$RESULT" | jq -r '.code // -1')"
+INDEX="$(printf '%s' "$RESULT" | jq -r '.index // -1')"
+
+[ "$CODE" = "0" ] || exit 0
+[[ "$INDEX" =~ ^[0-9]+$ ]] || exit 0
+[ "$INDEX" -lt "${#COMPONENTS[@]}" ] || exit 0
+
+COMPONENT="${COMPONENTS[$INDEX]}"
+
+"${ADB[@]}" shell am start -S \
+    --display "$DISPLAY_ID" \
+    --windowingMode 1 \
+    -n "$COMPONENT" >/dev/null 2>&1 || fail "F8：App 啟動失敗"

@@ -1,0 +1,6 @@
+#!/data/data/com.termux/files/usr/bin/bash
+proot-distro login ubuntu --shared-tmp -- /bin/bash -lc 'pkill -TERM -x xfce4-session 2>/dev/null || true' >/dev/null 2>&1
+sleep 2
+pkill -f 'termux-x11.*:1' 2>/dev/null || true
+rm -f "$TMPDIR/.X1-lock" "$TMPDIR/.X11-unix/X1"
+termux-wake-unlock >/dev/null 2>&1 || true

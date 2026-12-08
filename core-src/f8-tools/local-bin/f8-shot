@@ -1,0 +1,28 @@
+#!/bin/bash
+# f8-shot [--full] <file-or-url> <out.png> [WxH] — one headless Chromium screenshot (2026-11-30), queued and
+# memory-gated through f8-heavy. --full captures the whole page: a viewport shot hides what is below the fold.
+# Why the details: on this box Chromium's GPU process exits on libpci unless libnopci is preloaded; each instance
+# costs ~100 MB, so concurrent agents must not launch them side by side.
+# shortcut: Playwright comes from the world-unbound checkout; if that goes away, point PW at another install.
+set -u
+full=false; [ "${1:-}" = --full ] && { full=true; shift; }
+[ $# -ge 2 ] || { echo "usage: f8-shot [--full] <file-or-url> <out.png> [WxH, default 1280x800]" >&2; exit 2; }
+u=$1; case $u in http://*|https://*|file://*) ;; *) [ -e "$u" ] || { echo "f8-shot: no such file: $u" >&2; exit 2; }; u="file://$(realpath "$u")";; esac
+view=${3:-1280x800}; [[ $view =~ ^[0-9]+x[0-9]+$ ]] || { echo "f8-shot: size must be WxH, got $view" >&2; exit 2; }
+F8_HEAVY_NEED_MB=${F8_HEAVY_NEED_MB:-500} SHOT_URL=$u SHOT_OUT=$2 SHOT_VIEW=$view SHOT_FULL=$full PW=${PW:-/root/projects/world-unbound/package.json} \
+LD_PRELOAD=/root/build/electron-probe/nopci/libnopci.so \
+exec f8-heavy timeout 120 node --input-type=module -e '
+import { createRequire } from "module";
+const { chromium } = createRequire(process.env.PW)("playwright");
+const [w, h] = process.env.SHOT_VIEW.split("x").map(Number);
+const b = await chromium.launch();
+try {
+  const p = await b.newPage({ viewport: { width: w, height: h } });
+  p.on("console", m => { if (m.type() === "error") console.error("page console error:", m.text()); });
+  p.on("pageerror", e => console.error("page error:", e.message));
+  const r = await p.goto(process.env.SHOT_URL, { waitUntil: "load" });
+  if (r && !r.ok()) console.error("f8-shot: HTTP", r.status(), process.env.SHOT_URL);
+  await p.evaluate(() => document.fonts.ready);
+  await p.screenshot({ path: process.env.SHOT_OUT, fullPage: process.env.SHOT_FULL === "true" });
+  console.log("f8-shot:", process.env.SHOT_OUT, process.env.SHOT_VIEW, process.env.SHOT_FULL === "true" ? "full" : "viewport");
+} finally { await b.close(); }'

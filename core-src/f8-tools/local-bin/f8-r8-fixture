@@ -1,0 +1,22 @@
+#!/bin/bash
+# Rebuild the Gate A P2 R8 lifecycle fixture at /tmp/p_r8_lifecycle.
+# /tmp is tmpfs: the fixture is lost on every reboot, and the R8 runner
+# refuses with `R8_BLOCKED fixture_sha` without it.
+# Verified 2026-09-21: this build is deterministic and reproduces the pinned hash.
+set -euo pipefail
+SRC=/root/projects/GPU加速/src/f8-ahb-gatea-r7-p1-arm/tests/r8
+OUT=/tmp/p_r8_lifecycle
+EXPECT=2b0c97f87a1bfbec34b580f552af287f343330d82b933ed23aa121a57717c5a6
+
+cd "$SRC"
+cc -O2 -o "$OUT" p_r8_lifecycle.c r8_xcb_request.c -lxcb -lxcb-render -lxcb-present
+GOT=$(sha256sum "$OUT" | cut -d' ' -f1)
+if [ "$GOT" != "$EXPECT" ]; then
+    echo "FIXTURE_SHA_MISMATCH"        >&2
+    echo "  got      $GOT"             >&2
+    echo "  expected $EXPECT"          >&2
+    echo "  -> toolchain drifted. STOP: do not run R8. §2.3 FIXTURE ELF needs an" >&2
+    echo "     Astra/Sol decision before any re-pin."                             >&2
+    exit 1
+fi
+echo "OK  $OUT  $GOT"

@@ -1,0 +1,38 @@
+#!/bin/bash
+# hermes-browser-gpu — explicit opt-in GPU Browser Lane for Hermes sessions.
+# Routes browser-use to Android Chrome 152 via CDP :9223 (Adreno 840).
+# Stable Lane (hermes-chrome :9222) is untouched; this file only ADDS a lane.
+# Usage: hermes-browser-gpu <<'PY' ... PY   (same helpers as browser-use)
+#        hermes-browser-gpu --code 'print(page_info())'
+# Preflight FAILs loud (non-zero + message). Never auto-creates forwards,
+# never touches user tabs, never falls back to 1228 silently.
+set -u
+
+TERMUX_HOME="/data/data/com.termux/files/home"
+TERMUX_BIN="/data/data/com.termux/files/usr/bin"
+PORT="${HERMES_GPU_CDP_PORT:-9223}"
+
+ADB=(
+  "$TERMUX_BIN/fakeroot"
+  "$TERMUX_BIN/env"
+  "HOME=$TERMUX_HOME"
+  "ANDROID_NO_USE_FWMARK_CLIENT=1"
+  "$TERMUX_BIN/adb"
+)
+
+fail() { echo "hermes-browser-gpu: $1" >&2; exit 1; }
+
+# 1. adb usable + at least one device
+command -v "${ADB[0]}" >/dev/null 2>&1 || fail "adb not found (Termux android-tools missing?)"
+"${ADB[@]}" devices 2>/dev/null | grep -q "	device$" \
+  || fail "no adb device (enable Wireless debugging on the phone first)"
+
+# 2+3. forward present + Android Chrome answering
+VER="$(curl -s --max-time 5 "http://127.0.0.1:${PORT}/json/version" 2>/dev/null || true)"
+[ -n "$VER" ] || fail "nothing on :${PORT} (re-create forward: adb forward tcp:${PORT} localabstract:chrome_devtools_remote)"
+echo "$VER" | grep -q "com.android.chrome" \
+  || fail ":${PORT} is not Android Chrome (refusing to drive unknown endpoint)"
+
+export BU_CDP_URL="http://127.0.0.1:${PORT}"
+export HERMES_GPU_LANE=1
+exec /root/.local/bin/browser-use "$@"

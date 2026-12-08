@@ -1,0 +1,158 @@
+#!/usr/bin/env python3
+"""f8-mcp-lazy --key <cache key> -- <server command...>   (2026-11-30)
+
+Stdio MCP proxy that starts the real server only when a request needs it. Every Claude Code session
+spawns its user-scope MCP servers at connect; Serena then keeps 100-440 MB (plus clangd / tsserver)
+resident in sessions that never call it. With a cache from an earlier run, this answers `initialize`,
+the `*/list` queries and `ping` itself and spawns the server on the first other request (normally
+`tools/call`), replaying the client's `initialize` first. Without a usable cache it runs the server at
+once, forwards everything unchanged, and records the answers for next time.
+Messages are newline-delimited JSON-RPC (MCP stdio); forwarded lines are passed through byte for byte.
+F8_MCP_EAGER=1 disables the lazy path.
+"""
+import hashlib, json, os, signal, subprocess, sys, threading
+
+LISTS = ("tools/list", "prompts/list", "resources/list", "resources/templates/list")
+INIT_ID = "f8-mcp-lazy-init"
+
+
+def main() -> int:
+    argv = sys.argv[1:]
+    if len(argv) < 4 or argv[0] != "--key" or argv[2] != "--":
+        print("usage: f8-mcp-lazy --key <cache key> -- <server command...>", file=sys.stderr)
+        return 2
+    key, cmd = argv[1], argv[3:]
+    cdir = os.path.expanduser("~/.cache/f8-mcp-lazy")
+    cfile = os.path.join(cdir, hashlib.sha256(key.encode()).hexdigest()[:24] + ".json")
+    cache = None
+    if not os.environ.get("F8_MCP_EAGER"):
+        try:
+            with open(cfile) as f:
+                cache = json.load(f)
+            if cache.get("key") != key or "initialize" not in cache or "tools/list" not in cache.get("lists", {}):
+                cache = None
+        except (OSError, ValueError):
+            cache = None
+
+    out_lock = threading.Lock()
+    def emit(raw: bytes) -> None:
+        with out_lock:
+            sys.stdout.buffer.write(raw if raw.endswith(b"\n") else raw + b"\n")
+            sys.stdout.buffer.flush()
+
+    # seeded from the cache, so a lazy session that has to spawn adds what it learns instead of replacing it
+    st = {"proc": None, "init_params": None, "record": {}, "lists": dict(cache["lists"]) if cache else {},
+          "init_result": cache["initialize"] if cache else None}
+    init_done = threading.Event()
+
+    def save_cache() -> None:
+        if st["init_result"] is None or "tools/list" not in st["lists"]:
+            return
+        try:
+            os.makedirs(cdir, exist_ok=True)
+            tmp = cfile + f".{os.getpid()}.tmp"
+            with open(tmp, "w") as f:
+                json.dump({"key": key, "protocolVersion": (st["init_params"] or {}).get("protocolVersion"),
+                           "initialize": st["init_result"], "lists": st["lists"]}, f)
+            os.replace(tmp, cfile)
+        except OSError:
+            pass
+
+    def reader(p) -> None:
+        for raw in p.stdout:
+            try:
+                msg = json.loads(raw)
+            except ValueError:
+                emit(raw); continue
+            mid = msg.get("id") if isinstance(msg, dict) else None
+            if mid == INIT_ID:                       # our replayed initialize: never reaches the client
+                if isinstance(msg, dict) and "result" in msg:
+                    st["init_result"] = msg["result"]; save_cache()
+                init_done.set(); continue
+            if isinstance(msg, dict) and "result" in msg and mid is not None and mid in st["record"]:
+                kind = st["record"].pop(mid)         # learn answers for the next session's cache
+                res = msg["result"]
+                if kind == "initialize":
+                    st["init_result"] = res
+                elif not (isinstance(res, dict) and res.get("nextCursor")):   # a first page only (see wants_record)
+                    st["lists"][kind] = res
+                save_cache()
+            emit(raw)
+        os._exit(0)                                  # server gone: the client must see the disconnect
+
+    def spawn(replay_init: bool) -> None:
+        p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+        st["proc"] = p
+        threading.Thread(target=reader, args=(p,), daemon=True).start()
+        if replay_init:
+            req = {"jsonrpc": "2.0", "id": INIT_ID, "method": "initialize", "params": st["init_params"]}
+            p.stdin.write((json.dumps(req) + "\n").encode()); p.stdin.flush()
+            if not init_done.wait(180):
+                print("f8-mcp-lazy: server did not answer initialize", file=sys.stderr); os._exit(1)
+            p.stdin.write(b'{"jsonrpc":"2.0","method":"notifications/initialized"}\n'); p.stdin.flush()
+
+    def wants_record(msg, method):
+        # a request with a cursor asks for a later page: caching that answer would replace the full list
+        params = msg.get("params") if isinstance(msg, dict) else None
+        return method == "initialize" or (method in LISTS and not (isinstance(params, dict) and "cursor" in params))
+
+    def forward(raw: bytes) -> None:
+        p = st["proc"]
+        try:
+            p.stdin.write(raw if raw.endswith(b"\n") else raw + b"\n"); p.stdin.flush()
+        except (BrokenPipeError, OSError):
+            os._exit(0)
+
+    def stop(*_):
+        p = st["proc"]
+        if p and p.poll() is None:
+            p.terminate()
+            try: p.wait(5)
+            except subprocess.TimeoutExpired: p.kill()
+        os._exit(0)
+    signal.signal(signal.SIGTERM, stop)
+
+    lazy = cache is not None
+    if not lazy:
+        spawn(False)
+    for raw in sys.stdin.buffer:
+        if not raw.strip():
+            continue
+        try:
+            msg = json.loads(raw)
+        except ValueError:
+            msg = None
+        method = msg.get("method") if isinstance(msg, dict) else None
+        mid = msg.get("id") if isinstance(msg, dict) else None
+        if method == "initialize":
+            st["init_params"] = msg.get("params") or {}
+            if lazy and st["init_params"].get("protocolVersion") != cache.get("protocolVersion"):
+                lazy = False; spawn(False)           # a different protocol: let the server answer
+        if not lazy:
+            if mid is not None and wants_record(msg, method):
+                st["record"][mid] = method
+            forward(raw); continue
+        # lazy: answer what the cache holds, spawn for anything else
+        if method == "initialize":
+            emit(json.dumps({"jsonrpc": "2.0", "id": mid, "result": cache["initialize"]}).encode())
+        elif method in LISTS and method in cache["lists"]:
+            emit(json.dumps({"jsonrpc": "2.0", "id": mid, "result": cache["lists"][method]}).encode())
+        elif method == "ping" and mid is not None:
+            emit(json.dumps({"jsonrpc": "2.0", "id": mid, "result": {}}).encode())
+        elif mid is None and method is not None and method.startswith("notifications/"):
+            pass                                     # initialized / cancelled before the server exists
+        else:
+            if st["init_params"] is None:
+                st["init_params"] = {"protocolVersion": cache.get("protocolVersion"), "capabilities": {},
+                                     "clientInfo": {"name": "f8-mcp-lazy", "version": "1"}}
+            lazy = False
+            spawn(True)
+            if mid is not None and method in LISTS and wants_record(msg, method):
+                st["record"][mid] = method               # e.g. a list the cache lacks: learn it for next time
+            forward(raw)
+    stop()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

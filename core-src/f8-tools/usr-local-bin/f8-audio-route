@@ -1,0 +1,392 @@
+#!/usr/bin/env python3
+"""f8-audio-route — Inspect and switch Android STRATEGY_MEDIA audio output via ADB lane 5038.
+
+Avoids touching ADB port 5037; uses official Android IAudioService APIs via
+/usr/local/share/f8-audio-route/f8-audio-route.dex under com.android.shell.
+Automatically calls /usr/local/bin/f8-audio-restart after route switches because
+Termux module-aaudio-sink deadlocks in futex_wait_queue on Android route changes.
+"""
+
+import argparse
+import os
+import re
+import shutil
+import subprocess
+import sys
+
+ADB = "/data/data/com.termux/files/usr/bin/adb"
+ADB_PORT_SCRIPT = "/data/data/com.termux/files/usr/bin/f8-adb-port"
+ADB_SERVER_PORT = "5038"
+TERMUX_HOME = "/data/data/com.termux/files/home"
+LOCAL_DEX = "/usr/local/share/f8-audio-route/f8-audio-route.dex"
+REMOTE_DEX = "/data/local/tmp/f8-audio-route.dex"
+AUDIO_RESTART = "/usr/local/bin/f8-audio-restart"
+
+DEVICE_TYPES = {
+    "AUDIO_DEVICE_OUT_SPEAKER": (2, "speaker", "手機喇叭"),
+    "AUDIO_DEVICE_OUT_WIRED_HEADSET": (3, "wired", "有線耳麥"),
+    "AUDIO_DEVICE_OUT_WIRED_HEADPHONES": (4, "wired", "有線耳機"),
+    "AUDIO_DEVICE_OUT_BLUETOOTH_A2DP": (8, "bt", "藍牙耳機"),
+    "AUDIO_DEVICE_OUT_HDMI": (9, "hdmi", "外接 HDMI"),
+    "AUDIO_DEVICE_OUT_USB_DEVICE": (11, "usb", "USB 音訊"),
+    "AUDIO_DEVICE_OUT_USB_HEADSET": (22, "usb", "USB 耳機"),
+    "AUDIO_DEVICE_OUT_BLE_HEADSET": (26, "bt", "藍牙 LE 耳機"),
+}
+
+
+def notify(msg: str, is_error: bool = False) -> None:
+    if shutil.which("notify-send"):
+        cmd = ["notify-send", "-a", "F8 音訊", "F8 音訊輸出", msg]
+        if is_error:
+            cmd.insert(1, "-u")
+            cmd.insert(2, "critical")
+        subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
+    stream = sys.stderr if is_error else sys.stdout
+    print(msg, file=stream)
+
+
+def adb_cmd(args: list[str], extra_env: dict[str, str] | None = None, timeout: int = 8) -> subprocess.CompletedProcess:
+    env = os.environ.copy()
+    # Always pin Termux HOME + ANDROID_NO_USE_FWMARK_CLIENT so any auto-started
+    # lane-5038 server uses the phone-authorized Termux adbkey rather than /root.
+    env["HOME"] = TERMUX_HOME
+    env["ANDROID_NO_USE_FWMARK_CLIENT"] = "1"
+    if extra_env:
+        env.update(extra_env)
+    return subprocess.run(
+        [ADB, "-P", ADB_SERVER_PORT, *args],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        env=env,
+        timeout=timeout,
+    )
+
+
+def _lane_server_env_bad() -> bool:
+    """Return True if an existing lane-5038 adb server lacks Termux HOME or FWMARK bypass."""
+    needle = f"tcp:{ADB_SERVER_PORT}"
+    for entry in os.listdir("/proc"):
+        if not entry.isdigit():
+            continue
+        try:
+            with open(f"/proc/{entry}/comm", "r", encoding="utf-8", errors="ignore") as f:
+                if f.read().strip() != "adb":
+                    continue
+            with open(f"/proc/{entry}/cmdline", "rb") as f:
+                cmdline = f.read().replace(b"\x00", b" ").decode("utf-8", errors="ignore")
+            if needle not in cmdline or "fork-server" not in cmdline:
+                continue
+            with open(f"/proc/{entry}/environ", "rb") as f:
+                env_items = set(f.read().decode("utf-8", errors="ignore").split("\x00"))
+            if f"HOME={TERMUX_HOME}" not in env_items or "ANDROID_NO_USE_FWMARK_CLIENT=1" not in env_items:
+                return True
+        except OSError:
+            continue
+    return False
+
+
+def ensure_adb_device() -> str:
+    # 1. Check already-authorized device on isolated port 5038.
+    res = adb_cmd(["devices"], timeout=5)
+    for line in res.stdout.splitlines()[1:]:
+        parts = line.split()
+        if len(parts) >= 2 and parts[1] == "device":
+            return parts[0]
+
+    # 2. Discover wireless debugging port via native Termux f8-adb-port and connect.
+    if not os.path.exists(ADB_PORT_SCRIPT):
+        raise RuntimeError(f"找不到 {ADB_PORT_SCRIPT} 且 ADB 5038 無已連線裝置")
+    port_res = subprocess.run(
+        [ADB_PORT_SCRIPT],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        env={**os.environ, "HOME": TERMUX_HOME},
+        timeout=10,
+    )
+    port = port_res.stdout.strip()
+    if port_res.returncode != 0 or not port.isdigit():
+        raise RuntimeError("找不到本機 Wireless Debugging 連接埠（請確認無線偵錯已開啟）")
+
+    target = f"127.0.0.1:{port}"
+    adb_cmd(["connect", target], timeout=8)
+    state = adb_cmd(["-s", target, "get-state"], timeout=5)
+    if (state.returncode != 0 or state.stdout.strip() != "device") and _lane_server_env_bad():
+        # A prior bare PRoot call auto-started lane 5038 under HOME=/root; restart ONLY lane 5038.
+        adb_cmd(["kill-server"], timeout=5)
+        adb_cmd(["start-server"], timeout=8)
+        adb_cmd(["connect", target], timeout=8)
+        state = adb_cmd(["-s", target, "get-state"], timeout=5)
+    if state.returncode != 0 or state.stdout.strip() != "device":
+        raise RuntimeError(f"ADB {target} 未授權或連線失敗（state={state.stdout.strip() or state.stderr.strip()}）")
+    return target
+
+
+def ensure_remote_dex(dev: str) -> None:
+    if not os.path.isfile(LOCAL_DEX):
+        raise RuntimeError(f"找不到 {LOCAL_DEX}")
+    local_size = str(os.path.getsize(LOCAL_DEX))
+    chk = adb_cmd(["-s", dev, "shell", f"stat -c %s {REMOTE_DEX} 2>/dev/null || true"], timeout=5)
+    if chk.stdout.strip() == local_size:
+        return
+    push = adb_cmd(["-s", dev, "push", LOCAL_DEX, REMOTE_DEX], timeout=10)
+    if push.returncode != 0:
+        raise RuntimeError(f"推送 dex 失敗：{push.stderr.strip() or push.stdout.strip()}")
+    adb_cmd(["-s", dev, "shell", "chmod", "644", REMOTE_DEX], timeout=5)
+
+
+def run_dex(dev: str, args: list[str]) -> subprocess.CompletedProcess:
+    ensure_remote_dex(dev)
+    return adb_cmd(
+        ["-s", dev, "shell", f"CLASSPATH={REMOTE_DEX}", "app_process", "/system/bin", "F8AudioRoute", *args],
+        timeout=10,
+    )
+
+
+def parse_available_outputs(dev: str) -> list[dict]:
+    res = adb_cmd(["-s", dev, "shell", "dumpsys", "media.audio_policy"], timeout=10)
+    if res.returncode != 0:
+        raise RuntimeError(f"dumpsys media.audio_policy 失敗：{res.stderr.strip()}")
+
+    devices: list[dict] = []
+    in_avail = False
+    current: dict | None = None
+
+    header_re = re.compile(r"^\s+\d+\.\s+Port ID:\s+(\d+);\s+\"([^\"]*)\";\s+\{(AUDIO_DEVICE_OUT_[A-Z0-9_]+),\s+@:([^}]*)\}")
+    name_re = re.compile(r'^\s+"([^"]+)"\s*$')
+
+    for line in res.stdout.splitlines():
+        if "Available output devices" in line:
+            in_avail = True
+            continue
+        if in_avail:
+            if line.strip().startswith("Available input devices") or (line and not line.startswith(" ")):
+                break
+            m = header_re.match(line)
+            if m:
+                if current:
+                    devices.append(current)
+                hal_type = m.group(3)
+                addr = m.group(4)
+                if hal_type in DEVICE_TYPES:
+                    sdk_type, short_key, zh_label = DEVICE_TYPES[hal_type]
+                    current = {
+                        "hal_type": hal_type,
+                        "sdk_type": sdk_type,
+                        "key": short_key,
+                        "label": zh_label,
+                        "addr": addr,
+                        "name": "",
+                    }
+                else:
+                    current = None
+                continue
+            if current and not current["name"]:
+                nm = name_re.match(line)
+                if nm:
+                    current["name"] = nm.group(1)
+
+    if current:
+        devices.append(current)
+    return devices
+
+
+def format_device(d: dict) -> str:
+    if d["name"] and d["key"] != "speaker":
+        return f"{d['label']} ({d['name']})"
+    return d["label"]
+
+
+def get_active_summary(dev: str) -> tuple[str, str]:
+    res = run_dex(dev, ["status"])
+    raw = res.stdout.strip()
+    active_line = ""
+    in_active = False
+    for line in raw.splitlines():
+        if line.strip() == "active_for_media:":
+            in_active = True
+            continue
+        if in_active:
+            active_line = line.strip()
+            break
+    return active_line, raw
+
+
+def find_target_device(devices: list[dict], key: str) -> dict | None:
+    if key == "bt":
+        for hal in ("AUDIO_DEVICE_OUT_BLUETOOTH_A2DP", "AUDIO_DEVICE_OUT_BLE_HEADSET"):
+            for d in devices:
+                if d["hal_type"] == hal:
+                    return d
+        return None
+    for d in devices:
+        if d["key"] == key:
+            return d
+    return None
+
+
+def restart_audio_stack() -> int:
+    if not os.path.exists(AUDIO_RESTART):
+        return 0
+    r = subprocess.run([AUDIO_RESTART], check=False)
+    return r.returncode
+
+
+def do_switch(dev: str, target: str, devices: list[dict], restart: bool) -> int:
+    if target in ("auto", "clear"):
+        r = run_dex(dev, ["clear"])
+        if r.returncode != 0:
+            notify(f"恢復預設音訊輸出失敗：{r.stderr.strip() or r.stdout.strip()}", is_error=True)
+            return 1
+        desc = "系統預設"
+    elif target in ("no-hdmi", "allow-hdmi"):
+        hdmi = find_target_device(devices, "hdmi")
+        addr = hdmi["addr"] if hdmi else "controller=0;stream=0"
+        dex_cmd = "nondefault" if target == "no-hdmi" else "clear-nondefault"
+        r = run_dex(dev, [dex_cmd, "9", addr])
+        if r.returncode != 0:
+            notify(f"設定 HDMI 預設權限失敗：{r.stderr.strip() or r.stdout.strip()}", is_error=True)
+            return 1
+        desc = "已設 HDMI 為非預設（不搶媒體音訊）" if target == "no-hdmi" else "已恢復 HDMI 可當預設媒體輸出"
+    else:
+        chosen = find_target_device(devices, target)
+        if not chosen:
+            notify(f"目前未偵測到可用的 {target} 音訊輸出裝置", is_error=True)
+            return 1
+        r = run_dex(dev, ["set", str(chosen["sdk_type"]), chosen["addr"]])
+        if r.returncode != 0:
+            notify(f"切換至 {format_device(chosen)} 失敗：{r.stderr.strip() or r.stdout.strip()}", is_error=True)
+            return 1
+        desc = format_device(chosen)
+
+    active_after, _ = get_active_summary(dev)
+    if restart:
+        rc = restart_audio_stack()
+        if rc != 0:
+            notify(f"已切換路由至 {desc}，但重啟 PulseAudio 失敗（rc={rc}）", is_error=True)
+            return rc
+    else:
+        notify(f"媒體音訊路由：{desc}（目前生效：{active_after}）")
+    return 0
+
+
+def run_gui(dev: str) -> int:
+    if not shutil.which("zenity"):
+        notify("找不到 zenity，請在終端機使用 f8-audio-route bt|speaker|hdmi|auto|status", is_error=True)
+        return 1
+
+    devices = parse_available_outputs(dev)
+    active_line, raw_status = get_active_summary(dev)
+    hdmi_is_nondefault = False
+    in_nondef = False
+    for ln in raw_status.splitlines():
+        s = ln.strip()
+        if s == "nondefault:":
+            in_nondef = True
+            continue
+        if in_nondef:
+            if s.endswith(":"):
+                break
+            if "type:hdmi" in s:
+                hdmi_is_nondefault = True
+                break
+
+    current_label = active_line
+    if "type:bt_a2dp" in active_line or "type:ble_headset" in active_line:
+        bt = find_target_device(devices, "bt")
+        current_label = format_device(bt) if bt else "藍牙耳機"
+    elif "type:hdmi" in active_line:
+        current_label = "外接 HDMI"
+    elif "type:speaker" in active_line:
+        current_label = "手機喇叭"
+
+    rows: list[tuple[bool, str, str]] = []
+    seen_keys: set[str] = set()
+    for d in devices:
+        k = d["key"]
+        if k in seen_keys:
+            continue
+        seen_keys.add(k)
+        is_cur = (
+            (k == "bt" and ("type:bt_a2dp" in active_line or "type:ble_headset" in active_line))
+            or (k == "hdmi" and "type:hdmi" in active_line)
+            or (k == "speaker" and "type:speaker" in active_line)
+            or (k == "usb" and "type:usb" in active_line)
+        )
+        rows.append((is_cur, k, format_device(d)))
+
+    if hdmi_is_nondefault:
+        rows.append((False, "allow-hdmi", "恢復允許 HDMI 當預設媒體輸出（目前已禁止）"))
+    else:
+        rows.append((False, "no-hdmi", "禁止 HDMI 搶預設媒體輸出（可隨時恢復）"))
+    rows.append((False, "auto", "恢復 Android 系統預設路由"))
+    rows.append((False, "restart-only", "僅重啟音訊（PulseAudio + 瀏覽器音訊）"))
+
+    cmd = [
+        "zenity",
+        "--list",
+        "--radiolist",
+        "--title=F8 切換音訊輸出",
+        f"--text=目前媒體輸出：{current_label}\n選擇後會自動重啟 PulseAudio 並重連瀏覽器音訊（不關分頁）：",
+        "--column=選取",
+        "--column=代碼",
+        "--column=輸出裝置",
+        "--hide-column=2",
+        "--print-column=2",
+        "--width=460",
+        "--height=360",
+    ]
+    for checked, code, desc in rows:
+        cmd.extend(["TRUE" if checked else "FALSE", code, desc])
+
+    env = os.environ.copy()
+    env.setdefault("DISPLAY", ":1.0")
+    res = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, env=env)
+    if res.returncode != 0:
+        return 0
+    choice = res.stdout.strip()
+    if not choice:
+        return 0
+    if choice == "restart-only":
+        return restart_audio_stack()
+    return do_switch(dev, choice, devices, restart=True)
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="F8 Android media audio route switcher (ADB 5038)")
+    parser.add_argument(
+        "action",
+        nargs="?",
+        default="status",
+        choices=["status", "bt", "speaker", "hdmi", "usb", "wired", "auto", "clear", "no-hdmi", "allow-hdmi", "gui"],
+        help="要執行的動作（預設 status）",
+    )
+    parser.add_argument(
+        "--no-restart",
+        action="store_true",
+        help="只切 Android 路由，不自動重啟 PulseAudio 與瀏覽器音訊",
+    )
+    args = parser.parse_args()
+
+    try:
+        dev = ensure_adb_device()
+        if args.action == "gui":
+            return run_gui(dev)
+        devices = parse_available_outputs(dev)
+        if args.action == "status":
+            _, raw = get_active_summary(dev)
+            print(f"adb_device={dev}")
+            print(raw)
+            print("available_outputs:")
+            for d in devices:
+                print(f"  [{d['key']}] {format_device(d)} (sdkType={d['sdk_type']}, addr={d['addr']!r})")
+            return 0
+        return do_switch(dev, args.action, devices, restart=not args.no_restart)
+    except Exception as exc:
+        notify(f"音訊路由操作失敗：{exc}", is_error=True)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

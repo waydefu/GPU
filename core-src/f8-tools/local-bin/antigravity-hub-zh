@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# Antigravity: zh-TW UI + usage/quota HUD, via Agent-Tool's launcher (main, merged in PR #22).
+# Stays running while Antigravity is open (re-injects after reloads, refreshes the HUD every 30 s).
+# Previous version (port 9222, own dictionary): antigravity-hub-zh.bak-20261125
+export DISPLAY="${DISPLAY:-:1}"
+export AGENT_TOOL_ANTIGRAVITY_EXE=/opt/antigravity-hub/antigravity
+exec /usr/bin/node /root/projects/Agent-Tool/antigravity-zh-tw/launch-zh-tw.js -- \
+  --password-store=gnome-libsecret --disable-gpu --disable-dev-shm-usage --ozone-platform=x11 \
+  --user-data-dir="$HOME/.config/antigravity-hub-data" --lang=zh-TW

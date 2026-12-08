@@ -1,0 +1,30 @@
+#!/data/data/com.termux/files/usr/bin/bash
+# Restart Termux PulseAudio cleanly with AAudio sink + localhost TCP for PRoot.
+set -u
+export PATH="/data/data/com.termux/files/usr/bin:/system/bin:$PATH"
+export TMPDIR="/data/data/com.termux/files/usr/tmp"
+export HOME="/data/data/com.termux/files/home"
+
+timeout 2 pulseaudio -k >/dev/null 2>&1 || true
+sleep 0.5
+for p in /proc/[0-9]*; do
+    [ -r "$p/comm" ] || continue
+    if [ "$(cat "$p/comm" 2>/dev/null)" = "pulseaudio" ]; then
+        kill -9 "${p##*/}" 2>/dev/null || true
+    fi
+done
+sleep 0.3
+rm -rf "$TMPDIR"/pulse-* 2>/dev/null || true
+
+pulseaudio --start --exit-idle-time=-1 \
+    --load="module-native-protocol-tcp auth-ip-acl=127.0.0.1 auth-anonymous=1" \
+    >/dev/null 2>&1 </dev/null
+rc=$?
+
+for _ in 1 2 3 4 5; do
+    if timeout 1 bash -c '</dev/tcp/127.0.0.1/4713' >/dev/null 2>&1; then
+        exit 0
+    fi
+    sleep 0.3
+done
+exit "${rc:-1}"
