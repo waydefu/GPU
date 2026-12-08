@@ -1,0 +1,279 @@
+#!/usr/bin/env python3
+"""f8-ship: deterministic single exit for agent git publishing (push / pr / merge / classify).
+
+Exit: 0 ok, 2 usage/env, 3 policy refusal, 4 repo check failed, 5 leak scan blocked, 6 PR not mergeable,
+else passthrough of the git/gh exit code.
+"""
+import datetime
+import json
+import os
+import shutil
+import subprocess
+import sys
+
+ZERO = "0" * 40
+PROTECTED = ("main", "master")
+REFUSED_PUSH = ("-f", "--force", "--mirror", "--all", "--prune", "--no-verify", "--force-if-includes")
+FORBIDDEN_DIRS = {".claude", ".github", ".codex", ".gemini", "skills", "hooks"}
+INSTRUCTION_FILES = {"claude.md", "agents.md", "gemini.md", "soul.md", "skill.md"}
+EVIDENCE_EXT = {".md", ".txt", ".json", ".jsonl", ".tsv", ".csv", ".log", ".png", ".jpg", ".jpeg", ".zst", ".gz", ".xz"}
+GOOD_CHECK = {"SUCCESS", "NEUTRAL", "SKIPPED"}
+
+
+class Exit(Exception):
+    def __init__(self, code, msg=None):
+        super().__init__(msg)
+        self.code, self.msg = code, msg
+
+
+def refuse(msg):
+    raise Exit(3, "f8-ship: refused: " + msg)
+
+
+def run(cmd, cwd=None, input=None, capture=True):
+    return subprocess.run(cmd, cwd=cwd, input=input, text=True, capture_output=capture)
+
+
+def git(*args, cwd=None, ok=False):
+    p = run(["git", *args], cwd=cwd)
+    if p.returncode and not ok:
+        raise Exit(p.returncode, f"f8-ship: git {args[0]} failed: {p.stderr.strip()}")
+    return p.stdout.strip() if not p.returncode else None
+
+
+def toplevel():
+    p = run(["git", "rev-parse", "--show-toplevel"])
+    if p.returncode:
+        raise Exit(2, "f8-ship: not a git repository")
+    return p.stdout.strip()
+
+
+def scanner():
+    path = os.environ.get("F8_SHIP_SCAN")
+    if not path:
+        near = os.path.join(os.path.dirname(os.path.realpath(__file__)), "f8-prepush-scan")
+        path = near if os.path.exists(near) else shutil.which("f8-prepush-scan")
+    if not path or not os.path.exists(path):
+        raise Exit(2, "f8-ship: leak scanner not found (set F8_SHIP_SCAN)")
+    return path
+
+
+def leak_scan(top, argv, stdin=""):
+    if run([scanner(), *argv], cwd=top, input=stdin, capture=False).returncode:
+        raise Exit(5, "f8-ship: leak scan blocked")
+
+
+def repo_check(top):
+    cfg = os.path.join(top, ".f8-ship.json")
+    if not os.path.exists(cfg):
+        return
+    try:
+        with open(cfg, encoding="utf-8") as fh:
+            data = json.load(fh)
+        if not isinstance(data, dict) or not isinstance(data.get("check", ""), str):
+            raise ValueError("expected an object with an optional string 'check'")
+    except (ValueError, OSError) as error:
+        raise Exit(2, f"f8-ship: malformed .f8-ship.json: {error}")
+    if data.get("check") and run(["bash", "-c", data["check"]], cwd=top, capture=False).returncode:
+        raise Exit(4, "f8-ship: repo check failed")
+
+
+# ---- classification (pure) ----
+def path_exempt(path):
+    parts = [p.lower() for p in path.split("/")]
+    if FORBIDDEN_DIRS & set(parts):
+        return False
+    ext = os.path.splitext(parts[-1])[1]
+    if ext == ".md" and parts[-1] not in INSTRUCTION_FILES:
+        return True
+    return "evidence" in parts[:-1] and ext in EVIDENCE_EXT
+
+
+def classify(paths):
+    """(review_required, triggering paths)."""
+    hits = [p for p in paths if not path_exempt(p)]
+    return bool(hits), hits
+
+
+# ---- push ----
+def parse_push(args):
+    opts = {"-u": False, "--tags": False, "--delete": False}
+    pos = []
+    for a in args:
+        if a == "--set-upstream":
+            a = "-u"
+        if a in opts:
+            opts[a] = True
+        elif a in REFUSED_PUSH or a.startswith("--force-with-lease") or a.startswith("+"):
+            refuse(f"{a} is not allowed")
+        elif a.startswith("-"):
+            refuse(f"unsupported option {a}")
+        else:
+            pos.append(a)
+    return opts, pos
+
+
+def do_push(args):
+    top = toplevel()
+    opts, pos = parse_push(args)
+    branch = git("symbolic-ref", "--short", "-q", "HEAD", cwd=top, ok=True)
+    remote = pos[0] if pos else (branch and git("config", f"branch.{branch}.remote", cwd=top, ok=True)) or "origin"
+    refspecs = pos[1:]
+    if not refspecs:
+        if not branch or opts["--delete"]:
+            raise Exit(2, "f8-ship: need an explicit refspec (detached HEAD or --delete)")
+        refspecs, opts["-u"] = [branch], True
+    prot = set(PROTECTED)
+    head = git("symbolic-ref", "-q", f"refs/remotes/{remote}/HEAD", cwd=top, ok=True)
+    if head:
+        prot.add(head.removeprefix(f"refs/remotes/{remote}/"))
+    plan = []  # (src or None, dst)
+    for spec in refspecs:
+        if spec.startswith("+"):
+            refuse("force refspec " + spec)
+        src, colon, dst = spec.partition(":")
+        if opts["--delete"]:
+            src, dst = None, spec
+        elif not colon:
+            dst = src
+        elif not src:
+            src = None
+        if src == "HEAD" and not colon:
+            if not branch:
+                raise Exit(2, "f8-ship: HEAD is detached")
+            dst = branch
+        dst = dst.removeprefix("refs/heads/")
+        if dst in prot:
+            refuse(f"{dst} is a protected branch")
+        plan.append((src, dst))
+    repo_check(top)
+    lines = []
+    for src, dst in plan:
+        if src is None:
+            continue
+        sha = git("rev-parse", "--verify", "--quiet", src + "^{}", cwd=top, ok=True)
+        if not sha:
+            raise Exit(2, f"f8-ship: cannot resolve {src}")
+        tracked = git("rev-parse", "--verify", "--quiet", f"refs/remotes/{remote}/{dst}", cwd=top, ok=True)
+        if tracked and run(["git", "merge-base", "--is-ancestor", tracked, sha], cwd=top).returncode:
+            tracked = None
+        lines.append(f"{src} {sha} refs/heads/{dst} {tracked or ZERO}")
+    if opts["--tags"]:
+        for tag in (git("for-each-ref", "--format=%(refname) %(objectname)", "refs/tags", cwd=top) or "").splitlines():
+            ref, sha = tag.split()
+            lines.append(f"{ref} {sha} {ref} {ZERO}")
+    url = git("remote", "get-url", remote, cwd=top, ok=True) or remote
+    leak_scan(top, [remote, url], "".join(line + "\n" for line in lines))
+    cmd = ["git", "push"] + [f for f, on in (("-u", opts["-u"]), ("--tags", opts["--tags"]),
+                                              ("--delete", opts["--delete"])) if on]
+    return run(cmd + [remote, *refspecs], cwd=top, capture=False).returncode
+
+
+def do_pr(args):
+    rc = do_push([])
+    if rc:
+        return rc
+    return run([os.environ.get("F8_SHIP_GH", "gh"), "pr", "create", *args], cwd=toplevel(), capture=False).returncode
+
+
+# ---- merge ----
+def check_rollup(rollup):
+    for c in rollup:
+        name = c.get("name") or c.get("context") or "?"
+        if c.get("__typename") == "StatusContext" or "state" in c and "status" not in c:
+            good = c.get("state") == "SUCCESS"
+        else:
+            good = c.get("status") == "COMPLETED" and c.get("conclusion") in GOOD_CHECK
+        if not good:
+            raise Exit(6, f"f8-ship: not mergeable: check {name} is not successful")
+
+
+def do_merge(args):
+    top = toplevel()
+    method, delete, number = "merge", False, None
+    for a in args:
+        if a in ("--merge", "--squash", "--rebase"):
+            method = a[2:]
+        elif a == "--delete-branch":
+            delete = True
+        elif a.startswith("-"):
+            refuse(f"unsupported option {a}")
+        elif number is None and a.isdigit():
+            number = a
+        else:
+            raise Exit(2, "usage: f8-ship merge <number> [--merge|--squash|--rebase] [--delete-branch]")
+    if number is None:
+        raise Exit(2, "usage: f8-ship merge <number> [--merge|--squash|--rebase] [--delete-branch]")
+    gh = os.environ.get("F8_SHIP_GH", "gh")
+    view = run([gh, "pr", "view", number, "--json",
+                "number,url,state,isDraft,headRefOid,baseRefName,statusCheckRollup"], cwd=top)
+    if view.returncode:
+        raise Exit(view.returncode, "f8-ship: gh pr view failed: " + view.stderr.strip())
+    pr = json.loads(view.stdout)
+    if pr["state"] != "OPEN" or pr["isDraft"]:
+        raise Exit(6, "f8-ship: not mergeable: PR is not open or is a draft")
+    check_rollup(pr.get("statusCheckRollup") or [])
+    base, sha = pr["baseRefName"], pr["headRefOid"]
+    git("fetch", "origin", base, cwd=top)
+    base_sha = git("rev-parse", "FETCH_HEAD", cwd=top)
+    git("fetch", "origin", f"refs/pull/{number}/head", cwd=top)
+    if git("rev-parse", "FETCH_HEAD", cwd=top) != sha:
+        raise Exit(6, "f8-ship: not mergeable: head moved")
+    mb = git("merge-base", base_sha, sha, cwd=top)
+    leak_scan(top, ["--scan-range", f"{mb}..{sha}"])
+    paths = [p for p in git("diff", "--name-only", "--no-renames", "-z", mb, sha, cwd=top).split("\0") if p]
+    review, hits = classify(paths)
+    cmd = [gh, "pr", "merge", number, "--" + method, "--match-head-commit", sha] + (["--delete-branch"] if delete else [])
+    rc = run(cmd, cwd=top, capture=False).returncode
+    if rc:
+        return rc
+    if not review:
+        print("f8-ship: review exempt (docs/evidence data only)")
+        return 0
+    ledger = os.environ.get("F8_SHIP_LEDGER") or os.path.expanduser("~/.local/state/f8-ship/ledger.jsonl")
+    os.makedirs(os.path.dirname(ledger), mode=0o700, exist_ok=True)
+    entry = {"ts": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
+             "remote_url": git("remote", "get-url", "origin", cwd=top), "pr": pr["number"], "url": pr["url"],
+             "head_sha": sha, "base": base, "method": method, "reasons": hits[:10], "status": "pending"}
+    with open(ledger, "a", encoding="utf-8") as fh:
+        fh.write(json.dumps(entry) + "\n")
+    print(f"f8-ship: review required: dispatch f8-reviewer in the background on {pr['url']} at {sha}")
+    return 0
+
+
+def do_classify(args):
+    top = toplevel()
+    if args:
+        rng = args[0]
+    else:
+        ref = next((r for r in ("refs/remotes/origin/HEAD", "refs/remotes/origin/main")
+                    if git("rev-parse", "--verify", "--quiet", r, cwd=top, ok=True)), None)
+        if not ref:
+            raise Exit(2, "f8-ship: no origin/HEAD or origin/main to compare against")
+        rng = f"{git('merge-base', ref, 'HEAD', cwd=top)}..HEAD"
+    if ".." not in rng:
+        raise Exit(2, "usage: f8-ship classify [<A>..<B>]")
+    a, _, b = rng.partition("..")
+    paths = [p for p in git("diff", "--name-only", "--no-renames", "-z", a, b, cwd=top).split("\0") if p]
+    review, hits = classify(paths)
+    print("review" if review else "exempt")
+    for p in hits:
+        print(p)
+    return 0
+
+
+def main(argv):
+    cmds = {"push": do_push, "pr": do_pr, "merge": do_merge, "classify": do_classify}
+    if not argv or argv[0] not in cmds:
+        print("usage: f8-ship push|pr|merge|classify ...", file=sys.stderr)
+        return 2
+    try:
+        return cmds[argv[0]](argv[1:])
+    except Exit as e:
+        if e.msg:
+            print(e.msg, file=sys.stderr)
+        return e.code
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

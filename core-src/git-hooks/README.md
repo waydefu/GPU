@@ -9,3 +9,15 @@ git `pre-push` 掃描器：推送前檢查「這次會新增到遠端的物件�
 - 允許清單 `.f8-prepush-allow`：每列 `<TOO_LARGE|SECRET> <路徑 glob>`（`fnmatch`，`*` 可跨 `/`），`#` 為註解；`FORBIDDEN_NAME` 列被忽略；`TOO_LARGE` 只豁免大小，大檔仍掃金鑰。讀的是**被推送的 tip 裡的版本**，不是工作區：豁免本身會跟著公開、可審查，也不會被未 commit 的本機檔悄悄放行。風險：推送者可在同一次推送裡加豁免來放行自己。
 
 已知限制：`git push --no-verify`、改 `core.hooksPath` 或刪 hook、直接用 GitHub API／網頁上傳都會繞過；樣式只抓常見格式，抓不到通用密碼、自訂 token、編碼或壓縮過的內容；commit 訊息與 annotated tag 訊息不掃；遠端分支已被刪除但本機追蹤 ref 過期時，新分支會把該 ref 的 commit 誤當成已公開而少掃；遠端 sha 本機沒有（別人推過、要 force push）時 git 失敗→退出 2；檔名規則看 basename，`.gz`／`.zst` 等變體不擋；大檔記憶體用量約為 blob 大小數倍，數百 MB 的 blob 可能耗盡記憶體（掃描失敗時推送仍被擋）；去掉 NUL 可能在二進位檔拼出假陽性；路徑脫敏只看完整路徑是否符合樣式。
+
+# f8-ship
+
+代理 git 發佈的唯一確定性出口（Phase 1：不含背景審查、SubagentStop、ledger 阻擋）。只用 Python 3 標準庫，掃描重用同目錄的 `f8-prepush-scan`；尚未安裝到任何現役路徑。
+
+- 子命令：`push [-u] [--tags] [--delete] [<remote> [<refspec>...]]`、`pr [gh pr create 參數...]`（先 push 目前分支再原樣交給 `gh pr create`）、`merge <number> [--merge|--squash|--rebase] [--delete-branch]`、`classify [A..B]`。
+- 退出碼：0 成功；2 用法／環境（非 git repo、`.f8-ship.json` 格式錯、找不到掃描器）；3 政策拒絕（`f8-ship: refused: `）；4 repo 檢查失敗；5 外洩掃描擋下（掃描器任何非零都擋）；6 PR 不可合併（`f8-ship: not mergeable: `）；其餘為 git／gh 退出碼原樣傳回。
+- push 拒絕：`-f`／`--force`／`--force-with-lease`／`--force-if-includes`／`--mirror`／`--all`／`--prune`／`--no-verify`、`+` 開頭 refspec、未列出的選項；目的分支為 `main`、`master` 或 `refs/remotes/<remote>/HEAD` 指向的分支（含 `--delete`）一律拒絕。順序：政策 → `<toplevel>/.f8-ship.json` 的 `check`（`bash -c`，非零→4）→ 外洩掃描（pre-push 模式）→ `git push`。`--tags` 會把本機所有 tag 當作全新物件一併掃描。
+- merge：要求 PR 為 OPEN、非 draft、所有 check 已完成且成功（空清單視為通過）；抓 `refs/pull/<n>/head` 必須等於 `headRefOid`（否則 head moved）；掃 `merge-base..head`；拒絕 `--auto`／`--admin`；`gh pr merge` 帶 `--match-head-commit`。
+- 審查分類：路徑為 `.md`（非 CLAUDE／AGENTS／GEMINI／SOUL／SKILL.md），或在 `evidence` 目錄下且副檔名屬資料類（md txt json jsonl tsv csv log png jpg jpeg zst gz xz），且路徑任一層都不是 `.claude`／`.github`／`.codex`／`.gemini`／`skills`／`hooks`，才免審；其他路徑都要審。合併成功且需審時在 ledger 追加一行 `status: "pending"` 並提示派 `f8-reviewer`；免審不寫 ledger。
+- 環境變數：`F8_SHIP_SCAN`（預設同目錄 `f8-prepush-scan`，否則 PATH）、`F8_SHIP_GH`（預設 `gh`）、`F8_SHIP_LEDGER`（預設 `~/.local/state/f8-ship/ledger.jsonl`，父目錄 0700）。
+- 測試：`python3 -B test_f8_ship.py`（假 gh、本機 bare remote、假金鑰於執行時組合）。

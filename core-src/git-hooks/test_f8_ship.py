@@ -1,0 +1,250 @@
+#!/usr/bin/env python3
+"""Offline tests for f8-ship on throwaway repos with a bare remote and a fake gh."""
+import importlib.machinery
+import importlib.util
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+SHIP = os.path.join(HERE, "f8-ship")
+SCAN = os.path.join(HERE, "f8-prepush-scan")
+_loader = importlib.machinery.SourceFileLoader("f8_ship", SHIP)
+M = importlib.util.module_from_spec(importlib.util.spec_from_loader("f8_ship", _loader))
+_loader.exec_module(M)
+FAKE_GH = "gh" + "p_" + "FAKE0TEST0" * 4  # assembled at runtime: no full key pattern in this source
+ENV = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+ENV.update(GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@example.invalid", GIT_COMMITTER_NAME="t",
+           GIT_COMMITTER_EMAIL="t@example.invalid", GIT_CONFIG_NOSYSTEM="1", HOME=tempfile.gettempdir())
+GH_SCRIPT = """#!/usr/bin/env python3
+import os, sys
+with open(os.environ["GH_LOG"], "a") as f:
+    f.write(" ".join(sys.argv[1:]) + "\\n")
+if sys.argv[1:3] == ["pr", "view"]:
+    sys.stdout.write(open(os.environ["GH_VIEW"]).read())
+elif sys.argv[1:3] == ["pr", "merge"]:
+    sys.exit(int(os.environ.get("GH_MERGE_RC", "0")))
+"""
+
+
+class Classify(unittest.TestCase):
+    def test_exempt(self):
+        for paths in (["docs/a.md", "README.MD"], ["evidence/x/result.json", "evidence/a/b.png"], []):
+            self.assertEqual(M.classify(paths), (False, []), paths)
+
+    def test_review(self):
+        for p in ("x.py", "evidence/a/run.sh", ".github/workflows/x.yml", "CLAUDE.md", "skills/x/SKILL.md",
+                  "docs/hooks/a.md", "settings.json", "evidence/.claude/a.json"):
+            self.assertEqual(M.classify(["docs/a.md", p]), (True, [p]), p)
+
+
+class Ship(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        t = self.tmp.name
+        self.remote, self.repo = os.path.join(t, "remote.git"), os.path.join(t, "work")
+        self.ledger, self.log, self.view = (os.path.join(t, n) for n in ("ledger.jsonl", "gh.log", "view.json"))
+        gh = os.path.join(t, "gh")
+        with open(gh, "w") as fh:
+            fh.write(GH_SCRIPT)
+        os.chmod(gh, 0o755)
+        self.env = dict(ENV, F8_SHIP_SCAN=SCAN, F8_SHIP_GH=gh, F8_SHIP_LEDGER=self.ledger, GH_LOG=self.log,
+                        GH_VIEW=self.view)
+        subprocess.run(["git", "init", "-q", "--bare", self.remote], check=True, env=ENV)
+        subprocess.run(["git", "init", "-q", "-b", "main", self.repo], check=True, env=ENV)
+        self.git("remote", "add", "origin", self.remote)
+        self.commit({"README.md": "hello\n"})
+        self.git("push", "-q", "origin", "main")
+
+    def git(self, *args):
+        return subprocess.run(["git", *args], cwd=self.repo, env=ENV, check=True, capture_output=True,
+                              text=True).stdout.strip()
+
+    def commit(self, files):
+        for name, data in files.items():
+            path = os.path.join(self.repo, name)
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "wb") as fh:
+                fh.write(data if isinstance(data, bytes) else data.encode())
+            self.git("add", name)
+        self.git("commit", "-q", "-m", "c")
+        return self.git("rev-parse", "HEAD")
+
+    def ship(self, *args):
+        p = subprocess.run([sys.executable, SHIP, *args], cwd=self.repo, env=self.env, capture_output=True, text=True)
+        return p.returncode, p.stdout, p.stderr
+
+    def remote_has(self, branch):
+        return subprocess.run(["git", "--git-dir", self.remote, "rev-parse", "--verify", "-q", f"refs/heads/{branch}"],
+                              env=ENV, capture_output=True).returncode == 0
+
+    def feature(self, files=None, name="feat"):
+        self.git("checkout", "-q", "-b", name)
+        return self.commit(files or {"a.txt": "x\n"})
+
+    @staticmethod
+    def lines(path):
+        if not os.path.exists(path):
+            return []
+        with open(path) as fh:
+            return fh.read().splitlines()
+
+    def gh_calls(self):
+        return self.lines(self.log)
+
+    # 1
+    def test_push_feature(self):
+        self.feature()
+        code, _, err = self.ship("push")
+        self.assertEqual(code, 0, err)
+        self.assertTrue(self.remote_has("feat"))
+
+    # 2
+    def test_protected_refused(self):
+        self.feature()
+        for args in (["origin", "main"], ["origin", "HEAD:main"], ["origin", "HEAD:refs/heads/main"],
+                     ["--delete", "origin", "main"]):
+            code, _, err = self.ship("push", *args)
+            self.assertEqual(code, 3, args)
+            self.assertIn("f8-ship: refused: ", err)
+
+    def test_no_arg_on_main_refused(self):
+        self.commit({"b.txt": "b\n"})
+        self.assertEqual(self.ship("push")[0], 3)
+
+    def test_remote_head_symref_protected(self):
+        self.git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/trunk")
+        self.feature()
+        self.assertEqual(self.ship("push", "origin", "HEAD:trunk")[0], 3)
+
+    # 3
+    def test_refused_options(self):
+        self.feature()
+        for opt in ("--force", "-f", "--mirror", "--all", "--no-verify", "--bogus", "--force-with-lease=x"):
+            code, _, err = self.ship("push", opt, "origin", "feat")
+            self.assertEqual(code, 3, opt)
+        self.assertEqual(self.ship("push", "origin", "+feat:feat")[0], 3)
+        self.assertFalse(self.remote_has("feat"))
+
+    # 4
+    def test_leaks_blocked(self):
+        cases = {"raw-logcat.txt": "log\n", "t.txt": "token=" + FAKE_GH + "\n", "big.bin": b"a" * (1048576 + 1)}
+        for i, (name, data) in enumerate(cases.items()):
+            self.git("checkout", "-q", "main")
+            self.feature({name: data}, f"leak{i}")
+            code, _, err = self.ship("push")
+            self.assertEqual(code, 5, name)
+            self.assertIn("f8-ship: leak scan blocked", err)
+            self.assertFalse(self.remote_has(f"leak{i}"))
+
+    # 5
+    def test_repo_check(self):
+        self.feature({".f8-ship.json": json.dumps({"check": "exit 7"})})
+        code, _, err = self.ship("push")
+        self.assertEqual(code, 4)
+        self.assertIn("f8-ship: repo check failed", err)
+        self.assertFalse(self.remote_has("feat"))
+        self.commit({".f8-ship.json": json.dumps({"check": "test -f .f8-ship.json"})})
+        self.assertEqual(self.ship("push")[0], 0)
+        self.assertTrue(self.remote_has("feat"))
+
+    def test_malformed_config(self):
+        self.feature({".f8-ship.json": "[1"})
+        self.assertEqual(self.ship("push")[0], 2)
+        self.assertFalse(self.remote_has("feat"))
+
+    # 7
+    def pr_setup(self, files, checks=None, state="OPEN"):
+        head = self.feature(files)
+        self.git("push", "-q", "origin", "feat", "feat:refs/pull/7/head")
+        self.write_view(head, checks, state)
+        self.git("checkout", "-q", "main")
+        return head
+
+    def write_view(self, head, checks=None, state="OPEN"):
+        with open(self.view, "w") as fh:
+            json.dump({"number": 7, "url": "https://example.invalid/pr/7", "state": state, "isDraft": False,
+                       "headRefOid": head, "baseRefName": "main", "statusCheckRollup": checks or []}, fh)
+
+    def ledger_lines(self):
+        return self.lines(self.ledger)
+
+    def test_merge_check_gates(self):
+        ok = {"__typename": "CheckRun", "name": "ci", "status": "COMPLETED", "conclusion": "SUCCESS"}
+        head = self.pr_setup({"x.py": "1\n"})
+        for bad in ({"__typename": "CheckRun", "name": "ci", "status": "IN_PROGRESS", "conclusion": ""},
+                    dict(ok, conclusion="FAILURE"), {"__typename": "StatusContext", "context": "s", "state": "PENDING"}):
+            self.write_view(head, [ok, bad])
+            code, _, err = self.ship("merge", "7")
+            self.assertEqual(code, 6)
+            self.assertIn("f8-ship: not mergeable: ", err)
+        self.assertEqual([c for c in self.gh_calls() if "pr merge" in c], [])
+
+    def test_merge_head_moved(self):
+        self.pr_setup({"x.py": "1\n"})
+        self.write_view("1" * 40)
+        code, _, err = self.ship("merge", "7")
+        self.assertEqual(code, 6)
+        self.assertIn("head moved", err)
+
+    def test_merge_refuses_auto(self):
+        self.pr_setup({"x.py": "1\n"})
+        for opt in ("--auto", "--admin"):
+            self.assertEqual(self.ship("merge", "7", opt)[0], 3)
+
+    def test_merge_leak(self):
+        self.pr_setup({"t.txt": FAKE_GH})
+        self.assertEqual(self.ship("merge", "7")[0], 5)
+        self.assertEqual([c for c in self.gh_calls() if "pr merge" in c], [])
+
+    def test_merge_code_change_ledger(self):
+        head = self.pr_setup({"x.py": "1\n"}, [{"__typename": "CheckRun", "name": "ci", "status": "COMPLETED",
+                                                 "conclusion": "NEUTRAL"}])
+        code, out, err = self.ship("merge", "7", "--squash", "--delete-branch")
+        self.assertEqual(code, 0, err)
+        self.assertIn(f"--match-head-commit {head}", " ".join(self.gh_calls()))
+        self.assertIn("f8-ship: review required: dispatch f8-reviewer in the background on", out)
+        lines = self.ledger_lines()
+        self.assertEqual(len(lines), 1)
+        entry = json.loads(lines[0])
+        self.assertEqual((entry["status"], entry["head_sha"], entry["method"], entry["reasons"]),
+                         ("pending", head, "squash", ["x.py"]))
+
+    def test_merge_docs_only(self):
+        self.pr_setup({"docs/a.md": "d\n"})
+        code, out, _ = self.ship("merge", "7")
+        self.assertEqual(code, 0)
+        self.assertIn("f8-ship: review exempt", out)
+        self.assertEqual(self.ledger_lines(), [])
+
+    def test_merge_gh_failure(self):
+        self.pr_setup({"x.py": "1\n"})
+        self.env["GH_MERGE_RC"] = "9"
+        self.assertEqual(self.ship("merge", "7")[0], 9)
+        self.assertEqual(self.ledger_lines(), [])
+
+    def test_classify_cli(self):
+        self.feature({"x.py": "1\n", "docs/a.md": "d\n"})
+        code, out, _ = self.ship("classify")
+        self.assertEqual((code, out.splitlines()), (0, ["review", "x.py"]))
+
+    # 8
+    def test_pr(self):
+        self.feature()
+        code, _, err = self.ship("pr", "--title", "t", "--body", "b")
+        self.assertEqual(code, 0, err)
+        self.assertTrue(self.remote_has("feat"))
+        self.assertEqual(self.gh_calls(), ["pr create --title t --body b"])
+
+    def test_pr_refused_push_skips_gh(self):
+        self.commit({"b.txt": "b\n"})
+        self.assertEqual(self.ship("pr", "--title", "t")[0], 3)
+        self.assertEqual(self.gh_calls(), [])
+
+
+if __name__ == "__main__":
+    unittest.main()
