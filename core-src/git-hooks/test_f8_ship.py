@@ -41,6 +41,9 @@ class Classify(unittest.TestCase):
             self.assertEqual(M.classify(["docs/a.md", p]), (True, [p]), p)
 
 
+OK_CHECKS = [{"__typename": "CheckRun", "name": "ci", "status": "COMPLETED", "conclusion": "SUCCESS"}]
+
+
 class Ship(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -165,10 +168,11 @@ class Ship(unittest.TestCase):
         self.git("checkout", "-q", "main")
         return head
 
-    def write_view(self, head, checks=None, state="OPEN"):
+    def write_view(self, head, checks=None, state="OPEN", draft=False):
         with open(self.view, "w") as fh:
-            json.dump({"number": 7, "url": "https://example.invalid/pr/7", "state": state, "isDraft": False,
-                       "headRefOid": head, "baseRefName": "main", "statusCheckRollup": checks or []}, fh)
+            json.dump({"number": 7, "url": "https://example.invalid/pr/7", "state": state, "isDraft": draft,
+                       "headRefOid": head, "baseRefName": "main",
+                       "statusCheckRollup": OK_CHECKS if checks is None else checks}, fh)
 
     def ledger_lines(self):
         return self.lines(self.ledger)
@@ -231,6 +235,67 @@ class Ship(unittest.TestCase):
         self.feature({"x.py": "1\n", "docs/a.md": "d\n"})
         code, out, _ = self.ship("classify")
         self.assertEqual((code, out.splitlines()), (0, ["review", "x.py"]))
+
+    def test_push_sets_upstream(self):
+        self.feature()
+        self.assertEqual(self.ship("push")[0], 0)
+        self.assertEqual(self.git("rev-parse", "--abbrev-ref", "feat@{upstream}"), "origin/feat")
+
+    def test_refspec_spellings_protected(self):
+        """git expands these to refs/heads/main; the literal-name check of the first version missed them."""
+        self.commit({"m.txt": "ahead\n"})  # local main is ahead of the remote
+        before = subprocess.run(["git", "--git-dir", self.remote, "rev-parse", "main"], env=ENV, capture_output=True,
+                                text=True).stdout
+        for args in (["origin", "@"], ["origin", "HEAD"], ["origin", "heads/main"], ["origin", ":"]):
+            self.assertEqual(self.ship("push", *args)[0], 3, args)
+        self.feature()
+        for args in (["origin", "feat:heads/main"], ["origin", ":"], ["--delete", "origin", "heads/main"]):
+            self.assertEqual(self.ship("push", *args)[0], 3, args)
+        after = subprocess.run(["git", "--git-dir", self.remote, "rev-parse", "main"], env=ENV, capture_output=True,
+                               text=True).stdout
+        self.assertEqual(before, after)
+
+    def test_secret_in_earlier_commit(self):
+        self.feature({"t.txt": "token=" + FAKE_GH + "\n"})
+        self.commit({"t.txt": "clean\n"})
+        self.assertEqual(self.ship("push")[0], 5)
+        self.assertFalse(self.remote_has("feat"))
+
+    def test_tags_scanned(self):
+        self.feature()
+        self.assertEqual(self.ship("push")[0], 0)
+        self.git("checkout", "-q", "-b", "tmp")
+        self.commit({"t.txt": "token=" + FAKE_GH + "\n"})
+        self.git("tag", "-a", "v1", "-m", "t")
+        self.git("checkout", "-q", "feat")
+        self.assertEqual(self.ship("push", "--tags", "origin", "feat")[0], 5)
+        self.assertNotEqual(subprocess.run(["git", "--git-dir", self.remote, "rev-parse", "-q", "--verify", "v1"],
+                                           env=ENV, capture_output=True).returncode, 0)
+
+    def test_merge_closed_or_draft(self):
+        head = self.pr_setup({"x.py": "1\n"})
+        for state, draft in (("CLOSED", False), ("MERGED", False), ("OPEN", True)):
+            self.write_view(head, state=state, draft=draft)
+            self.assertEqual(self.ship("merge", "7")[0], 6, (state, draft))
+        self.assertEqual([c for c in self.gh_calls() if "pr merge" in c], [])
+
+    def test_merge_no_checks(self):
+        head = self.pr_setup({"x.py": "1\n", ".f8-ship.json": json.dumps({"allow_no_checks": True})})
+        self.write_view(head, [])
+        code, _, err = self.ship("merge", "7")  # the PR's own config does not count
+        self.assertEqual(code, 6, err)
+        self.assertIn("no checks", err)
+        self.git("checkout", "-q", "main")
+        self.commit({".f8-ship.json": json.dumps({"allow_no_checks": True})})
+        self.git("push", "-q", "origin", "main")
+        self.assertEqual(self.ship("merge", "7")[0], 0)
+
+    def test_merge_ledger_unwritable(self):
+        self.pr_setup({"x.py": "1\n"})
+        self.env["F8_SHIP_LEDGER"] = "/proc/nonexistent/ledger.jsonl"
+        code, _, err = self.ship("merge", "7")
+        self.assertEqual(code, 2, err)
+        self.assertEqual([c for c in self.gh_calls() if "pr merge" in c], [])
 
     # 8
     def test_pr(self):

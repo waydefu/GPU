@@ -304,6 +304,17 @@ allow	Bash	gh api -X GET search/issues -f q=x
 allow	Bash	gh api --paginate repos/a/b/pulls/1/comments
 allow	Bash	gh api graphql -f query='query { viewer { login } }'
 deny	Bash	gh api graphql -f query='mutation { resolveReviewThread(input:{threadId:"x"}) { thread { id } } }'
+deny	Bash	gh api graphql -f query='  mutation M { x }'
+allow	Bash	gh api graphql -f query='query { search(query: "mutation testing", type: REPOSITORY, first: 1) { repositoryCount } }'
+deny	Bash	gh api -iXDELETE repos/a/b/git/refs/heads/x
+deny	Bash	gh api -X=PUT repos/a/b
+allow	Bash	gh api -X=GET repos/a/b
+deny	Bash	gh api -ifbody=hi repos/a/b/issues/1/comments
+deny	Bash	git --attr-source HEAD push
+allow	Bash	git push ../scratch.git main
+allow	Bash	git push /tmp/x/r.git HEAD:main
+allow	Bash	git push file:///tmp/r.git main
+deny	Bash	git push origin ../x
 deny	Bash	gh api graphql -F query=@q.graphql
 deny	Monitor	git push origin feat
 deny	mcp__terminal__run_in_terminal	gh pr merge 7

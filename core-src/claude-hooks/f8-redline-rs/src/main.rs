@@ -271,7 +271,7 @@ const X11_GPU: &[&str] = &[
 ];
 const X11_SESSION: &[&str] = &["xkill", "xfce4-session-logout"];
 const SHELLS: &[&str] = &["bash", "sh", "zsh", "dash", "ash"];
-const GIT_VALUED: &[&str] = &["-C", "-c", "--git-dir", "--work-tree", "--namespace", "--config-env", "-o", "--push-option", "--repo", "--receive-pack", "--exec"];
+const GIT_VALUED: &[&str] = &["-C", "-c", "--attr-source", "--git-dir", "--work-tree", "--namespace", "--config-env", "-o", "--push-option", "--repo", "--receive-pack", "--exec"];
 const GH_VALUED: &[&str] = &[
     "-R", "--repo", "-X", "--method", "-f", "-F", "--field", "--raw-field", "-H", "--header", "--input", "-q", "--jq", "-t",
     "--template", "--cache", "-p", "--preview", "--hostname", "--match-head-commit", "-A", "--author-email", "--subject",
@@ -1364,6 +1364,10 @@ fn publishes(w: &str, rest: &[String]) -> bool {
         if pos.first() != Some(&"push") {
             return false;
         }
+        // a local path publishes nothing
+        if pos.get(1).is_some_and(|d| ["/", "./", "../", "file://"].iter().any(|p| d.starts_with(p))) {
+            return false;
+        }
         // re.fullmatch(r'-[A-Za-z]*n[A-Za-z]*', a)
         let dry = |a: &str| {
             a == "--dry-run"
@@ -1380,20 +1384,35 @@ fn publishes(w: &str, rest: &[String]) -> bool {
     let (mut method, mut fields, mut raw_input): (Option<String>, Vec<String>, bool) = (None, Vec::new(), false);
     for (k, a) in rest.iter().enumerate() {
         let nxt = rest.get(k + 1).cloned().unwrap_or_default();
-        if a == "-X" || a == "--method" {
+        if a == "--method" {
             method = Some(nxt);
         } else if let Some(v) = a.strip_prefix("--method=") {
             method = Some(v.to_string());
-        } else if let Some(v) = a.strip_prefix("-X").filter(|v| !v.is_empty()) {
-            method = Some(v.to_string());
-        } else if matches!(a.as_str(), "-f" | "-F" | "--field" | "--raw-field") {
+        } else if a == "--field" || a == "--raw-field" {
             fields.push(nxt);
         } else if a.starts_with("--field=") || a.starts_with("--raw-field=") {
             fields.push(a.split_once('=').map(|(_, v)| v.to_string()).unwrap_or_default());
-        } else if let Some(v) = a.strip_prefix("-f").or_else(|| a.strip_prefix("-F")).filter(|v| !v.is_empty()) {
-            fields.push(v.to_string());
         } else if a == "--input" || a.starts_with("--input=") {
             raw_input = true;
+        } else if a.starts_with('-') && !a.starts_with("--") {
+            // pflag short cluster: -X POST, -XPOST, -X=POST, -iXDELETE, -fq=x
+            let cs: Vec<char> = a.chars().collect();
+            for i in 1..cs.len() {
+                let c = cs[i];
+                if c == 'X' || c == 'f' || c == 'F' {
+                    let att: String = cs[i + 1..].iter().collect();
+                    let v = if att.is_empty() { nxt.clone() } else { att.strip_prefix('=').map_or(att.clone(), |x| x.to_string()) };
+                    if c == 'X' {
+                        method = Some(v);
+                    } else {
+                        fields.push(v);
+                    }
+                    break;
+                }
+                if "RHqtpA".contains(c) {
+                    break;
+                }
+            }
         }
     }
     if let Some(m) = method {
@@ -1402,7 +1421,10 @@ fn publishes(w: &str, rest: &[String]) -> bool {
     }
     if pos.len() > 1 && pos[1] == "graphql" {
         return raw_input
-            || fields.iter().any(|f| f.contains("mutation") || f.split_once('=').map_or(f.as_str(), |(_, v)| v).starts_with('@'));
+            || fields.iter().any(|f| {
+                let v = py_strip(f.split_once('=').map_or(f.as_str(), |(_, v)| v));
+                v.starts_with("mutation") || v.starts_with('@')
+            });
     }
     raw_input || !fields.is_empty()
 }

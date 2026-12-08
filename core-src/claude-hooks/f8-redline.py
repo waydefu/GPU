@@ -62,7 +62,7 @@ X11_GPU = {"glxgears", "glxinfo", "eglinfo", "es2gears", "es2_info", "vkcube", "
            "vkmark", "f8-gpu"}
 X11_SESSION = {"xkill", "xfce4-session-logout"}
 SHELLS = {"bash", "sh", "zsh", "dash", "ash"}
-GIT_VALUED = {"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--config-env", "-o", "--push-option", "--repo", "--receive-pack", "--exec"}
+GIT_VALUED = {"-C", "-c", "--attr-source", "--git-dir", "--work-tree", "--namespace", "--config-env", "-o", "--push-option", "--repo", "--receive-pack", "--exec"}
 GH_VALUED = {"-R", "--repo", "-X", "--method", "-f", "-F", "--field", "--raw-field", "-H", "--header", "--input", "-q", "--jq", "-t", "--template", "--cache", "-p", "--preview", "--hostname", "--match-head-commit", "-A", "--author-email", "--subject"}
 PATCHERS = {"apply_patch", "applypatch"}
 # Codex apply_patch and Hermes V4A headers, leniently (indent, spacing, `Move File: a -> b`)
@@ -572,6 +572,8 @@ class Judge:
         if w == "git":
             if not pos or pos[0] != "push":
                 return False
+            if len(pos) > 1 and pos[1].startswith(("/", "./", "../", "file://")):  # a local path publishes nothing
+                return False
             return not any(a == "--dry-run" or re.fullmatch(r'-[A-Za-z]*n[A-Za-z]*', a) for a in rest)
         if pos[:2] == ["pr", "merge"]:
             return True
@@ -580,17 +582,25 @@ class Judge:
         method, fields, raw_input = None, [], False
         for k, a in enumerate(rest):
             nxt = rest[k + 1] if k + 1 < len(rest) else ""
-            if a in ("-X", "--method"): method = nxt
+            if a == "--method": method = nxt
             elif a.startswith("--method="): method = a[9:]
-            elif a.startswith("-X") and len(a) > 2: method = a[2:]
-            elif a in ("-f", "-F", "--field", "--raw-field"): fields.append(nxt)
+            elif a in ("--field", "--raw-field"): fields.append(nxt)
             elif a.startswith(("--field=", "--raw-field=")): fields.append(a.split('=', 1)[1])
-            elif a.startswith(("-f", "-F")) and len(a) > 2: fields.append(a[2:])
             elif a == "--input" or a.startswith("--input="): raw_input = True
+            elif a.startswith('-') and not a.startswith('--'):
+                for i, c in enumerate(a[1:], 1):  # pflag short cluster: -X POST, -XPOST, -X=POST, -iXDELETE, -fq=x
+                    if c in "XfF":
+                        att = a[i + 1:]
+                        v = (att[1:] if att.startswith('=') else att) if att else nxt
+                        if c == "X": method = v
+                        else: fields.append(v)
+                        break
+                    if c in "RHqtpA":  # other short options that take a value
+                        break
         if method is not None:
             return method.upper() not in ("GET", "HEAD")
         if len(pos) > 1 and pos[1] == "graphql":
-            return raw_input or any("mutation" in f or f.split('=', 1)[-1].startswith('@') for f in fields)
+            return raw_input or any(f.split('=', 1)[-1].strip().startswith(("mutation", "@")) for f in fields)
         return raw_input or bool(fields)
 
     @staticmethod
