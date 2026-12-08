@@ -1,12 +1,16 @@
 //! Client request and rc-pipe parsing. Pure functions over byte slices: no I/O, no unsafe.
 //! Semantics mirror f8d6.c (same message format as f8c3/f8c4):
 //!   T \0 cwd \0 script \0 elen \0 <elen bytes of NUL-terminated guest env entries>
+//! P2 (S1): field 0 may be `<digits>+fp` (f8c6 with F8C_FP=1) to ask for the fp tracer. `t` is still atoi of
+//! the whole field, so an old daemon and this one read the same T; any other suffix is just not fp.
 #![forbid(unsafe_code)]
 
 /// A parsed client request. All slices borrow from the receive buffer and contain no NUL.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Request<'a> {
     pub t: i32,
+    /// Field 0 was exactly `<one or more digits>+fp`. One bit: the client never names a path.
+    pub fp: bool,
     pub cwd: &'a [u8],
     pub script: &'a [u8],
     pub genv: Vec<&'a [u8]>,
@@ -34,6 +38,11 @@ pub fn atoi(s: &[u8]) -> Option<i32> {
     }
     let v = if neg { -v } else { v };
     i32::try_from(v).ok()
+}
+
+/// `<one or more ASCII digits>+fp`, nothing else (no sign, spaces, case change or extra bytes).
+pub fn fp_flag(f0: &[u8]) -> bool {
+    f0.strip_suffix(b"+fp").is_some_and(|d| !d.is_empty() && d.iter().all(u8::is_ascii_digit))
 }
 
 /// C `strtoul(s, 0, 10)` as used for `elen`: a negative non-zero value wraps to a huge number in C,
@@ -93,7 +102,7 @@ pub fn parse_request(buf: &[u8]) -> Option<Request<'_>> {
     }
     // With feature red_naive the check above is missing and the slice below panics on a long elen
     // (RED CONTROL ONLY: shows that the fuzz target catches an unchecked index).
-    Some(Request { t: atoi(fields[0]).unwrap_or(0), cwd: fields[1], script: fields[2], genv: split0(&rest[..elen]) })
+    Some(Request { t: atoi(fields[0]).unwrap_or(0), fp: fp_flag(fields[0]), cwd: fields[1], script: fields[2], genv: split0(&rest[..elen]) })
 }
 
 /// Accumulates rc-pipe bytes exactly as the relay loop reads them (the loop reads into `space()` and
@@ -168,6 +177,34 @@ mod tests {
         assert!(parse_request(b"1234\0/tmp\0x\0").is_none()); // only 3 fields
         assert!(parse_request(b"1234\0/tmp\0x\099\0A=1\0").is_none()); // elen too long
         assert!(parse_request(b"1234\0/tmp\0x\0-1\0A=1\0").is_none()); // negative elen
+    }
+    #[test]
+    fn fp_suffix() {
+        let r = parse_request(b"1234+fp\0/tmp\0x\00\0").unwrap();
+        assert_eq!((r.t, r.fp, r.cwd, r.script), (1234, true, &b"/tmp"[..], &b"x"[..]));
+        // Not fp: t is whatever atoi made of the field before P2 (so these behave exactly as they did).
+        for (f0, t) in [
+            (&b"1234"[..], 1234),
+            (b"1234+fpX", 1234),
+            (b"1234+", 1234),
+            (b"1234+FP", 1234),
+            (b"1234+fp+fp", 1234),
+            (b"1234 +fp", 1234),
+            (b"+1234+fp", 1234),
+            (b" 1234+fp", 1234),
+            (b"1234+fp/bin/sh", 1234),
+            (b"+fp", 0),
+            (b"fp", 0),
+            (b"", 0),
+        ] {
+            let mut m = f0.to_vec();
+            m.extend_from_slice(b"\0/tmp\0x\00\0");
+            let r = parse_request(&m).unwrap();
+            assert_eq!((r.t, r.fp), (atoi(f0).unwrap_or(0), false), "{:?}", String::from_utf8_lossy(f0));
+            assert_eq!(r.t, t);
+        }
+        // fp with an invalid T is still rejected by the identity gate (t <= 0).
+        assert_eq!(parse_request(b"0+fp\0/\0x\00\0").map(|r| (r.t, r.fp)), Some((0, true)));
     }
     #[test]
     fn trailing_env_without_nul_is_ignored() {

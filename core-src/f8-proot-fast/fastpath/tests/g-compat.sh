@@ -1,4 +1,4 @@
-W=/data/data/com.termux/files/home/build/proot-fastpath
+W=${F8FP_BUILD_DIR:-/data/data/com.termux/files/home/build/proot-fastpath}
 export F8FP_ROOT=/data/data/com.termux/files/usr/var/lib/proot-distro/containers/ubuntu/rootfs F8FP_BINDS=$(cat $W/job/binds.txt)
 cd /root
 run() { name=$1; shift; "$@" > /tmp/c1.txt 2>&1; r1=$?; LD_PRELOAD=$W/libf8fp.so "$@" > /tmp/c2.txt 2>&1; r2=$?; if [ $r1 = $r2 ] && cmp -s /tmp/c1.txt /tmp/c2.txt; then echo "SAME $name rc=$r1"; else echo "DIFF $name rc=$r1/$r2"; diff /tmp/c1.txt /tmp/c2.txt | head -4; fi; }

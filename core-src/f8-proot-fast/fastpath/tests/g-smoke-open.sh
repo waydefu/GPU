@@ -1,5 +1,5 @@
 # guest: same commands without and with the preload; outputs must match
-W=/data/data/com.termux/files/home/build/proot-fastpath
+W=${F8FP_BUILD_DIR:-/data/data/com.termux/files/home/build/proot-fastpath}
 export F8FP_ROOT=/data/data/com.termux/files/usr/var/lib/proot-distro/containers/ubuntu/rootfs F8FP_BINDS=$(cat $W/job/binds.txt) LC_ALL=C GIT_OPTIONAL_LOCKS=0
 repo=/root/projects/waydefu-GPU; nm=/root/projects/clinic/node_modules
 run() {

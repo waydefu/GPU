@@ -16,8 +16,9 @@ mk mut-nochmod -e 's/	if (__atomic_load_n(\&bind_gen\[1\], __ATOMIC_ACQUIRE) != 
    -e 's/	return chmod_seq() != s0;/	(void)s0; return 0;/'   # m2
 mk mut-nokeepfd -e 's/	if (!gen_fd_ours || lo > 900 || hi < 900) return raw6(SYS_close_range, lo, hi, flags, 0, 0, 0);/	return raw6(SYS_close_range, lo, hi, flags, 0, 0, 0);/' \
    -e 's/if (fd == 900 \&\& gen_fd_ours) return 0; //'   # keepfd
+mk mut-nol2s -e '/if (strstr(t, ".l2s")) return 1;/d'   # fpstress writer, g-wrdiff (lstat of a link2symlink hard link)
 # a sed that matched only part of what it should remove would leave a guard in and the red control blind
 gone() { grep -qF "$2" "$O/$1.c" && { echo "mutant $1 still contains: $2" >&2; exit 1; } || true; }
 gone mut-nochmod 'bind_gen[3 + 2 * i]'; gone mut-nochmod 'return chmod_seq() != s0;'; gone mut-nogen '__atomic_load_n(bind_gen, __ATOMIC_ACQUIRE) != 0'
-gone mut-nomapguard 'if ((fl & MAP_FIXED) && hits_tramp'; gone mut-nokeepfd 'if (!gen_fd_ours || lo > 900'; gone mut-nokeepfd 'if (fd == 900 && gen_fd_ours)'
+gone mut-nomapguard 'if ((fl & MAP_FIXED) && hits_tramp'; gone mut-nol2s 'if (strstr(t, ".l2s")) return 1;'; gone mut-nokeepfd 'if (!gen_fd_ours || lo > 900'; gone mut-nokeepfd 'if (fd == 900 && gen_fd_ours)'
 echo "mutants ok: $(ls "$O"/*.so | wc -l)"
