@@ -32,7 +32,9 @@ def lv(t):
     return bool(LIVE_PATH.search(GLOB.sub('', t)))
 
 R_STABLE = "Stable com.termux.x11 is never touched; only read-only queries (dumpsys/pidof/logcat/pm list|path) are allowed. Experiments use com.waydefu.x11gpu."
-R_DISP = "Stable display :1 is never touched (this session's default DISPLAY is :1). Pass DISPLAY=:3 explicitly for experiments."
+R_DISP = "Stable display :1 is not started, stopped or restarted from here (this session's default DISPLAY is :1). Experiments use DISPLAY=:3."
+R_GPU = "Stable display :1 takes no GPU test clients (this session's default DISPLAY is :1). Pass DISPLAY=:3 for experiments, or DISPLAY= for a headless query."
+R_SESSION = "This closes programs or ends the session on the daily desktop :1."
 R_KILL = "no broad kill (pkill/killall/xargs kill/kill $(pgrep)/kill -1/fuser -k). Kill one exact pid and record pid+cmdline as construction."
 R_ADB = "adb/scrcpy must name the 5038 server (adb -P 5038 ...); bare adb auto-starts 5037, and 5037 is never touched."
 R_INSTALL = "adb install needs the experimental target and lane verified first (HANDOFF.md, f8-workstation)."
@@ -55,8 +57,9 @@ RO_GIT = {"log", "diff", "show", "status", "ls-files", "blame", "grep", "add", "
 KEYWORDS = {"if", "then", "else", "elif", "do", "while", "until", "!", "{", "}", "time", "fi", "done", "esac"}
 BLOCK_OPEN, BLOCK_CLOSE = {"while", "until", "for", "if", "select", "case"}, {"done", "fi", "esac"}
 SKIP_SEG = {"for", "select", "case", "function"}
-X11_TOOLS = {"xdotool", "xkill", "wmctrl", "xrandr", "xset", "xsetroot", "xinput", "xfconf-query",
-             "xfce4-session-logout", "xmodmap", "xprop"}
+X11_GPU = {"glxgears", "glxinfo", "eglinfo", "es2gears", "es2_info", "vkcube", "vulkaninfo", "glmark2", "glmark2-es2",
+           "vkmark", "f8-gpu"}
+X11_SESSION = {"xkill", "xfce4-session-logout"}
 SHELLS = {"bash", "sh", "zsh", "dash", "ash"}
 PATCHERS = {"apply_patch", "applypatch"}
 # Codex apply_patch and Hermes V4A headers, leniently (indent, spacing, `Move File: a -> b`)
@@ -443,7 +446,7 @@ class Judge:
                 (w == "cmd" and rest[:1] == ["package"] and len(rest) > 1 and rest[1] in ("list", "path", "dump", "resolve-activity"))
             if not ok:
                 self.deny(R_STABLE)
-        if w in X11_TOOLS and not on_device:
+        if (w in X11_GPU or w in X11_SESSION) and not on_device:
             disp = allv.get("DISPLAY")
             for k, a in enumerate(rest):
                 if a in ("--display", "-display", "-d") and k + 1 < len(rest):
@@ -451,7 +454,10 @@ class Judge:
                 elif a.startswith("--display="):
                     disp = a.split('=', 1)[1]
             if disp is None or re.fullmatch(r'[\w.-]*:1(\.\d+)?', disp):
-                self.deny(R_DISP)
+                if w in X11_GPU:
+                    self.deny(R_GPU)
+                else:
+                    self.want_ask(R_SESSION)
         if w == "termux-x11" and any(re.fullmatch(r':1(\.\d+)?', a) for a in rest):
             self.deny(R_DISP)
 

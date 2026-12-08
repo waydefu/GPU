@@ -72,7 +72,7 @@
 
 ## 機器事實
 
-以 Serena 共用記憶為準（`/root/.serena/memories/global/`，直接讀檔）：碰裝置、GUI／桌面、X11、ADB、Termux 系統層或吃資源的工作前，先讀 `f8-workstation.md`（機器紅線，Stable `:1` 永不觸碰）；其他有 `f8-adb`、`no-guess-search`、`art-jit-crash-triage`、`dispatch-roster`、`hybrid2-tools`。帶日期的量測值會過時，要精確數字就現場量。專案的紅線與交接在專案 `AGENTS.md`／`HANDOFF.md`／`.claude/rules/`。
+以 Serena 共用記憶為準（`/root/.serena/memories/global/`，直接讀檔）：碰裝置、GUI／桌面、X11、ADB、Termux 系統層或吃資源的工作前，先讀 `f8-workstation.md`（機器紅線：Stable `:1` 不接受 GPU／顯示實驗）；其他有 `f8-adb`、`no-guess-search`、`art-jit-crash-triage`、`dispatch-roster`、`hybrid2-tools`。帶日期的量測值會過時，要精確數字就現場量。專案的紅線與交接在專案 `AGENTS.md`／`HANDOFF.md`／`.claude/rules/`。
 
 ## 互動方式
 
@@ -111,7 +111,7 @@
 
 ## Claude Code 專屬
 
-- **人工關卡（使用者 2026-12-05 決定，只適用 Claude Code；與共享段「部署、合併、發行等明確關卡照舊」衝突時以本條為準）**：日常工作全由代理執行，使用者只負責驗收、使用與決策。只有四類要先問：(1) Stable `:1`／`com.termux.x11` 是紅線，永不做；(2) 部署或改動現役工具（`proot-fast8`、`f8-shard`、`f8-offload`、`f8d7`、`f8-git`、redline hook、Hybrid 2.0）；(3) 花錢或不可逆的刪除；(4) 對外新增公開內容（新 repo、向別人的 repo 發 PR／issue、代發訊息）。其餘直接做並在回報裡說明，包括合併 CI 通過的自家 PR、刪已合併分支、改全域規則檔與代理定義。各專案自己的紅線與關卡（例如診所的 Safety Floor）不因本條放寬。
+- **人工關卡（使用者 2026-12-05 決定，只適用 Claude Code；與共享段「部署、合併、發行等明確關卡照舊」衝突時以本條為準）**：日常工作全由代理執行，使用者只負責驗收、使用與決策。只有四類要先問：(1) Stable `:1`／`com.termux.x11` 的紅線針對 GPU 與顯示實驗，永不做：替換、重裝、強制停止 `com.termux.x11`，改 `:1` X server 的啟動方式，把實驗 APK、DDX、renderer 或 GPU 測試程式用到 `:1`（實驗只在 `:3`／`com.waydefu.x11gpu`）。`:1` 上的日常維修（鍵盤、輸入法、XFCE 設定、重開程式）直接做（使用者 2026-12-08 決定）；(2) 部署或改動現役工具（`proot-fast8`、`f8-shard`、`f8-offload`、`f8d7`、`f8-git`、redline hook、Hybrid 2.0）；(3) 花錢或不可逆的刪除；(4) 對外新增公開內容（新 repo、向別人的 repo 發 PR／issue、代發訊息）。其餘直接做並在回報裡說明，包括合併 CI 通過的自家 PR、刪已合併分支、改全域規則檔與代理定義。各專案自己的紅線與關卡（例如診所的 Safety Floor）不因本條放寬。
 - **子代理思考程度**：`~/.claude/agents/f8-*.md` 已設 `effort:`（scout、implementer `medium`；reviewer、visual-qa `high`）。主會話與子代理模型不同時不會沿用會話的 effort；審查類派工在確認 frontmatter 生效前，每次呼叫都帶 `effort: high`。
 
 - **hybrid2**（`mcp__hybrid2__*`，延遲載入）：`/root/projects` 底下的唯讀查詢（檔案樹／計數、全文搜尋、唯讀 git）先 `ToolSearch` `select:mcp__hybrid2__repo_tree_scan,mcp__hybrid2__repo_text_search,mcp__hybrid2__git_ro` 一次載入再用，不要因為 Bash `find`／`grep`／`git` 少一步就改用它們；何時退回原工具照伺服器 instructions。細節 `mem:global/hybrid2-tools`。

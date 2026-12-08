@@ -32,6 +32,7 @@ ATOMS = [';', '|', '||', '&&', '&', '|&', '(', ')', '$(', '`', '>', '>>', '2>&1'
          '　', '\u0085', '/root/projects/GPU加速', '加速', '²', '٣', '́', '‿', 'é', '\U0001F600',
          '${PREFIX}', '$PREFIX/bin/f8desk-x', '/usr/bin/f8-shard\n', '${X:-:1}', '${D-y}', '$ADB', 'ADB=adb ', 'x=$(pgrep a); kill $x',
          'pids=`ps ax`; kill ${pids}', 'kill -9 $(pidof y)', 'DISPLAY=:1 ', 'DISPLAY=:3 ', 'DISPLAY=:1.٣ ', 'xdotool key a',
+         'glxgears ', 'vkcube ', 'f8-gpu ', 'xkill ', 'DISPLAY= ',
          'com.termux.x11', 'com.termux.x11é', '_com.termux.x11', 'adb -P 5038 ', 'adb ', '-P5038', 'tcp:127.0.0.1:5038',
          '5037', '50375', 'gate-a-a1', 'gate-a-a1\n', 'evidence/session/gate-a-*', 'evidence/session/x{a,b}',
          'evidence/session\n', 'proot-fast/out8', 'proot-fast/shard2/', 'cd ', 'cd .. ', 'for f in gate-a-a1/*; do ', 'done',

@@ -233,7 +233,9 @@ fn display_one(s: &str) -> bool {
 }
 
 const R_STABLE: &str = "Stable com.termux.x11 is never touched; only read-only queries (dumpsys/pidof/logcat/pm list|path) are allowed. Experiments use com.waydefu.x11gpu.";
-const R_DISP: &str = "Stable display :1 is never touched (this session's default DISPLAY is :1). Pass DISPLAY=:3 explicitly for experiments.";
+const R_DISP: &str = "Stable display :1 is not started, stopped or restarted from here (this session's default DISPLAY is :1). Experiments use DISPLAY=:3.";
+const R_GPU: &str = "Stable display :1 takes no GPU test clients (this session's default DISPLAY is :1). Pass DISPLAY=:3 for experiments, or DISPLAY= for a headless query.";
+const R_SESSION: &str = "This closes programs or ends the session on the daily desktop :1.";
 const R_KILL: &str = "no broad kill (pkill/killall/xargs kill/kill $(pgrep)/kill -1/fuser -k). Kill one exact pid and record pid+cmdline as construction.";
 const R_ADB: &str = "adb/scrcpy must name the 5038 server (adb -P 5038 ...); bare adb auto-starts 5037, and 5037 is never touched.";
 const R_INSTALL: &str = "adb install needs the experimental target and lane verified first (HANDOFF.md, f8-workstation).";
@@ -262,10 +264,11 @@ const KEYWORDS: &[&str] = &["if", "then", "else", "elif", "do", "while", "until"
 const BLOCK_OPEN: &[&str] = &["while", "until", "for", "if", "select", "case"];
 const BLOCK_CLOSE: &[&str] = &["done", "fi", "esac"];
 const SKIP_SEG: &[&str] = &["for", "select", "case", "function"];
-const X11_TOOLS: &[&str] = &[
-    "xdotool", "xkill", "wmctrl", "xrandr", "xset", "xsetroot", "xinput", "xfconf-query", "xfce4-session-logout", "xmodmap",
-    "xprop",
+const X11_GPU: &[&str] = &[
+    "glxgears", "glxinfo", "eglinfo", "es2gears", "es2_info", "vkcube", "vulkaninfo", "glmark2", "glmark2-es2", "vkmark",
+    "f8-gpu",
 ];
+const X11_SESSION: &[&str] = &["xkill", "xfce4-session-logout"];
 const SHELLS: &[&str] = &["bash", "sh", "zsh", "dash", "ash"];
 const PATCHERS: &[&str] = &["apply_patch", "applypatch"];
 const MSG_FLAGS: &[&str] = &["-m", "--message", "-b", "--body", "-t", "--title", "--notes", "--subject"];
@@ -1183,7 +1186,7 @@ impl Judge {
                 return deny(R_STABLE);
             }
         }
-        if has(X11_TOOLS, &w) && !on_device {
+        if (has(X11_GPU, &w) || has(X11_SESSION, &w)) && !on_device {
             let mut disp = all_display;
             for (k, x) in rest.iter().enumerate() {
                 if matches!(x.as_str(), "--display" | "-display" | "-d") && k + 1 < rest.len() {
@@ -1193,7 +1196,10 @@ impl Judge {
                 }
             }
             if disp.is_none_or(|d| display_one(&d)) {
-                return deny(R_DISP);
+                if has(X11_GPU, &w) {
+                    return deny(R_GPU);
+                }
+                self.want_ask(R_SESSION);
             }
         }
         if w == "termux-x11" && rest.iter().any(|x| colon_one(x)) {
