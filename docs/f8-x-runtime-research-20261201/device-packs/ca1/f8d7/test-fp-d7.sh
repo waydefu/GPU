@@ -4,7 +4,7 @@
 # with F8D7_RUN/F8D7_BIN pointing under $B/run-test, no supervisor), sends commands with f8c6 and stops every daemon it
 # started by its recorded pid at the end (construction: pid + cmdline are printed). The live daemon is not touched.
 # Prebuilt binaries (build-f8d7.sh, allowlist = out8 proot-fast8), each NAMED f8d7 (f8d7-start.sh checks the comm):
-#   $B/bin/fp/f8d7    F8D_FP_DIR=$FPD
+#   $B/bin/fp/f8d7    F8D_FP_DIR=$FPD   (env BIN_FP=<path to a binary named f8d7> replaces it, e.g. the integration build)
 #   $B/bin/nofp/f8d7  no F8D_FP_DIR
 #   $B/bin/mut/f8d7   RED: copy of the crate with `fp: fp_flag(fields[0])` replaced by `fp: false` in proto.rs, F8D_FP_DIR=$FPD
 # Items: (a) fp build + F8C_FP=1 -> proot-fp with the outfp loaders; (b) fp build, no flag (and F8C_FP != "1") -> proot-fast8;
@@ -19,7 +19,8 @@ TB=/data/data/com.termux/files/usr/bin
 pass=0; fail=0
 chk() { if [ "$1" = "$2" ]; then pass=$((pass+1)); echo "ok   $3"; else fail=$((fail+1)); echo "FAIL $3: want [$1] got [$2]"; fi; }
 [ -x "$START" ] || [ -r "$START" ] || { echo "no $START"; exit 2; }
-for v in fp nofp mut; do [ -x "$B/bin/$v/f8d7" ] || { echo "missing $B/bin/$v/f8d7 (see header)"; exit 2; }; done
+bin() { if [ "$1" = fp ] && [ -n "${BIN_FP:-}" ]; then echo "$BIN_FP"; else echo "$B/bin/$1/f8d7"; fi; }
+for v in fp nofp mut; do [ -x "$(bin $v)" ] || { echo "missing $(bin $v) (see header)"; exit 2; }; done
 mkdir -p "$RT"
 cp "$START" "$RT/f8d7-start.sh"; START=$RT/f8d7-start.sh   # the daemon runs natively: /root/projects is a guest-only path
 gcc -O2 -Wall -o "$RT/f8c6" "$CA1/f8c6.c" && gcc -O2 -Wall -o "$RT/f8c5" "$CA1/f8c5.c" || { echo "cannot build the clients"; exit 2; }
@@ -36,7 +37,7 @@ trap 'for v in fp nofp mut; do stop $v; done' EXIT
 start() { # variant -> daemon running on $RT/<v>/f8d7.sock
   local R=$RT/$1; stop "$1"; mkdir -p "$R"; rm -f "$R/f8d7.log" "$R/start.rc"
   printf '#!%s/bash\nexport F8D7_RUN=%q F8D7_BIN=%q F8D7_SUPERVISE=/nonexistent F8D7_MAX_ACTIVE=4\nexec %s/bash %q\n' \
-    "$TB" "$R" "$B/bin/$1/f8d7" "$TB" "$START" > "$R/launch.sh"; chmod 700 "$R/launch.sh"
+    "$TB" "$R" "$(bin "$1")" "$TB" "$START" > "$R/launch.sh"; chmod 700 "$R/launch.sh"
   termux-bg-run --rc-file "$R/start.rc" --timeout 60 "$R/launch.sh" > "$R/bg-run.out" 2>&1
   local p=; { read -r p _ < "$R/f8d7.pid"; } 2>/dev/null
   if [ "$(cat "$R/start.rc" 2>/dev/null)" = 0 ] && [ -n "$p" ] && ours "$p"; then echo "started $1 daemon pid=$p"; return 0; fi
