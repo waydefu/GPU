@@ -255,6 +255,31 @@ class Ship(unittest.TestCase):
                                text=True).stdout
         self.assertEqual(before, after)
 
+    def test_remote_default_branch_from_ls_remote(self):
+        """No local refs/remotes/origin/HEAD: the remote's own HEAD symref still marks its default branch."""
+        self.git("push", "-q", "origin", "main:trunk")  # ls-remote reports the symref only when it resolves
+        subprocess.run(["git", "--git-dir", self.remote, "symbolic-ref", "HEAD", "refs/heads/trunk"], env=ENV, check=True)
+        self.git("update-ref", "-d", "refs/remotes/origin/HEAD")
+        before = self.git("ls-remote", "origin", "refs/heads/trunk")
+        self.feature()
+        self.assertEqual(self.ship("push", "origin", "feat:trunk")[0], 3)
+        self.assertEqual(self.git("ls-remote", "origin", "refs/heads/trunk"), before)
+
+    def test_push_is_the_scanned_sha(self):
+        """A branch that moves between the scan and the push must not publish the unscanned commit."""
+        scanned = self.feature()
+        mover = os.path.join(self.tmp.name, "scan-then-move")
+        with open(mover, "w") as fh:  # the real scan, then a new commit with a secret lands on the branch
+            fh.write("#!/bin/sh\n\"$REAL_SCAN\" \"$@\"; rc=$?\n"
+                     "echo 'token=%s' > late.txt && git add late.txt && git commit -qm late\nexit $rc\n" % FAKE_GH)
+        os.chmod(mover, 0o755)
+        self.env.update(F8_SHIP_SCAN=mover, REAL_SCAN=SCAN)
+        self.assertEqual(self.ship("push")[0], 0)
+        self.assertNotEqual(self.git("rev-parse", "HEAD"), scanned)  # the branch did move
+        remote = subprocess.run(["git", "--git-dir", self.remote, "rev-parse", "refs/heads/feat"], env=ENV,
+                                capture_output=True, text=True).stdout.strip()
+        self.assertEqual(remote, scanned)
+
     def test_secret_in_earlier_commit(self):
         self.feature({"t.txt": "token=" + FAKE_GH + "\n"})
         self.commit({"t.txt": "clean\n"})

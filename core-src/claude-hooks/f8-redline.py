@@ -600,8 +600,31 @@ class Judge:
         if method is not None:
             return method.upper() not in ("GET", "HEAD")
         if len(pos) > 1 and pos[1] == "graphql":
-            return raw_input or any(f.split('=', 1)[-1].strip().startswith(("mutation", "@")) for f in fields)
+            return raw_input or Judge.graphql_writes(fields)
         return raw_input or bool(fields)
+
+    @staticmethod
+    def graphql_writes(fields):
+        """Allow-list: the query document, after whitespace, commas, BOMs and # comments, must open with `query` or `{`.
+        Anything else (mutation, subscription, fragment-first, $(...), `...`, @file) is treated as a write; so is a
+        document that mentions `mutation` when an operationName field could pick that operation."""
+        docs = [f.split('=', 1)[1] for f in fields if f.startswith("query=")]
+        if not docs:
+            return False
+        named = any(f.startswith("operationName=") for f in fields)
+        for d in docs:
+            k = 0
+            while k < len(d):
+                if d[k].isspace() or d[k] in ",\ufeff":
+                    k += 1
+                elif d[k] == '#':
+                    nl = d.find('\n', k)
+                    k = len(d) if nl < 0 else nl + 1
+                else:
+                    break
+            if not d[k:].startswith(("query", "{")) or (named and "mutation" in d):
+                return True
+        return False
 
     @staticmethod
     def is_ro(w, rest):

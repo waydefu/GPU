@@ -316,5 +316,15 @@ allow	Bash	git push /tmp/x/r.git HEAD:main
 allow	Bash	git push file:///tmp/r.git main
 deny	Bash	git push origin ../x
 deny	Bash	gh api graphql -F query=@q.graphql
+deny	Bash	gh api graphql -f query="$(cat <<'EOF'\nmutation { mergePullRequest(input:{pullRequestId:"x"}) { clientMutationId } }\nEOF\n)"
+deny	Bash	gh api graphql -f query='# merge it\nmutation { mergePullRequest(input:{pullRequestId:"x"}) { clientMutationId } }'
+deny	Bash	gh api graphql -f query='fragment F on Repository { id }\nmutation { a }'
+deny	Bash	gh api graphql -f query=',mutation{a}'
+deny	Bash	gh api graphql -f query='﻿mutation{a}'
+deny	Bash	gh api graphql -f query='subscription { a }'
+deny	Bash	gh api graphql -f query='query A { a } mutation B { b }' -f operationName=B
+allow	Bash	gh api graphql -f query='# viewer\n  { viewer { login } }'
+allow	Bash	gh api graphql -f query='query($n: Int!) { viewer { login } }' -F n=3
+allow	Bash	gh api graphql -f owner=mutation -f query='query { viewer { login } }'
 deny	Monitor	git push origin feat
 deny	mcp__terminal__run_in_terminal	gh pr merge 7

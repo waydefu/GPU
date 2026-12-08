@@ -1421,12 +1421,37 @@ fn publishes(w: &str, rest: &[String]) -> bool {
     }
     if pos.len() > 1 && pos[1] == "graphql" {
         return raw_input
-            || fields.iter().any(|f| {
-                let v = py_strip(f.split_once('=').map_or(f.as_str(), |(_, v)| v));
-                v.starts_with("mutation") || v.starts_with('@')
-            });
+            || graphql_writes(&fields);
     }
     raw_input || !fields.is_empty()
+}
+
+/// Mirrors Judge.graphql_writes: the query document must open with `query` or `{` after whitespace, commas, BOMs
+/// and # comments; a document mentioning `mutation` next to an operationName field also counts as a write.
+fn graphql_writes(fields: &[String]) -> bool {
+    let docs: Vec<&str> = fields.iter().filter_map(|f| f.strip_prefix("query=")).collect();
+    if docs.is_empty() {
+        return false;
+    }
+    let named = fields.iter().any(|f| f.starts_with("operationName="));
+    for d in docs {
+        let cs: Vec<char> = d.chars().collect();
+        let mut k = 0;
+        while k < cs.len() {
+            if is_space(cs[k]) || cs[k] == ',' || cs[k] == '\u{feff}' {
+                k += 1;
+            } else if cs[k] == '#' {
+                k = cs[k..].iter().position(|&c| c == '\n').map_or(cs.len(), |n| k + n + 1);
+            } else {
+                break;
+            }
+        }
+        let rest: String = cs[k..].iter().collect();
+        if !(rest.starts_with("query") || rest.starts_with('{')) || (named && d.contains("mutation")) {
+            return true;
+        }
+    }
+    false
 }
 
 fn is_ro(w: &str, rest: &[String]) -> bool {

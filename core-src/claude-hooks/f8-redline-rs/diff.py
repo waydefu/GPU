@@ -53,7 +53,7 @@ ATOMS = [';', '|', '||', '&&', '&', '|&', '(', ')', '$(', '`', '>', '>>', '2>&1'
          'pushd /usr/local/bin && popd; ', 'D=/x/evidence/session/gate-a-a1; ', 'export P=/usr/local/bin/f8desk; ',
          'local X=proot-fast/out8 ', 'declare Y=/usr/bin; ', 'A=1 B=gate-a-a1/x; ', 'Q=/usr/local/bin/; ', 'A=x; ' + 'A=${A}$A; ' * 15 + 'kill ${A:-0}', '\ud800', '\udcff', "''", '""', '$', '{', '}', '*', '?', '[', ']',
          'git push ', 'git -c a=b push ', '--dry-run ', '-nv ', 'gh pr merge ', 'gh api ', '-X POST ', '-XGET ', '--method=HEAD ',
-         '-f ', '-Fq=@x ', '--raw-field=a=b ', '--input ', 'graphql ', 'query=mutation{x} ', '-R a/b ', 'f8-ship merge 1 ', '-h ', '-iX', '-X=', '-ifq=', 'query=\x1c mutation ', '../r.git ', 'file:///r ', '--attr-source ']
+         '-f ', '-Fq=@x ', '--raw-field=a=b ', '--input ', 'graphql ', 'query=mutation{x} ', '-R a/b ', 'f8-ship merge 1 ', '-h ', '-iX', '-X=', '-ifq=', 'query=\x1c mutation ', '../r.git ', 'file:///r ', '--attr-source ', 'query=# c\n{ x } ', 'query=\ufeff,query ', '-f operationName=B ', 'query="$(cat <<E\nmutation\nE\n)" ']
 
 def mutate(v):
     for _ in range(rnd.randint(1, 4)):
