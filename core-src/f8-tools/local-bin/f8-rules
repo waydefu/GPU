@@ -1,0 +1,206 @@
+#!/usr/bin/env python3
+"""Keep the agent rule files of every desktop client consistent (governance check).
+
+  f8-rules check      report drift; exit 1 on any FAIL
+  f8-rules sync       rewrite every marker block from its canonical file, then check
+  f8-rules selftest   prove the check turns red on real drift (temp copy, live files untouched)
+
+Shared blocks live once in /root/.serena/memories/global/shared-rules/<name>.md and are copied
+between `<!-- f8-shared:<name>:begin -->` / `:end -->` markers. Hand-written sections (hybrid2)
+are checked for their key facts instead of copied.
+"""
+import hashlib
+import json
+import os
+import shutil
+import sys
+import tempfile
+import tomllib
+
+import yaml
+
+ROOT = os.environ.get("F8_RULES_ROOT", "")  # path prefix; only selftest sets it
+TERMUX_HOME = "/data/data/com.termux/files/home"
+LAUNCHER = f"{TERMUX_HOME}/build/proot-fast/tools/hybrid2/f8_hybrid2_launch.py"
+DEPLOY_DIR = f"{TERMUX_HOME}/build/proot-fast/tools/hybrid2"
+SHARED_DIR = "/root/.serena/memories/global/shared-rules"
+CLAUDE, CODEX, AGY = "/root/.claude/CLAUDE.md", "/root/.codex/AGENTS.md", "/root/.gemini/GEMINI.md"
+AGY_OLD, HERMES = "/root/.gemini/config/GEMINI.md", "/root/.hermes/SOUL.md"
+ROSTER = "/root/.serena/memories/global/dispatch-roster.md"
+CLIENT_RULES = [CLAUDE, CODEX, AGY, AGY_OLD, HERMES]
+BLOCKS = {"completion-gate": CLIENT_RULES, "dispatch-limits": CLIENT_RULES + [ROSTER], "skills-source": CLIENT_RULES}
+# One pinned agent-skills export; ~/.agents/skills serves Codex and AGY, the other two serve Claude and Hermes.
+PIN = "/root/.local/share/agent-skills"
+ROUTER_DIRS = ["/root/.claude/skills", "/root/.agents/skills", "/root/.hermes/skills"]
+HYBRID2_FACTS = ["repo_tree_scan", "repo_text_search", "git_ro", "Policy refused", ".gitignore", "hybrid2-tools"]
+CLAUDE_HYBRID2_FACTS = ["repo_tree_scan", "repo_text_search", "git_ro", "ToolSearch", "伺服器 instructions", "hybrid2-tools"]
+
+
+def p(path):
+    return ROOT + path
+
+
+def read(path):
+    with open(p(path), encoding="utf-8") as fh:
+        return fh.read()
+
+
+def markers(name):
+    # The begin marker tells any agent reading the file where the source of truth is.
+    return (f"<!-- f8-shared:{name}:begin 自動同步段：不要直接改，改 {SHARED_DIR}/{name}.md 後執行 f8-rules sync -->\n",
+            f"<!-- f8-shared:{name}:end -->\n")
+
+
+def block_span(text, name):
+    begin, end = markers(name)
+    a, b = text.find(begin), text.find(end)
+    if a < 0 or b < a or text.count(begin) != 1 or text.count(end) != 1:
+        return None
+    return a + len(begin), b
+
+
+def check_blocks():
+    out = []
+    for name, files in BLOCKS.items():
+        canon = read(f"{SHARED_DIR}/{name}.md")
+        for f in files:
+            span = block_span(read(f), name)
+            if span is None:
+                out.append((False, f"block {name} {f}", "markers missing or duplicated"))
+            else:
+                ok = read(f)[span[0]:span[1]] == canon
+                out.append((ok, f"block {name} {f}", "" if ok else "differs from canonical (run: f8-rules sync)"))
+    return out
+
+
+def check_facts():
+    out = []
+    for f in CLIENT_RULES:
+        # Claude Code gets the fallback rules from the server instructions; its file keeps the ToolSearch step.
+        facts = CLAUDE_HYBRID2_FACTS if f == CLAUDE else HYBRID2_FACTS
+        miss = [k for k in facts if k not in read(f)]
+        out.append((not miss, f"hybrid2-rule {f}", f"missing {miss}"))
+    out.append(("ToolSearch" in read(CLAUDE), f"hybrid2-toolsearch {CLAUDE}", "Claude Code ToolSearch note missing"))
+    return out
+
+
+def check_mcp():
+    out = []
+    def entry(name, cmd):
+        out.append((cmd == LAUNCHER, f"mcp {name}", f"hybrid2 command is {cmd!r}"))
+    entry("claude-desktop", json.loads(read("/root/.config/Claude/claude_desktop_config.json")).get("mcpServers", {}).get("hybrid2", {}).get("command"))
+    user = json.loads(read("/root/.claude.json")).get("mcpServers", {})
+    out.append(("hybrid2" not in user, "mcp claude-code user scope", "hybrid2 must stay out of ~/.claude.json (lease sharing)"))
+    entry("codex", tomllib.loads(read("/root/.codex/config.toml")).get("mcp_servers", {}).get("hybrid2", {}).get("command"))
+    entry("antigravity", json.loads(read("/root/.gemini/config/mcp_config.json")).get("mcpServers", {}).get("hybrid2", {}).get("command"))
+    h = (yaml.safe_load(read("/root/.hermes/config.yaml")).get("mcp_servers") or {}).get("hybrid2") or {}
+    entry("hermes", h.get("command"))
+    out.append((h.get("enabled", True) is True, "mcp hermes enabled", f"enabled={h.get('enabled')!r}"))
+    return out
+
+
+def check_runtime():
+    out = []
+    s = json.loads(read("/root/.claude/settings.json"))
+    cmds = [x.get("command", "") for m in s.get("hooks", {}).get("UserPromptSubmit", []) for x in m.get("hooks", [])]
+    hook = "/root/.claude/hooks/hybrid2-prompt-hint.py"
+    out.append((hook in cmds and os.access(p(hook), os.X_OK), "claude hybrid2 hint hook", "not registered or not executable"))
+    bad = []
+    for line in read(f"{DEPLOY_DIR}/DEPLOYED.sha256").splitlines():
+        digest, name = line.split(maxsplit=1)
+        with open(p(f"{DEPLOY_DIR}/{name.strip()}"), "rb") as fh:
+            if hashlib.sha256(fh.read()).hexdigest() != digest:
+                bad.append(name.strip())
+    out.append((not bad, "hybrid2 DEPLOYED.sha256", f"mismatch {bad}"))
+    roots = json.loads(read(f"{DEPLOY_DIR}/trusted-git-roots.json"))
+    dead = [r for r in roots if not os.path.isdir(p(r) + "/.git")]
+    out.append((not dead, "hybrid2 trusted roots are standalone repos", f"not standalone/missing: {dead}"))
+    return out
+
+
+def check_skills():
+    canon = read(f"{PIN}/skills/agent-router/SKILL.md")
+    out = [(os.path.isfile(p(f"{PIN}/.pinned-commit")), "agent-skills pin", "missing .pinned-commit")]
+    for d in ROUTER_DIRS:
+        f = f"{d}/agent-router/SKILL.md"
+        out.append((os.path.isfile(p(f)) and read(f) == canon, f"agent-router {d}", "missing or differs from pin (run: f8-rules sync)"))
+    return out
+
+
+def run_checks(groups):
+    results = [r for g in groups for r in g()]
+    for ok, name, detail in results:
+        print(("PASS " if ok else "FAIL ") + name + ("" if ok else f": {detail}"))
+    return all(ok for ok, _, _ in results)
+
+
+def sync():
+    for name, files in BLOCKS.items():
+        canon = read(f"{SHARED_DIR}/{name}.md")
+        for f in files:
+            text = read(f)
+            span = block_span(text, name)
+            if span is None:
+                sys.exit(f"f8-rules: {f} has no single {name} marker pair; add the markers by hand first")
+            new = text[:span[0]] + canon + text[span[1]:]
+            if new != text:
+                with open(p(f), "w", encoding="utf-8") as fh:
+                    fh.write(new)
+                print(f"synced {name} -> {f}")
+    if ROOT:  # selftest copies only rule files
+        return
+    for d in ROUTER_DIRS:
+        f = f"{d}/agent-router/SKILL.md"
+        if not os.path.isfile(f) or read(f) != read(f"{PIN}/skills/agent-router/SKILL.md"):
+            os.makedirs(os.path.dirname(f), exist_ok=True)
+            shutil.copyfile(f"{PIN}/skills/agent-router/SKILL.md", f)
+            print(f"synced agent-router -> {f}")
+
+
+def selftest():
+    global ROOT
+    tmp = tempfile.mkdtemp(prefix="f8-rules-selftest-")
+    try:
+        files = CLIENT_RULES + [ROSTER] + [f"{SHARED_DIR}/{n}.md" for n in BLOCKS] + ["/root/.config/Claude/claude_desktop_config.json",
+                                "/root/.claude.json", "/root/.codex/config.toml", "/root/.gemini/config/mcp_config.json",
+                                "/root/.hermes/config.yaml"]
+        for f in files:
+            os.makedirs(os.path.dirname(tmp + f), exist_ok=True)
+            shutil.copyfile(f, tmp + f)
+        ROOT = tmp
+        groups = [check_blocks, check_facts, check_mcp]
+        assert run_checks(groups), "selftest: live copy should be green first"
+
+        def mutate(f, old, new):
+            t = read(f)
+            assert old in t, (f, old)
+            with open(p(f), "w", encoding="utf-8") as fh:
+                fh.write(t.replace(old, new, 1))
+
+        cases = [(HERMES, "1. 使用者的原始要求", "1. 使用者的要求", "block completion-gate " + HERMES),
+                 (AGY, "低於 1500 MB 不開", "低於 1200 MB 不開", "block dispatch-limits " + AGY),
+                 ("/root/.codex/config.toml", "f8_hybrid2_launch.py", "f8_hybrid2_relay.py", "mcp codex")]
+        for f, old, new, expect in cases:
+            mutate(f, old, new)
+            red = [n for g in groups for ok, n, _ in g() if not ok]
+            assert red == [expect], f"selftest: expected only {expect!r} red, got {red}"
+            mutate(f, new, old)
+        mutate(CODEX, "3. 可執行的測試", "3. 測試")
+        sync()
+        assert all(ok for ok, _, _ in check_blocks()), "selftest: sync did not repair the block"
+        print("selftest OK: 3 red cases detected, sync repaired drift")
+    finally:
+        ROOT = ""
+        shutil.rmtree(tmp)
+
+
+if __name__ == "__main__":
+    cmd = sys.argv[1] if len(sys.argv) > 1 else "check"
+    if cmd == "selftest":
+        selftest()
+        sys.exit(0)
+    if cmd == "sync":
+        sync()
+    elif cmd != "check":
+        sys.exit(__doc__)
+    sys.exit(0 if run_checks([check_blocks, check_facts, check_mcp, check_runtime, check_skills]) else 1)

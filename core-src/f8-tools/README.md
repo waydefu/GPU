@@ -15,7 +15,7 @@
 - `f8-shard`、`proot-fast8`：`core-src/f8-proot-fast/`
 - `f8-offload`、`hermes-bash`：`docs/f8-x-runtime-research-20261201/d1-deploy/`；`f8c5`／`f8c6`、`f8d7`：`docs/f8-x-runtime-research-20261201/device-packs/ca1/`
 
-`f8-update`（更新中心）與 `f8-rules` 尚未收錄：兩者內含 `~/.gemini` 的設定路徑，而 `scripts/check-governance.py` 會擋下任何含這個路徑的新增內容。
+`f8-update` 與 `f8-rules` 內含 `~/.gemini` 的設定路徑，在 `scripts/check-governance.py` 的 `GEMINI_CONFIG_TOOLS` 有例外。`f8-update.test.py` 的安裝位置是 `/root/.serena/archive/f8-update/`。
 
 ## 清單
 
@@ -30,6 +30,7 @@
 | `termux-bin/f8-fullscreen`、`f8-mouse-external` | 外接螢幕的全螢幕與滑鼠設定 |
 | `termux-bin/f8-pulse-restart` | 重啟 Termux PulseAudio（AAudio sink＋給 PRoot 的 localhost TCP） |
 | `termux-bin/f8-x11gpu` | 實驗版 `com.waydefu.x11gpu` 並排啟動器 |
+| `usr-local-bin/f8-update`、`f8-update.test.py` | 更新中心：Claude、ChatGPT、Cursor、Antigravity、Hermes 的檢查與更新；Hermes 更新後補回本機補丁 |
 | `usr-local-bin/f8-doctor` | 工作站唯讀健康檢查 |
 | `usr-local-bin/f8-gpu` | 讓 glibc 程式經 `/opt/mesa-kgsl`（Turnip＋Zink）用 Adreno |
 | `usr-local-bin/f8-adb-port` | 從 PRoot 呼叫 Termux 端的 `f8-adb-port` |
@@ -39,6 +40,7 @@
 | `usr-local-bin/f8-xfce-session` | XFCE session 環境（`DISPLAY`、fcitx） |
 | `usr-local-bin/hermes-desktop-f8` | Hermes 桌面版：獨立 shard，PATH 前置 f8hb（指令走 D1） |
 | `usr-local-bin/cursor-f8` | Cursor（獨立 user-data-dir） |
+| `local-bin/f8-rules` | 讓各桌面客戶端的規則檔保持一致：`check` 回報差異、`sync` 從共用正本重寫、`selftest` 驗證檢查會變紅 |
 | `local-bin/f8-heavy` | 重指令排隊（build、整套測試、headless 瀏覽器） |
 | `local-bin/f8-shot` | 排隊的 headless Chromium 截圖 |
 | `local-bin/f8-mcp-lazy` | 延遲啟動的 stdio MCP 代理（Claude Code 用） |
