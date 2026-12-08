@@ -29,7 +29,7 @@ Project root `/root/projects/GPU加速` is a plain folder holding source trees (
 
 ## Redlines
 
-- Stable display `:1` (daily driver, `com.termux.x11`) is NEVER touched. Experimental APKs only in `com.waydefu.x11gpu`.
+- Stable display `:1` (daily driver, `com.termux.x11`) takes NO GPU or display experiments: never replace, reinstall, stop or restart `com.termux.x11` or the `:1` X server, never change how it starts, never point experimental APKs, DDX or renderer builds, or GPU test clients at it. Those run only in `com.waydefu.x11gpu` / `:3`. Routine repairs of the daily desktop on `:1` (keyboard, input method, XFCE settings, restarting an application) are allowed (user's decision, 2026-12-08).
 - Closed gates stay closed: P0 / P1 / P2-A / P2-B.1 / P2-B.2 (R3 PASS) / R6 / R7 (13/13) / R8–R10 (`RESEARCH COMPLETE / PAUSED`). Do not reopen closed gates or retry frozen device cells/CIs listed in [`docs/archive/handoffs/HANDOFF-LEDGER-20260919.md`](docs/archive/handoffs/HANDOFF-LEDGER-20260919.md) and [`TEST-MATRIX.md`](TEST-MATRIX.md); Production Gate A stays BLOCKED.
 - Predicate stays narrow: mask / two-pass / transform / bilinear / repeat / componentAlpha remain software.
 - No `termux/termux-x11` origin PR. Docs-only `waydefu/GPU` PRs are records, not qualification. No `±1 UNORM counts as PASS`. Before any authorized kill/install, verify the experimental target and applicable lane in `HANDOFF.md`, `f8-workstation`, and the relevant qualification ledger; stop if the exact safe target or procedure is not documented. Stable is never a fallback.

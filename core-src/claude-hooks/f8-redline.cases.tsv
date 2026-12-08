@@ -4,7 +4,7 @@ deny	Bash	adb -P 5038 shell pm clear com.termux.x11
 allow	Bash	adb -P 5038 shell dumpsys package com.termux.x11 | grep version
 deny	Bash	adb -P 5038 install -r app.apk && adb -P 5038 shell am start -n com.termux.x11/.MainActivity
 ask	Bash	adb -P 5038 install -r app.apk && adb -P 5038 shell am start -n com.waydefu.x11gpu/.MainActivity
-deny	Bash	DISPLAY=:1 xdotool key ctrl+q
+allow	Bash	DISPLAY=:1 xdotool key ctrl+q
 allow	Bash	DISPLAY=:3 xdotool key ctrl+q
 allow	Bash	DISPLAY=:1 xfce4-terminal &
 allow	Bash	DISPLAY=:10 xrandr
@@ -81,13 +81,13 @@ deny	Bash	adb -P 5038 shell appops set com.termux.x11 RUN_ANY_IN_BACKGROUND deny
 deny	Bash	adb -P 5038 shell am set-standby-bucket com.termux.x11 restricted
 deny	Bash	adb -P 5038 shell am kill-all
 ask	Bash	adb -P 5038 install -r termux-x11-stable.apk
-deny	Bash	DISPLAY=:1 wmctrl -c Foo
-deny	Bash	DISPLAY=:1 xfconf-query -c xsettings -p /Net/ThemeName -s x
-deny	Bash	DISPLAY=:1 xfce4-session-logout --logout
-deny	Bash	xdotool key q --display=:1
-deny	Bash	xrandr -d :1 -s 800x600
+allow	Bash	DISPLAY=:1 wmctrl -c Foo
+allow	Bash	DISPLAY=:1 xfconf-query -c xsettings -p /Net/ThemeName -s x
+ask	Bash	DISPLAY=:1 xfce4-session-logout --logout
+allow	Bash	xdotool key q --display=:1
+allow	Bash	xrandr -d :1 -s 800x600
 deny	Bash	termux-x11 :1 -replace
-deny	Bash	export DISPLAY=:1; xdotool key q
+allow	Bash	export DISPLAY=:1; xdotool key q
 allow	Bash	termux-x11 :3 -legacy-drawing
 allow	Bash	git commit -m "$(cat <<'EOF'\nverify pkill is banned and com.termux.x11 untouched after kill\nEOF\n)"
 allow	Bash	git commit -m "verify Stable com.termux.x11 untouched after kill of pid 123"
@@ -145,8 +145,8 @@ deny	Bash	find evidence/session/gate-a-a1 -name '*.log' | xargs zstd --rm
 deny	Bash	ls evidence/session/gate-a-a1/*.log | while read f; do truncate -s0 $f; done
 deny	Bash	awk -i inplace 1 evidence/session/gate-a-a1/R7.md
 ask	Bash	cd ~/build/proot-fast/out8/bin && cp /tmp/new proot-fast8
-deny	Bash	xdotool key ctrl+q
-deny	Bash	wmctrl -c Foo
+allow	Bash	xdotool key ctrl+q
+allow	Bash	wmctrl -c Foo
 allow	Bash	DISPLAY=:3 wmctrl -l
 allow	Bash	xdotool --display :3 key q
 allow	Bash	grep -E "pkill|killall" docs/
@@ -178,7 +178,7 @@ deny	Bash	grep -c '#' evidence/session/gate-a-a1/R7.md; sed -i s/a/b/ evidence/s
 allow	Bash	gh issue view #12; am force-stop com.termux.x11
 deny	Bash	ANDROID_ADB_SERVER_PORT=5038 adb devices; adb kill-server
 deny	Bash	echo ANDROID_ADB_SERVER_PORT=5038; adb devices
-deny	Bash	DISPLAY=:3 xdpyinfo >/dev/null; xdotool key ctrl+q
+deny	Bash	DISPLAY=:3 xdpyinfo >/dev/null; glxgears
 deny	Bash	echo "$(adb devices)"
 deny	Bash	SER="$(adb devices | tail -1)"; echo $SER
 deny	Bash	n="$(adb -P 5038 shell am force-stop com.termux.x11)"
@@ -250,3 +250,21 @@ deny	mcp__terminal__run_in_terminal	killall node
 deny	mcp__terminal__run_in_terminal	adb -P 5038 shell am force-stop com.termux.x11
 ask	mcp__terminal__run_in_terminal	sed -i s/a/b/ /data/data/com.termux/files/usr/bin/f8desk
 allow	mcp__terminal__run_in_terminal	ls -la /root/projects && git status
+deny	Bash	DISPLAY=:1 glxgears
+deny	Bash	glxinfo -B
+deny	Bash	vkcube --display :1
+deny	Bash	export DISPLAY=:1; glmark2
+deny	Bash	f8-gpu vkcube
+allow	Bash	DISPLAY=:3 glxgears
+allow	Bash	DISPLAY=:3 f8-gpu vkcube
+allow	Bash	DISPLAY= f8-gpu vulkaninfo --summary
+allow	Bash	vulkaninfo --display :3
+ask	Bash	DISPLAY=:1 xkill -id 0x123
+ask	Bash	xfce4-session-logout --logout
+allow	Bash	DISPLAY=:3 xkill -id 0x123
+allow	Bash	DISPLAY=:1 setxkbmap us
+allow	Bash	DISPLAY=:1 xinput list
+allow	Bash	DISPLAY=:1 xprop -root
+allow	Bash	DISPLAY=:1 fcitx5 -d --replace
+deny	Bash	DISPLAY=:1 xdotool key q; am force-stop com.termux.x11
+deny	Bash	termux-x11 :1

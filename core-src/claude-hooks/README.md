@@ -6,7 +6,7 @@ It is a seatbelt against mistakes, not a sandbox against an adversary: it judges
 
 | # | Redline | Decision |
 |---|---|---|
-| 1 | Stable `com.termux.x11` / display `:1` (including X11 tools with an implicit DISPLAY) | deny; read-only `dumpsys`/`pidof`/`logcat`/`pm list\|path` are allowed |
+| 1 | Stable `com.termux.x11`; `termux-x11 :1`; GPU test clients (`glxgears`, `glxinfo`, `eglinfo`, `es2gears`, `es2_info`, `vkcube`, `vulkaninfo`, `glmark2`, `glmark2-es2`, `vkmark`, `f8-gpu`) on display `:1`, including an implicit DISPLAY | deny; read-only `dumpsys`/`pidof`/`logcat`/`pm list\|path` are allowed. `xkill` / `xfce4-session-logout` on `:1` → ask. Other X11 tools (`xdotool`, `xinput`, `xrandr`, `xfconf-query`, …) are allowed on `:1`: the lock is against GPU experiments breaking the daily desktop (user's decision of 2026-12-08), so keyboard, input-method and XFCE repairs go through. A GPU client that needs no display passes `DISPLAY=` |
 | 2 | Broad kill: `pkill`, `killall`, `xargs kill`, `kill $(pgrep)`, `kill -1`, `kill 0`, `fuser -k` | deny |
 | 3 | adb/scrcpy without `-P 5038` (or `ANDROID_ADB_SERVER_PORT=5038`), any 5037 | deny; `adb install` / device `pm install` → ask |
 | 4 | Modifying live `proot-fast/out8`, `shard2`, `$PREFIX/bin/f8desk*`, `/usr/local/bin/f8-shard`; `f8desk stop\|restart\|kill` | ask |
@@ -32,7 +32,7 @@ It is a seatbelt against mistakes, not a sandbox against an adversary: it judges
 To change a rule:
 1. Edit the Python and the cases.
 2. Mirror the change in `src/main.rs`.
-3. Run `f8-redline-rs/install.sh`. It builds the binary, runs `test.sh` and `diff.py` on it (random seed, printed; 0 differences required), and only then does it `mv` the binary to `/root/.claude/hooks/bin/f8-redline`. On any failure the installed binary is left untouched.
+3. Run `f8-redline-rs/install.sh`. It builds the binary, runs `test.sh` and `diff.py` on it (random seed, printed; 0 differences required), and only then does it install the reference `f8-redline.py` to `/root/.claude/hooks/` and `mv` the binary to `/root/.claude/hooks/bin/f8-redline`. On any failure before that, both installed files are left untouched.
 
 **Drift guard:** the binary embeds the `.py` it was built from. If `/root/.claude/hooks/f8-redline.py` differs (path overridable with `F8_REDLINE_PY`), it hands the same stdin to `python3` and relays the answer, and it warns on stderr that the build is stale.
 

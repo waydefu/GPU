@@ -33,7 +33,9 @@ expected fatal      某些 cell 的 PASS 條件就是「那個 halt 有出現」
 ## 裝置操作
 
 - 實驗只碰 `com.waydefu.x11gpu` / `DISPLAY :3`。
-  **Stable `com.termux.x11` / `:1` 絕對不碰**（使用中的日常機器）。
+  **Stable `com.termux.x11` / `:1` 不接受任何 GPU／顯示實驗**（使用中的日常機器）：不替換、不重裝、不停止套件，
+  不改 X server 的啟動方式，不把實驗 APK 或 GPU 測試程式指到 `:1`。
+  `:1` 上的日常維修（鍵盤、輸入法、XFCE 設定、重開程式）可以做（使用者 2026-12-08 決定）。
 - ADB endpoint **每次都會變**，一律用 `$PREFIX/bin/f8-adb-port` 重探，不要沿用舊值；lane 只用 5038。
   從 Termux 那側執行（PRoot 內沒有 Termux 的 adb 金鑰），測完 `adb -P 5038 kill-server`。
   探測機制、mDNS 失效、`-P` vs `-L` 等細節見 `mem:global/f8-workstation`（ADB endpoint / ADB lane 兩段）。
