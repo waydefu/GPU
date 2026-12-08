@@ -1447,7 +1447,7 @@ fn graphql_writes(fields: &[String]) -> bool {
             }
         }
         let rest: String = cs[k..].iter().collect();
-        if !(rest.starts_with("query") || rest.starts_with('{')) || (named && d.contains("mutation")) {
+        if !(rest.starts_with("query") || rest.starts_with('{')) || (named && (d.contains("mutation") || d.contains('$') || d.contains('`'))) {
             return true;
         }
     }

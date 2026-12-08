@@ -323,6 +323,9 @@ deny	Bash	gh api graphql -f query=',mutation{a}'
 deny	Bash	gh api graphql -f query='﻿mutation{a}'
 deny	Bash	gh api graphql -f query='subscription { a }'
 deny	Bash	gh api graphql -f query='query A { a } mutation B { b }' -f operationName=B
+deny	Bash	gh api graphql -f query="query$(cat rest.graphql)" -f operationName=B
+allow	Bash	gh api graphql -f query='query A { a }' -f operationName=A
+allow	Bash	gh api graphql -f query='query($c: String) { viewer { login } }' -F c=x
 allow	Bash	gh api graphql -f query='# viewer\n  { viewer { login } }'
 allow	Bash	gh api graphql -f query='query($n: Int!) { viewer { login } }' -F n=3
 allow	Bash	gh api graphql -f owner=mutation -f query='query { viewer { login } }'

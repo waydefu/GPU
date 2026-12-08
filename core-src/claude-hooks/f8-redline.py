@@ -622,7 +622,7 @@ class Judge:
                     k = len(d) if nl < 0 else nl + 1
                 else:
                     break
-            if not d[k:].startswith(("query", "{")) or (named and "mutation" in d):
+            if not d[k:].startswith(("query", "{")) or (named and any(x in d for x in ("mutation", "$", "`"))):
                 return True
         return False
 
