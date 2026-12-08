@@ -1,0 +1,7 @@
+TERMUX_BG_RUN_DONE rc=0 elapsed_s=3.10 rc_file=/data/data/com.termux/files/home/.cache/termux-bg-run/run-1796701453-20103.rc log_file=/data/data/com.termux/files/home/.cache/termux-bg-run/run-1796701453-20103.log
+=== LOG TAIL (4 lines, size=231 B: /data/data/com.termux/files/home/.cache/termux-bg-run/run-1796701453-20103.log) ===
+PASS wrdiff new: 736 lines, 0 differing, fast-path hits=424
+RED-OK mut-nouid: 140 differing lines (must differ), fast-path hits=424
+RED-OK mut-nol2s: 202 differing lines (must differ), fast-path hits=464
+WRDIFF_RESULT unexpected=0
+MEMWATCH wrdiff rc=0 min_mem=4865 invalid=0
