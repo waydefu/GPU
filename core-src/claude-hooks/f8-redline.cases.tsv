@@ -268,3 +268,42 @@ allow	Bash	DISPLAY=:1 xprop -root
 allow	Bash	DISPLAY=:1 fcitx5 -d --replace
 deny	Bash	DISPLAY=:1 xdotool key q; am force-stop com.termux.x11
 deny	Bash	termux-x11 :1
+deny	Bash	git push origin feat
+deny	Bash	git push
+deny	Bash	git -C /tmp/x push origin HEAD
+deny	Bash	git -c push.default=current push
+deny	Bash	cd /tmp/x && git push -u origin feat
+deny	Bash	bash -c 'git push origin feat'
+deny	Bash	rtk git push
+deny	Bash	git commit -m "wip" && git push
+allow	Bash	git push --dry-run origin feat
+allow	Bash	git push -n origin main
+allow	Bash	git push -nv origin main
+allow	Bash	git push --help
+allow	Bash	git -c push.default=current status
+allow	Bash	git commit -m "git push later"
+allow	Bash	echo git push
+allow	Bash	git log --grep push
+deny	Bash	gh pr merge 5 --merge
+deny	Bash	env GH_TOKEN=x gh pr merge 3
+deny	Bash	gh pr merge -R a/b 5
+allow	Bash	gh pr merge --help
+allow	Bash	gh pr view 5
+allow	Bash	gh pr create --title "gh pr merge" --body x
+allow	Bash	f8-ship merge 5
+allow	Bash	f8-ship push
+allow	Bash	f8-ship pr --title x --body y
+deny	Bash	f8-ship merge 5 && gh pr merge 5
+deny	Bash	gh api -X POST repos/a/b/issues -f title=x
+deny	Bash	gh api repos/a/b/issues/1/comments -f body=hi
+deny	Bash	gh api --method=PATCH repos/a/b
+deny	Bash	gh api -XDELETE repos/a/b/git/refs/heads/x
+deny	Bash	gh api repos/a/b/pulls --input body.json
+allow	Bash	gh api repos/a/b/pulls
+allow	Bash	gh api -X GET search/issues -f q=x
+allow	Bash	gh api --paginate repos/a/b/pulls/1/comments
+allow	Bash	gh api graphql -f query='query { viewer { login } }'
+deny	Bash	gh api graphql -f query='mutation { resolveReviewThread(input:{threadId:"x"}) { thread { id } } }'
+deny	Bash	gh api graphql -F query=@q.graphql
+deny	Monitor	git push origin feat
+deny	mcp__terminal__run_in_terminal	gh pr merge 7

@@ -46,6 +46,7 @@ R_ENV = "this agent keeps shell variables across commands and its hook cannot se
 R_CLIENT = "unknown --client; expected codex, hermes or agy. The guard is not running: fix the hook config."
 R_CODE = "code tools (JS/Python REPLs) must not start processes: the guard cannot read those commands. Run shell commands through the shell tool instead."
 R_LIVE = "this may modify live proot-fast8/auto-shard/f8desk artifacts; needs explicit authorization."
+R_SHIP = "publish through f8-ship (f8-ship push | pr | merge): it scans for leaks, refuses force pushes and the default branch, and records merges that need review. Direct git push, gh pr merge and gh api writes are blocked."
 
 RO = set("""grep rg egrep fgrep echo printf cat zcat zstdcat xzcat bzcat less more head tail wc ls stat file
 sha256sum sha1sum md5sum b3sum diff cmp man which type pgrep ps pidof cd pwd tree true false test [ [[ strings
@@ -61,6 +62,8 @@ X11_GPU = {"glxgears", "glxinfo", "eglinfo", "es2gears", "es2_info", "vkcube", "
            "vkmark", "f8-gpu"}
 X11_SESSION = {"xkill", "xfce4-session-logout"}
 SHELLS = {"bash", "sh", "zsh", "dash", "ash"}
+GIT_VALUED = {"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--config-env", "-o", "--push-option", "--repo", "--receive-pack", "--exec"}
+GH_VALUED = {"-R", "--repo", "-X", "--method", "-f", "-F", "--field", "--raw-field", "-H", "--header", "--input", "-q", "--jq", "-t", "--template", "--cache", "-p", "--preview", "--hostname", "--match-head-commit", "-A", "--author-email", "--subject"}
 PATCHERS = {"apply_patch", "applypatch"}
 # Codex apply_patch and Hermes V4A headers, leniently (indent, spacing, `Move File: a -> b`)
 PATCH_HDR = re.compile(r'(?m)^\s*\*\*\*\s*(?:(?:Add|Update|Delete)\s+File|Move\s+(?:to|File))\s*:\s*(.+?)\s*$')
@@ -401,6 +404,9 @@ class Judge:
                 kept.append(a)
             rest = kept
         alltok = [args[0]] + rest
+        # rule 7: publishing goes through f8-ship (Claude only; other clients are out of scope)
+        if not self.client and w in ("git", "gh") and self.publishes(w, rest):
+            self.deny(R_SHIP)
         ro = self.is_ro(w, rest)
         if w == "tee":  # tee is read-only except for the files it writes
             writes += [a for a in rest if not a.startswith('-')]; ro = True
@@ -548,6 +554,44 @@ class Judge:
                 return a.split('=', 1)[1]
         pos = [a for a in rest if not a.startswith('-')]
         return pos[-1] if pos else ''
+
+    @staticmethod
+    def publishes(w, rest):
+        """git push (not --dry-run/-n/--help), gh pr merge, or a gh api call that writes."""
+        pos, k = [], 0  # positional words, skipping the values of options that take one
+        valued = GIT_VALUED if w == "git" else GH_VALUED
+        while k < len(rest):
+            a = rest[k]
+            if a.startswith('-'):
+                k += 2 if a in valued else 1
+                continue
+            pos.append(a)
+            k += 1
+        if any(a in ("--help", "-h") for a in rest):
+            return False
+        if w == "git":
+            if not pos or pos[0] != "push":
+                return False
+            return not any(a == "--dry-run" or re.fullmatch(r'-[A-Za-z]*n[A-Za-z]*', a) for a in rest)
+        if pos[:2] == ["pr", "merge"]:
+            return True
+        if not pos or pos[0] != "api":
+            return False
+        method, fields, raw_input = None, [], False
+        for k, a in enumerate(rest):
+            nxt = rest[k + 1] if k + 1 < len(rest) else ""
+            if a in ("-X", "--method"): method = nxt
+            elif a.startswith("--method="): method = a[9:]
+            elif a.startswith("-X") and len(a) > 2: method = a[2:]
+            elif a in ("-f", "-F", "--field", "--raw-field"): fields.append(nxt)
+            elif a.startswith(("--field=", "--raw-field=")): fields.append(a.split('=', 1)[1])
+            elif a.startswith(("-f", "-F")) and len(a) > 2: fields.append(a[2:])
+            elif a == "--input" or a.startswith("--input="): raw_input = True
+        if method is not None:
+            return method.upper() not in ("GET", "HEAD")
+        if len(pos) > 1 and pos[1] == "graphql":
+            return raw_input or any("mutation" in f or f.split('=', 1)[-1].startswith('@') for f in fields)
+        return raw_input or bool(fields)
 
     @staticmethod
     def is_ro(w, rest):

@@ -106,3 +106,6 @@ block	hermes	{"hook_event_name": "pre_tool_call", "tool_name": "execute_code", "
 allow	hermes	{"hook_event_name": "pre_tool_call", "tool_name": "execute_code", "tool_input": {"code": "print(open('/x/evidence/session/gate-a-a1/R3/v.json').read()[:100])"}, "session_id": "s", "cwd": "/root", "extra": {}}
 deny	agy	{"toolCall": {"id": "1", "name": "run_extension_code", "args": {"Code": "require('child_process').exec('ls')"}}, "workspacePaths": ["/root"], "cwd": "/root"}
 allow	agy	{"toolCall": {"id": "1", "name": "run_extension_code", "args": {"Code": "vscode.window.showInformationMessage('hi')"}}, "workspacePaths": ["/root"], "cwd": "/root"}
+allow	codex	{"session_id": "s", "turn_id": "t", "cwd": "/root", "hook_event_name": "PreToolUse", "model": "m", "permission_mode": "default", "tool_name": "Bash", "tool_use_id": "u", "tool_input": {"command": "git push origin feat"}}
+allow	hermes	{"hook_event_name": "pre_tool_call", "tool_name": "terminal", "tool_input": {"command": "gh pr merge 5"}, "session_id": "s", "cwd": "/root", "profile": "default", "extra": {}}
+allow	agy	{"toolCall": {"id": "1", "name": "run_command", "args": {"CommandLine": "git push", "Cwd": "/root"}}, "stepIdx": 1, "conversationId": "c", "workspacePaths": ["/root"], "hookEventName": "PreToolUse", "cwd": "/root"}

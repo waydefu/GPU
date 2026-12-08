@@ -247,6 +247,7 @@ const R_ENV: &str = "this agent keeps shell variables across commands and its ho
 const R_CODE: &str = "code tools (JS/Python REPLs) must not start processes: the guard cannot read those commands. Run shell commands through the shell tool instead.";
 const R_CLIENT: &str = "unknown --client; expected codex, hermes or agy. The guard is not running: fix the hook config.";
 const R_LIVE: &str = "this may modify live proot-fast8/auto-shard/f8desk artifacts; needs explicit authorization.";
+const R_SHIP: &str = "publish through f8-ship (f8-ship push | pr | merge): it scans for leaks, refuses force pushes and the default branch, and records merges that need review. Direct git push, gh pr merge and gh api writes are blocked.";
 
 const RO: &[&str] = &[
     "grep", "rg", "egrep", "fgrep", "echo", "printf", "cat", "zcat", "zstdcat", "xzcat", "bzcat", "less", "more", "head",
@@ -270,6 +271,11 @@ const X11_GPU: &[&str] = &[
 ];
 const X11_SESSION: &[&str] = &["xkill", "xfce4-session-logout"];
 const SHELLS: &[&str] = &["bash", "sh", "zsh", "dash", "ash"];
+const GIT_VALUED: &[&str] = &["-C", "-c", "--git-dir", "--work-tree", "--namespace", "--config-env", "-o", "--push-option", "--repo", "--receive-pack", "--exec"];
+const GH_VALUED: &[&str] = &[
+    "-R", "--repo", "-X", "--method", "-f", "-F", "--field", "--raw-field", "-H", "--header", "--input", "-q", "--jq", "-t",
+    "--template", "--cache", "-p", "--preview", "--hostname", "--match-head-commit", "-A", "--author-email", "--subject",
+];
 const PATCHERS: &[&str] = &["apply_patch", "applypatch"];
 const MSG_FLAGS: &[&str] = &["-m", "--message", "-b", "--body", "-t", "--title", "--notes", "--subject"];
 
@@ -1104,6 +1110,10 @@ impl Judge {
             rest = kept;
         }
         let alltok: Vec<String> = std::iter::once(arg0.clone()).chain(rest.iter().cloned()).collect();
+        // rule 7: publishing goes through f8-ship (Claude only; other clients are out of scope)
+        if self.client.is_empty() && (w == "git" || w == "gh") && publishes(&w, &rest) {
+            return deny(R_SHIP);
+        }
         let mut ro = is_ro(&w, &rest);
         if w == "tee" {
             // tee is read-only except for the files it writes
@@ -1331,6 +1341,70 @@ fn dest(rest: &[String]) -> String {
         }
     }
     rest.iter().filter(|a| !a.starts_with('-')).last().cloned().unwrap_or_default()
+}
+
+/// git push (not --dry-run/-n/--help), gh pr merge, or a gh api call that writes. Mirrors Judge.publishes.
+fn publishes(w: &str, rest: &[String]) -> bool {
+    let valued = if w == "git" { GIT_VALUED } else { GH_VALUED };
+    let mut pos: Vec<&str> = Vec::new();
+    let mut k = 0;
+    while k < rest.len() {
+        let a = rest[k].as_str();
+        if a.starts_with('-') {
+            k += if has(valued, a) { 2 } else { 1 };
+            continue;
+        }
+        pos.push(a);
+        k += 1;
+    }
+    if rest.iter().any(|a| a == "--help" || a == "-h") {
+        return false;
+    }
+    if w == "git" {
+        if pos.first() != Some(&"push") {
+            return false;
+        }
+        // re.fullmatch(r'-[A-Za-z]*n[A-Za-z]*', a)
+        let dry = |a: &str| {
+            a == "--dry-run"
+                || a.strip_prefix('-').is_some_and(|r| r.chars().all(|c| c.is_ascii_alphabetic()) && r.contains('n'))
+        };
+        return !rest.iter().any(|a| dry(a));
+    }
+    if pos.len() >= 2 && pos[0] == "pr" && pos[1] == "merge" {
+        return true;
+    }
+    if pos.first() != Some(&"api") {
+        return false;
+    }
+    let (mut method, mut fields, mut raw_input): (Option<String>, Vec<String>, bool) = (None, Vec::new(), false);
+    for (k, a) in rest.iter().enumerate() {
+        let nxt = rest.get(k + 1).cloned().unwrap_or_default();
+        if a == "-X" || a == "--method" {
+            method = Some(nxt);
+        } else if let Some(v) = a.strip_prefix("--method=") {
+            method = Some(v.to_string());
+        } else if let Some(v) = a.strip_prefix("-X").filter(|v| !v.is_empty()) {
+            method = Some(v.to_string());
+        } else if matches!(a.as_str(), "-f" | "-F" | "--field" | "--raw-field") {
+            fields.push(nxt);
+        } else if a.starts_with("--field=") || a.starts_with("--raw-field=") {
+            fields.push(a.split_once('=').map(|(_, v)| v.to_string()).unwrap_or_default());
+        } else if let Some(v) = a.strip_prefix("-f").or_else(|| a.strip_prefix("-F")).filter(|v| !v.is_empty()) {
+            fields.push(v.to_string());
+        } else if a == "--input" || a.starts_with("--input=") {
+            raw_input = true;
+        }
+    }
+    if let Some(m) = method {
+        let m = m.to_uppercase();
+        return m != "GET" && m != "HEAD";
+    }
+    if pos.len() > 1 && pos[1] == "graphql" {
+        return raw_input
+            || fields.iter().any(|f| f.contains("mutation") || f.split_once('=').map_or(f.as_str(), |(_, v)| v).starts_with('@'));
+    }
+    raw_input || !fields.is_empty()
 }
 
 fn is_ro(w: &str, rest: &[String]) -> bool {

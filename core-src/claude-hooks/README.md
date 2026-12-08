@@ -12,6 +12,7 @@ It is a seatbelt against mistakes, not a sandbox against an adversary: it judges
 | 4 | Modifying live `proot-fast/out8`, `shard2`, `$PREFIX/bin/f8desk*`, `/usr/local/bin/f8-shard`; `f8desk stop\|restart\|kill` | ask |
 | 5 | Writing, re-judging or re-running frozen `evidence/session/gate-a-a1/` (Bash and Write/Edit) | deny; read-only commands are allowed |
 | 6 | Agent/Task/Workflow while `MemAvailable` < 1500 MB | deny |
+| 7 | Publishing outside `f8-ship` (`core-src/git-hooks/f8-ship`): `git push` (not `--dry-run`/`-n`/`--help`), `gh pr merge`, `gh api` writes (`-X`/`--method` other than GET/HEAD; without a method, any `-f`/`-F`/`--field`/`--raw-field`/`--input`; for `graphql`, a field containing `mutation`, an `@file` field or `--input`). Claude only: `--client` codex/hermes/agy are out of scope | deny |
 
 **How it judges:**
 - It tokenises the command with `shlex`. Quotes, comments and here-docs are handled, along with `$((…))`.
