@@ -51,10 +51,12 @@ fpwrap() {
   case $fp in *..*|*[[:space:]*?[\]\\\'\"\$\`]*) return 0 ;; "${F8FP_PREFIX:-/data/data/com.termux/files/home/build/proot-fast/out}"*) ;; *) return 0 ;; esac
   [ -x "${fp}bin/proot-fp" ] && [ -r "${fp}lib/libf8fp.so" ] && [ -r "${fp}libexec/loader" ] || return 0
   if [ -n "${F8_SHARD_PROOT:-}" ]; then [ "$F8_SHARD_PROOT" = "${fp}bin/proot-fp" ] && export F8C_FP=1; return 0; fi
-  [ -e "$FPC/bash-enabled" ] || return 0
+  # bash-enabled is the opt-in; P2-EXECSTRIP (written by build-fp.sh) says this proot-fp has patch 17, without which a
+  # preloaded Bash command would hand the glibc libf8fp.so to every Termux (bionic) program it starts.
+  [ -e "$FPC/bash-enabled" ] && [ -e "${fp}P2-EXECSTRIP" ] || return 0
   # libf8fp needs the rootfs and the guest bind prefixes; f8d7 copies this tracer's argv and environment, so read them
   # here. Fail closed (no flag, no preload) on anything but what this box's tracers use -- same rules as f8-git.
-  mapfile -d '' TA < "${F8FP_TRACER_CMDLINE:-/proc/$T/cmdline}" 2>/dev/null || return 0
+  { mapfile -d '' TA < "${F8FP_TRACER_CMDLINE:-/proc/$T/cmdline}"; } 2>/dev/null || return 0
   for ((j = 1; j < ${#TA[@]}; j++)); do
     x=${TA[j]}
     case $x in
@@ -69,19 +71,21 @@ fpwrap() {
     esac
   done
   [ "$g" -gt 1 ] && [ "$nb" -gt 0 ] && [ "$nb" -le 64 ] || return 0
-  while IFS= read -r -d '' x; do case $x in PROOT_L2S_DIR=*) r=${x#PROOT_L2S_DIR=}; r=${r%/.l2s}; break ;; esac
-  done < "${F8FP_TRACER_ENVIRON:-/proc/$T/environ}"
+  { while IFS= read -r -d '' x; do case $x in PROOT_L2S_DIR=*) r=${x#PROOT_L2S_DIR=}; r=${r%/.l2s}; break ;; esac
+    done < "${F8FP_TRACER_ENVIRON:-/proc/$T/environ}"; } 2>/dev/null
   [ -n "$r" ] && [ -d "$r/usr/bin" ] || return 0
   printf -v q_fp %q "$fp"; printf -v q_r %q "$r"; printf -v q_b %q "$b"; printf -v q_c %q "$FPC"
-  # prefix, same shell: the script keeps its $0, its exit status and its own variables (names start with __f8)
-  S="__f8t=0; while read -r __f8k __f8v _; do [ \"\$__f8k\" = TracerPid: ] && { __f8t=\$__f8v; break; }; done < /proc/self/status
-if [ /proc/\$__f8t/exe -ef ${q_fp}bin/proot-fp ]; then export LD_PRELOAD=${q_fp}lib/libf8fp.so\${LD_PRELOAD:+:\$LD_PRELOAD} F8FP_ROOT=$q_r F8FP_BINDS=$q_b
-else { printf '%(%F %T)T %s\n' -1 'bash: not under proot-fp, no preload' >> $q_c/log; } 2>/dev/null; fi
-unset __f8t __f8k __f8v
-$S"
+  # prefix, same shell and on the script's first line, so the script keeps $0, LINENO, its exit status and its own
+  # variables (ours start with __f8 and are gone again). __f8r restores $_ (its last argument) and removes itself.
+  # F8FP_HANDBACK: f8c6 handed the script back (v1 runs it under proot-fast8), not a mismatch worth a log line.
+  S="__f8u=\$_ __f8t=0; while read -r __f8k __f8v _; do [ \"\$__f8k\" = TracerPid: ] && { __f8t=\$__f8v; break; }; done < /proc/self/status; \
+if [ /proc/\$__f8t/exe -ef ${q_fp}bin/proot-fp ]; then export LD_PRELOAD=${q_fp}lib/libf8fp.so\${LD_PRELOAD:+:\$LD_PRELOAD} F8FP_ROOT=$q_r F8FP_BINDS=$q_b; \
+elif [ -z \"\${F8FP_HANDBACK:-}\" ]; then { printf '%(%F %T)T %s\\n' -1 'bash: not under proot-fp, no preload' >> $q_c/log; } 2>/dev/null; fi; \
+unset __f8t __f8k __f8v F8FP_HANDBACK; __f8r() { unset __f8u; unset -f __f8r; }; __f8r \"\$__f8u\"; $S"
   export F8C_FP=1
 }
-if [ -n "$skip" ]; then unset F8C_SOCK F8C_FALLBACK F8C_FP; { echo "$EPOCHSECONDS $skip" >> "$D7C/fallback.log"; } 2>/dev/null
+if [ -n "$skip" ]; then unset F8C_SOCK F8C_FALLBACK F8C_FP; case $S in "__f8u=\$_ __f8t=0; "*) export F8FP_HANDBACK=1 ;; esac
+  { echo "$EPOCHSECONDS $skip" >> "$D7C/fallback.log"; } 2>/dev/null
 elif [ -r "$D7C/enabled" ] && [ ! -e "$D7C/disabled" ]; then
   D7=${F8D7_RUN:-/data/data/com.termux/files/usr/var/run/f8d7} C=${F8D7_CLIENT:-/root/.local/bin/f8c6}
   p= st= a=()

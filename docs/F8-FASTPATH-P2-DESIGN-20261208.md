@@ -33,6 +33,11 @@
 - `F8_NO_OFFLOAD`、hook/MCP（`CLAUDE_PROJECT_DIR`）、v1 退路：行為不變，不預載。
 - Bash 預載要**主動開啟**：`/root/.config/f8fp/bash-enabled` 存在才包腳本（2026-12-08 實作時由 opt-out 改為 opt-in，部署時預設不開）；不影響 P1 git。
 - client 預設路徑改為 `/root/.local/bin/f8c6`；`f8c5` 交回（`F8D7_SKIP`）時一併移除 `F8C_FP`。
+- 審查修訂（2026-12-08，opus 審查 M2／MINOR2／3／6）：
+  - Bash 預載另需安裝目錄有 `P2-EXECSTRIP`（`build-fp.sh` 在含補丁 17 時寫入）；沒有補丁 17 的 `proot-fp` 不會被拿來跑 Bash 指令。
+  - 前綴與原腳本第一行同一行，`LINENO` 不變；起始的 `$_` 由自刪的 `__f8r` 還原。
+  - 讀不到 tracer 的 cmdline／environ 時不輸出錯誤字樣。
+  - 交回 v1 的包裝腳本帶 `F8FP_HANDBACK`，守門不記「不在 proot-fp」的 log；前綴會移除這個變數。
 
 ### S4 `proot-fp` 補丁 17：exec 時去掉不相容的預載
 
@@ -81,8 +86,14 @@
 
 ## 5. 部署與回退（另需授權）
 
-- 備份 `f8d7`、`f8c5`、`f8-offload`；換上新版；`f8d7` 重啟一次（在途指令會退回 v1，已驗證行為）。
-- 刪掉 `/root/.config/f8fp/disabled` 重新開啟 P1；P2 Bash 預載以 `bash-enabled` 控制，先 P1 觀察 24 小時再建立它。
+順序（2026-12-08 依審查 MINOR5／7 修訂）：
+
+1. 安裝新的 fp 目錄 `~/build/proot-fast/outfp-p2-<日期>-<sha8>/`（`proot-fp`、loader、`libf8fp.so`、`P2-EXECSTRIP`）。
+2. 備份現役 `f8d7`、`f8c5`、`f8-offload`、`f8-git`。
+3. 以 `F8D_FP_DIR=<新 fp 目錄>` 重建 `f8d7`，允許清單（`F8D_TRACER_EXE`）同時含現役 `proot-fast8` 與新 `proot-fp`：在 proot-fp 下的指令再走 D1 時，否則會被拒而退回 v1。
+4. 先裝 `f8c6`，再換 `f8-offload`（新版預設呼叫 `f8c6`；反過來會有一段時間找不到 client 而退回 v1）。換 `f8-git`。
+5. 換 `f8d7` 並重啟一次（在途指令會退回 v1，已驗證行為）；確認新 daemon 健康後，才把 `/root/.config/f8fp/enabled` 指向新目錄並刪掉 `disabled`（反過來，舊 daemon 會讓 P1 守門再寫一次 `disabled`）。
+6. P1 觀察 24 小時再建立 `bash-enabled`。
 - 回退：`touch /root/.config/f8fp/disabled`（全關）或刪掉 `bash-enabled`（只關 Bash）；完全還原用備份檔。
 
 ## 6. 不在範圍
