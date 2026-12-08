@@ -16,7 +16,7 @@ st() { awk '{print $22}' "/proc/$1/stat"; }
 CL=$t/client
 SCR='echo INPLACE; [ -z "${F8D7_SKIP:-}${F8C_FALLBACK:-}" ] || echo LEAK'
 run() { rm -f "$t/shard.called" "$t/starter.called"
-  out=$(env F8D7_CONF="$t/conf" F8D7_RUN="$t/run" F8D7_CLIENT="$CL" F8D7_SELF="$O" F8D7_STARTER="$t/starter" F8_OFFLOAD_SHARD="$t/shard" "$@" "$O" "$SCR" 2>&1); sleep 0.5
+  out=$(env F8FP_CONF="$t/nofp" F8D7_CONF="$t/conf" F8D7_RUN="$t/run" F8D7_CLIENT="$CL" F8D7_SELF="$O" F8D7_STARTER="$t/starter" F8_OFFLOAD_SHARD="$t/shard" "$@" "$O" "$SCR" 2>&1); sleep 0.5
   got="$( [ -e "$t/shard.called" ] && echo shard)$( [ -e "$t/starter.called" ] && echo +starter)"; }
 chk() { if [ "$1" = "$2" ]; then pass=$((pass+1)); echo "ok   $3"; else fail=$((fail+1)); echo "FAIL $3: want [$1] got [$2]"; fi; }
 touch "$t/conf/enabled"
@@ -87,4 +87,45 @@ fi
 rm -f "$t/conf/start.stamp"; echo "$sp $(st $sp)" > "$t/run/f8d7.pid"; touch "$t/run/unhealthy"
 run;               chk "INPLACE|shard" "$(echo "$out")|${got%+starter}" "unhealthy flag -> v1 even though the daemon looks alive"
 rm -f "$t/run/unhealthy"
+# --- P2 fast path under D1 (docs/F8-FASTPATH-P2-DESIGN-20261208.md) ---
+# fake fp install under a test prefix; fake caller-tracer argv/environ; a client stub that shows F8C_FP and the script
+rm -f "$t/conf/start.stamp"; echo "$sp $(st $sp)" > "$t/run/f8d7.pid"
+FPD=$t/fpout1/; mkdir -p "$FPD/bin" "$FPD/lib" "$FPD/libexec" "$t/fpc" "$t/root/usr/bin"
+TRX=$(readlink -f "/proc/$(awk '/^TracerPid/{print $2}' /proc/self/status)/exe")
+ln -s "$TRX" "$FPD/bin/proot-fp"; : > "$FPD/lib/libf8fp.so"; : > "$FPD/libexec/loader"
+echo "$FPD" > "$t/fpc/enabled"
+printf '%s\0' /x/proot --rootfs=/r --bind=/a:/b --bind=/c --link2symlink /bin/bash > "$t/tcmd"
+printf '%s\0' X=1 "PROOT_L2S_DIR=$t/root/.l2s" > "$t/tenv"
+printf '#!/bin/bash\nprintf "FP=%%s|%%s" "${F8C_FP:-}" "$1"\n' > "$t/client-fp"; chmod +x "$t/client-fp"
+runfp() { out=$(env F8D7_CONF="$t/conf" F8D7_RUN="$t/run" F8D7_CLIENT="$t/client-fp" F8D7_SELF="$O" F8D7_STARTER="$t/starter" \
+  F8_OFFLOAD_SHARD="$t/shard" F8FP_CONF="$t/fpc" F8FP_PREFIX="$t/fpout" F8FP_TRACER_CMDLINE="$t/tcmd" F8FP_TRACER_ENVIRON="$t/tenv" \
+  "$@" "$O" "$SCR" 2>&1); }
+runfp;                        chk "FP=|$SCR" "$out" "fp enabled, no bash-enabled -> no flag, script unchanged"
+runfp env F8_SHARD_PROOT="${FPD}bin/proot-fp"; chk "FP=1|$SCR" "$out" "P1 git (F8_SHARD_PROOT = enabled proot-fp) -> flag, script unchanged"
+runfp env F8_SHARD_PROOT=/elsewhere/proot-fp;  chk "FP=|$SCR" "$out" "F8_SHARD_PROOT naming another binary -> no flag"
+touch "$t/fpc/bash-enabled"
+runfp; w=$out
+chk "FP=1|__f8t=0" "${out%%;*}" "bash-enabled -> flag and guarded prefix"
+chk "$SCR" "${out##*$'\n'}" "bash-enabled -> original script is the last line, unchanged"
+runfp env F8_NO_FP=1;         chk "FP=|$SCR" "$out" "F8_NO_FP (f8-git comparison run) -> no flag, no prefix"
+touch "$t/fpc/disabled"; runfp; chk "FP=|$SCR" "$out" "fp disabled -> no flag"; rm -f "$t/fpc/disabled"
+echo /data/elsewhere/ > "$t/fpc/enabled"; runfp; chk "FP=|$SCR" "$out" "enabled names a dir outside the install prefix -> no flag"
+echo "$t/fpout1/../fpout1/" > "$t/fpc/enabled"; runfp; chk "FP=|$SCR" "$out" "enabled path with .. -> no flag"
+echo "$FPD" > "$t/fpc/enabled"
+printf '%s\0' /x/proot --rootfs=/r --bind=/a:/b -b /c /bin/bash > "$t/tcmd"; runfp; chk "FP=|$SCR" "$out" "unknown tracer option (-b, value in next word) -> fail closed, no flag"
+printf '%s\0' /x/proot --rootfs=/r --link2symlink /bin/bash > "$t/tcmd"; runfp; chk "FP=|$SCR" "$out" "no bind in tracer argv -> no flag"
+printf '%s\0' /x/proot --rootfs=/r --bind=/a:/b --bind=/c --link2symlink /bin/bash > "$t/tcmd"
+printf '%s\0' X=1 > "$t/tenv"; runfp; chk "FP=|$SCR" "$out" "no PROOT_L2S_DIR -> no flag"
+printf '%s\0' X=1 "PROOT_L2S_DIR=$t/root/.l2s" > "$t/tenv"
+out=$(env F8D7_SKIP=1 F8C_FP=1 F8FP_CONF="$t/nofp" F8D7_CONF="$t/conf" F8D7_RUN="$t/run" F8_OFFLOAD_SHARD="$t/shard" "$O" 'echo "fp=${F8C_FP:-}"' 2>&1)
+chk "fp=" "$out" "handed back by f8c (F8D7_SKIP) -> v1, F8C_FP not left in the command's environment"
+# the generated prefix itself: under a tracer that IS the enabled proot-fp (symlink to this tracer) -> preload set;
+# under one that is not -> no preload, one log line; exit status and $0 of the script kept
+runfp; P=${w#FP=1|}; P=${P%$'\n'*}
+r=$(bash -c "$P"$'\n''echo "pre=${LD_PRELOAD:-none} root=${F8FP_ROOT:-} binds=${F8FP_BINDS:-} t=${__f8t:-gone} 0=$0"; exit 7' zero); rc=$?
+chk "pre=${FPD}lib/libf8fp.so root=$t/root binds=/b:/c t=gone 0=zero|7" "$r|$rc" "prefix under proot-fp: preload, root, binds set; helper vars gone; \$0 and rc kept"
+rm -f "$FPD/bin/proot-fp"; cp /bin/true "$FPD/bin/proot-fp"; : > "$t/fpc/log"
+r=$(bash -c "$P"$'\n''echo "pre=${LD_PRELOAD:-none}"; exit 3'); rc=$?
+chk "pre=none|3|1" "$r|$rc|$(grep -c 'not under proot-fp' "$t/fpc/log")" "prefix under another tracer: no preload, rc kept, one log line"
+chk "" "$( [ -e "$t/fpc/disabled" ] && echo disabled)" "guard mismatch does not write disabled"
 echo "summary: $pass passed, $fail failed"; [ "$fail" = 0 ]

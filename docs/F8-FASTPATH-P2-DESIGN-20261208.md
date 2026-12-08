@@ -28,9 +28,11 @@
 - 開著且走 D1 時：設 `F8C_FP=1`，並把腳本包成「守門＋預載」：
   - 新 tracer（`TracerPid` 的 `/proc/<t>/exe`）不是該目錄的 `proot-fp` → **不預載**照跑，記一行 log，不寫 `disabled`（舊 daemon 或 fp 未編入時的正常退化）。
   - 是 → `LD_PRELOAD=<dir>/lib/libf8fp.so F8FP_ROOT F8FP_BINDS` 後執行原腳本；**不設** `F8FP_STRIP_PRELOAD`，讓子程序繼承（S4 處理 bionic）。
-- 帶 `F8_SHARD_PROOT` 的呼叫（P1 的 `f8-git`）在 D1 開著時同樣送 `F8C_FP=1`，`f8-git` 自己的守門照舊；`f8-git` 不改。
+- 帶 `F8_SHARD_PROOT` 的呼叫（P1 的 `f8-git`）在 D1 開著時，`F8_SHARD_PROOT` 等於啟用中的 `proot-fp` 才送 `F8C_FP=1`，腳本不包（`f8-git` 自己的守門與預載照舊）。
+- `f8-git` 改一行：抽樣比對的兩次「舊路」加 `F8_NO_FP=1`，否則 Bash 預載開著時舊路也會跑在 fp 上，比對失去意義（2026-12-08 實作時發現，設計修訂）。
 - `F8_NO_OFFLOAD`、hook/MCP（`CLAUDE_PROJECT_DIR`）、v1 退路：行為不變，不預載。
-- P2 另有獨立開關 `/root/.config/f8fp/bash-disabled`：只關 Bash 的預載，不影響 P1 git。
+- Bash 預載要**主動開啟**：`/root/.config/f8fp/bash-enabled` 存在才包腳本（2026-12-08 實作時由 opt-out 改為 opt-in，部署時預設不開）；不影響 P1 git。
+- client 預設路徑改為 `/root/.local/bin/f8c6`；`f8c5` 交回（`F8D7_SKIP`）時一併移除 `F8C_FP`。
 
 ### S4 `proot-fp` 補丁 17：exec 時去掉不相容的預載
 
@@ -48,7 +50,7 @@
 3. 補丁 17：bionic 程式（至少 3 個 Termux 二進位）、靜態二進位、glibc 程式、shebang 腳本（解譯器分別為 glibc 與 bionic）各在預載環境下啟動；bionic／靜態**不得**看到 `libf8fp.so`，glibc **必須**保留。拿掉補丁的紅色對照：bionic 程式必須起不來或看到預載。
 4. 多執行緒壓力 240 s（8 執行緒，含寫入執行緒）與 60 s（100 Hz 計時器）**0 不一致**；拿掉 uid 改寫的對照必須出錯。
 5. `f8d7`：既有單元測試、fuzz 目標、G6 七項加固檢查全過；新增：`+fp` 無 `F8D_FP_DIR` → 起原 tracer；`+fp` 有 → 起 `proot-fp` 且 loader 環境正確；`T+fpX`、`T+`、`+fp` 單獨等畸形 → 照舊規則拒絕或當一般請求（寫入測試，不可起 fp）；客戶端無法以任何欄位指定路徑。
-6. `f8-offload`／`f8c6`：既有 `test-offload-d1.sh` 22 項＋新增（fp 開→送旗標；守門不符→不預載、不寫 `disabled`；`bash-disabled`→不預載但 git 仍送旗標；`F8_SHARD_PROOT`→送旗標）全過；每個新分支有突變版變紅。
+6. `f8-offload`／`f8c6`：既有 `test-offload-d1.sh` 22 項＋新增（fp 開→送旗標；守門不符→不預載、不寫 `disabled`；沒有 `bash-enabled`→不預載但 git 仍送旗標；`F8_SHARD_PROOT`→送旗標）全過；每個新分支有突變版變紅。
 
 ### 相容性（任一不過 = FAIL）
 
@@ -73,15 +75,15 @@
 |---|---|---|
 | S4 補丁 17 | `core-src/f8-proot-fast/patches/17-*.patch`、`fastpath/build-fp.sh`、新測試 | Termux 原生（`build-fp.sh`），輸出 `~/build/proot-fastpath/out`，不碰 `out8/` |
 | S1＋S2 | `device-packs/ca1/f8d7/src/*`、`f8c6.c`、`build-f8d7.sh` | Termux 原生 cargo，輸出到隔離目錄；測試 daemon 用獨立 socket |
-| S3 | `d1-deploy/f8-offload`、`test-offload-d1.sh` | 無 |
+| S3 | `d1-deploy/f8-offload`、`test-offload-d1.sh`、`shard/f8-git`（一行）、`tests/test_f8_git_fp.sh` | 無 |
 
 整合測試全部用隔離的 `F8D7_RUN`、`F8D7_CONF`、`F8FP_CONF`，現役 daemon 與開關不動。審查：opus 獨立審查 S1、S4（安全邊界與 tracer 行為），修正後重跑全部測試。
 
 ## 5. 部署與回退（另需授權）
 
 - 備份 `f8d7`、`f8c5`、`f8-offload`；換上新版；`f8d7` 重啟一次（在途指令會退回 v1，已驗證行為）。
-- 刪掉 `/root/.config/f8fp/disabled` 重新開啟 P1；P2 Bash 預載另以 `bash-disabled` 是否存在控制，先 P1 觀察 24 小時再開 P2。
-- 回退：`touch /root/.config/f8fp/disabled`（全關）或 `bash-disabled`（只關 Bash）；完全還原用備份檔。
+- 刪掉 `/root/.config/f8fp/disabled` 重新開啟 P1；P2 Bash 預載以 `bash-enabled` 控制，先 P1 觀察 24 小時再建立它。
+- 回退：`touch /root/.config/f8fp/disabled`（全關）或刪掉 `bash-enabled`（只關 Bash）；完全還原用備份檔。
 
 ## 6. 不在範圍
 
