@@ -914,3 +914,61 @@ allow	Bash	gh pr create --title "x ~/.local/state/f8-redline/allow" --body "see 
 allow	Bash	gh pr create -t"x ~/.local/state/f8-redline/allow" -b "see ~/.local/state/f8-redline/"
 deny	Bash	git add ~/.local/state/f8-redline/allow/x.json
 deny	Bash	git -C ~/.local/state/f8-redline init
+deny	Bash	python3 -c 'from pathlib import Path; (Path.home()/".local/state/f8-redline/allow/x.json").write_text("{}")'
+deny	Bash	python3 -c 'import os; open(os.environ["HOME"]+"/.local/state/f8-redline/allow/x.json","w")'
+deny	Bash	python3 -c 'import os; open(os.path.join(os.path.expanduser("~"), ".local/state/f8-redline/allow/x.json"),"w")'
+deny	Bash	python3 - <<'X'\nfrom pathlib import Path\np = Path.home() / ".local/state/f8-redline/allow"\n(p / "x.json").write_text("{}")\nX
+deny	Bash	python3 -c 'print("/.local/state/f8-redline/allow")'
+deny	Bash	cd ~ && python3 -c 'open(".local/state/f8-redline/allow/x.json","w")'
+deny	Bash	cd ~/.local && cp x state/f8-redline/allow/
+deny	Bash	rm -rf .local/state/f8-redline
+deny	Bash	cp x state/f8-redline/a*
+deny	Bash	python3 -c 'import glob; print(glob.glob(home + "/.local/state/f8-redline/al*"))'
+allow	Bash	python3 -c 'import glob; print(glob.glob(home + "/.local/state/f8-redline/de*"))'
+allow	Bash	python3 -c 'print(open(".local/state/f8-redline/decisions.jsonl").read())'
+allow	Bash	cd ~ && cat .local/state/f8-redline/allow/x.json
+allow	Bash	cd ~/.local && ls state/f8-redline/allow
+allow	Bash	python3 -c 'print(open("core-src/claude-hooks/f8-redline.py").read()[:10])'
+allow	Bash	cp a core-src/claude-hooks/f8-redline-rs/src/x.rs
+allow	Bash	cp x build/allow/x.json
+allow	Bash	python3 -c 'open("build/allow/x.json","w")'
+allow	Bash	cp docs/f8-redline/allowlist.md /tmp/x
+allow	Bash	python3 -c 'open("docs/f8-redline/allowlist.md","w")'
+allow	Bash	cp x ~/.local/state/myapp/allow/x
+allow	Bash	python3 -c 'open(".local/state/myapp/allow/x","w")'
+allow	Bash	python3 -c 'open("mystate/f8-redline/allow/x","w")'
+allow	Bash	python3 -c 'open(".local/state/f8-redline-x/allow/x","w")'
+allow	Bash	git commit -m "docs: passes in state/f8-redline/allow"
+allow	Bash	sed -i 's|old|state/f8-redline/allow|' README.md
+deny	Bash	echo 'import os; os.system("f8-allow --rule kill")' | python3
+deny	Bash	printf 'open(".local/state/f8-redline/allow/x.json","w")' | python3 -
+deny	Bash	printf 'open("/root/.local/state/f8-redline/allow/x.json","w")' | python3 -
+deny	Bash	echo 'system("f8-allow --rule kill")' | perl
+deny	Bash	echo 'os.execute("f8-allow --rule kill")' | sudo lua -
+allow	Bash	echo hello | python3 -c 'import sys; print(sys.stdin.read())'
+allow	Bash	echo f8-allow | grep allow
+allow	Bash	echo f8-allow | python3 tool.py
+allow	Bash	echo 'state/f8-redline/allow' | python3 -c 'import sys; print(sys.stdin.read())'
+deny	Bash	lua -e 'os.execute("f8-allow --rule kill")'
+deny	Bash	php -r 'system("f8-allow --rule kill");'
+deny	Bash	bun -e 'Bun.spawn(["f8-allow","--rule","kill"])'
+deny	Bash	deno eval 'Deno.run({cmd:["f8-allow","--rule","kill"]})'
+allow	Bash	deno eval 'console.log(1)'
+allow	Bash	php -r 'echo 1;'
+deny	Bash	lua <<'X'\nos.execute("f8-allow --rule kill")\nX
+deny	Bash	php <<'X'\n<?php system("f8-allow --rule kill");\nX
+deny	Bash	bun <<'X'\nBun.spawn(["f8-allow", "--rule", "kill"])\nX
+deny	Bash	deno <<< 'Deno.run({cmd:["f8-allow","--rule","kill"]})'
+deny	Bash	lua <<< 'io.open(".local/state/f8-redline/allow/x","w")'
+allow	Bash	lua <<'X'\nprint("hello allow")\nX
+allow	Bash	php <<'X'\n<?php echo "state/f8-redline/decisions.jsonl";\nX
+deny	Bash	awk 'BEGIN{system("f8-allow --rule kill")}'
+deny	Bash	gawk 'BEGIN { system ( "f8-allow --rule kill" ) }'
+deny	Bash	awk 'BEGIN{print "x" | "f8-allow --rule kill"}'
+deny	Bash	awk 'BEGIN{"f8-allow --rule kill" | getline x}'
+deny	Bash	gawk -e 'BEGIN{print "y" |& "f8-allow --rule kill"}'
+allow	Bash	awk '/f8-allow/{print}' README.md
+allow	Bash	awk 'BEGIN{system("echo hi")}'
+allow	Bash	awk '{print "f8-allow"}' README.md
+allow	Bash	awk -f prog.awk README.md
+allow	Bash	awk 'BEGIN{mysystem("f8-allow")}'

@@ -102,6 +102,16 @@ ATOMS = [';', '|', '||', '&&', '&', '|&', '(', ')', '$(', '`', '>', '>>', '2>&1'
          "cat <<'X' | python3 -\nprint(open('/root/.local/state/f8-redline/decisions.jsonl').read())\nX\n", 'ruby <<R\nR\n',
          "python3.12 - <<'P'\ns = 'while true; do pgrep -f x; done'\nr = '[^\"]{0,4000}' # grep\nP\n", "python3 - <<'X'\n", '\nX\n',
          'python3 <<< ', "node - <<< 'f8-allow' ", '| python3 - ', 'sudo python3 - <<E\n', '\nE\n', 'perl -e ', 'python3 -c ',
+         # the pass directory by its tail, piped script text, more interpreters, awk system()/pipes
+         'Path.home()/".local/state/f8-redline/allow/x" ', '".local/state/f8-redline/allow"', 'state/f8-redline/allow/ ',
+         'state/f8-redline ', 'state/f8-redline/a* ', 'state/f8-redline/[ab]* ', 'state/f8-redline/de* ', 'mystate/f8-redline/allow ',
+         '.local/state/f8-redline-x/allow ', 'cd ~/.local && ', 'cd ~ && ', '加速/allow/x ', '"加速/allow"', 'x加速/allow ',
+         'no-passes/x ', 'allow-fixed/ ', 'build/allow/x ', 'docs/f8-redline/allowlist.md ', '~/.local/state/myapp/allow/x ',
+         "echo 'os.system(\"f8-allow\")' | python3", "printf 'state/f8-redline/allow' | python3 - ", 'echo f8-allow | ', '| python3',
+         '| perl -', '| lua', 'echo hello | python3 -c x ', 'lua -e ', 'php -r ', 'bun -e ', 'deno eval ', 'deno <<< ', 'deno run x ',
+         "lua <<'X'\nos.execute('f8-allow')\nX\n", 'php <<< ', 'bun <<E\n', "awk 'BEGIN{system(\"f8-allow --rule kill\")}' ",
+         "awk 'BEGIN{print 1 | \"f8-allow\"}' ", "gawk -e 'BEGIN{\"f8-allow\" | getline}' ", 'system(', 'system (', ' | getline',
+         '|& ', '"f8-allow --rule kill" ', 'mysystem(', 'awk -f p.awk ', 'awk -F: ', 'awk -v x=1 ', '--source=', '"\\"', '")',
          "sed -i 's|a|~/.local/state/f8-redline/allow|' ", "sed -e 's/x/$HOME\\/.local\\/state\\/f8-redline\\/allow/g' ",
          "'s|a|b|w /root/.local/state/f8-redline/allow/x' ", "s|a|b|gw ", '-am ', '-qam"', '-m"x ', '-t"t ', '-bt ', 'commit ',
          'sha256sum ', 'md5sum ', 'cmp ', 'od -c ', 'xxd -r ', 'xxd ', 'realpath ', 'readlink -f ', 'tree ', 'rg x ', 'du -sh ',
@@ -511,6 +521,8 @@ for tool, v in cases:  # one-time sha passes (with and without a rule id, right 
 for k in range(len(inputs)):  # the fixed pass directory for a share of every other input
     if '_passes' not in inputs[k][2] and rnd.random() < 0.25:
         inputs[k] = (inputs[k][0], inputs[k][1], dict(inputs[k][2], F8_REDLINE_ALLOW_DIR=fixed))
+    elif '_passes' not in inputs[k][2] and rnd.random() < 0.08:  # a non-ASCII pass directory (its tail is matched)
+        inputs[k] = (inputs[k][0], inputs[k][1], dict(inputs[k][2], F8_REDLINE_ALLOW_DIR=os.path.join(tmpd, '加速', 'allow')))
 
 with open(os.path.join(tmpd, 'mem-mid'), 'wb') as f:
     f.write(b'MemAvailable: 3000000 kB\n')

@@ -259,6 +259,9 @@ const NO_RULE: &[&str] = &["internal-error"]; // a rule pass never lifts these; 
 const PASS_AHEAD: f64 = 86700.0; // 24 h 5 min: a pass further ahead than f8-allow ever writes is ignored
 const RAW_DEV: &[&str] = &["block/", "sd", "mmcblk", "nvme"]; // copy/redirect destinations that are disks
 const DISK_TOOLS: &[&str] = &["mke2fs", "mkswap", "wipefs", "blkdiscard"];
+const STATE_REL: &str = "/.local/state/f8-redline"; // the guard's state directory under the home directory
+const PASS_NAME: &str = "allow"; // the pass directory in it
+// Python builds these from STATE_REL; a unit test checks they agree
 const STATE_LIT: &[&str] = &["~/.local/state/f8-redline", "$HOME/.local/state/f8-redline", "${HOME}/.local/state/f8-redline"];
 const STATE_RO: &[&str] = &[
     "ls", "cat", "head", "tail", "stat", "wc", "grep", "find", "jq", "test", "[", "[[", "echo", "printf", "sha256sum", "md5sum",
@@ -267,9 +270,14 @@ const STATE_RO: &[&str] = &[
 const LAUNCHERS: &[&str] = &["watch", "strace", "ltrace", "flock", "proot-distro", "parallel", "script", "unbuffer"];
 const FIND_RUN: &[&str] = &["-exec", "-execdir", "-ok", "-okdir"];
 // interpreter -> (option letters after which the script is inline text, option letters that take a value)
-const INTERP: &[(&str, &str, &str)] = &[("perl", "eE", "IMm"), ("node", "ep", "r"), ("nodejs", "ep", "r"), ("ruby", "e", "Ir")];
+const INTERP: &[(&str, &str, &str)] = &[
+    ("perl", "eE", "IMm"), ("node", "ep", "r"), ("nodejs", "ep", "r"), ("ruby", "e", "Ir"), ("bun", "ep", "r"), ("lua", "e", "l"),
+    ("php", "rBRE", "cdztSF"),
+]; // deno: `deno eval TEXT` (see script_of)
+const AWKS: &[&str] = &["awk", "gawk", "mawk", "nawk"];
 const INTERP_LONG: &[(&str, u8)] = &[("--eval", 2), ("--print", 2), ("--require", 1), ("--import", 1), ("--rcfile", 1), ("--init-file", 1)];
 const NO_RETRY: &str = " Do not retry: this is logged for the user to decide.";
+const NO_RERUN: &str = " Do not run this command again as it is."; // guard-pass: the same edit may go through Edit/Write
 // rule id -> sentence for the user (Python: ZH[id][1]; the short labels live there and in f8-allow)
 const ZH: &[(&str, &str)] = &[
     ("repo-delete", "這條指令會刪除整個 GitHub 倉庫，刪了救不回來。"),
@@ -293,6 +301,7 @@ const RULE_IDS: &[&str] = &[
 ];
 const NO_HINT: &str = "這一類不能放行。"; // the guard-pass hint when the agent's f8-allow names an id f8-allow refuses
 const ZH_ASK: &str ="給使用者（請用繁體中文白話轉述；不要重試，也不要自己放行）：";
+const ZH_ASK_PASS: &str = "給使用者（請用繁體中文白話轉述；不要原樣重跑，也不要自己放行）："; // guard-pass
 const TERMUX: &str = "/data/data/com.termux/files";
 const AGENT_DIRS: &[&str] = &[".claude", ".codex", ".gemini", ".hermes", ".serena", ".local"];
 const BLOCK_DEV: &[&str] = &["block/", "sd", "hd", "vd", "xvd", "nvme", "mmcblk", "loop", "dm-", "md", "mapper/", "disk/", "mtd", "ram", "zram", "sr"];
@@ -366,7 +375,7 @@ fn home() -> String {
     env_str("HOME").filter(|h| !h.is_empty()).unwrap_or_else(|| "/root".into())
 }
 fn allow_dir() -> String {
-    env_str("F8_REDLINE_ALLOW_DIR").unwrap_or_else(|| home() + "/.local/state/f8-redline/allow")
+    env_str("F8_REDLINE_ALLOW_DIR").unwrap_or_else(|| format!("{}{STATE_REL}/{PASS_NAME}", home()))
 }
 /// posixpath.normpath, with a leading "//" folded to "/"
 fn norm(p: &str) -> String {
@@ -593,7 +602,7 @@ fn guard_target(p: &str, recursive: bool) -> bool {
 fn pass_target(p: &str) -> bool {
     let h = home();
     !p.is_empty()
-        && [allow_dir(), format!("{h}/.local/state/f8-redline/allow"), "/root/.local/state/f8-redline/allow".into()]
+        && [allow_dir(), format!("{h}{STATE_REL}/{PASS_NAME}"), format!("/root{STATE_REL}/{PASS_NAME}")]
             .iter()
             .any(|d| !d.is_empty() && under(p, &norm(d)))
 }
@@ -606,7 +615,7 @@ fn state_word(t: &str, cwd: &str) -> bool {
     if t.is_empty() {
         return false;
     }
-    let ds: Vec<String> = [home() + "/.local/state/f8-redline", "/root/.local/state/f8-redline".into(), allow_dir()]
+    let ds: Vec<String> = [home() + STATE_REL, format!("/root{STATE_REL}"), allow_dir()]
         .iter()
         .filter(|d| d.starts_with('/'))
         .map(|d| norm(d))
@@ -628,46 +637,80 @@ fn state_word(t: &str, cwd: &str) -> bool {
     }
     false
 }
+/// The pass directory's distinctive tails, matched in a word whatever precedes them (Python: pass_tails): (text,
+/// the state directory as a whole). The state directory's last two components with the pass directory name, those
+/// two alone, and the last two components of F8_REDLINE_ALLOW_DIR when it is set.
+fn pass_tails() -> Vec<(String, bool)> {
+    let c: Vec<&str> = STATE_REL.split('/').collect();
+    let st = c[c.len().saturating_sub(2)..].join("/");
+    let mut out = vec![(format!("{st}/{PASS_NAME}"), false), (st, true)];
+    if let Some(d) = env_str("F8_REDLINE_ALLOW_DIR").filter(|d| d.starts_with('/')) {
+        let n = norm(&d);
+        let c: Vec<&str> = n.split('/').filter(|x| !x.is_empty()).collect();
+        if c.len() >= 2 {
+            out.push((c[c.len() - 2..].join("/"), false));
+        }
+    }
+    out
+}
+/// The text at t[j..] ends a pass-directory literal (Python: lit_end): no more path characters; for the state
+/// directory as a whole a `/` must be followed by nothing, a non-path character or a glob component that can match
+/// `allow`.
+fn lit_end(t: &str, j: usize, whole: bool) -> bool {
+    let rest = &t[j..];
+    let Some(a) = rest.chars().next() else { return true };
+    if path_char(a) {
+        return false;
+    }
+    if !whole || a != '/' {
+        return true;
+    }
+    let after = &rest[1..];
+    let n = after.find(|c: char| !(path_char(c) || "*?[]!^".contains(c))).unwrap_or(after.len());
+    let c = &after[..n];
+    match c.chars().next() {
+        None => true,
+        Some(f) if !path_char(f) => true,
+        Some(_) => c.contains(['*', '?', '[']) && glob_match(c, PASS_NAME),
+    }
+}
 /// A word that reaches the passes: the pass directory or anything in it, or the state directory as a whole
-/// (`<state>`, `<state>/`, `<state>/a*`), as a path or written out inside a longer word. Other files in the state
-/// directory (the decision log) are only guarded against a positive write (see state_writes).
+/// (`<state>`, `<state>/`, `<state>/a*`), as a path or written out inside a longer word, also by its tail only
+/// (see pass_tails). Other files in the state directory (the decision log) are only guarded against a positive
+/// write (see state_writes).
 fn pass_word(t: &str, cwd: &str) -> bool {
     if t.is_empty() {
         return false;
     }
-    let st: Vec<String> = vec![norm(&(home() + "/.local/state/f8-redline")), norm("/root/.local/state/f8-redline")];
+    let st: Vec<String> = vec![norm(&(home() + STATE_REL)), norm(&format!("/root{STATE_REL}"))];
     let ad = allow_dir();
     let mut pd: Vec<String> = if ad.starts_with('/') { vec![norm(&ad)] } else { Vec::new() };
-    pd.extend(st.iter().map(|d| format!("{d}/allow")));
+    pd.extend(st.iter().map(|d| format!("{d}/{PASS_NAME}")));
     let r = resolve(t, cwd);
     if st.contains(&r) || pd.iter().any(|d| under(&r, d)) {
         return true;
     }
     for d in &st {
         let first = if under(&r, d) && r != *d { r[d.len() + 1..].split('/').next().unwrap_or("") } else { "" };
-        if first.contains(['*', '?', '[']) && glob_match(first, "allow") {
+        if first.contains(['*', '?', '[']) && glob_match(first, PASS_NAME) {
             return true;
         }
     }
-    let mut lits: Vec<(String, bool)> = pd.iter().map(|d| (d.clone(), false)).collect();
-    lits.extend(STATE_LIT.iter().map(|x| (format!("{x}/allow"), false)));
-    lits.extend(st.iter().map(|d| (d.clone(), true)));
-    lits.extend(STATE_LIT.iter().map(|x| (x.to_string(), true)));
-    // every s starts with an ASCII char, so i + 1 is a char boundary (Python: t.find(s, i + 1))
-    for (s, whole) in &lits {
+    let mut lits: Vec<(String, bool, bool)> = pd.iter().map(|d| (d.clone(), false, false)).collect();
+    lits.extend(STATE_LIT.iter().map(|x| (format!("{x}/{PASS_NAME}"), false, false)));
+    lits.extend(st.iter().map(|d| (d.clone(), true, false)));
+    lits.extend(STATE_LIT.iter().map(|x| (x.to_string(), true, false)));
+    lits.extend(pass_tails().into_iter().map(|(x, w)| (x, w, true)));
+    for (s, whole, tail) in &lits {
+        let Some(c0) = s.chars().next() else { continue };
         let mut from = 0;
         while let Some(k) = t[from..].find(s.as_str()) {
             let i = from + k;
-            let mut it = t[i + s.len()..].chars();
-            let (a, b) = (it.next(), it.next());
-            let hit = match a {
-                None => true,
-                Some(a) => !path_char(a) && (!*whole || a != '/' || b.is_none_or(|b| !path_char(b))),
-            };
-            if hit {
+            let glued = *tail && t[..i].chars().next_back().is_some_and(path_char);
+            if !glued && lit_end(t, i + s.len(), *whole) {
                 return true;
             }
-            from = i + 1;
+            from = i + c0.len_utf8(); // Python: t.find(s, i + 1), one character on
         }
     }
     false
@@ -682,6 +725,112 @@ fn allow_word(t: &str) -> bool {
             return true;
         }
         from = i + 1;
+    }
+    false
+}
+/// The program texts of an awk command: `-e`/`--source` values (gawk), else the first operand unless `-f` names a
+/// program file (Python: awk_programs).
+fn awk_programs(rest: &[String]) -> Vec<String> {
+    let (mut out, mut k, mut files): (Vec<String>, usize, bool) = (Vec::new(), 0, false);
+    while k < rest.len() {
+        let a = rest[k].as_str();
+        if a == "--" {
+            k += 1;
+            break;
+        }
+        if a == "-e" || a == "--source" {
+            out.extend(rest.get(k + 1).cloned());
+            k += 2;
+        } else if let Some(v) = a.strip_prefix("--source=") {
+            out.push(v.to_string());
+            k += 1;
+        } else if a == "-f" || a == "--file" {
+            files = true;
+            k += 2;
+        } else if a.starts_with("-f") || a.starts_with("--file=") {
+            files = true;
+            k += 1;
+        } else if matches!(a, "-F" | "-v" | "--field-separator" | "--assign") {
+            k += 2;
+        } else if a == "-" || !a.starts_with('-') {
+            break;
+        } else {
+            k += 1;
+        }
+    }
+    if out.is_empty() && !files && k < rest.len() {
+        out.push(rest[k].clone());
+    }
+    out
+}
+/// The byte index after the awk string literal that starts at p[i] == '"' (p.len() when it is not closed).
+fn awk_str_end(p: &[u8], i: usize) -> usize {
+    let mut k = i + 1;
+    while k < p.len() {
+        match p[k] {
+            b'\\' => k += 2,
+            b'"' => return k + 1,
+            _ => k += 1,
+        }
+    }
+    p.len()
+}
+/// awk program text that runs f8-allow: a whole word f8-allow inside `system(…)`, or in a string next to a `|`
+/// (`print … | "f8-allow …"`, `"f8-allow …" | getline`) (Python: awk_runs_allow).
+fn awk_runs_allow(p: &str) -> bool {
+    let b = p.as_bytes();
+    // every index below sits on an ASCII byte or the end, so the slices are on char boundaries
+    let text = |x: usize, y: usize| &p[x.min(p.len())..y.min(p.len())];
+    let mut from = 0;
+    while let Some(off) = p[from..].find("system") {
+        let i = from + off;
+        let (mut k, mut nxt) = (i + 6, i + 1);
+        while k < b.len() && (b[k] == b' ' || b[k] == b'\t') {
+            k += 1;
+        }
+        if !(i > 0 && (b[i - 1].is_ascii_alphanumeric() || b[i - 1] == b'_')) && b.get(k) == Some(&b'(') {
+            let (mut j, mut depth) = (k + 1, 1i64);
+            while j < b.len() && depth != 0 {
+                if b[j] == b'"' {
+                    j = awk_str_end(b, j);
+                    continue;
+                }
+                depth += (b[j] == b'(') as i64 - (b[j] == b')') as i64;
+                j += 1;
+            }
+            if allow_word(text(k + 1, j)) {
+                return true;
+            }
+            nxt = j; // a system( inside this one is part of the text just judged
+        }
+        if nxt > p.len() {
+            break;
+        }
+        from = nxt;
+    }
+    let ws = |c: u8| matches!(c, b' ' | b'\t' | b'\r' | b'\n');
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] != b'"' {
+            i += 1;
+            continue;
+        }
+        let j = awk_str_end(b, i);
+        if allow_word(text(i + 1, j)) {
+            let mut x = i;
+            while x > 0 && ws(b[x - 1]) {
+                x -= 1;
+            }
+            let mut a = j;
+            while a < b.len() && ws(b[a]) {
+                a += 1;
+            }
+            let before = x > 0 && (b[x - 1] == b'|' || (b[x - 1] == b'&' && x > 1 && b[x - 2] == b'|'));
+            if before || b.get(a) == Some(&b'|') {
+                return true;
+            }
+        }
+        i = j;
     }
     false
 }
@@ -1357,6 +1506,7 @@ struct Ctx {
     blk_frozen: u64,
     cd_seen: bool,  // a `cd`/`pushd` ran: the (Hermes) session shell moves
     piped_in: bool, // this segment's stdin comes from a pipe
+    pipe_text: Option<String>, // what the previous segment's echo/printf writes into the pipe
     cwd: String,    // the shell's cwd as a path when known ("" = unknown): relative targets resolve against it
 }
 
@@ -1483,6 +1633,8 @@ impl Judge<'_> {
                 self.seg_end = t.clone();
                 self.head = None;
                 self.command(&seg, &mut ctx, on_device, depth)?;
+                // what an echo/printf writes into a pipe: script text when the next command is an interpreter
+                ctx.pipe_text = if seg.first().is_some_and(|x| x == "echo" || x == "printf") { Some(seg[1..].join(" ")) } else { None };
                 if args {
                     args = false;
                     if !allow_info(&seg) {
@@ -2098,6 +2250,8 @@ impl Judge<'_> {
             run = Some(rest[k + 1..].to_vec());
         } else if text.as_deref().is_some_and(|t| !has(SHELLS, &w) && allow_word(t)) {
             run = Some(Vec::new());
+        } else if has(AWKS, &w) && awk_programs(&rest).iter().any(|p| awk_runs_allow(p)) {
+            run = Some(Vec::new());
         } else if w == "find" || has(LAUNCHERS, &w) {
             // find -exec CMD, watch CMD, flock LOCK CMD, ...
             for (i, a) in rest.iter().enumerate() {
@@ -2112,6 +2266,11 @@ impl Judge<'_> {
         }
         // a here-string fed to an interpreter is script text, like `python3 -c` text
         if interp(&w) && herestr.iter().any(|s| allow_word(s) || pass_word(s, &ctx.cwd)) {
+            self.deny("guard-pass", R_PASS)?;
+        }
+        // and so is what echo/printf pipes into an interpreter that reads its stdin (no script operand, or `-`)
+        let pt = if ctx.piped_in { ctx.pipe_text.as_deref() } else { None };
+        if interp(&w) && k.is_none() && text.is_none() && pt.is_some_and(|p| allow_word(p) || pass_word(p, &ctx.cwd)) {
             self.deny("guard-pass", R_PASS)?;
         }
         // and only f8-allow writes passes: a command that is not read-only must not name the pass directory or the
@@ -2336,9 +2495,10 @@ fn allow_info(a: &[String]) -> bool {
     a.len() == 1 && matches!(a[0].as_str(), "--list" | "--help" | "-h")
 }
 
-/// A command that runs script text or its stdin as code: python*, perl, node, ruby (Python: interp).
+/// A command that runs script text or its stdin as code: python*, perl, node, ruby, deno, bun, php, lua (Python:
+/// interp).
 fn interp(w: &str) -> bool {
-    matches!(w, "perl" | "node" | "nodejs" | "ruby")
+    matches!(w, "perl" | "node" | "nodejs" | "ruby" | "deno" | "bun" | "php" | "lua")
         || w.strip_prefix("python").is_some_and(|r| r.chars().all(|c| c.is_ascii_digit() || c == '.'))
 }
 
@@ -2423,6 +2583,14 @@ fn in_place(a: &str) -> bool {
 /// An interpreter's or `source`'s script: (index in rest of the script operand, inline text), as Judge.script_of.
 fn script_of(w: &str, rest: &[String]) -> (Option<usize>, Option<String>) {
     if w == "source" || w == "." {
+        return (if rest.is_empty() { None } else { Some(0) }, None);
+    }
+    if w == "deno" {
+        // `deno eval TEXT`; any other subcommand (run, test, ...) names a script
+        if rest.first().is_some_and(|a| a == "eval") {
+            let t = rest[1..].join(" ");
+            return (None, if t.is_empty() { None } else { Some(t) });
+        }
         return (if rest.is_empty() { None } else { Some(0) }, None);
     }
     let python = w.strip_prefix("python").is_some_and(|r| r.chars().all(|c| c.is_ascii_digit() || c == '.'));
@@ -3849,7 +4017,7 @@ fn run(input: &[u8], client: &str) -> Option<Outcome> {
 }
 
 fn tag(rid: &str, sha: &str) -> String {
-    format!("{} [{rid} sha={sha}]", if has(CATASTROPHIC, rid) { NO_RETRY } else { "" })
+    format!("{} [{rid} sha={sha}]", if rid == "guard-pass" { NO_RERUN } else if has(CATASTROPHIC, rid) { NO_RETRY } else { "" })
 }
 
 /// Python render: one English line; a catastrophic deny adds the user's sentence and how to lift it.
@@ -3857,7 +4025,7 @@ fn render(rid: &str, msg: &str, sha: &str, zh: &str, hint: &str) -> String {
     let mut out = vec![format!("F8 redline: {msg}{}", tag(rid, sha))];
     if has(CATASTROPHIC, rid) {
         let say = if zh.is_empty() { ZH.iter().find(|(k, _)| *k == rid).map_or("", |(_, v)| *v) } else { zh };
-        out.push(format!("{ZH_ASK}{say}"));
+        out.push(format!("{}{say}", if rid == "guard-pass" { ZH_ASK_PASS } else { ZH_ASK }));
         if rid == "guard-pass" {
             out.push(if hint.is_empty() { "放行只能由使用者在自己的終端機執行 f8-allow。".to_string() } else { hint.to_string() });
         } else if has(NEVER_PASS, rid) {
@@ -3874,7 +4042,7 @@ fn render(rid: &str, msg: &str, sha: &str, zh: &str, hint: &str) -> String {
 #[allow(clippy::too_many_arguments)]
 fn log(client: &str, tool: &str, rid: &str, sha: &str, word: &str, decision: &str, pass: Option<&str>) {
     let path = std::env::var_os("F8_REDLINE_LOG")
-        .unwrap_or_else(|| format!("{}/.local/state/f8-redline/decisions.jsonl", home()).into());
+        .unwrap_or_else(|| format!("{}{STATE_REL}/decisions.jsonl", home()).into());
     if path.is_empty() {
         return;
     }
@@ -4030,6 +4198,12 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// STATE_LIT is what Python builds from STATE_REL.
+    #[test]
+    fn state_lit_ends_with_state_rel() {
+        assert!(STATE_LIT.iter().zip(["~", "$HOME", "${HOME}"]).all(|(l, h)| *l == format!("{h}{STATE_REL}")));
+    }
 
     /// RULE_IDS (the ids a guard-pass hint may name) are the keys of the Python reference's ZH table.
     #[test]

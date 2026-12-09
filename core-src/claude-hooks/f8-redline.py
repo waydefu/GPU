@@ -69,6 +69,7 @@ NEVER_PASS = {"stable", "display", "gpu-client", "frozen", "guard-pass"}  # no u
 NO_RULE = {"internal-error"}  # a rule pass (f8-allow --rule) never lifts these; a one-time sha pass can
 PASS_AHEAD = 24 * 3600 + 300  # a pass whose `until` is further ahead than f8-allow ever writes is ignored
 NO_RETRY = " Do not retry: this is logged for the user to decide."
+NO_RERUN = " Do not run this command again as it is."  # guard-pass: the same edit may go through Edit/Write
 # rule id -> (short label, sentence for the user), in Traditional Chinese: a catastrophic deny hands the agent the
 # sentence to relay and the f8-allow command that lifts it; f8-allow prints the labels (test_f8_allow.py checks
 # that its copy agrees). Sentences with {mb}/{thr} are filled at the deny.
@@ -104,13 +105,16 @@ ZH = {
     "unknown-client": ("hook 設定裡的未知 client", ""),
 }
 ZH_ASK = "給使用者（請用繁體中文白話轉述；不要重試，也不要自己放行）："
+ZH_ASK_PASS = "給使用者（請用繁體中文白話轉述；不要原樣重跑，也不要自己放行）："  # guard-pass
 TERMUX = "/data/data/com.termux/files"
 AGENT_DIRS = (".claude", ".codex", ".gemini", ".hermes", ".serena", ".local")
 BLOCK_DEV = ("block/", "sd", "hd", "vd", "xvd", "nvme", "mmcblk", "loop", "dm-", "md", "mapper/", "disk/", "mtd",
              "ram", "zram", "sr")
 RAW_DEV = ("block/", "sd", "mmcblk", "nvme")  # copy/redirect destinations that are disks (/dev/null etc. are not)
 DISK_TOOLS = {"mke2fs", "mkswap", "wipefs", "blkdiscard"}
-STATE_LIT = ("~/.local/state/f8-redline", "$HOME/.local/state/f8-redline", "${HOME}/.local/state/f8-redline")
+STATE_REL = "/.local/state/f8-redline"  # the guard's state directory under the home directory (passes, decision log)
+PASS_NAME = "allow"  # the pass directory in it
+STATE_LIT = tuple(h + STATE_REL for h in ("~", "$HOME", "${HOME}"))
 STATE_RO = {"ls", "cat", "head", "tail", "stat", "wc", "grep", "find", "jq", "test", "[", "[[", "echo", "printf",
             "sha256sum", "md5sum", "diff", "cmp", "file", "od", "xxd", "realpath", "readlink", "tree", "rg", "less",
             "more", "du"}
@@ -119,7 +123,9 @@ ALLOW_INFO = (["--list"], ["--help"], ["-h"])  # the only f8-allow invocations a
 LAUNCHERS = {"watch", "strace", "ltrace", "flock", "proot-distro", "parallel", "script", "unbuffer"}
 FIND_RUN = {"-exec", "-execdir", "-ok", "-okdir"}
 # interpreter -> (option letters after which the script is inline text, option letters that take a value)
-INTERP = {"perl": ("eE", "IMm"), "node": ("ep", "r"), "nodejs": ("ep", "r"), "ruby": ("e", "Ir")}
+INTERP = {"perl": ("eE", "IMm"), "node": ("ep", "r"), "nodejs": ("ep", "r"), "ruby": ("e", "Ir"), "bun": ("ep", "r"),
+          "lua": ("e", "l"), "php": ("rBRE", "cdztSF")}  # deno: `deno eval TEXT` (see Judge.script_of)
+AWKS = {"awk", "gawk", "mawk", "nawk"}
 INTERP_LONG = {"--eval": 2, "--print": 2, "--require": 1, "--import": 1, "--rcfile": 1, "--init-file": 1}
 SHA12 = re.compile(r'[0-9a-f]{12}')
 FIND_TESTS = {"-name", "-iname", "-path", "-ipath", "-wholename", "-iwholename", "-regex", "-iregex", "-newer",
@@ -133,7 +139,7 @@ def home():
 
 def allow_dir():
     d = os.environ.get("F8_REDLINE_ALLOW_DIR")
-    return d if d is not None else home() + "/.local/state/f8-redline/allow"
+    return d if d is not None else home() + STATE_REL + "/" + PASS_NAME
 
 
 def norm(p):
@@ -283,8 +289,8 @@ def guard_target(p, recursive):
 
 
 def pass_target(p):
-    return any(p and under(p, norm(d)) for d in (allow_dir(), home() + "/.local/state/f8-redline/allow",
-                                                 "/root/.local/state/f8-redline/allow") if d)
+    return any(p and under(p, norm(d)) for d in (allow_dir(), home() + STATE_REL + "/" + PASS_NAME,
+                                                 "/root" + STATE_REL + "/" + PASS_NAME) if d)
 
 
 def state_word(t, cwd):
@@ -292,7 +298,7 @@ def state_word(t, cwd):
     (`~`, `$HOME`, `..` and the cwd resolved), or written out inside a longer word (`of=…`, `python -c '…'`)."""
     if not t:
         return False
-    ds = [norm(d) for d in (home() + "/.local/state/f8-redline", "/root/.local/state/f8-redline", allow_dir())
+    ds = [norm(d) for d in (home() + STATE_REL, "/root" + STATE_REL, allow_dir())
           if d.startswith('/')]
     r = resolve(t, cwd)
     if any(under(r, d) for d in ds):
@@ -307,28 +313,61 @@ def state_word(t, cwd):
     return False
 
 
+def pass_tails():
+    """The pass directory's distinctive tails, matched in a word whatever precedes them (`Path.home() / ".local/
+    state/f8-redline/allow"`, `cd ~ && … ".local/state/…"`): (text, the state directory as a whole). They are the
+    state directory's last two components with the pass directory name, those two alone, and the last two
+    components of F8_REDLINE_ALLOW_DIR when it is set."""
+    st = '/'.join(STATE_REL.split('/')[-2:])
+    out = [(st + "/" + PASS_NAME, False), (st, True)]
+    d = os.environ.get("F8_REDLINE_ALLOW_DIR")
+    c = [x for x in norm(d).split('/') if x] if d and d.startswith('/') else []
+    if len(c) >= 2:
+        out.append(('/'.join(c[-2:]), False))
+    return out
+
+
+def lit_end(t, j, whole):
+    """The text at t[j:] ends a pass-directory literal: no more path characters; for the state directory as a whole
+    (`whole`) a `/` must be followed by nothing, a non-path character or a glob component that can match `allow`."""
+    a = t[j:j + 1]
+    if not a:
+        return True
+    if path_char(a):
+        return False
+    if not whole or a != '/':
+        return True
+    k = j + 1
+    while k < len(t) and (path_char(t[k]) or t[k] in "*?[]!^"):
+        k += 1
+    c = t[j + 1:k]
+    if not c or not path_char(c[0]):
+        return True
+    return any(x in c for x in "*?[") and glob_match(c, PASS_NAME)
+
+
 def pass_word(t, cwd):
     """A word that reaches the passes: the pass directory or anything in it, or the state directory as a whole
-    (`<state>`, `<state>/`, `<state>/a*`), as a path or written out inside a longer word. Other files in the state
-    directory (the decision log) are only guarded against a positive write (see Judge.state_writes)."""
+    (`<state>`, `<state>/`, `<state>/a*`), as a path or written out inside a longer word, also by its tail only
+    (see pass_tails). Other files in the state directory (the decision log) are only guarded against a positive
+    write (see Judge.state_writes)."""
     if not t:
         return False
-    st = [norm(d) for d in (home() + "/.local/state/f8-redline", "/root/.local/state/f8-redline")]
-    pd = [norm(d) for d in (allow_dir(),) if d.startswith('/')] + [d + "/allow" for d in st]
+    st = [norm(d) for d in (home() + STATE_REL, "/root" + STATE_REL)]
+    pd = [norm(d) for d in (allow_dir(),) if d.startswith('/')] + [d + "/" + PASS_NAME for d in st]
     r = resolve(t, cwd)
     if r in st or any(under(r, d) for d in pd):
         return True
     for d in st:
         first = r[len(d) + 1:].split('/')[0] if under(r, d) and r != d else ""
-        if any(c in first for c in "*?[") and glob_match(first, "allow"):
+        if any(c in first for c in "*?[") and glob_match(first, PASS_NAME):
             return True
-    lits = [(d, False) for d in pd + [x + "/allow" for x in STATE_LIT]] + [(d, True) for d in st + list(STATE_LIT)]
-    for s, whole in lits:
+    lits = [(d, False, False) for d in pd + [x + "/" + PASS_NAME for x in STATE_LIT]] + \
+        [(d, True, False) for d in st + list(STATE_LIT)] + [(s, w, True) for s, w in pass_tails()]
+    for s, whole, tail in lits:
         i = t.find(s)
         while i >= 0:
-            j = i + len(s)
-            a, b = t[j:j + 1], t[j + 1:j + 2]
-            if not a or not path_char(a) and (not whole or a != '/' or not b or not path_char(b)):
+            if not (tail and i and path_char(t[i - 1])) and lit_end(t, i + len(s), whole):
                 return True
             i = t.find(s, i + 1)
     return False
@@ -339,8 +378,9 @@ def path_char(c):
 
 
 def interp(w):
-    """A command that runs script text or its stdin as code: python*, perl, node, ruby."""
-    return w in ("perl", "node", "nodejs", "ruby") or re.fullmatch(r'python[0-9.]*', w) is not None
+    """A command that runs script text or its stdin as code: python*, perl, node, ruby, deno, bun, php, lua."""
+    return w in ("perl", "node", "nodejs", "ruby", "deno", "bun", "php", "lua") or \
+        re.fullmatch(r'python[0-9.]*', w) is not None
 
 
 def plain_subst(s):
@@ -366,6 +406,88 @@ def allow_word(t):
         if not any(c and c.isascii() and (c.isalnum() or c in "_.-") for c in (a, b)):
             return True
         i = t.find("f8-allow", i + 1)
+    return False
+
+
+def awk_programs(rest):
+    """The program texts of an awk command: `-e`/`--source` values (gawk), else the first operand unless `-f`
+    names a program file."""
+    out, k, files = [], 0, False
+    while k < len(rest):
+        a = rest[k]
+        if a == "--":
+            k += 1
+            break
+        if a in ("-e", "--source"):
+            out += rest[k + 1:k + 2]
+            k += 2
+        elif a.startswith("--source="):
+            out.append(a[9:])
+            k += 1
+        elif a in ("-f", "--file"):
+            files, k = True, k + 2
+        elif a.startswith(("-f", "--file=")):
+            files, k = True, k + 1
+        elif a in ("-F", "-v", "--field-separator", "--assign"):
+            k += 2
+        elif a == "-" or not a.startswith('-'):
+            break
+        else:
+            k += 1
+    if not out and not files and k < len(rest):
+        out.append(rest[k])
+    return out
+
+
+def awk_str_end(p, i):
+    """The index after the awk string literal that starts at p[i] == '"' (len(p) when it is not closed)."""
+    k = i + 1
+    while k < len(p):
+        if p[k] == '\\':
+            k += 2
+        elif p[k] == '"':
+            return k + 1
+        else:
+            k += 1
+    return len(p)
+
+
+def awk_runs_allow(p):
+    """awk program text that runs f8-allow: a whole word f8-allow inside `system(…)`, or in a string next to a `|`
+    (`print … | "f8-allow …"`, `"f8-allow …" | getline`)."""
+    i = p.find("system")
+    while i >= 0:
+        k, nxt = i + 6, i + 1
+        while k < len(p) and p[k] in " \t":
+            k += 1
+        if not (i and (p[i - 1].isascii() and p[i - 1].isalnum() or p[i - 1] == '_')) and p[k:k + 1] == '(':
+            j, depth = k + 1, 1
+            while j < len(p) and depth:
+                if p[j] == '"':
+                    j = awk_str_end(p, j)
+                    continue
+                depth += (p[j] == '(') - (p[j] == ')')
+                j += 1
+            if allow_word(p[k + 1:j]):
+                return True
+            nxt = j  # a system( inside this one is part of the text just judged
+        i = p.find("system", nxt)
+    i = 0
+    while i < len(p):
+        if p[i] != '"':
+            i += 1
+            continue
+        j = awk_str_end(p, i)
+        if allow_word(p[i + 1:j]):
+            b = i - 1
+            while b >= 0 and p[b] in " \t\r\n":
+                b -= 1
+            a = j
+            while a < len(p) and p[a] in " \t\r\n":
+                a += 1
+            if b >= 0 and (p[b] == '|' or p[b] == '&' and b and p[b - 1] == '|') or p[a:a + 1] == '|':
+                return True
+        i = j
     return False
 
 
@@ -488,7 +610,7 @@ def render(rid, msg, sha, zh="", hint=""):
     """The deny reason: one English line; a catastrophic deny adds the user's sentence and how to lift it."""
     out = ["F8 redline: " + msg + tag(rid, sha)]
     if rid in CATASTROPHIC:
-        out.append(ZH_ASK + (zh or ZH[rid][1]))
+        out.append((ZH_ASK_PASS if rid == "guard-pass" else ZH_ASK) + (zh or ZH[rid][1]))
         if rid == "guard-pass":
             out.append(hint or "放行只能由使用者在自己的終端機執行 f8-allow。")
         elif rid in NEVER_PASS:
@@ -732,7 +854,8 @@ class Judge:
         here = not on_device and self.cwd0
         ctx = {"cwd_frozen": bool(here and fz(self.cwd0)),
                "cwd_live": bool(here and LIVE_DIR.search(GLOB.sub('', self.cwd0))), "pipe_frozen": False,
-               "blk_frozen": 0, "cd_seen": False, "piped_in": False, "cwd": self.cwd0 if here else ""}
+               "blk_frozen": 0, "cd_seen": False, "piped_in": False, "cwd": self.cwd0 if here else "",
+               "pipe_text": None}
         seg, piped = [], False
         # an unquoted $(…) or `…` in command position: [closer, open depth, names f8-allow]; `args` then holds
         # True while the words after it (its arguments) are collected
@@ -743,6 +866,8 @@ class Judge:
                 self.seg_end = t  # a word cut by a backtick continues with output not known before the shell runs
                 self.head = None
                 self.command(seg, ctx, on_device, depth)
+                # what an echo/printf writes into a pipe: script text when the next command is an interpreter
+                ctx["pipe_text"] = ' '.join(seg[1:]) if seg[:1] in (["echo"], ["printf"]) else None
                 if args:
                     args = False
                     if seg not in ALLOW_INFO:
@@ -1117,6 +1242,8 @@ class Judge:
             run = rest[k + 1:]
         elif text is not None and w not in SHELLS and allow_word(text):
             run = []
+        elif w in AWKS and any(awk_runs_allow(p) for p in awk_programs(rest)):
+            run = []
         elif w == "find" or w in LAUNCHERS:  # find -exec CMD, watch CMD, flock LOCK CMD, ...
             for i, a in enumerate(rest):
                 if os.path.basename(a) == "f8-allow" and (w != "find" or i and rest[i - 1] in FIND_RUN):
@@ -1126,6 +1253,11 @@ class Judge:
             self.deny("guard-pass", R_PASS, hint=allow_hint(run))
         # a here-string fed to an interpreter is script text, like `python3 -c` text
         if interp(w) and any(allow_word(s) or pass_word(s, ctx["cwd"]) for s in herestr):
+            self.deny("guard-pass", R_PASS)
+        # and so is what echo/printf pipes into an interpreter that reads its stdin (no script operand, or `-`)
+        pt = ctx["pipe_text"] if ctx["piped_in"] else None
+        if interp(w) and pt is not None and k is None and text is None and \
+                (allow_word(pt) or pass_word(pt, ctx["cwd"])):
             self.deny("guard-pass", R_PASS)
         # and only f8-allow writes passes: a command that is not read-only must not name the pass directory or the
         # state directory as a whole; the other files there (the decision log) only take no positive write. A plain
@@ -1171,6 +1303,10 @@ class Judge:
     def script_of(w, rest):
         """An interpreter's or `source`'s script: (index in rest of the script operand or None, inline text or None)."""
         if w in ("source", "."):
+            return (0 if rest else None), None
+        if w == "deno":  # `deno eval TEXT`; any other subcommand (run, test, ...) names a script
+            if rest[:1] == ["eval"]:
+                return None, ' '.join(rest[1:]) or None
             return (0 if rest else None), None
         if re.fullmatch(r'python[0-9.]*', w):
             inline, valued = "cm", "WX"
@@ -1893,7 +2029,7 @@ def log(client, tool, rid, sha, word, decision, pname=None):
     """One decision-log line (never the command text); a failure to write changes nothing."""
     path = os.environ.get("F8_REDLINE_LOG")
     if path is None:
-        path = home() + "/.local/state/f8-redline/decisions.jsonl"
+        path = home() + STATE_REL + "/decisions.jsonl"
     if not path:
         return
     rec = {"ts": int(time.time()), "client": client, "tool": tool, "id": rid,
@@ -1923,7 +2059,7 @@ def tool_of(client, d):
 
 
 def tag(rid, sha):
-    return (NO_RETRY if rid in CATASTROPHIC else "") + f" [{rid} sha={sha}]"
+    return (NO_RERUN if rid == "guard-pass" else NO_RETRY if rid in CATASTROPHIC else "") + f" [{rid} sha={sha}]"
 
 
 def main():
