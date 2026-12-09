@@ -34,6 +34,8 @@ case "${1:-}" in
   *) echo "usage: install-global-hooks.sh [--add NAME... | --uninstall]" >&2; exit 2 ;;
 esac
 
+# deploying a live tool waits for the reviews f8-ship merge left owed in this repository (#99)
+(cd "$src" && python3 -I "$src/f8-ship" owed) || { echo "install-global-hooks: review owed (above), nothing installed" >&2; exit 1; }
 if [ -n "$cur" ] && [ "$cur" != "$dest" ]; then
   echo "install-global-hooks: global core.hooksPath is already $cur; refusing to replace it" >&2
   exit 1

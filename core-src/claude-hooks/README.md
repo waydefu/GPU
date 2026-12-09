@@ -159,3 +159,20 @@ Known limits (unchanged):
 - Other polling styles (`ps | grep`) are not detected; the wait rule in `dispatch-limits` covers them. `rg`, `perl` and Python regexes are not checked: they do not build the same automaton.
 
 After deploying a build with rules 8 and 9, remove the two old entries from `hooks.PreToolUse` in `~/.claude/settings.json` and delete `/root/.claude/hooks/no-pgrep-wait.py` and `no-regex-bomb.py`.
+
+## f8-review-record.py (SubagentStop, #99 phase 2)
+
+Records an `f8-reviewer` verdict on an `f8-ship merge` in the review ledger (`~/.local/state/f8-ship/ledger.jsonl`, or `F8_SHIP_LEDGER`). `f8-ship merge` writes a `pending` entry and prints the dispatch prompt; the reviewer ends its report with `F8-REVIEW: APPROVE <sha>` or `F8-REVIEW: BLOCK <sha>`; this hook appends `approve` or `block` for that sha, which releases or keeps holding `f8-ship merge` and deployment in that repository.
+
+- Counts only `agent_type` `f8-reviewer` (or `agentType` in the `.meta.json` next to the transcript), only for a pending sha that the reviewer's own task prompt names, and only a verdict on a line of its own (markdown emphasis allowed).
+- The report is the last `SubagentHandback` message in `agent_transcript_path` (on recent Claude Code `last_assistant_message` then holds only closing text), else the last assistant text, else `last_assistant_message`. The last line per sha wins.
+- A reviewer dispatched for a pending sha that stops without a verdict line is sent back once (exit 2, the format on stderr); with `stop_hook_active` it is let go and the entry stays pending.
+- Any error (bad input, unreadable transcript, malformed ledger) is reported on stderr and exits 0: the ledger stays as it was, so the merge gate stays closed rather than open.
+- Not verified yet: whether SubagentStop fires for background subagents (the docs do not say); #99 acceptance 3 is a live run after deployment.
+
+Tests: `python3 test_f8_review_record.py` (10, with red controls; removing any check turns one red). Install (deployment, needs authorization): copy to `/root/.claude/hooks/` and add to `~/.claude/settings.json`:
+
+```json
+"SubagentStop": [{"matcher": "f8-reviewer",
+  "hooks": [{"type": "command", "command": "python3 -I /root/.claude/hooks/f8-review-record.py", "timeout": 10}]}]
+```

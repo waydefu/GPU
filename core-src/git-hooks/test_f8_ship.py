@@ -37,6 +37,8 @@ elif sys.argv[1:3] == ["api", "graphql"]:
     json.dump({"data": {"repository": {"pullRequest": {"commits": {"nodes": [{"commit": commit}]}}}}}, sys.stdout)
 elif sys.argv[1:3] == ["pr", "merge"]:
     sys.exit(int(os.environ.get("GH_MERGE_RC", "0")))
+elif sys.argv[1:3] == ["pr", "create"]:
+    print(os.environ.get("GH_CREATE_URL", "https://example.invalid/pr/8"))
 """
 
 
@@ -193,11 +195,16 @@ class Ship(unittest.TestCase):
         self.git("checkout", "-q", "main")
         return head
 
-    def write_view(self, head, checks=None, state="OPEN", draft=False):
+    def write_view(self, head, checks=None, state="OPEN", draft=False, number=7, **extra):
         with open(self.view, "w") as fh:
-            json.dump({"number": 7, "url": "https://example.invalid/pr/7", "state": state, "isDraft": draft,
-                       "headRefOid": head, "baseRefName": "main",
-                       "statusCheckRollup": OK_CHECKS if checks is None else checks}, fh)
+            json.dump(dict({"number": number, "url": f"https://example.invalid/pr/{number}", "state": state,
+                            "isDraft": draft, "headRefOid": head, "baseRefName": "main",
+                            "statusCheckRollup": OK_CHECKS if checks is None else checks}, **extra), fh)
+
+    def verdict(self, sha, status="approve", **extra):
+        """What the SubagentStop hook f8-review-record.py appends when a reviewer reports."""
+        with open(self.ledger, "a") as fh:
+            fh.write(json.dumps(dict(head_sha=sha, status=status, **extra)) + "\n")
 
     def ledger_lines(self):
         return self.lines(self.ledger)
@@ -240,6 +247,7 @@ class Ship(unittest.TestCase):
             self.assertTrue(self.merge_calls()[-1].endswith("--auto"))
             self.assertIn("f8-ship: auto-merge enabled", out)
             self.assertTrue(json.loads(self.ledger_lines()[-1])["auto"])
+            self.verdict(head)
 
     def test_merge_auto_refuses_unrequired_running_check(self):
         head = self.pr_setup({"x.py": "1\n"})
@@ -285,6 +293,7 @@ class Ship(unittest.TestCase):
         self.assertEqual(code, 0, err)
         self.assertEqual(sum("api graphql" in c for c in self.gh_calls()), 3)
         self.assertTrue(self.merge_calls()[-1].endswith("--auto"))
+        self.verdict(head)
         self.env.update(GH_GQL_EMPTY="1000", F8_SHIP_REGISTER_WAIT="0.2")  # never registers: times out and refuses
         code, _, err = self.ship("merge", "7", "--auto")
         self.assertEqual((code, "no checks reported yet" in err), (6, True))
@@ -335,12 +344,133 @@ class Ship(unittest.TestCase):
         code, out, err = self.ship("merge", "7", "--squash", "--delete-branch")
         self.assertEqual(code, 0, err)
         self.assertIn(f"--match-head-commit {head}", " ".join(self.gh_calls()))
-        self.assertIn("f8-ship: review required: dispatch f8-reviewer in the background on", out)
+        self.assertIn("f8-ship: review required: dispatch f8-reviewer in the background", out)
+        self.assertIn(f"'F8-REVIEW: APPROVE {head}' or 'F8-REVIEW: BLOCK {head}'", out)
         lines = self.ledger_lines()
         self.assertEqual(len(lines), 1)
         entry = json.loads(lines[0])
         self.assertEqual((entry["status"], entry["head_sha"], entry["method"], entry["reasons"]),
                          ("pending", head, "squash", ["x.py"]))
+
+    # phase 2: the ledger gates merges until the background review reports
+    def test_pending_review_holds_next_merge(self):
+        head = self.pr_setup({"x.py": "1\n"})
+        self.assertEqual(self.ship("merge", "7")[0], 0)
+        code, _, err = self.ship("merge", "7")
+        self.assertEqual(code, 7)
+        self.assertIn(f"still pending: dispatch f8-reviewer (its report ends with 'F8-REVIEW: APPROVE|BLOCK {head}')", err)
+        self.assertEqual(len(self.merge_calls()), 1)
+        self.assertEqual(self.ship("owed")[0], 7)
+        self.verdict("f" * 40, "block")  # a verdict for a merge the ledger never recorded changes nothing
+        self.assertEqual(self.ship("owed")[0], 7)
+        self.verdict(head)
+        code, out, _ = self.ship("owed")
+        self.assertEqual((code, out), (0, ""))
+        self.assertEqual(self.ship("merge", "7")[0], 0)
+
+    def test_owed_is_per_repository(self):
+        with open(self.ledger, "w") as fh:
+            fh.write(json.dumps({"head_sha": "a" * 40, "url": "u", "pr": 1, "status": "pending",
+                                 "remote_url": "/elsewhere.git"}) + "\n")
+        self.pr_setup({"x.py": "1\n"})
+        self.assertEqual(self.ship("owed")[0], 0)
+        self.verdict("b" * 40, "block")  # a stray verdict with no merge entry: ignored, not a crash
+        code, out, err = self.ship("owed", "--all")
+        self.assertEqual((code, err), (7, ""))
+        self.assertEqual(out.splitlines(), ["review of u at " + "a" * 40 + " is still pending: dispatch f8-reviewer "
+                                            "(its report ends with 'F8-REVIEW: APPROVE|BLOCK " + "a" * 40 + "') and wait for it"])
+        self.assertEqual(self.ship("merge", "7")[0], 0)  # another repository's debt does not hold this one
+
+    def test_malformed_ledger_stops(self):
+        self.pr_setup({"x.py": "1\n"})
+        with open(self.ledger, "w") as fh:
+            fh.write("{oops\n")
+        code, _, err = self.ship("merge", "7")
+        self.assertEqual(code, 2)
+        self.assertIn("malformed review ledger line 1", err)
+        self.assertEqual(self.merge_calls(), [])
+
+    def blocked_merge(self, method="merge"):
+        """PR 7 merged by f8-ship, merged for real on the remote, then the review says BLOCK."""
+        head = self.pr_setup({"x.py": "1\n", "y.py": "2\n"})
+        self.assertEqual(self.ship("merge", "7", "--" + method)[0], 0)
+        if method == "squash":
+            self.git("merge", "-q", "--squash", "feat")
+            self.git("commit", "-q", "-m", "squash")
+        else:
+            self.git("merge", "-q", "--no-ff", "-m", "merge", "feat")
+        self.git("push", "-q", "origin", "main")
+        merged = self.git("rev-parse", "HEAD")
+        self.verdict(head, "block", agent_id="r1")
+        self.write_view(head, state="MERGED", mergeCommit={"oid": merged}, commits=[{}])
+        return head
+
+    def revert_pr(self):
+        """Publish the revert branch as PR 8."""
+        self.git("fetch", "-q", "origin", "f8-revert-7")
+        rev = self.git("rev-parse", "FETCH_HEAD")
+        self.git("push", "-q", "origin", f"{rev}:refs/pull/8/head")
+        self.write_view(rev, number=8)
+        return rev
+
+    def test_block_holds_merges_until_reverted(self):
+        for method in ("merge", "squash"):
+            with self.subTest(method=method):
+                self.setUp()
+                head = self.blocked_merge(method)
+                code, _, err = self.ship("merge", "7")
+                self.assertEqual(code, 7)
+                self.assertIn("review BLOCK on https://example.invalid/pr/7", err)
+                self.assertIn("f8-ship revert 7", err)
+                code, out, err = self.ship("revert", "7")
+                self.assertEqual(code, 0, err)
+                self.assertTrue(self.remote_has("f8-revert-7"))
+                self.assertIn("--head f8-revert-7", [c for c in self.gh_calls() if "pr create" in c][0])
+                self.assertEqual(self.ship("revert", "7")[0], 3)  # one revert PR per block
+                self.assertEqual(self.ship("owed")[0], 7)  # still owed until the revert merges
+                rev = self.revert_pr()
+                self.git("fetch", "-q", "origin", "main")
+                self.assertEqual(self.git("diff", "FETCH_HEAD", rev, "--", "x.py", "y.py"),
+                                 self.git("diff", "FETCH_HEAD", f"{head}~1", "--", "x.py", "y.py"))
+                code, out, err = self.ship("merge", "8")
+                self.assertEqual(code, 0, err)
+                self.assertIn("revert of https://example.invalid/pr/7 merged", out)
+                self.assertNotIn("review required", out)  # an exact revert needs no review of its own
+                self.assertEqual(json.loads(self.ledger_lines()[-1])["status"], "reverted")
+                self.assertEqual(self.ship("owed")[0], 0)
+
+    def test_revert_pr_changed_needs_review(self):
+        """Red control: a 'revert' PR that also changes something else is not let through unreviewed."""
+        self.blocked_merge()
+        self.assertEqual(self.ship("revert", "7")[0], 0)
+        self.git("fetch", "-q", "origin", "f8-revert-7")
+        self.git("checkout", "-q", "-B", "rv", "FETCH_HEAD")
+        extra = self.commit({"z.py": "3\n"})
+        self.git("push", "-q", "origin", f"{extra}:refs/pull/8/head")
+        self.git("checkout", "-q", "main")
+        self.write_view(extra, number=8)
+        code, _, err = self.ship("merge", "8")
+        self.assertEqual(code, 6)
+        self.assertIn("not an exact revert", err)
+        self.assertEqual(self.merge_calls()[-1].split()[2], "7")  # only PR 7's merge ever ran
+
+    def test_revert_cancels_queued_auto_merge(self):
+        head = self.pr_setup({"x.py": "1\n"}, [self.RUNNING])
+        self.assertEqual(self.ship("merge", "7", "--auto")[0], 0)
+        self.verdict(head, "block")
+        code, out, err = self.ship("revert", "7")  # the PR is still OPEN: nothing merged yet
+        self.assertEqual(code, 0, err)
+        self.assertTrue(self.merge_calls()[-1].endswith("--disable-auto"))
+        self.assertEqual(self.ship("owed")[0], 0)
+        self.assertFalse(self.remote_has("f8-revert-7"))
+
+    def test_revert_needs_a_block(self):
+        head = self.pr_setup({"x.py": "1\n"})
+        self.assertEqual(self.ship("revert", "7")[0], 3)
+        self.assertEqual(self.ship("merge", "7")[0], 0)
+        self.assertEqual(self.ship("revert", "7")[0], 3)  # pending is not a block
+        self.verdict(head)
+        self.assertEqual(self.ship("revert", "7")[0], 3)
 
     def test_merge_docs_only(self):
         self.pr_setup({"docs/a.md": "d\n"})

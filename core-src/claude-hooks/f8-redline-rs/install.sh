@@ -14,6 +14,8 @@ export F8_REDLINE_PY=$py_src
 n=${1:-1500}; seed=${2:-$(python3 -c 'import random;print(random.SystemRandom().randrange(2**32))')}
 echo "install: N=$n seed=$seed"
 [ "$n" -ge 1500 ] || { echo "install: N must be >= 1500"; exit 1; }
+# deploying a live tool waits for the reviews f8-ship merge left owed in this repository (#99)
+(cd "$d" && python3 -I "$d/../../git-hooks/f8-ship" owed) || { echo "install: review owed (above), nothing installed"; exit 1; }
 
 f8-heavy nice -n 10 ~/.cargo/bin/cargo build --release -j 4 --manifest-path "$d/Cargo.toml" || { echo "install: build failed"; exit 1; }
 mkdir -p "$dst_dir" || exit 1

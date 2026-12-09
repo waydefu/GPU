@@ -73,6 +73,22 @@ class GlobalHooks(unittest.TestCase):
         self.assertEqual(self.install("--uninstall").returncode, 0)
         self.assertEqual(self.run_("git", "config", "--global", "--get", "core.hooksPath").returncode, 1)
 
+    def test_install_waits_for_owed_review(self):
+        origin = subprocess.run(["git", "-C", HERE, "remote", "get-url", "origin"], capture_output=True, text=True,
+                                env=ENV).stdout.strip()
+        ledger = os.path.join(self.tmp.name, "ledger.jsonl")
+        with open(ledger, "w") as f:
+            f.write('{"head_sha": "%s", "url": "u", "pr": 1, "status": "pending", "remote_url": "%s"}\n'
+                    % ("a" * 40, origin))
+        self.env["F8_SHIP_LEDGER"] = ledger
+        p = self.install()
+        self.assertEqual(p.returncode, 1)
+        self.assertIn("review owed", p.stderr)
+        self.assertFalse(os.path.exists(self.dest))
+        with open(ledger, "a") as f:
+            f.write('{"head_sha": "%s", "status": "approve"}\n' % ("a" * 40))
+        self.assertEqual(self.install().returncode, 0)
+
     def test_install_refuses_foreign_hooks_path(self):
         self.git("config", "--global", "core.hooksPath", "/elsewhere")
         p = self.install()
