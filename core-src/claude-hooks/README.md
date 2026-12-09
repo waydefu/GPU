@@ -57,7 +57,7 @@ Every deny, and every allow that a user pass made possible, appends one JSON lin
 
 ## User passes
 
-The agent cannot lift a deny; the user can, from their own terminal, with `f8-allow` (install it on the `PATH`, for example `~/.local/bin/f8-allow`). A pass is a JSON file in `~/.local/state/f8-redline/allow/` (`F8_REDLINE_ALLOW_DIR` overrides; mode 600):
+The agent cannot lift a deny; the user can, from their own terminal, with `f8-allow` (`f8-redline-rs/install.sh` installs it to `~/.local/bin/f8-allow`). A pass is a JSON file in `~/.local/state/f8-redline/allow/` (`F8_REDLINE_ALLOW_DIR` overrides; mode 600):
 - `{"sha": "<12 hex>", "until": <unix time>}` lets that one command through once; the guard deletes the file when it is used.
 - `{"id": "<rule id>", "until": <unix time>}` lets every deny of that rule through until `until`. It lifts only that rule: the rest of the command is still judged.
 - Expired, malformed or oversized files are ignored. `stable`, `display`, `gpu-client`, `frozen` and `guard-pass` can never be lifted. Writing into the directory, or running `f8-allow` other than `--list`/`--help`, is itself denied (`guard-pass`).
