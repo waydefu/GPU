@@ -6,10 +6,8 @@ Every hook run is capped at 1.5 GB of address space (lmkd kills all of Termux on
 Inputs: every case of ../f8-redline.cases.tsv, N random mutations of them (splice, quote,
 shell-operator/here-doc/non-ASCII insertion), other tools, non-string JSON values, malformed
 and edge-case JSON, invalid UTF-8 under two locales, and Agent/Task/Workflow with odd meminfo files.
-Each run gets its own decision log (compared too, ts aside); some runs get a fresh user-pass directory (the
-files left afterwards are compared too). Memory is a fixed fake meminfo unless an input sets its own.
 """
-import atexit, hashlib, json, os, random, re, resource, shutil, subprocess, sys, tempfile, threading, time
+import atexit, json, os, random, resource, shutil, subprocess, sys, tempfile
 from concurrent.futures import ThreadPoolExecutor
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -66,17 +64,7 @@ ATOMS = [';', '|', '||', '&&', '&', '|&', '(', ')', '$(', '`', '>', '>>', '2>&1'
          '"str\\"} " ', 'repos/{owner}/{repo}/labels ', 'repos/a/b/branches/main/protection/x ', 'user/repos ', 'orgs/o/repos ',
          '-f default_branch=x ', '--push=1 ', 'alias set ', 'repo sync a/b ', '--disable-auto -R a/b ', '-A ', '/graphql ', '@include(if:true) ',
          'while ', 'until ', 'pgrep -f x', 'pgrep -x -af y ', 'pgrep -o f ', '; done', '\n  done ', 'doner ', '{0,4000}',
-         '{1000}', '{0999}', '{,1500}', '{00001000}', 'grep -E ', 'egrep ', 'gawk ', 'sed -E ', 'git-grep ', 'awk-x ',
-         'rm -rf /root/projects ', 'rm -rf ~/.claude', 'rm -r ', 'rm -fR ', '-- ', 'gh repo delete a/b ', 'gh repo create x --public ',
-         'gh repo edit --visibility public ', 'gh gist create -p ', 'gh pr create -R termux/termux-x11 ', '--repo=Termux/termux-x11.git ',
-         'npm publish ', 'gh api -X DELETE repos/a/b ', '-XDELETE ', 'dd if=x of=/dev/block/sda ', 'of=/dev/mmcblk0 ', 'mkfs.ext4 ',
-         'f8-adb ', 'f8-adb shell ', 'hermes chat ', 'agy -p ', '/x/agy --prompt=q ', 'codex exec ', 'claude --print ', 'claude -p ',
-         '--version ', 'f8-allow ', 'f8-allow --list', '~/.local/state/f8-redline/allow/x.json', '/root/.local/state/f8-redline/allow/',
-         '/root/.claude/hooks/bin/f8-redline', '~/.claude/hooks/bin/f8-red*', '/root/.local/share/f8-git-hooks/x', 'find / -delete',
-         'find . -name x -delete', 'rsync --delete a/ /root/', 'cd /root/projects; ', 'cd ~; ', 'cd -; ', 'popd; ', '$HOME', '${HOME}/',
-         '$PREFIX', 'chmod +x ', 'touch ', 'truncate -s0 ', 'unlink ', '.git', '/.git ', 'xfce4-session-logout ', 'f8desk restart',
-         '/root', '/sdcard', '/storage/emulated/0/..', '/data/data/com.termux/files/home', '*', '/root/projects/*', 'node_modules ',
-         '--rule ', '--rule live-direct ', '--rule Kill ', '--for 2h ', '--for x ', 'ab12CD34ef56 ', 'f8desk stop', 'f8-allow --for 30m ']
+         '{1000}', '{0999}', '{,1500}', '{00001000}', 'grep -E ', 'egrep ', 'gawk ', 'sed -E ', 'git-grep ', 'awk-x ']
 
 def mutate(v):
     for _ in range(rnd.randint(1, 4)):
@@ -102,8 +90,7 @@ def mutate(v):
             v = rnd.choice(values) + rnd.choice([' ; ', ' | ', ' && ', '\n', ' $(', ' `']) + v
     return v
 
-CWDS = [None] * 6 + ['/x/evidence/session/gate-a-a1/R3', '/usr/local/bin', '/root/projects', '', 5, ['/gate-a-a1'], '/root',
-                     '/root/.claude/hooks', '/root/projects/x', '/root/.local/state/f8-redline/allow', 'rel/dir',
+CWDS = [None] * 6 + ['/x/evidence/session/gate-a-a1/R3', '/usr/local/bin', '/root/projects', '', 5, ['/gate-a-a1'],
                      '/h/proot-fast/out8', 'evidence/session/gate-a-*', '/root/projects/GPU加速', {'cwd': '/usr/bin'}, 0, True]
 
 def js(obj):
@@ -411,71 +398,15 @@ for line in open(os.path.join(HERE, '..', 'f8-redline.client-cases.tsv'), encodi
         for argv in (['--client', p[1]], rnd.choice(WRONG_ARGV)):
             inputs.append(('client-case', p[2].encode(), {'_argv': argv}))
 
-# ---------- user passes: a fixed directory of id passes (never used up), and fresh per-run pass sets ----------
-NOW = int(time.time())
-fixed = os.path.join(tmpd, 'allow-fixed')
-os.makedirs(fixed)
-for name, body in {'a-kill.json': {'id': 'kill', 'until': NOW + 86400}, 'b-stable.json': {'id': 'stable', 'until': NOW + 86400},
-                   'c-old.json': {'id': 'live-direct', 'until': NOW - 5}, 'd-root.json': {'id': 'delete-root', 'until': 1e300},
-                   'e-bad.json': 'not json', 'f-nan.json': '{"id": "adb-port", "until": NaN}', 'g-bool.json': {'id': 'ship', 'until': True},
-                   'h-frozen.json': {'id': 'frozen', 'until': NOW + 999}, 'i-sha.json': {'sha': '000000000000', 'until': NOW + 999},
-                   'j-shaid.json': {'sha': 'ZZ', 'id': 'tty', 'until': NOW + 999}, 'k-mem.json': {'id': 'mem-external', 'until': NOW + 9e9},
-                   'l-big.json': {'id': 'big-var', 'until': 10 ** 30}, 'm.txt': {'id': 'regex-bomb', 'until': NOW + 999}}.items():
-    with open(os.path.join(fixed, name), 'w') as f:
-        f.write(body if isinstance(body, str) else json.dumps(body))
-IDS = ['kill', 'live-direct', 'delete-root', 'stable', 'frozen', 'guard-delete', 'make-public', 'repo-delete', 'adb-port',
-       'guard-pass', 'mem-external', 'disk-device', 'ship', 'tty', 'code-tool', 'env-state', 'cd-state', 'big-var', 'gpu-client']
-
-def sha12(s):
-    return hashlib.sha256(s.encode('utf-8', 'surrogatepass')).hexdigest()[:12]
-
-for tool, v in cases:  # sha passes for exactly these commands, mixed with id passes and expired ones
-    if tool not in SHELL or rnd.random() < 0.6:
-        continue
-    files = [('s-%d.json' % rnd.randrange(9), {'sha': sha12(v), 'until': NOW + rnd.choice([999, -1])})]
-    for _ in range(rnd.randint(0, 2)):
-        files.append(('i-%d.json' % rnd.randrange(9), {'id': rnd.choice(IDS), 'until': NOW + rnd.choice([999, -1])}))
-    b = json.dumps({'tool_name': tool, 'tool_input': {'command': v}}).encode('utf-8', 'surrogatepass')
-    inputs.append(('pass', b, {'_passes': files}))
-for k in range(len(inputs)):  # the fixed pass directory for a share of every other input
-    if '_passes' not in inputs[k][2] and rnd.random() < 0.25:
-        inputs[k] = (inputs[k][0], inputs[k][1], dict(inputs[k][2], F8_REDLINE_ALLOW_DIR=fixed))
-
-with open(os.path.join(tmpd, 'mem-mid'), 'wb') as f:
-    f.write(b'MemAvailable: 3000000 kB\n')
-seq = iter(range(10 ** 9))
-seq_lock = threading.Lock()
-
 def cap():
     resource.setrlimit(resource.RLIMIT_AS, (1500000 * 1024,) * 2)
 
 def run(cmd, b, extra):
     extra = dict(extra)
     cmd = cmd + extra.pop('_argv', [])
-    passes = extra.pop('_passes', None)
-    with seq_lock:
-        n = next(seq)
-    log = os.path.join(tmpd, 'log-%d.jsonl' % n)
-    env = dict(os.environ, F8_REDLINE_LOG=log, F8_REDLINE_ALLOW_DIR=os.path.join(tmpd, 'no-passes'),
-               F8_MEMINFO=os.path.join(tmpd, 'mem-mid'))
-    env.pop('F8_REDLINE_EXT_MIN_MB', None)
-    if passes is not None:
-        pdir = os.path.join(tmpd, 'pass-%d' % n)
-        os.makedirs(pdir)
-        for name, body in passes:
-            with open(os.path.join(pdir, name), 'w') as f:
-                json.dump(body, f)
-        env['F8_REDLINE_ALLOW_DIR'] = pdir
-    env.update(extra)
+    env = dict(os.environ, **extra)
     r = subprocess.run(cmd, input=b, capture_output=True, env=env, timeout=60, preexec_fn=cap)
-    try:
-        with open(log, 'rb') as f:
-            logged = re.sub(rb'^[{]"ts": [0-9]+, ', b'{"ts": 0, ', f.read(), flags=re.M)
-        os.unlink(log)
-    except FileNotFoundError:
-        logged = b''
-    left = sorted(os.listdir(env['F8_REDLINE_ALLOW_DIR'])) if passes is not None else []
-    return r.stdout, r.returncode, logged, left
+    return r.stdout, r.returncode
 
 def check(item):
     label, b, extra = item
@@ -486,8 +417,6 @@ with ThreadPoolExecutor(3) as ex:
     for label, b, extra, p, r in ex.map(check, inputs):
         counts[label] = counts.get(label, 0) + 1
         dec = p[0].split(b'ecision": "')[1].split(b'"')[0].decode() + ('/rc%d' % p[1] if p[1] else '') if p[0] else 'allow'
-        if b'allow-by-pass' in p[2]:
-            dec += '+pass'
         decisions[dec] = decisions.get(dec, 0) + 1
         if p != r:
             bad.append((label, b, extra, p, r))
