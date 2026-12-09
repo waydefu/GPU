@@ -76,7 +76,24 @@ ATOMS = [';', '|', '||', '&&', '&', '|&', '(', ')', '$(', '`', '>', '>>', '2>&1'
          'find . -name x -delete', 'rsync --delete a/ /root/', 'cd /root/projects; ', 'cd ~; ', 'cd -; ', 'popd; ', '$HOME', '${HOME}/',
          '$PREFIX', 'chmod +x ', 'touch ', 'truncate -s0 ', 'unlink ', '.git', '/.git ', 'xfce4-session-logout ', 'f8desk restart',
          '/root', '/sdcard', '/storage/emulated/0/..', '/data/data/com.termux/files/home', '*', '/root/projects/*', 'node_modules ',
-         '--rule ', '--rule live-direct ', '--rule Kill ', '--for 2h ', '--for x ', 'ab12CD34ef56 ', 'f8desk stop', 'f8-allow --for 30m ']
+         '--rule ', '--rule live-direct ', '--rule Kill ', '--for 2h ', '--for x ', 'ab12CD34ef56 ', 'f8desk stop', 'f8-allow --for 30m ',
+         # rule 16: f8-allow as a word, the source copy, script text, the state directory
+         'python3 ~/.local/bin/f8-allow ', '"$(which f8-allow)" ', '$(command -v f8-allow) ', '`which f8-allow` ', 'f8-allow -h',
+         'core-src/claude-hooks/f8-allow ', '/x/core-src/claude-hooks/f8-allow', './f8-allow ', 'git add ', 'git -C x log ',
+         'git commit ', 'sed -n 1p ', 'cat ', 'head ', 'cp ', 'python3 -c \'os.system("f8-allow")\' ', 'perl -e ', 'node -e ',
+         'python3.12 ', 'f8-allowed ', 'f8_allow ', '~/.local/state/f8-redline/', '/root/.local/state/f8-redline/decisions.jsonl',
+         '$HOME/.local/state/f8-redline', '${HOME}/.local/state/f8-redline-x', 'of=/root/.local/state/f8-redline/allow/p.json ',
+         '/root/.local/state/x/../f8-redline/allow ', 'tar -xf p.tar -C ', 'unzip p.zip -d ', 'curl -o ', 'git clone /tmp/r ',
+         'jq . ', 'ls ', 'stat ', 'tail -f ', 'find ~/.local/state/f8-redline -delete', 'test -d ', '[ -e ',
+         # rule 12: glob segments, scratch repositories
+         '*.egg-info ', 'build* ', 'tmp-* ', 'out? ', '.[!.]* ', '?* ', '.* ', '** ', '[a-z]* ', '[!a] ', '[ab', '.c* ', '/root/.c* ',
+         '/root/p* ', '/root/projects/w* ', './*.log ', '.g?t ', '/tmp/r/.git ', '/root/projects/x/scratchpad/r/.git ',
+         '/root/x/.git ', 'scratchpad/', '[\ud800-\udcff]* ', '[^.]* ',
+         # disk destinations, external CLIs with options first, gh api visibility
+         'mke2fs ', 'mkswap ', 'wipefs -a ', 'blkdiscard ', '> /dev/sda ', '/dev/block/mmcblk0 ', '/dev/nvme0n1 ', '/dev/null ',
+         'tee /dev/sdb ', 'cp img /dev/mmcblk0p1 ', 'codex -m gpt-6 exec ', 'codex --full-auto exec ', 'codex -c k=v exec ',
+         'hermes --provider openai-codex chat ', 'hermes -m x sessions ', '-X PATCH repos/a/b ', '-f private=false ',
+         '-F visibility=public ', '-fprivate=false ', '--field private=true ']
 
 def mutate(v):
     for _ in range(rnd.randint(1, 4)):
@@ -104,7 +121,9 @@ def mutate(v):
 
 CWDS = [None] * 6 + ['/x/evidence/session/gate-a-a1/R3', '/usr/local/bin', '/root/projects', '', 5, ['/gate-a-a1'], '/root',
                      '/root/.claude/hooks', '/root/projects/x', '/root/.local/state/f8-redline/allow', 'rel/dir',
-                     '/h/proot-fast/out8', 'evidence/session/gate-a-*', '/root/projects/GPU加速', {'cwd': '/usr/bin'}, 0, True]
+                     '/h/proot-fast/out8', 'evidence/session/gate-a-*', '/root/projects/GPU加速', {'cwd': '/usr/bin'}, 0, True,
+                     '/root/projects/waydefu-GPU', '/root/projects/waydefu-GPU/core-src/claude-hooks', '/tmp/r',
+                     '/root/.local/state/f8-redline', '/root/.local/state', '/x/scratchpad/r', '/dev']
 
 def js(obj):
     c = rnd.choice(CWDS)
@@ -420,22 +439,52 @@ for name, body in {'a-kill.json': {'id': 'kill', 'until': NOW + 86400}, 'b-stabl
                    'e-bad.json': 'not json', 'f-nan.json': '{"id": "adb-port", "until": NaN}', 'g-bool.json': {'id': 'ship', 'until': True},
                    'h-frozen.json': {'id': 'frozen', 'until': NOW + 999}, 'i-sha.json': {'sha': '000000000000', 'until': NOW + 999},
                    'j-shaid.json': {'sha': 'ZZ', 'id': 'tty', 'until': NOW + 999}, 'k-mem.json': {'id': 'mem-external', 'until': NOW + 9e9},
-                   'l-big.json': {'id': 'big-var', 'until': 10 ** 30}, 'm.txt': {'id': 'regex-bomb', 'until': NOW + 999}}.items():
-    with open(os.path.join(fixed, name), 'w') as f:
-        f.write(body if isinstance(body, str) else json.dumps(body))
+                   'l-big.json': {'id': 'big-var', 'until': 10 ** 30}, 'm.txt': {'id': 'regex-bomb', 'until': NOW + 999},
+                   'n-int.json': {'id': 'internal-error', 'until': NOW + 999},
+                   'o-inf.json': '{"id": "disk-device", "until": Infinity}',
+                   'p-far.json': {'id': 'make-public', 'until': NOW + 2 * 86400},
+                   'q-near.json': {'id': 'repo-delete', 'until': NOW + 86000},
+                   'r-dir.json': None, 's-link.json': None,
+                   't-noid.json': {'sha': '000000000000', 'until': NOW + 999}}.items():
+    path = os.path.join(fixed, name)
+    if name == 'r-dir.json':
+        os.makedirs(path)
+    elif name == 's-link.json':  # a symlink to a valid pass outside: ignored
+        with open(os.path.join(tmpd, 'outside.json'), 'w') as f:
+            json.dump({'id': 'guard-delete', 'until': NOW + 999}, f)
+        os.symlink(os.path.join(tmpd, 'outside.json'), path)
+    else:
+        with open(path, 'w') as f:
+            f.write(body if isinstance(body, str) else json.dumps(body))
 IDS = ['kill', 'live-direct', 'delete-root', 'stable', 'frozen', 'guard-delete', 'make-public', 'repo-delete', 'adb-port',
-       'guard-pass', 'mem-external', 'disk-device', 'ship', 'tty', 'code-tool', 'env-state', 'cd-state', 'big-var', 'gpu-client']
+       'guard-pass', 'mem-external', 'disk-device', 'ship', 'tty', 'code-tool', 'env-state', 'cd-state', 'big-var', 'gpu-client',
+       'internal-error', 'pgrep-loop', 'regex-bomb', 'desktop-session']
 
 def sha12(s):
     return hashlib.sha256(s.encode('utf-8', 'surrogatepass')).hexdigest()[:12]
 
-for tool, v in cases:  # sha passes for exactly these commands, mixed with id passes and expired ones
-    if tool not in SHELL or rnd.random() < 0.6:
+def cmd_sha(tool, cwd, v):  # the guard's cmd_sha for a Claude payload
+    return sha12('\0'.join(('claude', tool, cwd, v)))
+
+PASS_CWDS = ['', '/root', '/root/projects/waydefu-GPU', '/tmp/r']
+for tool, v in cases:  # one-time sha passes (with and without a rule id, right and wrong cwd), id passes, expired ones
+    if tool not in SHELL or rnd.random() < 0.5:
         continue
-    files = [('s-%d.json' % rnd.randrange(9), {'sha': sha12(v), 'until': NOW + rnd.choice([999, -1])})]
+    cwd = rnd.choice(PASS_CWDS)
+    sha = cmd_sha(tool, cwd if rnd.random() < 0.9 else '/elsewhere', v)
+    ids = IDS if rnd.random() < 0.4 else rnd.sample(IDS, rnd.randint(1, 3))
+    files = []
+    for k, rid in enumerate(ids):
+        body = {'sha': sha, 'id': rid, 'until': NOW + rnd.choice([999] * 6 + [-1, 86400 * 2])}
+        if rnd.random() < 0.08:
+            del body['id']
+        files.append(('s-%02d.json' % k, body))
     for _ in range(rnd.randint(0, 2)):
         files.append(('i-%d.json' % rnd.randrange(9), {'id': rnd.choice(IDS), 'until': NOW + rnd.choice([999, -1])}))
-    b = json.dumps({'tool_name': tool, 'tool_input': {'command': v}}).encode('utf-8', 'surrogatepass')
+    d = {'tool_name': tool, 'tool_input': {'command': v}}
+    if cwd:
+        d['cwd'] = cwd
+    b = json.dumps(d).encode('utf-8', 'surrogatepass')
     inputs.append(('pass', b, {'_passes': files}))
 for k in range(len(inputs)):  # the fixed pass directory for a share of every other input
     if '_passes' not in inputs[k][2] and rnd.random() < 0.25:
@@ -458,6 +507,9 @@ def run(cmd, b, extra):
     log = os.path.join(tmpd, 'log-%d.jsonl' % n)
     env = dict(os.environ, F8_REDLINE_LOG=log, F8_REDLINE_ALLOW_DIR=os.path.join(tmpd, 'no-passes'),
                F8_MEMINFO=os.path.join(tmpd, 'mem-mid'))
+    # the binary's drift guard: compare against this tree's reference, or a stale build would hand every input to
+    # an installed Python and report 0 differences
+    env.setdefault('F8_REDLINE_PY', os.path.join(HERE, '..', 'f8-redline.py'))
     env.pop('F8_REDLINE_EXT_MIN_MB', None)
     if passes is not None:
         pdir = os.path.join(tmpd, 'pass-%d' % n)

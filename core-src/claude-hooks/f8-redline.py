@@ -15,7 +15,7 @@ Every deny appends one line to the decision log (F8_REDLINE_LOG; never the comma
 in the allow directory (f8-allow) lets a deny through, except the never-overridable ids.
 Tests: f8-redline.test.sh with f8-redline.cases.tsv.
 """
-import bisect, hashlib, json, os, posixpath, re, shlex, sys, time
+import bisect, hashlib, json, os, posixpath, re, shlex, stat, sys, time
 
 FROZEN = re.compile(r'(^|/)gate-a-a1(/|$)')
 EVID_PARENT = re.compile(r'(^|/)evidence(/session)?/?$')
@@ -64,6 +64,8 @@ EXT_MIN_MB = 4100  # an external agent CLI takes about 2.6 GB at cold start; F8_
 CATASTROPHIC = {"stable", "display", "desktop-session", "frozen", "live-direct", "repo-delete", "make-public", "delete-root",
                 "disk-device", "guard-delete", "mem-external", "guard-pass"}
 NEVER_PASS = {"stable", "display", "gpu-client", "frozen", "guard-pass"}  # no user pass overrides these
+NO_RULE = {"internal-error"}  # a rule pass (f8-allow --rule) never lifts these; a one-time sha pass can
+PASS_AHEAD = 24 * 3600 + 300  # a pass whose `until` is further ahead than f8-allow ever writes is ignored
 NO_RETRY = " Do not retry: this is logged for the user to decide."
 # rule id -> (short label, sentence for the user), in Traditional Chinese: a catastrophic deny hands the agent the
 # sentence to relay and the f8-allow command that lifts it; f8-allow prints the labels (test_f8_allow.py checks
@@ -103,6 +105,14 @@ TERMUX = "/data/data/com.termux/files"
 AGENT_DIRS = (".claude", ".codex", ".gemini", ".hermes", ".serena", ".local")
 BLOCK_DEV = ("block/", "sd", "hd", "vd", "xvd", "nvme", "mmcblk", "loop", "dm-", "md", "mapper/", "disk/", "mtd",
              "ram", "zram", "sr")
+RAW_DEV = ("block/", "sd", "mmcblk", "nvme")  # copy/redirect destinations that are disks (/dev/null etc. are not)
+DISK_TOOLS = {"mke2fs", "mkswap", "wipefs", "blkdiscard"}
+STATE_LIT = ("~/.local/state/f8-redline", "$HOME/.local/state/f8-redline", "${HOME}/.local/state/f8-redline")
+STATE_RO = {"ls", "cat", "head", "tail", "stat", "wc", "grep", "find", "jq", "test", "[", "[["}  # may name the state dir
+ALLOW_INFO = (["--list"], ["--help"], ["-h"])  # the only f8-allow invocations an agent may run
+DEV_ALLOW = "/core-src/claude-hooks/f8-allow"  # the source copy, which read-only/VCS commands may name
+DEV_RO = {"cat", "head", "grep", "diff", "chmod", "ls", "wc", "sha256sum"}
+DEV_GIT = {"add", "diff", "show", "log", "restore", "checkout"}
 SHA12 = re.compile(r'[0-9a-f]{12}')
 FIND_TESTS = {"-name", "-iname", "-path", "-ipath", "-wholename", "-iwholename", "-regex", "-iregex", "-newer",
               "-mtime", "-mmin", "-atime", "-amin", "-ctime", "-cmin", "-size", "-empty", "-user", "-group", "-perm",
@@ -141,15 +151,95 @@ def under(p, d):  # p is d or inside it
     return p == d or p.startswith(d.rstrip('/') + '/')
 
 
-def root_target(p):
-    """A path whose recursive delete is catastrophic: a protected root, an ancestor of one, or a .git."""
-    if not p.startswith('/'):
-        return posixpath.basename(p) == ".git"
-    if posixpath.basename(p) == ".git" or posixpath.dirname(p) == "/root/projects":
-        return True
-    prot = ["/root", home(), "/root/projects", TERMUX, TERMUX + "/home", TERMUX + "/usr", "/sdcard",
+def protected():
+    return ["/root", home(), "/root/projects", TERMUX, TERMUX + "/home", TERMUX + "/usr", "/sdcard",
             "/storage/emulated/0"] + [b + "/" + d for b in ("/root", home()) for d in AGENT_DIRS]
-    return any(under(q, p) for q in prot)
+
+
+def scratch_repo(d):
+    """A repository directory under /tmp, $TMPDIR or a `scratchpad` directory: its .git is scratch."""
+    if not d.startswith('/'):
+        return False
+    t = os.environ.get("TMPDIR") or ""
+    return under(d, "/tmp") or (t.startswith('/') and norm(t) != "/" and under(d, norm(t))) or \
+        "scratchpad" in d.split('/')
+
+
+def root_target(p):
+    """A path whose recursive delete is catastrophic: a protected root, an ancestor of one, or a .git
+    (except a scratch repository's)."""
+    d, b = posixpath.split(p)
+    if b == ".git" and not scratch_repo(d):
+        return True
+    if not p.startswith('/'):
+        return False
+    return d == "/root/projects" or any(under(q, p) for q in protected())
+
+
+def glob_match(pat, s):
+    """Shell pattern match: `*`, `?` and `[...]` classes (`!`/`^` negation, `a-z` ranges); no `[` closer = literal."""
+    toks, i = [], 0
+    while i < len(pat):
+        c = pat[i]
+        j = pat.find(']', i + 2) if c == '[' else -1
+        if c == '[' and j > 0:
+            body, neg = pat[i + 1:j], pat[i + 1] in "!^"
+            toks.append(("set", neg, body[1:] if neg else body))
+            i = j + 1
+        else:
+            toks.append(("*",) if c == '*' else ("?",) if c == '?' else ("lit", c))
+            i += 1
+
+    def one(t, ch):
+        if t[0] == "?":
+            return True
+        if t[0] == "lit":
+            return t[1] == ch
+        body, k, hit = t[2], 0, False
+        while k < len(body):
+            if k + 2 < len(body) and body[k + 1] == '-':
+                hit = hit or body[k] <= ch <= body[k + 2]
+                k += 3
+            else:
+                hit = hit or body[k] == ch
+                k += 1
+        return hit != t[1]
+    ti = si = 0
+    star, mark = -1, 0
+    while si < len(s):
+        if ti < len(toks) and toks[ti][0] != "*" and one(toks[ti], s[si]):
+            ti += 1; si += 1
+        elif ti < len(toks) and toks[ti][0] == "*":
+            star, mark = ti, si; ti += 1
+        elif star >= 0:
+            ti, mark = star + 1, mark + 1; si = mark
+        else:
+            return False
+    while ti < len(toks) and toks[ti][0] == "*":
+        ti += 1
+    return ti == len(toks)
+
+
+def match_all(b):
+    """A last segment made only of glob characters and dots (`*`, `.*`, `?*`, `.[!.]*`): it can match everything."""
+    return any(c in b for c in "*?[") and not re.sub(r'\[[^\]]*\]|[*?.]', '', b)
+
+
+def del_root(p):
+    """A recursive delete of p (resolved) is catastrophic. A match-all last segment stands for its directory; a glob
+    with a literal part (`*.egg-info`, `build*`) is a child path, caught when it can match a protected child."""
+    d, b = posixpath.split(p)
+    if match_all(b):
+        return root_target(d)
+    if not any(c in b for c in "*?["):
+        return root_target(p)
+    if glob_match(b, ".git") and not scratch_repo(d):
+        return True
+    if not d.startswith('/'):
+        return False
+    pre = d.rstrip('/') + '/'
+    return d == "/root/projects" or any(q.startswith(pre) and glob_match(b, q[len(pre):].split('/')[0])
+                                        for q in protected())
 
 
 def wild(pat, s):
@@ -187,6 +277,37 @@ def guard_target(p, recursive):
 def pass_target(p):
     return any(p and under(p, norm(d)) for d in (allow_dir(), home() + "/.local/state/f8-redline/allow",
                                                  "/root/.local/state/f8-redline/allow") if d)
+
+
+def state_word(t, cwd):
+    """A word that names the guard's state directory (passes, decision log) or anything under it: as a path
+    (`~`, `$HOME`, `..` and the cwd resolved), or written out inside a longer word (`of=…`, `python -c '…'`)."""
+    if not t:
+        return False
+    ds = [norm(d) for d in (home() + "/.local/state/f8-redline", "/root/.local/state/f8-redline", allow_dir())
+          if d.startswith('/')]
+    r = resolve(t, cwd)
+    if any(under(r, d) for d in ds):
+        return True
+    for s in ds + list(STATE_LIT):
+        i = t.find(s)
+        while i >= 0:
+            j = i + len(s)
+            if j == len(t) or not (t[j].isascii() and (t[j].isalnum() or t[j] in "_.-")):
+                return True
+            i = t.find(s, i + 1)
+    return False
+
+
+def allow_word(t):
+    """`f8-allow` as a whole word inside script text (python -c, perl -e, node -e)."""
+    i = t.find("f8-allow")
+    while i >= 0:
+        a, b = t[i - 1:i], t[i + 8:i + 9]
+        if not any(c and c.isascii() and (c.isalnum() or c in "_.-") for c in (a, b)):
+            return True
+        i = t.find("f8-allow", i + 1)
+    return False
 
 
 def block_dev(v):
@@ -319,13 +440,19 @@ def sha12(s):
     return hashlib.sha256(s.encode('utf-8', 'surrogatepass')).hexdigest()[:12]
 
 
+def cmd_sha(client, tool, cwd, judged):
+    """cmd_sha: the client, the tool, the cwd and the judged text; the same command elsewhere is another sha."""
+    return sha12("\0".join((client or "claude", tool, cwd, judged)))
+
+
 class Passes:
-    """User passes (f8-allow) in allow_dir(): {"sha": <12 hex>, "until": t} lets one command through once,
-    {"id": <rule id>, "until": t} every deny of that rule until t. Expired or malformed files are ignored."""
+    """User passes (f8-allow) in allow_dir(): {"sha": <12 hex>, "id": <rule id>, "until": t} lifts that rule's deny
+    of one command once; {"id": <rule id>, "until": t} every deny of that rule until t. Expired, too far ahead,
+    malformed or non-regular files are ignored, and so is a sha pass without an id."""
     def __init__(self):
         self.entries = None
         self.used = []  # (rule id, pass file, cmd_sha, word) applied while judging
-        self.sha_pass = None  # (file, sha) of the one-use pass in use
+        self.consume = []  # (pass file, deny) of the one-time passes applied, in order: used up before an allow
 
     def load(self):
         if self.entries is None:
@@ -337,8 +464,15 @@ class Passes:
             for n in names:
                 if not n.endswith(".json"):
                     continue
+                p = os.path.join(d, n)
                 try:
-                    with open(os.path.join(d, n), 'rb') as f:
+                    st = os.lstat(p)
+                    if not stat.S_ISREG(st.st_mode):  # a symlink, directory or fifo is not a pass
+                        continue
+                    with open(p, 'rb') as f:
+                        fs = os.fstat(f.fileno())
+                        if (fs.st_dev, fs.st_ino) != (st.st_dev, st.st_ino):
+                            continue
                         b = f.read(65537)
                     if len(b) > 65536:
                         continue
@@ -348,33 +482,33 @@ class Passes:
                 if not isinstance(o, dict):
                     continue
                 u = o.get("until")
-                if isinstance(u, bool) or not isinstance(u, (int, float)) or not u > now:
+                if isinstance(u, bool) or not isinstance(u, (int, float)) or not now < u <= now + PASS_AHEAD:
                     continue
                 if "sha" in o:
-                    if isinstance(o["sha"], str) and SHA12.fullmatch(o["sha"]):
-                        self.entries.append((n, "sha", o["sha"]))
+                    if isinstance(o["sha"], str) and SHA12.fullmatch(o["sha"]) and isinstance(o.get("id"), str):
+                        self.entries.append((n, o["sha"], o["id"]))
                 elif isinstance(o.get("id"), str):
-                    self.entries.append((n, "id", o["id"]))
+                    self.entries.append((n, None, o["id"]))
         return self.entries
 
     def check(self, rid, sha, word):
+        """The pass that lifts this deny: (file, one-time) or None."""
         if rid in NEVER_PASS:
-            return False
-        hit = None
-        if self.sha_pass and self.sha_pass[1] == sha:
-            hit = self.sha_pass[0]
-        else:
-            for n, kind, v in self.load():
-                if v == (sha if kind == "sha" else rid):
-                    hit = n
-                    if kind == "sha":
-                        self.sha_pass = (n, sha)
-                    break
-        if hit is None:
-            return False
-        if (rid, hit, sha, word) not in self.used:
-            self.used.append((rid, hit, sha, word))
-        return True
+            return None
+        for n, s, pid in self.load():
+            if pid == rid and (s == sha if s is not None else rid not in NO_RULE):
+                if (rid, n, sha, word) not in self.used:
+                    self.used.append((rid, n, sha, word))
+                return n, s is not None
+        return None
+
+    def lift(self, rid, sha, word, den):
+        """True when a pass lifts the deny `den` (rule id, reason, sha, word, sentence, hint); a one-time pass is
+        queued to be used up."""
+        hit = self.check(rid, sha, word)
+        if hit and hit[1] and all(hit[0] != c[0] for c in self.consume):
+            self.consume.append((hit[0], den))
+        return hit is not None
 
 
 class Judge:
@@ -389,7 +523,7 @@ class Judge:
         self.word = ""  # real first word of the simple command being judged (for the decision log)
 
     def deny(self, rid, r, zh="", hint=""):
-        if not self.passes.check(rid, self.sha, self.word):
+        if not self.passes.lift(rid, self.sha, self.word, (rid, r, self.sha, self.word, zh, hint)):
             raise Deny(rid, r, zh, hint)
 
     # ---------- lexing ----------
@@ -718,8 +852,6 @@ class Judge:
         cfg_env = any(k in ("GIT_CONFIG_COUNT", "GIT_CONFIG_PARAMETERS", "GH_CONFIG_DIR") or k.startswith("GIT_CONFIG_KEY_")
                       or k in ("GIT_CONFIG", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM") and v != "/dev/null"
                       for k, v in env.items())
-        if not self.client and w in ("git", "gh") and (cfg_env or self.publishes(w, raw_rest, cut, in_xargs)):
-            self.deny("ship", R_SHIP)
         ro = self.is_ro(w, rest)
         if w == "tee":  # tee is read-only except for the files it writes
             writes += [a for a in rest if not a.startswith('-')]; ro = True
@@ -728,8 +860,11 @@ class Judge:
                 if a in ('-o', '--output') and k + 1 < len(rest): writes.append(rest[k + 1])
                 elif a.startswith(('-o', '--output=')) and len(a) > 2: writes.append(a.split('=', 1)[-1] if '=' in a else a[2:])
 
-        # catastrophic: GitHub, publishing, recursive deletes, block devices, the guard itself, memory
-        self.catastrophic(w, rest, raw_rest, ctx, on_device)
+        # catastrophic: GitHub, publishing, recursive deletes, block devices, the guard itself, memory. Judged before
+        # the f8-ship reroute, so `gh api -X DELETE repos/o/r` is repo-delete, not ship.
+        self.catastrophic(w, rest, raw_rest, ctx, on_device, writes)
+        if not self.client and w in ("git", "gh") and (cfg_env or self.publishes(w, raw_rest, cut, in_xargs)):
+            self.deny("ship", R_SHIP)
 
         # rule 2: broad kill
         if not ro:
@@ -851,8 +986,37 @@ class Judge:
                 self.deny("live-direct", R_LIVE)
         if any(pass_target(resolve(t, ctx["cwd"])) for t in self.write_targets(w, rest, True) + writes):
             self.deny("guard-pass", R_PASS)
-        if w == "f8-allow" and rest not in (["--list"], ["--help"]):
-            self.deny("guard-pass", R_PASS, hint=allow_hint(rest))
+        # rule 16: only the user runs f8-allow. Any word that is f8-allow runs or changes it (`python3 …/f8-allow`,
+        # `$(which f8-allow)` is judged as `which f8-allow`), except --list/--help/-h and the source copy named by a
+        # read-only or VCS command.
+        for k, t in enumerate(alltok + writes):
+            if os.path.basename(t) != "f8-allow":
+                continue
+            after = alltok[k + 1:] if k < len(alltok) else []
+            if k < len(alltok) and after in ALLOW_INFO:
+                continue
+            if 0 < k < len(alltok) and ('/' + resolve(t, ctx["cwd"])).endswith(DEV_ALLOW) and self.dev_ro(w, rest, ctx):
+                continue
+            self.deny("guard-pass", R_PASS, hint=allow_hint(after))
+        if (w in ("perl", "node", "nodejs") or re.fullmatch(r'python[0-9.]*', w)) and \
+                any(allow_word(t) and os.path.basename(t) != "f8-allow" for t in rest):
+            self.deny("guard-pass", R_PASS)
+        # and only f8-allow writes the state directory: anything but a read-only command naming it is denied
+        ro_state = w in STATE_RO and (w != "find" or self.is_ro(w, rest))
+        if any(state_word(t, ctx["cwd"]) for t in writes) or \
+                not ro_state and any(state_word(t, ctx["cwd"]) for t in alltok):
+            self.deny("guard-pass", R_PASS)
+
+    def dev_ro(self, w, rest, ctx):
+        """A command that may name the f8-allow source: read-only, VCS, or a copy that does not land in the state."""
+        if w in DEV_RO or w == "sed" and "-n" in rest and self.is_ro(w, rest):
+            return True
+        if w == "git":
+            k = 0
+            while k < len(rest) and rest[k].startswith('-'):
+                k += 2 if rest[k] in ('-C', '-c') else 1
+            return k < len(rest) and rest[k] in DEV_GIT
+        return w in ("cp", "install") and not state_word(self.dest(rest), ctx["cwd"])
 
     @staticmethod
     def write_targets(w, rest, dest_only=False):
@@ -887,7 +1051,7 @@ class Judge:
             k += 1
         return pos
 
-    def catastrophic(self, w, rest, raw_rest, ctx, on_device):
+    def catastrophic(self, w, rest, raw_rest, ctx, on_device, writes):
         helped = any(a in ("--help", "-h", "--version") for a in raw_rest)
         if w == "gh" and not helped:
             pos = self.positional(raw_rest, GH_VALUED)
@@ -899,8 +1063,13 @@ class Judge:
                     if ep.startswith(pre):
                         ep = ep[len(pre):]
                 segs = ep.rstrip('/').split('/')
-                if len(segs) == 3 and segs[0] == "repos" and all(segs) and (self.gh_method(raw_rest) or "").upper() == "DELETE":
-                    self.deny("repo-delete", R_REPO_DEL)
+                if len(segs) == 3 and segs[0] == "repos" and all(segs):
+                    method = (self.gh_method(raw_rest) or "").upper()
+                    if method == "DELETE":
+                        self.deny("repo-delete", R_REPO_DEL)
+                    if method == "PATCH" and any(f in ("private=false", "visibility=public")
+                                                 for f in self.gh_fields(raw_rest)):
+                        self.deny("make-public", R_PUBLIC)
             pub = any(a in ("--public", "--public=true") for a in raw_rest)
             if pos[:2] == ["repo", "create"] and pub or pos[:2] == ["gist", "create"] and (pub or "-p" in raw_rest):
                 self.deny("make-public", R_PUBLIC)
@@ -951,7 +1120,7 @@ class Judge:
             dels = [[self.dest(rest), True]]
         for t, rec in dels:
             p = resolve(t, cwd)
-            if rec and root_target(posixpath.dirname(p) if any(c in posixpath.basename(p) for c in "*?[") else p):
+            if rec and del_root(p):
                 self.deny("delete-root", R_DEL_ROOT)
             if guard_target(p, rec):
                 self.deny("guard-delete", R_GUARD)
@@ -960,11 +1129,14 @@ class Judge:
             for a in rest:
                 if not a.startswith('-') and a != d and guard_target(resolve(a, cwd), True):
                     self.deny("guard-delete", R_GUARD)
-        if (w.startswith("mkfs") and not helped) or w == "dd" and any(a.startswith("of=") and block_dev(a[3:]) for a in rest):
+        dsts = writes + ([self.dest(rest)] if w == "cp" else [])  # cp, cat/tee/echo > onto a disk
+        if ((w.startswith("mkfs") or w in DISK_TOOLS) and not helped) or \
+                w == "dd" and any(a.startswith("of=") and block_dev(a[3:]) for a in rest) or \
+                any(r.startswith("/dev/") and r[5:].startswith(RAW_DEV) for r in (resolve(t, cwd) for t in dsts)):
             self.deny("disk-device", R_DISK)
         # an external agent CLI on low memory
         if not on_device and not helped:
-            p0 = self.positional(rest, ())[:1]
+            p0 = [self.subcommand(rest, ("exec",) if w == "codex" else ("chat",))]
             ext = (w == "hermes" and p0 == ["chat"] or w == "codex" and p0 == ["exec"]
                    or w == "agy" and any(a in ("-p", "--prompt") or a.startswith("--prompt=") for a in rest)
                    or w == "claude" and any(a in ("-p", "--print") for a in rest))
@@ -994,6 +1166,38 @@ class Judge:
                     if c in "fFRHqtpA":
                         break
         return method
+
+    @staticmethod
+    def gh_fields(rest):
+        """The -f/-F/--field/--raw-field values of a gh api call (pflag clusters read like gh_method)."""
+        out = []
+        for k, a in enumerate(rest):
+            nxt = rest[k + 1] if k + 1 < len(rest) else ""
+            if a in ("--field", "--raw-field"):
+                out.append(nxt)
+            elif a.startswith(("--field=", "--raw-field=")):
+                out.append(a.split('=', 1)[1])
+            elif a.startswith('-') and not a.startswith('--'):
+                for i, c in enumerate(a[1:], 1):
+                    if c in "fF":
+                        att = a[i + 1:]
+                        out.append((att[1:] if att.startswith('=') else att) if att else nxt)
+                        break
+                    if c in "XRHqtpA":
+                        break
+        return out
+
+    @staticmethod
+    def subcommand(rest, subs):
+        """The first word that is not an option or an option's value; a word in `subs` is never taken as a value."""
+        k = 0
+        while k < len(rest):
+            a = rest[k]
+            if not a.startswith('-'):
+                return a
+            k += 2 if '=' not in a and k + 1 < len(rest) and not rest[k + 1].startswith('-') and \
+                rest[k + 1] not in subs else 1
+        return None
 
     @staticmethod
     def dest(rest):
@@ -1297,8 +1501,12 @@ def decide(d, client="", passes=None):
         judged = str(ti.get("code") or "")
     else:
         judged = ""
-    j = Judge(passes, sha12(judged))
-    j.cwd0 = str(d.get("cwd") or "")
+    cwd = str(d.get("cwd") or "")
+    tcwd = ti.get("cwd")  # the terminal tool opens its new tab here
+    if tool == "mcp__terminal__run_in_terminal" and isinstance(tcwd, str) and tcwd.startswith('/'):
+        cwd = tcwd
+    j = Judge(passes, cmd_sha(client, tool if isinstance(tool, str) else "", cwd, judged))
+    j.cwd0 = cwd
     j.client = client
     try:
         if tool in ("Agent", "Task", "Workflow"):
@@ -1314,9 +1522,6 @@ def decide(d, client="", passes=None):
             if pass_target(resolve(judged, "")):
                 j.deny("guard-pass", R_PASS)
         elif tool in ("Bash", "Monitor", "mcp__terminal__run_in_terminal"):
-            tcwd = ti.get("cwd")  # the terminal tool opens its new tab here
-            if tool == "mcp__terminal__run_in_terminal" and isinstance(tcwd, str) and tcwd.startswith('/'):
-                j.cwd0 = tcwd
             if pgrep_wait(judged):
                 j.deny("pgrep-loop", R_PGREP)
             if regex_bomb(judged):
@@ -1338,9 +1543,8 @@ def decide(d, client="", passes=None):
     except Deny as e:
         return e.rid, e.r, j.sha, j.word, e.zh, e.hint
     except Exception as e:  # a bug in the guard must not silently allow
-        if j.passes.check("internal-error", j.sha, ""):
-            return None
-        return "internal-error", R_INTERNAL.format(type(e).__name__), j.sha, "", "", ""
+        den = ("internal-error", R_INTERNAL.format(type(e).__name__), j.sha, "", "", "")
+        return None if j.passes.lift("internal-error", j.sha, "", den) else den
 
 
 # ---------- other agents (--client): map their PreToolUse input onto Claude-shaped items ----------
@@ -1508,7 +1712,7 @@ def tag(rid, sha):
 def main():
     client = sys.argv[2] if len(sys.argv) > 2 and sys.argv[1] == "--client" else ""
     if client and client not in ("codex", "hermes", "agy"):  # a typo in a hook config must not silently allow
-        sha = sha12("")
+        sha = cmd_sha("unknown", "", "", "")
         log("unknown", "", "unknown-client", sha, "", "deny")
         reason = render("unknown-client", R_CLIENT, sha)
         print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
@@ -1528,12 +1732,15 @@ def main():
         if final:
             break
     cl, tool = client or "claude", tool_of(client, d)
-    if not final:  # allowed; passes that let a deny through are used up (sha) and logged
-        if passes.sha_pass:
+    if not final:
+        # One-time passes are used up first; one that cannot be removed (another call took it) lifts nothing.
+        for name, den in passes.consume:
             try:
-                os.unlink(os.path.join(allow_dir(), passes.sha_pass[0]))
+                os.unlink(os.path.join(allow_dir(), name))
             except Exception:
-                pass
+                final = den
+                break
+    if not final:  # allowed; the passes that let a deny through are logged
         for rid, name, sha, word in passes.used:
             log(cl, tool, rid, sha, word, "allow-by-pass", name)
         return

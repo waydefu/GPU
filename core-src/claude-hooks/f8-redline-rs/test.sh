@@ -4,6 +4,8 @@
 #   HOOK="python3 -I -S ../f8-redline.py" ./test.sh   runs the same cases against Python.
 d=$(cd "$(dirname "$0")" && pwd)
 HOOK=${HOOK:-$d/target/release/f8-redline}
+# the binary's drift guard compares against this file: the reference in this tree, never an installed copy
+export F8_REDLINE_PY=${F8_REDLINE_PY:-$d/../f8-redline.py}
 # pyclass.rs tables and MAX_DEPTH (src/pyjson.rs) were taken from one CPython; another one may differ.
 pyv=$(python3 -c 'import sys;print(sys.version.split()[0])')
 genv=$(sed -n '1s/.* from Python \([^ ]*\) .*/\1/p' "$d/src/pyclass.rs")

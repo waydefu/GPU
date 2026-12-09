@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """f8-allow：放行被 F8 守門程式（redline）擋下的操作。只能由你在自己的終端機執行；代理執行它會被擋下
-（--list、--help 除外），代理寫入放行目錄也會被擋下。
+（--list、--help、-h 除外），代理寫入放行目錄也會被擋下。
 
 用法：
-  f8-allow <sha> [--for 30m]          只放行那一條指令一次（sha 是拒絕訊息裡 sha= 後面的 12 個字元），預設 1 小時內有效
+  f8-allow <sha> [--for 30m]          只放行那一條指令被擋的那一類一次（sha 是拒絕訊息裡 sha= 後面的 12 個字元，
+                                      類別從決策紀錄查），預設 1 小時內有效
   f8-allow --rule <規則> [--for 2h]   放行某一類操作，預設 3 小時，最長 24 小時
   f8-allow --list                     列出目前有效的放行
   f8-allow --revoke <名稱>            撤銷一個放行（名稱見 --list）
@@ -11,9 +12,9 @@
 
 時間寫法：90s、30m、2h、1d（最長 24 小時）。放行檔放在 ~/.local/state/f8-redline/allow/
 （可用 F8_REDLINE_ALLOW_DIR 改），權限 600。動到日常桌面（Stable :1）、改動凍結證據、
-代理替自己放行這幾類永遠不能放行。
+代理替自己放行這幾類永遠不能放行；守門程式內部錯誤只能用 sha 放行一次。
 """
-import json, os, re, sys, time
+import json, os, re, stat, sys, time, unicodedata
 
 # rule id -> short label; the same labels as ZH in f8-redline.py (test_f8_allow.py checks they agree)
 LABELS = {
@@ -45,6 +46,7 @@ LABELS = {
     "unknown-client": "hook 設定裡的未知 client",
 }
 NEVER = {"stable", "display", "gpu-client", "frozen", "guard-pass", "unknown-client"}
+NO_RULE = {"internal-error"}  # never by --rule; a one-time sha pass is possible (the guard's NO_RULE)
 MAX_SECONDS = 24 * 3600
 UNITS = {"s": 1, "m": 60, "h": 3600, "d": 86400}
 
@@ -52,6 +54,35 @@ UNITS = {"s": 1, "m": 60, "h": 3600, "d": 86400}
 def allow_dir():
     d = os.environ.get("F8_REDLINE_ALLOW_DIR")
     return d if d is not None else (os.environ.get("HOME") or "/root") + "/.local/state/f8-redline/allow"
+
+
+def log_path():
+    p = os.environ.get("F8_REDLINE_LOG")
+    return p if p is not None else (os.environ.get("HOME") or "/root") + "/.local/state/f8-redline/decisions.jsonl"
+
+
+def rule_of(sha):
+    """The rule id of the latest decision-log line with this sha (None when there is none)."""
+    rid, p = None, log_path()
+    if not p:
+        return None
+    try:
+        with open(p, encoding="utf-8", errors="replace") as f:
+            for line in f:
+                try:
+                    o = json.loads(line)
+                except Exception:
+                    continue
+                if isinstance(o, dict) and o.get("cmd_sha") == sha and isinstance(o.get("id"), str):
+                    rid = o["id"]
+    except OSError:
+        return None
+    return rid
+
+
+def clean(s):
+    """Text safe to print: control, format and separator characters become '?'."""
+    return "".join("?" if unicodedata.category(c) in ("Cc", "Cf", "Cs", "Zl", "Zp") else c for c in str(s))
 
 
 def fail(msg):
@@ -81,7 +112,12 @@ def write_pass(name, obj):
     os.makedirs(d, mode=0o700, exist_ok=True)
     path = os.path.join(d, name)
     tmp = path + ".tmp"
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW
+    try:
+        fd = os.open(tmp, flags, 0o600)
+    except FileExistsError:  # a stale or planted temp file (maybe a symlink): unlink never follows it
+        os.unlink(tmp)
+        fd = os.open(tmp, flags, 0o600)
     try:
         os.fchmod(fd, 0o600)
         os.write(fd, (json.dumps(obj) + "\n").encode())
@@ -98,15 +134,21 @@ def live_passes():
         names = []
     for n in names:
         try:
+            if not stat.S_ISREG(os.lstat(os.path.join(d, n)).st_mode):  # the guard ignores these too
+                continue
             with open(os.path.join(d, n), "rb") as f:
                 o = json.loads(f.read(65537).decode())
             u = o["until"]
-            if isinstance(u, bool) or not isinstance(u, (int, float)) or not u > now:
+            if isinstance(u, bool) or not isinstance(u, (int, float)) or not now < u <= now + MAX_SECONDS + 300:
                 continue
+            rid = o.get("id")
+            if not isinstance(rid, str):
+                continue
+            label = clean(LABELS.get(rid, rid))
             if "sha" in o and isinstance(o["sha"], str):
-                out.append(f"{n}：這一條指令（sha {o['sha']}）一次，到 {hhmm(u)} 前有效。")
-            elif isinstance(o.get("id"), str):
-                out.append(f"{n}：「{LABELS.get(o['id'], o['id'])}」這一類操作，到 {hhmm(u)} 為止。")
+                out.append(f"{clean(n)}：這一條指令（sha {clean(o['sha'])}）的「{label}」一次，到 {hhmm(u)} 前有效。")
+            elif "sha" not in o:
+                out.append(f"{clean(n)}：「{label}」這一類操作，到 {hhmm(u)} 為止。")
         except Exception:
             continue
     return out
@@ -153,6 +195,8 @@ def main(argv):
             fail(f"沒有這條規則：{rid}。")
         if rid in NEVER:
             fail(f"「{LABELS[rid]}」這一類不能放行。")
+        if rid in NO_RULE:
+            fail(f"「{LABELS[rid]}」不能整類放行，只能用拒絕訊息裡的 sha 放行一次：f8-allow <sha>。")
         until = now + duration(opts.get("--for", "3h"))
         write_pass(f"rule-{rid}-{now}.json", {"id": rid, "until": until})
         print(f"已放行「{LABELS[rid]}」這一類操作，到 {hhmm(until)} 為止。")
@@ -163,8 +207,15 @@ def main(argv):
         fail("sha 要是拒絕訊息裡 sha= 後面的 12 個字元。")
     sha = pos[0].lower()
     until = now + duration(opts.get("--for", "1h"))
-    write_pass(f"sha-{sha}.json", {"sha": sha, "until": until})
-    print(f"已放行這一條指令一次，到 {hhmm(until)} 前有效。")
+    rid = rule_of(sha)
+    if rid is None:
+        fail(f"決策紀錄裡找不到 sha {sha}，不知道要放行哪一類；請改用 f8-allow --rule <規則>（規則名稱在拒絕訊息的 [ ] 裡）。")
+    if rid not in LABELS:
+        fail(f"沒有這條規則：{clean(rid)}。")
+    if rid in NEVER:
+        fail(f"「{LABELS[rid]}」這一類不能放行。")
+    write_pass(f"sha-{sha}-{rid}.json", {"sha": sha, "id": rid, "until": until})
+    print(f"已放行這一條指令的「{LABELS[rid]}」一次，到 {hhmm(until)} 前有效。")
     return 0
 
 

@@ -255,6 +255,15 @@ const R_PASS: &str = "only the user grants passes. Tell the user the sha of the 
 const EXT_MIN_MB: u64 = 4100; // an external agent CLI takes about 2.6 GB at cold start; F8_REDLINE_EXT_MIN_MB overrides
 const CATASTROPHIC: &[&str] = &["stable", "display", "desktop-session", "frozen", "live-direct", "repo-delete", "make-public", "delete-root", "disk-device", "guard-delete", "mem-external", "guard-pass"];
 const NEVER_PASS: &[&str] = &["stable", "display", "gpu-client", "frozen", "guard-pass"]; // no user pass overrides these
+const NO_RULE: &[&str] = &["internal-error"]; // a rule pass never lifts these; a one-time sha pass can
+const PASS_AHEAD: f64 = 86700.0; // 24 h 5 min: a pass further ahead than f8-allow ever writes is ignored
+const RAW_DEV: &[&str] = &["block/", "sd", "mmcblk", "nvme"]; // copy/redirect destinations that are disks
+const DISK_TOOLS: &[&str] = &["mke2fs", "mkswap", "wipefs", "blkdiscard"];
+const STATE_LIT: &[&str] = &["~/.local/state/f8-redline", "$HOME/.local/state/f8-redline", "${HOME}/.local/state/f8-redline"];
+const STATE_RO: &[&str] = &["ls", "cat", "head", "tail", "stat", "wc", "grep", "find", "jq", "test", "[", "[["];
+const DEV_ALLOW: &str = "/core-src/claude-hooks/f8-allow"; // the source copy, which read-only/VCS commands may name
+const DEV_RO: &[&str] = &["cat", "head", "grep", "diff", "chmod", "ls", "wc", "sha256sum"];
+const DEV_GIT: &[&str] = &["add", "diff", "show", "log", "restore", "checkout"];
 const NO_RETRY: &str = " Do not retry: this is logged for the user to decide.";
 // rule id -> sentence for the user (Python: ZH[id][1]; the short labels live there and in f8-allow)
 const ZH: &[(&str, &str)] = &[
@@ -381,22 +390,151 @@ fn psplit(p: &str) -> (String, &str) {
     let head = if !head.is_empty() && head.chars().any(|c| c != '/') { head.trim_end_matches('/') } else { head };
     (head.to_string(), &p[i..])
 }
-/// A path whose recursive delete is catastrophic: a protected root, an ancestor of one, or a .git.
-fn root_target(p: &str) -> bool {
-    let (dir, base) = psplit(p);
-    if !p.starts_with('/') {
-        return base == ".git";
-    }
-    if base == ".git" || dir == "/root/projects" {
-        return true;
-    }
+fn protected() -> Vec<String> {
     let h = home();
     let mut prot: Vec<String> = ["/root", &h, "/root/projects", TERMUX].iter().map(|x| x.to_string()).collect();
     prot.extend([format!("{TERMUX}/home"), format!("{TERMUX}/usr"), "/sdcard".into(), "/storage/emulated/0".into()]);
     for b in ["/root", &h] {
         prot.extend(AGENT_DIRS.iter().map(|d| format!("{b}/{d}")));
     }
-    prot.iter().any(|q| under(q, p))
+    prot
+}
+/// A repository directory under /tmp, $TMPDIR or a `scratchpad` directory: its .git is scratch.
+fn scratch_repo(d: &str) -> bool {
+    if !d.starts_with('/') {
+        return false;
+    }
+    let t = env_str("TMPDIR").unwrap_or_default();
+    under(d, "/tmp") || (t.starts_with('/') && norm(&t) != "/" && under(d, &norm(&t))) || d.split('/').any(|c| c == "scratchpad")
+}
+/// A path whose recursive delete is catastrophic: a protected root, an ancestor of one, or a .git
+/// (except a scratch repository's).
+fn root_target(p: &str) -> bool {
+    let (dir, base) = psplit(p);
+    if base == ".git" && !scratch_repo(&dir) {
+        return true;
+    }
+    if !p.starts_with('/') {
+        return false;
+    }
+    dir == "/root/projects" || protected().iter().any(|q| under(q, p))
+}
+/// Python's code point of a char (lone surrogates live in sentinel chars here)
+fn cp(c: char) -> u32 {
+    pyjson::sentinel_surrogate(c).unwrap_or(c as u32)
+}
+/// Shell pattern match: `*`, `?` and `[...]` classes (`!`/`^` negation, `a-z` ranges); no `[` closer = literal.
+fn glob_match(pat: &str, s: &str) -> bool {
+    enum T {
+        Star,
+        Any,
+        Lit(char),
+        Set(bool, Vec<char>),
+    }
+    let p: Vec<char> = pat.chars().collect();
+    let (mut toks, mut i) = (Vec::new(), 0);
+    while i < p.len() {
+        let c = p[i];
+        let close = if c == '[' && i + 2 <= p.len() { p[i + 2..].iter().position(|&x| x == ']').map(|k| k + i + 2) } else { None };
+        if let Some(j) = close {
+            let neg = p[i + 1] == '!' || p[i + 1] == '^';
+            toks.push(T::Set(neg, p[if neg { i + 2 } else { i + 1 }..j].to_vec()));
+            i = j + 1;
+        } else {
+            toks.push(match c {
+                '*' => T::Star,
+                '?' => T::Any,
+                _ => T::Lit(c),
+            });
+            i += 1;
+        }
+    }
+    let one = |t: &T, ch: char| match t {
+        T::Any => true,
+        T::Lit(x) => *x == ch,
+        T::Set(neg, body) => {
+            let (mut k, mut hit) = (0, false);
+            while k < body.len() {
+                if k + 2 < body.len() && body[k + 1] == '-' {
+                    hit = hit || (cp(body[k]) <= cp(ch) && cp(ch) <= cp(body[k + 2]));
+                    k += 3;
+                } else {
+                    hit = hit || body[k] == ch;
+                    k += 1;
+                }
+            }
+            hit != *neg
+        }
+        T::Star => false,
+    };
+    let s: Vec<char> = s.chars().collect();
+    let (mut ti, mut si, mut star, mut mark) = (0usize, 0usize, None::<usize>, 0usize);
+    while si < s.len() {
+        if ti < toks.len() && !matches!(toks[ti], T::Star) && one(&toks[ti], s[si]) {
+            ti += 1;
+            si += 1;
+        } else if ti < toks.len() && matches!(toks[ti], T::Star) {
+            star = Some(ti);
+            mark = si;
+            ti += 1;
+        } else if let Some(st) = star {
+            ti = st + 1;
+            mark += 1;
+            si = mark;
+        } else {
+            return false;
+        }
+    }
+    while ti < toks.len() && matches!(toks[ti], T::Star) {
+        ti += 1;
+    }
+    ti == toks.len()
+}
+fn has_glob(b: &str) -> bool {
+    b.contains(['*', '?', '['])
+}
+/// A last segment made only of glob characters and dots (`*`, `.*`, `?*`, `.[!.]*`): it can match everything.
+/// Python: `not re.sub(r'\[[^\]]*\]|[*?.]', '', b)`.
+fn match_all(b: &str) -> bool {
+    if !has_glob(b) {
+        return false;
+    }
+    let c: Vec<char> = b.chars().collect();
+    let mut i = 0;
+    while i < c.len() {
+        if c[i] == '[' {
+            if let Some(k) = c[i + 1..].iter().position(|&x| x == ']') {
+                i += k + 2;
+                continue;
+            }
+            return false;
+        }
+        if !matches!(c[i], '*' | '?' | '.') {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+/// A recursive delete of p (resolved) is catastrophic. A match-all last segment stands for its directory; a glob
+/// with a literal part (`*.egg-info`, `build*`) is a child path, caught when it can match a protected child.
+fn del_root(p: &str) -> bool {
+    let (d, b) = psplit(p);
+    if match_all(b) {
+        return root_target(&d);
+    }
+    if !has_glob(b) {
+        return root_target(p);
+    }
+    if glob_match(b, ".git") && !scratch_repo(&d) {
+        return true;
+    }
+    if !d.starts_with('/') {
+        return false;
+    }
+    let pre = format!("{}/", d.trim_end_matches('/'));
+    d == "/root/projects"
+        || protected().iter().any(|q| q.strip_prefix(&pre).is_some_and(|r| glob_match(b, r.split('/').next().unwrap_or(""))))
 }
 /// fnmatch with `*` and `?` only
 fn wild(pat: &str, s: &str) -> bool {
@@ -447,8 +585,55 @@ fn pass_target(p: &str) -> bool {
             .iter()
             .any(|d| !d.is_empty() && under(p, &norm(d)))
 }
+fn path_char(c: char) -> bool {
+    c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '-')
+}
+/// A word that names the guard's state directory (passes, decision log) or anything under it: as a path
+/// (`~`, `$HOME`, `..` and the cwd resolved), or written out inside a longer word (`of=…`, `python -c '…'`).
+fn state_word(t: &str, cwd: &str) -> bool {
+    if t.is_empty() {
+        return false;
+    }
+    let ds: Vec<String> = [home() + "/.local/state/f8-redline", "/root/.local/state/f8-redline".into(), allow_dir()]
+        .iter()
+        .filter(|d| d.starts_with('/'))
+        .map(|d| norm(d))
+        .collect();
+    let r = resolve(t, cwd);
+    if ds.iter().any(|d| under(&r, d)) {
+        return true;
+    }
+    // every s starts with an ASCII char, so i + 1 is a char boundary (Python: t.find(s, i + 1))
+    for s in ds.iter().map(|s| s.as_str()).chain(STATE_LIT.iter().copied()) {
+        let mut from = 0;
+        while let Some(k) = t[from..].find(s) {
+            let i = from + k;
+            if t[i + s.len()..].chars().next().is_none_or(|c| !path_char(c)) {
+                return true;
+            }
+            from = i + 1;
+        }
+    }
+    false
+}
+/// `f8-allow` as a whole word inside script text (python -c, perl -e, node -e).
+fn allow_word(t: &str) -> bool {
+    let mut from = 0;
+    while let Some(k) = t[from..].find("f8-allow") {
+        let i = from + k;
+        let (a, b) = (t[..i].chars().next_back(), t[i + 8..].chars().next());
+        if !a.is_some_and(path_char) && !b.is_some_and(path_char) {
+            return true;
+        }
+        from = i + 1;
+    }
+    false
+}
 fn block_dev(v: &str) -> bool {
     v.strip_prefix("/dev/").is_some_and(|r| BLOCK_DEV.iter().any(|b| r.starts_with(b)))
+}
+fn raw_dev(v: &str) -> bool {
+    v.strip_prefix("/dev/").is_some_and(|r| RAW_DEV.iter().any(|b| r.starts_with(b)))
 }
 
 // ---------- sha256 (cmd_sha) and json.dumps for the decision log ----------
@@ -513,6 +698,10 @@ fn sha12(s: &str) -> String {
     }
     sha256(&b)[..6].iter().map(|x| format!("{x:02x}")).collect()
 }
+/// cmd_sha: the client, the tool, the cwd and the judged text; the same command elsewhere is another sha.
+fn cmd_sha(client: &str, tool: &str, cwd: &str, judged: &str) -> String {
+    sha12(&format!("{}\0{tool}\0{cwd}\0{judged}", if client.is_empty() { "claude" } else { client }))
+}
 /// json.dumps(str) with ensure_ascii
 fn json_str(s: &str) -> String {
     let mut out = String::from("\"");
@@ -548,13 +737,13 @@ fn now_f64() -> f64 {
 /// User passes (f8-allow) in allow_dir(); mirrors Python's Passes.
 #[derive(Default)]
 struct Passes {
-    entries: Option<Vec<(String, bool, String)>>, // (file, is_sha, sha or rule id)
-    used: Vec<(String, String, String, String)>,  // (rule id, pass file, cmd_sha, word)
-    sha_pass: Option<(String, String)>,          // (file, sha) of the one-use pass in use
+    entries: Option<Vec<(String, Option<String>, String)>>, // (file, sha of a one-time pass, rule id)
+    used: Vec<(String, String, String, String)>,             // (rule id, pass file, cmd_sha, word)
+    consume: Vec<(String, Denied)>,                          // one-time passes applied, in order: used up before an allow
 }
 
 impl Passes {
-    fn load(&mut self) -> &[(String, bool, String)] {
+    fn load(&mut self) -> &[(String, Option<String>, String)] {
         if self.entries.is_none() {
             let (mut out, now, d) = (Vec::new(), now_f64(), allow_dir());
             let mut names: Vec<String> = if d.is_empty() {
@@ -569,7 +758,18 @@ impl Passes {
                 if !n.ends_with(".json") {
                     continue;
                 }
-                let Some(b) = std::fs::File::open(std::path::Path::new(&d).join(&n)).ok().and_then(|f| {
+                // a regular file only (no symlink, directory or fifo), and the one that was opened
+                use std::os::unix::fs::MetadataExt;
+                let p = std::path::Path::new(&d).join(&n);
+                let Ok(st) = std::fs::symlink_metadata(&p) else { continue };
+                if !st.file_type().is_file() {
+                    continue;
+                }
+                let Some(b) = std::fs::File::open(&p).ok().and_then(|f| {
+                    let fs = f.metadata().ok()?;
+                    if (fs.dev(), fs.ino()) != (st.dev(), st.ino()) {
+                        return None;
+                    }
                     let mut b = Vec::new();
                     f.take(65537).read_to_end(&mut b).ok().map(|_| b)
                 }) else {
@@ -580,22 +780,24 @@ impl Passes {
                 }
                 let Ok(text) = String::from_utf8(b) else { continue };
                 let Some(J::Dict(o)) = pyjson::loads(&text.chars().collect::<Vec<_>>()) else { continue };
+                // now < until <= now + PASS_AHEAD; an int of more than 15 digits is far beyond it
+                let ok = |x: f64| x > now && x <= now + PASS_AHEAD;
                 let live = match dict_get(&o, "until") {
-                    Some(J::Int(u)) => !u.starts_with('-') && (u.len() > 15 || u.parse::<f64>().is_ok_and(|x| x > now)),
-                    Some(J::Float(u)) => *u > now,
+                    Some(J::Int(u)) => !u.starts_with('-') && u.len() <= 15 && u.parse::<f64>().is_ok_and(ok),
+                    Some(J::Float(u)) => ok(*u),
                     _ => false,
                 };
                 if !live {
                     continue;
                 }
                 if let Some(v) = dict_get(&o, "sha") {
-                    if let J::Str(v) = v {
+                    if let (J::Str(v), Some(J::Str(id))) = (v, dict_get(&o, "id")) {
                         if v.chars().count() == 12 && v.chars().all(|c| c.is_ascii_digit() || ('a'..='f').contains(&c)) {
-                            out.push((n, true, v.clone()));
+                            out.push((n, Some(v.clone()), id.clone()));
                         }
                     }
                 } else if let Some(J::Str(id)) = dict_get(&o, "id") {
-                    out.push((n, false, id.clone()));
+                    out.push((n, None, id.clone()));
                 }
             }
             self.entries = Some(out);
@@ -603,26 +805,40 @@ impl Passes {
         self.entries.as_deref().unwrap_or(&[])
     }
 
-    fn check(&mut self, rid: &str, sha: &str, word: &str) -> bool {
+    /// The pass that lifts this deny: (file, one-time) or None.
+    fn check(&mut self, rid: &str, sha: &str, word: &str) -> Option<(String, bool)> {
         if has(NEVER_PASS, rid) {
-            return false;
+            return None;
         }
-        let hit = match &self.sha_pass {
-            Some((n, s)) if s == sha => Some(n.clone()),
-            _ => {
-                let found = self.load().iter().find(|(_, is_sha, v)| v == if *is_sha { sha } else { rid }).cloned();
-                if let Some((n, true, _)) = &found {
-                    self.sha_pass = Some((n.clone(), sha.to_string()));
-                }
-                found.map(|(n, _, _)| n)
-            }
-        };
-        let Some(hit) = hit else { return false };
-        let rec = (rid.to_string(), hit, sha.to_string(), word.to_string());
+        let hit = self
+            .load()
+            .iter()
+            .find(|(_, s, pid)| {
+                pid == rid
+                    && match s {
+                        Some(s) => s == sha,
+                        None => !has(NO_RULE, rid),
+                    }
+            })
+            .map(|(n, s, _)| (n.clone(), s.is_some()))?;
+        let rec = (rid.to_string(), hit.0.clone(), sha.to_string(), word.to_string());
         if !self.used.contains(&rec) {
             self.used.push(rec);
         }
-        true
+        Some(hit)
+    }
+
+    /// True when a pass lifts the deny `den`; a one-time pass is queued to be used up.
+    fn lift(&mut self, rid: &str, sha: &str, word: &str, den: Denied) -> bool {
+        match self.check(rid, sha, word) {
+            Some((n, one_time)) => {
+                if one_time && self.consume.iter().all(|(c, _)| *c != n) {
+                    self.consume.push((n, den));
+                }
+                true
+            }
+            None => false,
+        }
     }
 }
 
@@ -1106,7 +1322,8 @@ impl Judge<'_> {
         self.deny_zh(rid, r.into(), String::new(), String::new())
     }
     fn deny_zh(&mut self, rid: &'static str, msg: String, zh: String, hint: String) -> R {
-        if self.ps.check(rid, &self.sha, &self.word) {
+        let den = (rid.to_string(), msg.clone(), self.sha.clone(), self.word.clone(), zh.clone(), hint.clone());
+        if self.ps.lift(rid, &self.sha, &self.word, den) {
             Ok(())
         } else {
             Err(Denial { rid, msg, zh, hint })
@@ -1489,9 +1706,6 @@ impl Judge<'_> {
                 || k.starts_with("GIT_CONFIG_KEY_")
                 || (["GIT_CONFIG", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM"].contains(&k.as_str()) && v != "/dev/null")
         });
-        if self.client.is_empty() && (w == "git" || w == "gh") && (cfg_env || publishes(&w, &raw_rest, cut, in_xargs)) {
-            self.deny("ship", R_SHIP)?;
-        }
         let mut ro = is_ro(&w, &rest);
         if w == "tee" {
             // tee is read-only except for the files it writes
@@ -1511,8 +1725,12 @@ impl Judge<'_> {
             }
         }
 
-        // catastrophic: GitHub, publishing, recursive deletes, block devices, the guard itself, memory
-        self.catastrophic(&w, &rest, &raw_rest, ctx, on_device)?;
+        // catastrophic: GitHub, publishing, recursive deletes, block devices, the guard itself, memory. Judged before
+        // the f8-ship reroute, so `gh api -X DELETE repos/o/r` is repo-delete, not ship.
+        self.catastrophic(&w, &rest, &raw_rest, ctx, on_device, &writes)?;
+        if self.client.is_empty() && (w == "git" || w == "gh") && (cfg_env || publishes(&w, &raw_rest, cut, in_xargs)) {
+            self.deny("ship", R_SHIP)?;
+        }
 
         // rule 2: broad kill
         if !ro {
@@ -1696,13 +1914,41 @@ impl Judge<'_> {
         if tg.iter().any(|t| pass_target(&resolve(t, &ctx.cwd))) {
             self.deny("guard-pass", R_PASS)?;
         }
-        if w == "f8-allow" && !(rest.len() == 1 && (rest[0] == "--list" || rest[0] == "--help")) {
-            self.deny_zh("guard-pass", R_PASS.into(), String::new(), allow_hint(&rest))?;
+        // rule 16: only the user runs f8-allow. Any word that is f8-allow runs or changes it (`python3 …/f8-allow`,
+        // `$(which f8-allow)` is judged as `which f8-allow`), except --list/--help/-h and the source copy named by a
+        // read-only or VCS command.
+        let info = |a: &[String]| a.len() == 1 && matches!(a[0].as_str(), "--list" | "--help" | "-h");
+        for (k, t) in alltok.iter().chain(writes.iter()).enumerate() {
+            if basename(t) != "f8-allow" {
+                continue;
+            }
+            let after: &[String] = if k < alltok.len() { &alltok[k + 1..] } else { &[] };
+            if k < alltok.len() && info(after) {
+                continue;
+            }
+            if k > 0
+                && k < alltok.len()
+                && format!("/{}", resolve(t, &ctx.cwd)).ends_with(DEV_ALLOW)
+                && dev_ro(&w, &rest, &ctx.cwd)
+            {
+                continue;
+            }
+            self.deny_zh("guard-pass", R_PASS.into(), String::new(), allow_hint(after))?;
+        }
+        let interp = matches!(w.as_str(), "perl" | "node" | "nodejs")
+            || w.strip_prefix("python").is_some_and(|r| r.chars().all(|c| c.is_ascii_digit() || c == '.'));
+        if interp && rest.iter().any(|t| allow_word(t) && basename(t) != "f8-allow") {
+            self.deny("guard-pass", R_PASS)?;
+        }
+        // and only f8-allow writes the state directory: anything but a read-only command naming it is denied
+        let ro_state = has(STATE_RO, &w) && (w != "find" || is_ro(&w, &rest));
+        if writes.iter().any(|t| state_word(t, &ctx.cwd)) || (!ro_state && alltok.iter().any(|t| state_word(t, &ctx.cwd))) {
+            self.deny("guard-pass", R_PASS)?;
         }
         Ok(())
     }
 
-    fn catastrophic(&mut self, w: &str, rest: &[String], raw_rest: &[String], ctx: &Ctx, on_device: bool) -> R {
+    fn catastrophic(&mut self, w: &str, rest: &[String], raw_rest: &[String], ctx: &Ctx, on_device: bool, writes: &[String]) -> R {
         let helped = raw_rest.iter().any(|a| matches!(a.as_str(), "--help" | "-h" | "--version"));
         if w == "gh" && !helped {
             let pos = positional(raw_rest, GH_VALUED);
@@ -1718,12 +1964,14 @@ impl Judge<'_> {
                     }
                 }
                 let segs: Vec<&str> = ep.trim_end_matches('/').split('/').collect();
-                if segs.len() == 3
-                    && segs[0] == "repos"
-                    && segs.iter().all(|s| !s.is_empty())
-                    && gh_method(raw_rest).unwrap_or_default().to_uppercase() == "DELETE"
-                {
-                    self.deny("repo-delete", R_REPO_DEL)?;
+                if segs.len() == 3 && segs[0] == "repos" && segs.iter().all(|s| !s.is_empty()) {
+                    let method = gh_method(raw_rest).unwrap_or_default().to_uppercase();
+                    if method == "DELETE" {
+                        self.deny("repo-delete", R_REPO_DEL)?;
+                    }
+                    if method == "PATCH" && gh_fields(raw_rest).iter().any(|f| f == "private=false" || f == "visibility=public") {
+                        self.deny("make-public", R_PUBLIC)?;
+                    }
                 }
             }
             let public = raw_rest.iter().any(|a| a == "--public" || a == "--public=true");
@@ -1811,9 +2059,7 @@ impl Judge<'_> {
         }
         for (t, rec) in &dels {
             let p = resolve(t, &cwd);
-            let (dir, base) = psplit(&p);
-            let globbed = base.contains(['*', '?', '[']);
-            if *rec && root_target(if globbed { &dir } else { &p }) {
+            if *rec && del_root(&p) {
                 self.deny("delete-root", R_DEL_ROOT)?;
             }
             if guard_target(&p, *rec) {
@@ -1828,15 +2074,17 @@ impl Judge<'_> {
                 }
             }
         }
-        if (w.starts_with("mkfs") && !helped)
+        // cp, cat/tee/echo > onto a disk
+        let cp_dest = if w == "cp" { vec![dest(rest)] } else { vec![] };
+        if ((w.starts_with("mkfs") || has(DISK_TOOLS, w)) && !helped)
             || (w == "dd" && rest.iter().any(|a| a.strip_prefix("of=").is_some_and(block_dev)))
+            || writes.iter().chain(&cp_dest).any(|t| raw_dev(&resolve(t, &cwd)))
         {
             self.deny("disk-device", R_DISK)?;
         }
         // an external agent CLI on low memory
         if !on_device && !helped {
-            let p0 = positional(rest, &[]);
-            let p0 = p0.first().map(|s| s.as_str());
+            let p0 = subcommand(rest, if w == "codex" { &["exec"] } else { &["chat"] });
             let ext = (w == "hermes" && p0 == Some("chat"))
                 || (w == "codex" && p0 == Some("exec"))
                 || (w == "agy" && rest.iter().any(|a| a == "-p" || a == "--prompt" || a.starts_with("--prompt=")))
@@ -1887,6 +2135,65 @@ fn allow_hint(rest: &[String]) -> String {
         None if shas.len() == 1 => format!("只放行這一次：f8-allow {}", shas[0]),
         _ => String::new(),
     }
+}
+
+/// A command that may name the f8-allow source: read-only, VCS, or a copy that does not land in the state.
+fn dev_ro(w: &str, rest: &[String], cwd: &str) -> bool {
+    if has(DEV_RO, w) || (w == "sed" && rest.iter().any(|a| a == "-n") && is_ro(w, rest)) {
+        return true;
+    }
+    if w == "git" {
+        let mut k = 0;
+        while k < rest.len() && rest[k].starts_with('-') {
+            k += if rest[k] == "-C" || rest[k] == "-c" { 2 } else { 1 };
+        }
+        return k < rest.len() && has(DEV_GIT, &rest[k]);
+    }
+    (w == "cp" || w == "install") && !state_word(&dest(rest), cwd)
+}
+
+/// The -f/-F/--field/--raw-field values of a gh api call (pflag clusters read like gh_method).
+fn gh_fields(rest: &[String]) -> Vec<String> {
+    let mut out = Vec::new();
+    for (k, a) in rest.iter().enumerate() {
+        let nxt = rest.get(k + 1).cloned().unwrap_or_default();
+        if a == "--field" || a == "--raw-field" {
+            out.push(nxt);
+        } else if let Some(v) = a.strip_prefix("--field=").or_else(|| a.strip_prefix("--raw-field=")) {
+            out.push(v.to_string());
+        } else if a.starts_with('-') && !a.starts_with("--") {
+            let cs: Vec<char> = a.chars().collect();
+            for i in 1..cs.len() {
+                let c = cs[i];
+                if c == 'f' || c == 'F' {
+                    let att: String = cs[i + 1..].iter().collect();
+                    out.push(if att.is_empty() { nxt.clone() } else { att.strip_prefix('=').map_or(att.clone(), |x| x.to_string()) });
+                    break;
+                }
+                if "XRHqtpA".contains(c) {
+                    break;
+                }
+            }
+        }
+    }
+    out
+}
+
+/// The first word that is not an option or an option's value; a word in `subs` is never taken as a value.
+fn subcommand<'a>(rest: &'a [String], subs: &[&str]) -> Option<&'a str> {
+    let mut k = 0;
+    while k < rest.len() {
+        let a = &rest[k];
+        if !a.starts_with('-') {
+            return Some(a);
+        }
+        k += if !a.contains('=') && k + 1 < rest.len() && !rest[k + 1].starts_with('-') && !has(subs, &rest[k + 1]) {
+            2
+        } else {
+            1
+        };
+    }
+    None
 }
 
 /// Files a command positively writes or removes (redirections are handled separately).
@@ -2623,6 +2930,26 @@ fn judged_of(d: &[(String, J)]) -> String {
     }
 }
 
+/// The cwd the item runs in: the payload's `cwd`, or the terminal tool's absolute `tool_input.cwd` (its new tab).
+fn cwd_of(d: &[(String, J)], tool: &str, ti: &[(String, J)]) -> String {
+    match dict_get(ti, "cwd") {
+        Some(J::Str(c)) if tool == "mcp__terminal__run_in_terminal" && c.starts_with('/') => c.clone(),
+        _ => str_or_empty(dict_get(d, "cwd")),
+    }
+}
+/// The cmd_sha of one Claude-shaped item, as decide() computes it ("" fields when the input is malformed).
+fn item_sha(d: &[(String, J)], client: &str) -> String {
+    let tool = match dict_get(d, "tool_name") {
+        Some(J::Str(s)) => s.as_str(),
+        _ => "",
+    };
+    let ti = match dict_get(d, "tool_input").filter(|v| v.truthy()) {
+        Some(J::Dict(t)) => &t[..],
+        _ => &[],
+    };
+    cmd_sha(client, tool, &cwd_of(d, tool, ti), &judged_of(d))
+}
+
 /// Python `decide(d)`: one Claude-shaped hook input (already a dict); None = allow.
 fn decide(d: &[(String, J)], client: &str, ps: &mut Passes) -> Option<Denied> {
     let tool = match dict_get(d, "tool_name") {
@@ -2633,10 +2960,10 @@ fn decide(d: &[(String, J)], client: &str, ps: &mut Passes) -> Option<Denied> {
     let ti = dict_get(d, "tool_input").filter(|v| v.truthy()).unwrap_or(&empty);
     let J::Dict(ti) = ti else { return None };
     let judged = judged_of(d);
-    let cwd0 = str_or_empty(dict_get(d, "cwd"));
+    let cwd0 = cwd_of(d, tool, ti);
     let mut j = Judge {
         ps,
-        sha: sha12(&judged),
+        sha: cmd_sha(client, tool, &cwd0, &judged),
         word: String::new(),
         vars: HashMap::new(),
         procvars: HashSet::new(),
@@ -2644,13 +2971,13 @@ fn decide(d: &[(String, J)], client: &str, ps: &mut Passes) -> Option<Denied> {
         seg_end: String::new(),
         client: client.to_string(),
     };
-    match judge(&mut j, tool, ti, &judged) {
+    match judge(&mut j, tool, &judged) {
         Ok(()) => None,
         Err(e) => Some((e.rid.to_string(), e.msg, j.sha.clone(), j.word.clone(), e.zh, e.hint)),
     }
 }
 
-fn judge(j: &mut Judge, tool: &str, ti: &[(String, J)], judged: &str) -> R {
+fn judge(j: &mut Judge, tool: &str, judged: &str) -> R {
     match tool {
         "Agent" | "Task" | "Workflow" => {
             if let Some(kb) = mem_kb() {
@@ -2674,12 +3001,6 @@ fn judge(j: &mut Judge, tool: &str, ti: &[(String, J)], judged: &str) -> R {
             }
         }
         "Bash" | "Monitor" | "mcp__terminal__run_in_terminal" => {
-            // the terminal tool opens its new tab in tool_input.cwd
-            if let Some(J::Str(c)) = dict_get(ti, "cwd") {
-                if tool == "mcp__terminal__run_in_terminal" && c.starts_with('/') {
-                    j.cwd0 = c.clone();
-                }
-            }
             if pgrep_wait(judged) {
                 j.deny("pgrep-loop", R_PGREP)?;
             }
@@ -3107,7 +3428,7 @@ const R_PANIC: &str = "redline hook internal error (panic); split the command in
 struct Outcome {
     deny: Option<Denied>,
     used: Vec<(String, String, String, String)>,
-    sha_file: Option<String>,
+    consume: Vec<(String, Denied)>,
     tool: String,
 }
 
@@ -3150,11 +3471,12 @@ fn run(input: &[u8], client: &str) -> Option<Outcome> {
         let r = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| decide(it, client, &mut ps))) {
             Ok(r) => r,
             Err(_) => {
-                let sha = sha12(&judged_of(it));
-                if ps.check("internal-error", &sha, "") {
+                let sha = item_sha(it, client);
+                let den = ("internal-error".to_string(), R_PANIC.to_string(), sha.clone(), String::new(), String::new(), String::new());
+                if ps.lift("internal-error", &sha, "", den.clone()) {
                     None
                 } else {
-                    Some(("internal-error".to_string(), R_PANIC.to_string(), sha, String::new(), String::new(), String::new()))
+                    Some(den)
                 }
             }
         };
@@ -3163,8 +3485,7 @@ fn run(input: &[u8], client: &str) -> Option<Outcome> {
             break;
         }
     }
-    let sha_file = ps.sha_pass.map(|(n, _)| n);
-    Some(Outcome { deny, used: ps.used, sha_file, tool })
+    Some(Outcome { deny, used: ps.used, consume: ps.consume, tool })
 }
 
 fn tag(rid: &str, sha: &str) -> String {
@@ -3273,7 +3594,7 @@ fn main() {
     // a typo in a hook config must not silently allow; Python checks this before reading stdin.
     // A non-UTF-8 name can't equal a known one, and lossy text keeps it non-empty.
     if !client.is_empty() && !matches!(client.as_str(), "codex" | "hermes" | "agy") {
-        let sha = sha12("");
+        let sha = cmd_sha("unknown", "", "", "");
         log("unknown", "", "unknown-client", &sha, "", "deny", None);
         let reason = render("unknown-client", R_CLIENT, &sha, "", "");
         let _ = writeln!(
@@ -3289,28 +3610,35 @@ fn main() {
         return; // Python: json.load raises -> nothing to judge
     };
     let client2 = client.clone();
-    let panicked = || {
+    let panicked = |c: &str| {
         Some(Outcome {
-            deny: Some(("internal-error".into(), R_PANIC.into(), sha12(""), String::new(), String::new(), String::new())),
+            deny: Some(("internal-error".into(), R_PANIC.into(), cmd_sha(c, "", "", ""), String::new(), String::new(), String::new())),
             used: Vec::new(),
-            sha_file: None,
+            consume: Vec::new(),
             tool: String::new(),
         })
     };
     // JSON may nest 9997 levels; recurse on a roomy stack instead of the main one.
     let outcome = std::thread::Builder::new()
         .stack_size(64 << 20)
-        .spawn(move || std::panic::catch_unwind(|| run(&input, &client2)).unwrap_or_else(|_| panicked()))
+        .spawn(move || std::panic::catch_unwind(|| run(&input, &client2)).unwrap_or_else(|_| panicked(&client2)))
         .ok()
         .and_then(|h| h.join().ok())
-        .unwrap_or_else(panicked);
+        .unwrap_or_else(|| panicked(&client));
     let Some(o) = outcome else { return };
     let cl = if client.is_empty() { "claude" } else { client.as_str() };
-    let Some((rid, msg, sha, word, zh, hint)) = o.deny else {
-        // allowed; passes that let a deny through are used up (sha) and logged
-        if let Some(n) = o.sha_file {
-            let _ = std::fs::remove_file(std::path::Path::new(&allow_dir()).join(n));
+    let mut deny = o.deny;
+    if deny.is_none() {
+        // One-time passes are used up first; one that cannot be removed (another call took it) lifts nothing.
+        for (n, den) in o.consume {
+            if std::fs::remove_file(std::path::Path::new(&allow_dir()).join(n)).is_err() {
+                deny = Some(den);
+                break;
+            }
         }
+    }
+    let Some((rid, msg, sha, word, zh, hint)) = deny else {
+        // allowed; the passes that let a deny through are logged
         for (rid, name, sha, word) in &o.used {
             log(cl, &o.tool, rid, sha, word, "allow-by-pass", Some(name));
         }
@@ -3342,6 +3670,24 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// internal-error is never lifted by a rule pass, but a one-time sha pass naming it works (same as
+    /// test_f8_allow.py's check of the Python Passes; a guard bug cannot be triggered from the case runners).
+    #[test]
+    fn internal_error_takes_a_sha_pass_not_a_rule_pass() {
+        let d = std::env::temp_dir().join(format!("f8rl-passes-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        std::env::set_var("F8_REDLINE_ALLOW_DIR", &d);
+        let until = now_f64() as u64 + 99;
+        std::fs::write(d.join("a.json"), format!("{{\"id\": \"internal-error\", \"until\": {until}}}")).unwrap();
+        assert_eq!(Passes::default().check("internal-error", "ab12cd34ef56", ""), None);
+        std::fs::write(d.join("b.json"), format!("{{\"sha\": \"ab12cd34ef56\", \"id\": \"internal-error\", \"until\": {until}}}"))
+            .unwrap();
+        assert_eq!(Passes::default().check("internal-error", "ab12cd34ef56", ""), Some(("b.json".into(), true)));
+        assert_eq!(Passes::default().check("internal-error", "000000000000", ""), None);
+        assert_eq!(Passes::default().check("kill", "ab12cd34ef56", ""), None);
+        std::fs::remove_dir_all(&d).unwrap();
+    }
 
     /// Cross-check against CPython: `python3 -I tools/gen_fixture.py > F; F8_PY_FIXTURE=F cargo test`.
     /// Lines: kind<TAB>json(input)<TAB>json(expected); skipped when F8_PY_FIXTURE is unset.

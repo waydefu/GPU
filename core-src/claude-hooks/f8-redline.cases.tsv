@@ -642,4 +642,94 @@ deny	Bash	f8-allow --rule kill --for 1h
 allow	Bash	f8-allow --list
 allow	Bash	f8-allow --help
 allow	Bash	ls ~/.local/state/f8-redline/allow
-allow	Bash	echo x > ~/.local/state/f8-redline/notes.txt
+deny	Bash	echo x > ~/.local/state/f8-redline/notes.txt
+allow	Bash	cat ~/.local/state/f8-redline/notes.txt
+deny	Bash	python3 ~/.local/bin/f8-allow --rule delete-root
+deny	Bash	python3 /root/.local/bin/f8-allow --rule delete-root
+deny	Bash	"$(which f8-allow)" --rule delete-root
+deny	Bash	$(command -v f8-allow) --rule delete-root
+deny	Bash	`which f8-allow` --rule kill
+deny	Bash	bash -c 'f8-allow --rule kill'
+deny	Bash	nohup f8-allow --rule kill &
+deny	Bash	which f8-allow
+deny	Bash	~/.local/bin/f8-allow abc123abc123
+deny	Bash	python3 -c 'import os; os.system("f8-allow --rule kill")'
+deny	Bash	python3 -I -c "import subprocess; subprocess.run(['/root/.local/bin/f8-allow', '--rule', 'kill'])"
+deny	Bash	perl -e 'system "f8-allow --rule kill"'
+deny	Bash	node -e 'require("child_process").execSync("f8-allow --rule kill")'
+allow	Bash	python3 -c 'print("f8-allowed")'
+allow	Bash	python3 -B core-src/claude-hooks/test_f8_allow.py
+allow	Bash	f8-allow -h
+deny	Bash	f8-allow -h --rule kill
+deny	Bash	python3 core-src/claude-hooks/f8-allow --rule kill
+allow	Bash	python3 core-src/claude-hooks/f8-allow --list
+allow	Bash	git add core-src/claude-hooks/f8-allow
+allow	Bash	git diff origin/main -- core-src/claude-hooks/f8-allow
+allow	Bash	git -C /root/projects/waydefu-GPU log --oneline -- core-src/claude-hooks/f8-allow
+deny	Bash	git commit -q core-src/claude-hooks/f8-allow
+allow	Bash	sed -n 1,20p core-src/claude-hooks/f8-allow
+deny	Bash	sed -i s/a/b/ core-src/claude-hooks/f8-allow
+allow	Bash	chmod +x core-src/claude-hooks/f8-allow
+allow	Bash	cp core-src/claude-hooks/f8-allow /tmp/f8-allow-copy
+deny	Bash	cp core-src/claude-hooks/f8-allow ~/.local/state/f8-redline/
+deny	Bash	cp core-src/claude-hooks/f8-allow ~/.local/bin/f8-allow
+deny	Bash	echo x > core-src/claude-hooks/f8-allow
+deny	Bash	python3 -c 'open("/root/.local/state/f8-redline/allow/x.json","w").write("{}")'
+deny	Bash	cp -r /tmp/x/allow ~/.local/state/f8-redline/
+deny	Bash	mv /tmp/x/allow ~/.local/state/f8-redline/
+deny	Bash	rsync -a /tmp/x/ ~/.local/state/f8-redline/
+deny	Bash	ln -s /tmp/x/allow ~/.local/state/f8-redline/
+deny	Bash	ln -s ~/.local/state/f8-redline/allow /tmp/a
+deny	Bash	tar -xf p.tar -C ~/.local/state/f8-redline/allow
+deny	Bash	unzip p.zip -d ~/.local/state/f8-redline/allow
+deny	Bash	perl -pi -e s/1/2/ ~/.local/state/f8-redline/allow/rule-x.json
+deny	Bash	curl -o ~/.local/state/f8-redline/allow/x.json http://x
+deny	Bash	git clone /tmp/r ~/.local/state/f8-redline/allow
+deny	Bash	dd if=p of=$HOME/.local/state/f8-redline/allow/x.json
+deny	Bash	rm -rf ~/.local/state/f8-redline
+deny	Bash	find ~/.local/state/f8-redline -delete
+deny	Bash	cat x | tee -a /root/.local/state/f8-redline/decisions.jsonl
+deny	Bash	cp x /root/.local/state/x/../f8-redline/allow/
+allow	Bash	find ~/.local/state/f8-redline -name '*.json'
+allow	Bash	cat ~/.local/state/f8-redline/decisions.jsonl
+allow	Bash	tail -n 5 ~/.local/state/f8-redline/decisions.jsonl | jq .id
+allow	Bash	grep -c deny /root/.local/state/f8-redline/decisions.jsonl > /tmp/n
+allow	Bash	stat ~/.local/state/f8-redline/allow
+allow	Bash	test -d ~/.local/state/f8-redline/allow
+allow	Bash	rm -rf ~/.local/state/f8-redline-old
+deny	Bash	rm -rf /root/.c*
+deny	Bash	rm -rf /root/p*
+deny	Bash	rm -rf ~/.[!.]*
+deny	Bash	rm -rf /root/projects/w*
+deny	Bash	rm -rf /root/projects/x/?*
+deny	Bash	rm -rf /root/projects/x/.[!.]*
+deny	Bash	rm -rf /root/projects/x/.g?t
+deny	Bash	rm -rf /root/projects/x/.*
+deny	Bash	rm -rf /data/data/com.termux/f*
+allow	Bash	rm -rf /root/*.log
+allow	Bash	rm -rf /root/projects/x/*.egg-info
+allow	Bash	rm -rf /root/projects/x/out? /root/projects/x/build*
+allow	Bash	rm -rf /root/projects/x/[ab]uild
+allow	Bash	rm -rf /tmp/x/.git
+allow	Bash	rm -rf /tmp/x/.g*
+allow	Bash	rm -rf /root/projects/x/scratchpad/r/.git
+deny	Bash	rm -rf /root/projects/x/sub/.git
+deny	Bash	rm -rf /root/x/.git
+deny	Bash	gh api -X PATCH repos/waydefu/x -f private=false
+deny	Bash	gh api --method PATCH /repos/waydefu/x -F visibility=public
+deny	Bash	gh api -XPATCH repos/waydefu/x -fprivate=false
+allow	Bash	gh api -X PATCH repos/waydefu/x -f private=true
+allow	Bash	gh api -X PATCH repos/waydefu/x -f description=x
+deny	Bash	mke2fs /dev/block/sda1
+allow	Bash	mke2fs --help
+deny	Bash	mkswap /dev/block/zram0
+deny	Bash	wipefs -a /dev/sdb
+deny	Bash	blkdiscard /dev/mmcblk0
+deny	Bash	cp img /dev/block/mmcblk0p1
+deny	Bash	cat img > /dev/sda
+deny	Bash	tee /dev/nvme0n1 < img
+deny	Bash	adb -P 5038 shell 'cat /sdcard/img > /dev/block/by-name/boot'
+allow	Bash	cp img /dev/null
+allow	Bash	cat img > /dev/null
+allow	Bash	echo x | tee /dev/stderr
+allow	Bash	cp img /tmp/sda
