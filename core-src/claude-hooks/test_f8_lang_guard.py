@@ -422,7 +422,37 @@ class Modes(unittest.TestCase):
             for prompt in hits:
                 with self.subTest(rule=rule, hit=prompt):
                     self.assertIn(rule, self.rules(prompt))
-        for prompt in ['準備收工交接', '寫個 HANDOFF 再收工']:
+        # second review: rules 11, 14, 15 and 18 match the whole sentence against a fixed shape
+        shapes = {
+            15: (['誰說綠了就合', '綠了就合是誰說的', '綠了就合太危險', '你綠了就合，太急了', '上次綠了就合結果壞了',
+                  '綠了就合的話會怎樣', '綠了就合是哪條規則', '綠了就合怎麼寫', '為什麼綠了就合', '綠了就合了', '#160綠了就合了',
+                  '綠的都合了', '綠的都合了剩紅的', '綠了就合併，但等我看完', '綠了就合對吧', '綠了就合可以吧', '綠了就合ㄇ',
+                  '綠了就合喔'],
+                 ['綠了就合併', '綠就合', '綠了就合', '綠就合，簡單回報成果', '推上，綠了就合', '綠的都合', '綠了就合併刪除',
+                  '綠了就合併同步', '#645 綠了就合併', '綠就合，然後刪', 'PR12 綠就合']),
+            14: (['已點開，閃退', '已點開，黑屏', '已點開，卡住了', '已點開，錯誤', '已裝，閃退', '已連，斷線', '已連線，又斷了',
+                  '已重開，一樣', '已重開，同樣錯誤', '已登入，跳錯誤', '已授權，又跳出來', '已按，無效', '已按了，無效',
+                  '已切，失效', '已允許，仍被擋', '已選錯了', '你改好了', '你做好了', '誰改好了', '已開發', '已開會', '已點餐'],
+                 ['好了', '已點開，截', '已登入', '登好了', '無線偵錯開好了', '開了', '已展開，截', '已點開技能目錄，截',
+                  '已開新的，你截看看', '已切回，截', '已信任']),
+            18: (['誰說收工', '收工先等一下', '收工後再說', '已經收工', '這輪收工評估本機dc下載', '不要收工', '收工前先檢查一下'],
+                 ['收工', '記錄後今天收工', '研究完開pr收工', '準備收工交接', '寫個 HANDOFF 再收工', '先收工', '那先收工',
+                  '合，然後收工', '全部收工', '做完就收工']),
+            11: (['直接做嗎', '直接做？', '不准直接做', '禁止直接做', '勿直接做', '不許直接做', '別再直接做', '直接做太危險',
+                  '誰叫你直接做', '你直接做了', '不要直接做'],
+                 ['直接做', '不用問，直接做', '好，直接做吧']),
+        }
+        for rule, (misses, hits) in shapes.items():
+            for prompt in misses:
+                with self.subTest(rule=rule, shape_miss=prompt):
+                    self.assertNotIn(rule, self.rules(prompt))
+            for prompt in hits:
+                with self.subTest(rule=rule, shape_hit=prompt):
+                    self.assertIn(rule, self.rules(prompt))
+        self.assertEqual(self.rules('為什麼綠了就合'), [3])
+        self.assertTrue(self.hints('收工').startswith('收工：清理本輪'))
+        self.assertTrue(self.hints('記錄後今天收工').startswith('收工：清理本輪'))
+        for prompt in ['準備收工交接', '寫個 HANDOFF 再收工', '全部收工']:
             with self.subTest(whole_session=prompt):
                 self.assertTrue(self.hints(prompt).startswith('全部收工：'))
         self.assertTrue(self.hints('綠就合').startswith('使用者授權：所指的 PR'))

@@ -60,10 +60,15 @@ Notes (judgement unless marked measured):
   `--prompt` mode instead of a new hook. UserPromptSubmit already starts this binary (measured 3.7 ms with
   two hints); a separate Python hook would add at least the Python start, measured 24.1 ms per prompt, plus
   its own work. The rules are fixed strings in `src/main.rs` and are covered by `test_f8_lang_guard.py`.
-  Calibration on 1280 real prompts since 2026-12-01 (measured): the first rule set hinted 77.8% of prompts
-  (58% from a short-message fallback), so the fallback was dropped and the rules tightened to 17.5%.
+  Calibration on the real prompts since 2026-12-01 (measured): the first rule set hinted 77.8% of 1280
+  prompts (58% from a short-message fallback), so the fallback was dropped and the rules tightened; with
+  rules 11, 14, 15 and 18 matching the whole sentence against a fixed shape, 222 of 1281 prompts (17.3%)
+  get a hint. Judgement: rules whose hint changes what the agent does (do it now, the user's step is done,
+  merge when green, stop) match a whole-sentence shape, because "the phrase occurs somewhere" cannot be
+  made safe with exclusion lists (誰說綠了就合, 已點開，閃退).
 - **f8-redline.** The deployed hook command is a `sh -c` wrapper that runs the binary and falls back to the
-  Python file; the wrapper's shell start (about `bash -c :`, measured 6.1 ms) comes on top of the 3.9 ms.
+  Python file; the `sh -c` start comes on top of the 3.9 ms (not measured itself; `bash -c :` measured
+  6.1 ms for comparison).
 - **f8-review-record.py.** 43.7 ms (measured, early-exit path) on a rare event; its rules change often and
   are easier to review in Python.
 - **f8-resource-sample.sh.** 11.0 ms (measured) on two events per turn; a port would save little. Fold it

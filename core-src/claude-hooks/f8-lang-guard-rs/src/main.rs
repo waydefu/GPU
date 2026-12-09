@@ -374,6 +374,7 @@ fn phrase_hints(raw: &str) -> Vec<&'static str> {
     let has = |w: &[&str]| w.iter().any(|x| s.contains(x));
     let is = |w: &[&str]| w.contains(&s.as_str());
     let question = raw.contains('嗎') || raw.contains('？') || raw.contains('?');
+    let sl = s.to_lowercase();
     let rule7 = has(&["還有什麼", "還有啥", "還有嗎", "只有這些", "就這些"]);
     let rules: [(bool, &'static str); 19] = [
         // 20
@@ -392,7 +393,10 @@ fn phrase_hints(raw: &str) -> Vec<&'static str> {
         (s.contains("言簡意賅"), "「言簡意賅」＝壓縮文字，但不刪必要資訊。"),
         // 10
         (has(&["完整列", "列完整", "完整清單", "全部列出"]), "「完整列出」＝保留全部重要項目與既有決策，不省略。"),
-        (s.contains("直接做") && !has(&["不要直接", "別直接", "不用直接", "不能直接", "不可直接", "先別"]), "「直接做」＝在已授權的範圍內直接執行，不再確認；既有關卡照舊。"),
+        // 11: the sentence must end with the order
+        (!question && ["直接做", "直接做吧", "直接做即可"].iter().any(|x| s.ends_with(x))
+            && !has(&["不要", "不准", "不許", "不能", "不可", "不用直接", "禁止", "勿", "別", "誰", "你", "為", "怎"]),
+         "「直接做」＝在已授權的範圍內直接執行，不再確認；既有關卡照舊。"),
         // 12
         (n <= 12 && (has(&["白話", "簡單說", "簡單講", "簡單解釋", "說人話"]) || (s.contains("簡單") && s.contains("一點"))
             || s == "解釋" || (s.starts_with("解釋") && n <= 6)),
@@ -400,35 +404,76 @@ fn phrase_hints(raw: &str) -> Vec<&'static str> {
         // 13
         (n <= 10 && has(&["進度", "現況", "待辦", "下一步"]) && !has(&["繼續", "然後", "做其他", "去做"]),
          "要狀態：給清楚明瞭的狀態清單，每項只標「已規劃／已實作／已測試／已部署／已驗收」其中之一，再列阻塞與下一步。"),
-        // 14
-        (n <= 12 && !question && (s == "好了"
-            || ["開好了", "登好了", "裝好了", "弄好了", "連好了", "點好了", "設好了", "修好了", "按好了", "做好了", "改好了",
-                "配對好了", "重開好了"].iter().any(|x| s.ends_with(x))
-            || ["已登入", "已點", "已開", "已展開", "已按", "已裝", "已安裝", "已連", "已重開", "已授權", "已信任", "已同意",
-                "已允許", "已配對", "已切", "已選", "已關"].iter().any(|x| s.starts_with(x))
-            || is(&["開了", "點了", "按了", "登了", "裝了"]))
-            // negations and unfinished states (快好了, 等我裝好了, 已開始, 已裝但…) are not a finished step
-            && !has(&["不", "沒", "快", "等", "應該", "可能", "好像", "失敗", "開始", "但", "還是", "才"]),
-         "使用者已完成他那一步：接著做下一步，不必再問他做了沒；既有關卡照舊。"),
-        // 15: whitelist; never on a question or a negation
-        (!question && !has(&["不", "別", "沒", "勿", "再說", "還是"])
-            && has(&["綠就合", "綠了就合", "綠燈就合", "綠的都合", "綠了都合", "綠了合", "綠後合", "綠了再合", "綠就併", "綠了就併"]),
-         "使用者授權：所指的 PR 檢查通過後經 f8-ship 合併；審查與其他關卡照舊。"),
+        // 14: the whole sentence must have a "done" shape
+        (n <= 12 && !question && shape14(&sl), "使用者已完成他那一步：接著做下一步，不必再問他做了沒；既有關卡照舊。"),
+        // 15: the whole sentence must have the "merge when green" shape
+        (!question && shape15(&sl), "使用者授權：所指的 PR 檢查通過後經 f8-ship 合併；審查與其他關卡照舊。"),
         // 16
         ((3..=10).contains(&n) && s.ends_with('是')
             && !has(&["都是", "就是", "還是", "不是", "也是", "才是", "只是", "算是"])
             && (t.ends_with('？') || t.ends_with('?') || n <= 6),
          "「…是」＝先用一句話直接給答案，再補理由。"),
         (is(&["先不用", "不用了", "不用", "先不要", "維持現狀"]), "這項不做：記下這個決定，之後不再提。"),
-        // 18: a question about whether to stop, or a negation (不要收工, 收工前先…), is not an order to stop
-        (n <= 12 && !question && s.contains("收工") && !has(&["不", "別", "沒", "收工前", "前先"]),
-         if has(&["全部", "整個", "交接"]) || s.to_lowercase().contains("handoff") {
+        // 18: the sentence must end with the order to stop (a question or a sentence that goes on is not one)
+        (n <= 12 && !question && ["收工", "收工交接", "收工吧"].iter().any(|x| s.ends_with(x))
+            && !has(&["不", "別", "沒", "誰", "已", "為", "怎", "可"]),
+         if has(&["全部", "整個", "交接"]) || sl.contains("handoff") {
             "全部收工：清理（暫存檔、背景工作、用完的工作目錄）、把狀態寫進交接文件、停止派新工作、回報未完成項。"
         } else {
             "收工：清理本輪開的暫存檔、背景工作與用完的工作目錄，回報未完成項。看不出是整個會話還是只有這一輪時，當成只有這一輪；整個會話收工才寫交接文件並停止派工。"
         }),
     ];
     rules.iter().filter(|r| r.0).map(|r| r.1).take(2).collect()
+}
+
+/// Strings that make a "done" sentence doubtful (who did it, negation, unfinished, failed).
+const NOT_DONE: [&str; 16] = ["你", "誰", "他", "它", "不", "沒", "快", "等", "應該", "可能", "好像", "失敗", "開始", "但", "還是", "才"];
+
+/// Rule 14 shape (lowercased normalised text): 好了 / X+V+好了 / 已… exactly / 已H + O + 截….
+fn shape14(s: &str) -> bool {
+    let clean = |x: &str, max: usize| x.chars().count() <= max && !NOT_DONE.iter().any(|w| x.contains(w));
+    if ["好了", "開了", "點了", "按了", "登了", "裝了"].contains(&s) {
+        return true;
+    }
+    if let Some(head) = s.strip_suffix("好了") {
+        let verbs = ["開", "登", "裝", "弄", "連", "點", "設", "修", "按", "做", "改", "配對", "重開"];
+        if verbs.iter().any(|v| head.strip_suffix(v).is_some_and(|x| clean(x, 8))) {
+            return true;
+        }
+    }
+    if ["已登入", "已點", "已點開", "已點了", "已開", "已開啟", "已打開", "已展開", "已按", "已按了", "已裝", "已裝好", "已安裝",
+        "已連", "已連上", "已連線", "已重開", "已授權", "已信任", "已同意", "已允許", "已配對", "已切", "已切回", "已切換", "已選",
+        "已關", "已關閉"].contains(&s) {
+        return true;
+    }
+    let heads = ["已登入", "已點", "已開", "已展開", "已按", "已切", "已選", "已連", "已重開", "已裝", "已關"];
+    let tails = ["截", "截圖", "你截", "你截看看", "你看", "你看看"];
+    heads.iter().any(|h| s.strip_prefix(h).is_some_and(|rest| {
+        tails.iter().any(|t| rest.strip_suffix(t).is_some_and(|o| clean(o, 6)))
+    }))
+}
+
+/// Rule 15 shape (lowercased normalised text): the whole text is P + C + M + T (P, M, T optional).
+fn shape15(s: &str) -> bool {
+    let core = ["綠就合", "綠了就合", "綠燈就合", "綠的都合", "綠了都合", "綠後合", "綠就併", "綠了就併"];
+    let tails = ["", "刪除", "刪", "刪分支", "同步", "刪除同步", "同步刪除", "然後刪", "然後刪除", "然後同步", "簡單回報成果",
+                 "簡單回報", "回報成果", "然後回報"];
+    let after_prefix = |rest: &str| core.iter().any(|c| rest.strip_prefix(c).is_some_and(|r| {
+        let ok = |r: &str| tails.contains(&r);
+        ok(r) || (c.ends_with('合') && r.strip_prefix('併').is_some_and(ok))
+    }));
+    if after_prefix(s) {
+        return true;
+    }
+    let words = ["推上", "推", "好", "好的", "可以", "可", "行", "ok", "嗯", "那"];
+    if words.iter().any(|p| s.strip_prefix(p).is_some_and(after_prefix)) {
+        return true;
+    }
+    // `#` or `pr` followed by digits
+    ["#", "pr"].iter().any(|p| s.strip_prefix(p).is_some_and(|r| {
+        let d = r.len() - r.trim_start_matches(|c: char| c.is_ascii_digit()).len();
+        d > 0 && after_prefix(&r[d..])
+    }))
 }
 
 // ---- minimal JSON: a generic value parser (depth-limited) with field lookup ----
