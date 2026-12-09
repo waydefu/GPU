@@ -159,9 +159,12 @@ def do_push(args):
         refspecs, opts["-u"] = [branch], True
     flags = [f for f in ("--tags", "--delete") if opts[f]]
     prot = protected(top, remote)
+    # a brand-new repository has no branch yet: its first push creates the default branch (still checked and scanned)
+    ls = run(["git", "ls-remote", "--heads", remote], cwd=top)
+    bootstrap = ls.returncode == 0 and not ls.stdout.strip()
     plan = []  # (sha or None for a deletion, full destination ref)
     for flag, src, dst, summary in planned_updates(top, remote, flags, refspecs):
-        if dst.startswith("refs/heads/") and dst[len("refs/heads/"):] in prot:  # even when already up to date
+        if dst.startswith("refs/heads/") and dst[len("refs/heads/"):] in prot and not (bootstrap and flag == "*"):
             refuse(f"{dst[len('refs/heads/'):]} is a protected branch")
         if flag == "=":
             continue
@@ -317,7 +320,9 @@ def do_merge(args):
     base, sha = pr["baseRefName"], pr["headRefOid"]
     git("fetch", "origin", base, cwd=top)
     base_sha = git("rev-parse", "FETCH_HEAD", cwd=top)
-    allow_none = base_config(top, base_sha).get("allow_no_checks") is True
+    # a base branch with no workflow has no CI to wait for (a new repository): nothing to check, not a refusal
+    no_ci = not git("ls-tree", "--name-only", base_sha, ".github/workflows/", cwd=top, ok=True)
+    allow_none = no_ci or base_config(top, base_sha).get("allow_no_checks") is True
     if auto:  # everything passed already: merge now instead of queueing
         auto = not required_checks(gh, top, number, sha, allow_none)
     else:

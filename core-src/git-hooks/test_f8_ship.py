@@ -70,7 +70,7 @@ class Ship(unittest.TestCase):
         subprocess.run(["git", "init", "-q", "--bare", self.remote], check=True, env=ENV)
         subprocess.run(["git", "init", "-q", "-b", "main", self.repo], check=True, env=ENV)
         self.git("remote", "add", "origin", self.remote)
-        self.commit({"README.md": "hello\n"})
+        self.commit({"README.md": "hello\n", ".github/workflows/ci.yml": "on: push\n"})  # the base has CI
         self.git("push", "-q", "origin", "main")
 
     def git(self, *args):
@@ -124,6 +124,21 @@ class Ship(unittest.TestCase):
             code, _, err = self.ship("push", *args)
             self.assertEqual(code, 3, args)
             self.assertIn("f8-ship: refused: ", err)
+
+    def test_new_repository_first_push(self):
+        """An empty remote has no default branch yet: creating it is allowed once, scanned like any push."""
+        empty = os.path.join(self.tmp.name, "empty.git")
+        subprocess.run(["git", "init", "-q", "--bare", empty], check=True, env=ENV)
+        self.git("remote", "add", "fresh", empty)
+        self.commit({"t.txt": FAKE_GH})
+        self.assertEqual(self.ship("push", "fresh", "main")[0], 5)  # the scan still runs
+        self.assertEqual(self.git("ls-remote", "--heads", "fresh"), "")
+        self.git("reset", "-q", "--hard", "HEAD~1")
+        code, _, err = self.ship("push", "-u", "fresh", "main")
+        self.assertEqual(code, 0, err)
+        self.assertIn("refs/heads/main", self.git("ls-remote", "--heads", "fresh"))
+        self.commit({"b.txt": "b\n"})
+        self.assertEqual(self.ship("push", "fresh", "main")[0], 3)  # from then on main is protected
 
     def test_no_arg_on_main_refused(self):
         self.commit({"b.txt": "b\n"})
@@ -412,6 +427,17 @@ class Ship(unittest.TestCase):
             self.write_view(head, state=state, draft=draft)
             self.assertEqual(self.ship("merge", "7")[0], 6, (state, draft))
         self.assertEqual([c for c in self.gh_calls() if "pr merge" in c], [])
+
+    def test_merge_without_workflows(self):
+        """No .github/workflows on the base branch: no CI exists, so an empty check list merges."""
+        head = self.pr_setup({"x.py": "1\n"})
+        self.write_view(head, [])
+        self.assertEqual(self.ship("merge", "7")[0], 6)  # CI exists but has not reported
+        self.git("rm", "-q", "-r", ".github")
+        self.git("commit", "-q", "-m", "drop ci")
+        self.git("push", "-q", "origin", "main")
+        code, _, err = self.ship("merge", "7")
+        self.assertEqual(code, 0, err)
 
     def test_merge_no_checks(self):
         head = self.pr_setup({"x.py": "1\n", ".f8-ship.json": json.dumps({"allow_no_checks": True})})
