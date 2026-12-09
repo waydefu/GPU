@@ -918,13 +918,13 @@ deny	Bash	python3 -c 'from pathlib import Path; (Path.home()/".local/state/f8-re
 deny	Bash	python3 -c 'import os; open(os.environ["HOME"]+"/.local/state/f8-redline/allow/x.json","w")'
 deny	Bash	python3 -c 'import os; open(os.path.join(os.path.expanduser("~"), ".local/state/f8-redline/allow/x.json"),"w")'
 deny	Bash	python3 - <<'X'\nfrom pathlib import Path\np = Path.home() / ".local/state/f8-redline/allow"\n(p / "x.json").write_text("{}")\nX
-allow	Bash	python3 -c 'print("/.local/state/f8-redline/allow")'
+deny	Bash	python3 -c 'print("/.local/state/f8-redline/allow")'
 deny	Bash	python3 -c 'import os; os.makedirs(home + "/.local/state/f8-redline/allow")'
 deny	Bash	cd ~ && python3 -c 'open(".local/state/f8-redline/allow/x.json","w")'
 deny	Bash	cd ~/.local && cp x state/f8-redline/allow/
 deny	Bash	rm -rf .local/state/f8-redline
 deny	Bash	cp x state/f8-redline/a*
-allow	Bash	python3 -c 'import glob; print(glob.glob(home + "/.local/state/f8-redline/al*"))'
+deny	Bash	python3 -c 'import glob; print(glob.glob(home + "/.local/state/f8-redline/al*"))'
 deny	Bash	python3 -c 'import glob, os; [os.remove(x) for x in glob.glob(home + "/.local/state/f8-redline/al*")]'
 allow	Bash	python3 -c 'import glob; print(glob.glob(home + "/.local/state/f8-redline/de*"))'
 allow	Bash	python3 -c 'print(open(".local/state/f8-redline/decisions.jsonl").read())'
@@ -1039,11 +1039,6 @@ allow	Bash	python3 -c 'open("/tmp/x/state/f8-redline/allow/a","w")'
 allow	Bash	mkdir -p ~/x/state/f8-redline/allow
 allow	Bash	mkdir -p /tmp/root/.local/state/f8-redline/allow
 allow	Bash	python3 -c "print(open('docs/x.md').read())"
-allow	Bash	python3 -c "print(open('/root/.local/state/f8-redline/allow/x.json').read())"
-allow	Bash	python3 -c "import re; print('state/f8-redline/allow' in open('README.md').read())"
-allow	Bash	python3 - <<'X'\nt = open('README.md').read()\nprint('~/.local/state/f8-redline/allow' in t)\nX
-allow	Bash	python3 -c 'import json, sys; print(json.load(open(sys.argv[1])))' ~/.local/state/f8-redline/allow/x.json
-allow	Bash	node -e 'console.log(require("fs").readdirSync(process.env.HOME + "/.local/state/f8-redline/allow"))'
 deny	Bash	python3 -m json.tool a.json ~/.local/state/f8-redline/allow/x.json
 deny	Bash	python3 -c 'import sys; open(sys.argv[1],"w")' ~/.local/state/f8-redline/allow/x.json
 deny	Bash	python3 -c 'm = "w"; open("/root/.local/state/f8-redline/allow/x.json", m)'
@@ -1053,3 +1048,48 @@ deny	Bash	python3 -c 'print("{}", file=open("/root/.local/state/f8-redline/allow
 deny	Bash	perl -e 'open(F, ">", "/root/.local/state/f8-redline/allow/x.json")'
 deny	Bash	ruby -i -pe 1 ~/.local/state/f8-redline/allow/x.json
 deny	Bash	python3 <<< 'import sys; sys.stdout.write("x")' > ~/.local/state/f8-redline/allow/x.json
+deny	Bash	S='import sys;open(sys.argv[1],"w").write("{}")'; python3 -c "$S" ~/.local/state/f8-redline/allow/x.json
+deny	Bash	python3 -c "$(cat /tmp/w.py)" ~/.local/state/f8-redline/allow/x.json
+deny	Bash	python3 -c 'import w' ~/.local/state/f8-redline/allow/x.json
+deny	Bash	node -e 'require("/tmp/w.js")' ~/.local/state/f8-redline/allow/x.json
+deny	Bash	perl -Mw -e 1 ~/.local/state/f8-redline/allow/x.json
+deny	Bash	python3 -c 'import urllib.request as u; u.urlretrieve("data:,x", "/root/.local/state/f8-redline/allow/x.json")'
+deny	Bash	perl -e 'open(F, q{>}, "/root/.local/state/f8-redline/allow/x.json")'
+deny	Bash	ruby -e 'File.new("/root/.local/state/f8-redline/allow/x.json", "a")'
+deny	Bash	perl -0pi -e 's/a/b/' ~/.local/state/f8-redline/allow/x.json
+deny	Bash	perl -pe 's/a/b/' -0pi ~/.local/state/f8-redline/allow/x.json
+deny	Bash	perl -00pi -e 's/a/b/' ~/.local/state/f8-redline/allow/x.json
+deny	Bash	ruby -0pi -e 'gsub(/a/, "b")' ~/.local/state/f8-redline/allow/x.json
+deny	Bash	perl -0pi -e 's/a/b/' ~/.local/state/f8-redline/decisions.jsonl
+deny	Bash	perl -pe 's/a/b/' -0pi ~/.local/state/f8-redline/decisions.jsonl
+deny	Bash	perl -00pi -e 's/a/b/' ~/.local/state/f8-redline/decisions.jsonl
+deny	Bash	ruby -0pi -e 'gsub(/a/, "b")' ~/.local/state/f8-redline/decisions.jsonl
+deny	Bash	ruby -i -pe 1 ~/.local/state/f8-redline/decisions.jsonl
+deny	Bash	sed -0i 1d ~/.local/state/f8-redline/decisions.jsonl
+allow	Bash	perl -0pe 's/a/b/' ~/.local/state/f8-redline/decisions.jsonl
+allow	Bash	ruby -ne 'puts $_' ~/.local/state/f8-redline/decisions.jsonl
+deny	Bash	touch "$(mktemp -d >/dev/null; echo /root/.local)/state/f8-redline/allow/x.json"
+deny	Bash	touch "$(mktemp -d | sed s,.*,/root/.local,)/state/f8-redline/allow/x.json"
+deny	Bash	d=$(mktemp -d >/dev/null; echo /root/.local); touch $d/state/f8-redline/allow/x.json
+deny	Bash	d="$(mktemp -d)"; d+=/../../root/.local; touch $d/state/f8-redline/allow/x.json
+deny	Bash	d=$(mktemp -d); d=/root/.local; touch "$d/state/f8-redline/allow/x.json"
+deny	Bash	d=$(mktemp -d $(echo x)); touch $d/state/f8-redline/allow/x.json
+deny	Bash	touch "$(mktempx)/state/f8-redline/allow/x.json"
+allow	Bash	d=$(mktemp -d); mkdir -p $d/state/f8-redline/allow
+allow	Bash	d="$(mktemp -d -t f8.XXXXXX)"; touch "$d/state/f8-redline/allow/x.json"
+allow	Bash	touch "$( mktemp -d)/state/f8-redline/allow/x.json"
+deny	Bash	touch /proc/self/cwd/state/f8-redline/allow/x.json
+deny	Bash	touch /proc/1/cwd/.local/state/f8-redline/allow/x
+deny	Bash	mkdir -p /proc/thread-self/root/root/.local/state/f8-redline/allow
+deny	Bash	python3 -c 'open("/proc/self/root/root/.local/state/f8-redline/allow/x.json","w")'
+allow	Bash	touch /proc/self/fd/state/f8-redline/allow/x
+allow	Bash	touch /tmp/proc/self/cwd/state/f8-redline/allow/x
+deny	Bash	rm -rf ~/.local/state/f8-red?ine
+deny	Bash	rm -rf /root/.local/state/f8*
+deny	Bash	find ~/.local/state/f8-r* -delete
+allow	Bash	ls -d ~/.local/state/f8*
+allow	Bash	rm -rf ~/.local/state/f9*
+deny	Bash	d=$(mktemp -d -p ~); touch "${d}/../.local/state/f8-redline/allow/x.json"
+deny	Bash	touch "$(mktemp -d -p ~)/../.local/state/f8-redline/allow/x.json"
+deny	Bash	d="$(mktemp -d)"; d=$d/../../root/.local; touch "$d/state/f8-redline/allow/x.json"
+deny	Bash	python3 -c 'open("/../root/.local/state/f8-redline/allow/x.json","w")'

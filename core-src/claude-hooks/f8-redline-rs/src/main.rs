@@ -666,7 +666,7 @@ fn pass_tails() -> Vec<(String, bool, Vec<Vec<String>>)> {
     out
 }
 /// A run of path characters and slashes, normalised lexically (Python: norm_run): posixpath.normpath, but a
-/// leading `//` is `/` and a trailing `/` stays.
+/// leading `//` is `/`, a trailing `/` stays and a leading `..` stays, also after a leading `/`.
 fn norm_run(s: &str) -> String {
     let lead = s.starts_with('/');
     let mut out: Vec<&str> = Vec::new();
@@ -676,7 +676,7 @@ fn norm_run(s: &str) -> String {
         }
         if c == ".." && out.last().is_some_and(|l| *l != "..") {
             out.pop();
-        } else if c != ".." || !lead {
+        } else {
             out.push(c);
         }
     }
@@ -714,9 +714,69 @@ fn norm_text(t: &str) -> String {
     }
     out
 }
+/// t[k..] is `mktemp` (after blanks) with only options and a template up to `close` (Python: mktemp_end): the
+/// index of `close`. Another command, an operator, a redirection or a substitution in it is not.
+fn mktemp_end(t: &str, mut k: usize, close: u8) -> Option<usize> {
+    let b = t.as_bytes();
+    while k < b.len() && matches!(b[k], b' ' | b'\t') {
+        k += 1;
+    }
+    if !b[k.min(b.len())..].starts_with(b"mktemp") {
+        return None;
+    }
+    let s0 = k + 6;
+    let e = s0 + b[s0..].iter().position(|&x| x == close)?;
+    let body = &b[s0..e];
+    if body.first().is_some_and(|&x| x != b' ' && x != b'\t') || body.iter().any(|x| b";|&<>$`()\n\\".contains(x)) {
+        return None;
+    }
+    Some(e)
+}
+/// Variables that hold a fresh mktemp directory (Python: tmp_vars): assigned once in text (every `name=` and
+/// `name+=` counts) and that by a substitution of only mktemp.
+fn tmp_vars(text: &str) -> HashSet<String> {
+    let b = text.as_bytes();
+    let n = b.len();
+    let ident = |c: u8| c.is_ascii_alphanumeric() || c == b'_';
+    let (mut seen, mut clean): (HashMap<String, usize>, HashSet<String>) = (HashMap::new(), HashSet::new());
+    let mut i = 0;
+    while i < n {
+        let c = b[i];
+        if !(c.is_ascii_alphabetic() || c == b'_') || (i > 0 && ident(b[i - 1])) {
+            i += 1;
+            continue;
+        }
+        let mut j = i;
+        while j < n && ident(b[j]) {
+            j += 1;
+        }
+        let k = if b.get(j) == Some(&b'+') { j + 1 } else { j };
+        if b.get(k) == Some(&b'=') {
+            let name = text[i..j].to_string();
+            *seen.entry(name.clone()).or_insert(0) += 1;
+            let v = if b.get(k + 1) == Some(&b'"') { k + 2 } else { k + 1 };
+            if k == j
+                && ((b[v..].starts_with(b"$(") && mktemp_end(text, v + 2, b')').is_some())
+                    || (b.get(v) == Some(&b'`') && mktemp_end(text, v + 1, b'`').is_some()))
+            {
+                clean.insert(name);
+            }
+        }
+        i = j;
+    }
+    let mut out: HashSet<String> = clean.iter().filter(|x| seen.get(*x) == Some(&1)).cloned().collect();
+    if out.len() < clean.len() {
+        out.insert("$(".into()); // a mktemp variable assigned again (see tmp_prefix)
+    }
+    out
+}
 /// The path text p = t[k..] before a tail starts in a fresh temporary directory (Python: tmp_prefix): `$d/…` or
-/// `${d}/…` with d assigned `$(mktemp …)` in this command (tmp), or `$(mktemp …)/…`.
+/// `${d}/…` with d in tmp (see tmp_vars), or `$(mktemp …)/…` (see mktemp_end) unless a mktemp variable is assigned
+/// again (`$(` in tmp). Never with a `..` after it.
 fn tmp_prefix(t: &str, k: usize, p: &str, tmp: &HashSet<String>) -> bool {
+    if p.split('/').any(|c| c == "..") {
+        return false;
+    }
     let b = t.as_bytes();
     if k > 0 && b[k - 1] == b'$' {
         return tmp.contains(p.split('/').next().unwrap_or(""));
@@ -726,15 +786,7 @@ fn tmp_prefix(t: &str, k: usize, p: &str, tmp: &HashSet<String>) -> bool {
     }
     if p.starts_with('/') && t[..k].ends_with(')') {
         let Some(j) = t[..k].rfind("$(") else { return false };
-        if j + 2 > k - 1 {
-            return false;
-        }
-        let body = &t[j + 2..k - 1];
-        if body.contains(['(', ')']) {
-            return false;
-        }
-        let r = body.trim_start_matches(is_space);
-        return r.strip_prefix("mktemp").is_some_and(|x| x.chars().next().is_none_or(|c| !is_word(c)));
+        return !tmp.contains("$(") && mktemp_end(t, j + 2, b')') == Some(k - 1);
     }
     false
 }
@@ -750,6 +802,15 @@ fn tail_here(t: &str, i: usize, pre: &[Vec<String>], tmp: &HashSet<String>) -> b
     let p = &t[k..i];
     if p.is_empty() {
         return true;
+    }
+    let pc: Vec<&str> = p.split('/').collect();
+    if pc.len() > 4
+        && pc[0].is_empty()
+        && pc[1] == "proc"
+        && ((!pc[2].is_empty() && pc[2].bytes().all(|x| x.is_ascii_digit())) || pc[2] == "self" || pc[2] == "thread-self")
+        && (pc[3] == "root" || pc[3] == "cwd")
+    {
+        return true; // /proc/self/cwd/…, /proc/1/root/…: any directory
     }
     if tmp_prefix(t, k, p, tmp) {
         return false;
@@ -801,12 +862,23 @@ fn state_target(p: &str) -> bool {
         let (d, b) = psplit(p);
         if b.contains(['*', '?', '[']) && under(&s, &d) && s != d {
             let c = s[d.trim_end_matches('/').len() + 1..].split('/').next().unwrap_or("");
-            if glob_match(b, c) {
+            // `f8*` next to the state directory is guard-pass (state_glob)
+            if glob_match(b, c) && !(d == psplit(&s).0 && !match_all(b)) {
                 return true;
             }
         }
     }
     false
+}
+/// A glob with a literal part next to the state directory that can match it (Python: state_glob): guard-pass.
+fn state_glob(r: &str) -> bool {
+    let (d, b) = psplit(r);
+    b.contains(['*', '?', '['])
+        && !match_all(b)
+        && [norm(&(home() + STATE_REL)), norm(&format!("/root{STATE_REL}"))].iter().any(|s| {
+            let (sd, sb) = psplit(s);
+            d == sd && glob_match(b, sb)
+        })
 }
 /// The text at t[j..] ends a pass-directory literal (Python: lit_end): no more path characters; for the state
 /// directory as a whole a `/` must be followed by nothing, a non-path character or a glob component that can match
@@ -842,7 +914,7 @@ fn pass_word(t: &str, cwd: &str, tmp: &HashSet<String>) -> bool {
     let mut pd: Vec<String> = if ad.starts_with('/') { vec![norm(&ad)] } else { Vec::new() };
     pd.extend(st.iter().map(|d| format!("{d}/{PASS_NAME}")));
     let r = resolve(t, cwd);
-    if st.contains(&r) || pd.iter().any(|d| under(&r, d)) {
+    if st.contains(&r) || pd.iter().any(|d| under(&r, d)) || state_glob(&r) {
         return true;
     }
     for d in &st {
@@ -878,37 +950,6 @@ fn pass_word(t: &str, cwd: &str, tmp: &HashSet<String>) -> bool {
         }
     }
     false
-}
-const SCRIPT_WRITE: &[&str] = &[
-    "write", "Write", "touch", "link", "move", "copy", "Copy", "replace", "create", "mkstemp", "mkdtemp", "TemporaryFile",
-    "extract", "O_CREAT", "O_WRONLY", "O_RDWR", "O_TRUNC", "O_APPEND", "mknod", "mkfifo", "system", "exec", "eval", "popen",
-    "proc_open", "passthru", "spawn", "fork", "Command", "Deno.run", "FileUtils", "put_contents", "sysopen", "output",
-    "utime", "__import__", "getattr", "importlib", "`", "qx", "%x", "\">", "'>", "\"+", "'+", "\"|", "'|",
-];
-/// Interpreter script text that may write a file or start a process (Python: script_writes): CODE_WRITE,
-/// CODE_SPAWN, a word of SCRIPT_WRITE, or a quoted open mode with `w` or `+` (re `(['"])[rbt]*[w+][rbtw+]*\1`; the
-/// classes are disjoint from each other's next step, so one greedy pass per quote decides).
-fn script_writes(t: &str) -> bool {
-    if code_write(t) || code_spawn(t) || SCRIPT_WRITE.iter().any(|w| t.contains(w)) {
-        return true;
-    }
-    let b = t.as_bytes();
-    (0..b.len()).any(|i| {
-        if b[i] != b'\'' && b[i] != b'"' {
-            return false;
-        }
-        let mut j = i + 1;
-        while matches!(b.get(j), Some(b'r' | b'b' | b't')) {
-            j += 1;
-        }
-        if !matches!(b.get(j), Some(b'w' | b'+')) {
-            return false;
-        }
-        while matches!(b.get(j), Some(b'r' | b'b' | b't' | b'w' | b'+')) {
-            j += 1;
-        }
-        b.get(j) == Some(&b[i])
-    })
 }
 /// `f8-allow` as a whole word inside script text (python -c, perl -e, node -e).
 fn allow_word(t: &str) -> bool {
@@ -1790,7 +1831,7 @@ impl Judge<'_> {
         let main = strip_comments(&main);
         // variables filled from a process listing, for `pids=$(pgrep x); kill $pids`
         scan_procvars(&main, &mut self.procvars, &["pgrep", "pidof", "ps"]);
-        scan_procvars(&main, &mut self.tmpvars, &["mktemp"]);
+        self.tmpvars.extend(tmp_vars(&main));
         // variables filled from a substitution that names f8-allow, for `X=$(which f8-allow); "$X" --rule r`
         scan_allowvars(&main, &mut self.allowvars);
         let mut toks = lex(&main);
@@ -1882,9 +1923,7 @@ impl Judge<'_> {
             let ptoks = lex(&hline);
             let words: Vec<&str> = ptoks.iter().map(|w| basename(w)).collect();
             // a body fed to python/perl/node/ruby is script text, judged like `python3 -c` text (rule 16)
-            if words.iter().any(|w| interp(w))
-                && (allow_word(&body) || script_writes(&body) && pass_word(&body, &ctx.cwd, &self.tmpvars))
-            {
+            if words.iter().any(|w| interp(w)) && (allow_word(&body) || pass_word(&body, &ctx.cwd, &self.tmpvars)) {
                 self.deny("guard-pass", R_PASS)?;
             }
             if words.iter().any(|w| has(SHELLS, w) || *w == "su" || *w == "eval") {
@@ -2489,7 +2528,7 @@ impl Judge<'_> {
             self.deny_zh("guard-pass", R_PASS.into(), String::new(), allow_hint(&run))?;
         }
         // a here-string fed to an interpreter is script text, like `python3 -c` text
-        if interp(&w) && herestr.iter().any(|s| allow_word(s) || script_writes(s) && pass_word(s, &ctx.cwd, &self.tmpvars)) {
+        if interp(&w) && herestr.iter().any(|s| allow_word(s) || pass_word(s, &ctx.cwd, &self.tmpvars)) {
             self.deny("guard-pass", R_PASS)?;
         }
         // and so is what echo/printf pipes into an interpreter that reads its stdin (no script operand, or `-`)
@@ -2497,15 +2536,14 @@ impl Judge<'_> {
         if interp(&w)
             && k.is_none()
             && text.is_none()
-            && pt.is_some_and(|p| allow_word(p) || script_writes(p) && pass_word(p, &ctx.cwd, &self.tmpvars))
+            && pt.is_some_and(|p| allow_word(p) || pass_word(p, &ctx.cwd, &self.tmpvars))
         {
             self.deny("guard-pass", R_PASS)?;
         }
         // and only f8-allow writes passes: a command that is not read-only must not name the pass directory or the
         // state directory as a whole; the other files there (the decision log) only take no positive write. A plain
         // sed `s|…|…|` script is pattern text, not a file operand.
-        let mut pats = if w == "sed" { sed_scripts(&rest) } else { Vec::new() };
-        pats.extend(read_script(&w, &rest, text.as_deref()));
+        let pats = if w == "sed" { sed_scripts(&rest) } else { Vec::new() };
         let ro_state = has(STATE_RO, &w) && (!matches!(w.as_str(), "find" | "xxd") || is_ro(&w, &rest));
         if writes.iter().any(|t| pass_word(t, &ctx.cwd, &self.tmpvars))
             || (!ro_state && alltok.iter().any(|t| !pats.contains(t) && pass_word(t, &ctx.cwd, &self.tmpvars)))
@@ -2809,10 +2847,10 @@ fn shell_text(text: &str) -> String {
     out
 }
 
-/// re.match(r'^(-[a-zA-Z]*i|--in-place)', a): an in-place edit flag of sed or perl.
+/// re.match(r'^(-[a-zA-Z0-9]*i|--in-place)', a): an in-place edit flag of sed, perl or ruby (`-i`, `-pi`, `-0pi`).
 fn in_place(a: &str) -> bool {
     a.starts_with("--in-place")
-        || a.strip_prefix('-').is_some_and(|r| r.chars().take_while(|c| c.is_ascii_alphabetic()).any(|c| c == 'i'))
+        || a.strip_prefix('-').is_some_and(|r| r.chars().take_while(|c| c.is_ascii_alphanumeric()).any(|c| c == 'i'))
 }
 
 /// An interpreter's or `source`'s script: (index in rest of the script operand, inline text), as Judge.script_of.
@@ -2907,34 +2945,10 @@ fn tar_extracts(rest: &[String]) -> bool {
     })
 }
 
-/// The words from an interpreter's inline script text on (the text and its arguments) when the text only reads
-/// (Python: Judge.read_script; not `python -m`, not `perl`/`ruby -i`): not judged for the pass directory.
-fn read_script(w: &str, rest: &[String], text: Option<&str>) -> Vec<String> {
-    let Some(text) = text.filter(|t| !t.is_empty()) else { return Vec::new() };
-    if !interp(w) || script_writes(text) || (matches!(w, "perl" | "ruby") && rest.iter().any(|a| in_place(a))) {
-        return Vec::new();
-    }
-    if w == "deno" {
-        return rest.get(1..).map_or(Vec::new(), |r| r.to_vec());
-    }
-    let python = w.strip_prefix("python").is_some_and(|r| r.chars().all(|c| c.is_ascii_digit() || c == '.'));
-    for (k, a) in rest.iter().enumerate() {
-        let o = if a == text && k > 0 {
-            rest[k - 1].as_str()
-        } else if a.starts_with('-') && a.len() > text.len() && a.ends_with(text) {
-            &a[..a.len() - text.len()]
-        } else {
-            continue;
-        };
-        return if python && !o.starts_with("--") && o.ends_with('m') { Vec::new() } else { rest[k..].to_vec() };
-    }
-    Vec::new()
-}
-
 /// Files a command positively writes or removes, for the decision log (wider than write_targets).
 fn state_writes(w: &str, rest: &[String]) -> Vec<String> {
     let mut out = write_targets(w, rest, false);
-    if w == "ln" || (w == "perl" && rest.iter().any(|a| in_place(a))) {
+    if w == "ln" || (matches!(w, "perl" | "ruby") && rest.iter().any(|a| in_place(a))) {
         out.extend(rest.iter().filter(|a| !a.starts_with('-')).cloned());
     }
     match w {
@@ -3609,11 +3623,7 @@ fn gql_mutations_ok(toks: &[String]) -> bool {
 fn is_ro(w: &str, rest: &[String]) -> bool {
     match w {
         _ if has(RO, w) => true,
-        // re.match(r'^(-[a-zA-Z]*i|--in-place)', a)
-        "sed" => !rest.iter().any(|a| {
-            a.starts_with("--in-place")
-                || a.strip_prefix('-').is_some_and(|r| r.chars().take_while(|c| c.is_ascii_alphabetic()).any(|c| c == 'i'))
-        }),
+        "sed" => !rest.iter().any(|a| in_place(a)),
         "awk" | "gawk" | "mawk" => !rest.iter().any(|a| a == "-i" || a == "--inplace" || a.starts_with("-i")),
         "xxd" => !rest.iter().any(|x| x.starts_with("-r")),
         "find" => !any_in(&["-delete", "-exec", "-execdir", "-ok", "-okdir", "-fprint", "-fprintf", "-fls"], rest),

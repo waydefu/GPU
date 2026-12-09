@@ -334,14 +334,15 @@ def pass_tails():
 
 def norm_run(s):
     """A run of path characters and slashes, normalised lexically like posixpath.normpath (but a leading `//` is
-    `/` and a trailing `/` stays): `a//b`, `a/./b` and `a/x/../b` are `a/b`."""
+    `/` and a trailing `/` stays): `a//b`, `a/./b` and `a/x/../b` are `a/b`. A leading `..` stays, also after a
+    leading `/`: the run may continue a word (`$(…)/../x`), so it is not known to start at the root."""
     out = []
     for c in s.split('/'):
         if c in ('', '.'):
             continue
         if c == '..' and out and out[-1] != '..':
             out.pop()
-        elif c != '..' or not s.startswith('/'):  # `/..` is `/`
+        else:
             out.append(c)
     r = ('/' if s.startswith('/') else '') + '/'.join(out)
     if out and s.endswith('/'):
@@ -352,12 +353,60 @@ def norm_run(s):
 def norm_text(t):
     """t with every run of path characters and slashes that holds a slash normalised (norm_run): script text
     spells a path with `/./`, `//` or `x/../` as easily as a shell word does."""
-    return re.sub(r'[A-Za-z0-9_.\-/]*/[A-Za-z0-9_.\-/]*', lambda m: norm_run(m.group(0)), t)
+    return re.sub(r'[A-Za-z0-9_.\-/]+', lambda m: norm_run(m.group(0)) if '/' in m.group(0) else m.group(0), t)
+
+
+def ident(c):
+    return c.isascii() and (c.isalnum() or c == '_')
+
+
+def mktemp_end(t, k, close):
+    """t[k:] is `mktemp` (after blanks) with only options and a template up to `close`: the index of `close`, else
+    -1. Another command, an operator, a redirection or a substitution in it (`mktemp -d; echo ~`) is not."""
+    while k < len(t) and t[k] in ' \t':
+        k += 1
+    if not t.startswith("mktemp", k):
+        return -1
+    e = t.find(close, k + 6)
+    body = t[k + 6:e]
+    if e < 0 or body and body[0] not in ' \t' or any(c in body for c in ';|&<>$`()\n\\'):
+        return -1
+    return e
+
+
+def tmp_vars(text):
+    """Variables that hold a fresh mktemp directory: assigned once in text (every `name=` and `name+=` counts) and
+    that by a substitution of only mktemp (`d=$(mktemp -d)`, `d="$(mktemp)"`, d=`mktemp`)."""
+    seen, clean, n, i = {}, set(), len(text), 0
+    while i < n:
+        c = text[i]
+        if not (c.isascii() and (c.isalpha() or c == '_')) or i and ident(text[i - 1]):
+            i += 1
+            continue
+        j = i
+        while j < n and ident(text[j]):
+            j += 1
+        k = j + 1 if text[j:j + 1] == '+' else j
+        if text[k:k + 1] == '=':
+            name = text[i:j]
+            seen[name] = seen.get(name, 0) + 1
+            v = k + 2 if text[k + 1:k + 2] == '"' else k + 1
+            if k == j and (text.startswith('$(', v) and mktemp_end(text, v + 2, ')') >= 0 or
+                           text[v:v + 1] == '`' and mktemp_end(text, v + 1, '`') >= 0):
+                clean.add(name)
+        i = j
+    out = {x for x in clean if seen[x] == 1}
+    if clean - out:  # a mktemp variable assigned again: its quoted value expands to `$(mktemp …)` (see tmp_prefix)
+        out.add('$(')
+    return out
 
 
 def tmp_prefix(t, k, p, tmp):
     """The path text p = t[k:…] before a tail starts in a fresh temporary directory: `$d/…` or `${d}/…` with d
-    assigned `$(mktemp …)` in this command (tmp), or `$(mktemp …)/…`."""
+    in tmp (see tmp_vars), or `$(mktemp …)/…` (see mktemp_end) unless a mktemp variable is assigned again in this
+    command (`$(` in tmp). Never with a `..` after it."""
+    if '..' in p.split('/'):
+        return False
     if k and t[k - 1] == '$':
         return p.split('/')[0] in tmp
     if p.startswith('/') and t[:k].endswith('}'):
@@ -365,8 +414,7 @@ def tmp_prefix(t, k, p, tmp):
         return j >= 0 and t[j + 2:k - 1] in tmp
     if p.startswith('/') and t[:k].endswith(')'):
         j = t.rfind('$(', 0, k)
-        body = t[j + 2:k - 1] if j >= 0 else '('
-        return '(' not in body and ')' not in body and re.match(r'\s*mktemp\b', body) is not None
+        return '$(' not in tmp and j >= 0 and mktemp_end(t, j + 2, ')') == k - 1
     return False
 
 
@@ -375,12 +423,16 @@ def tail_here(t, i, pre, tmp):
     (a string, a relative path) or can end where the real one does. Its components, after a leading `$VAR`, a glued
     option (`-o/…`) and leading `..`, must be the last components of one of `pre`: `/tmp/x/state/…` and
     `$d/x/state/…` are elsewhere, `~/.local/state/…`, `HOME + "/.local/state/…"` and `../state/…` can be it. A
-    fresh mktemp directory never is."""
+    fresh mktemp directory never is; `/proc/<pid>/root/…` and `/proc/<pid>/cwd/…` always can be."""
     k = i
     while k and (path_char(t[k - 1]) or t[k - 1] == '/'):
         k -= 1
     p = t[k:i]
     if not p:
+        return True
+    c = p.split('/')
+    if len(c) > 4 and c[0] == '' and c[1] == "proc" and (c[2].isdigit() or c[2] in ("self", "thread-self")) and \
+            c[3] in ("root", "cwd"):  # /proc/self/cwd/…, /proc/1/root/…: any directory
         return True
     if tmp_prefix(t, k, p, tmp):
         return False
@@ -422,9 +474,19 @@ def state_target(p):
             return True
         d, b = posixpath.split(p)
         if any(c in b for c in "*?[") and under(s, d) and s != d and \
-                glob_match(b, s[len(d.rstrip('/')) + 1:].split('/')[0]):
+                glob_match(b, s[len(d.rstrip('/')) + 1:].split('/')[0]) and \
+                not (d == posixpath.dirname(s) and not match_all(b)):  # `f8*` next to it: guard-pass (state_glob)
             return True
     return False
+
+
+def state_glob(r):
+    """A glob with a literal part next to the state directory that can match it (`~/.local/state/f8*`,
+    `…/f8-red?ine`): it names the state directory (guard-pass). A match-all glob (`~/.local/state/*`) does not."""
+    d, b = posixpath.split(r)
+    return any(c in b for c in "*?[") and not match_all(b) and \
+        any(d == posixpath.dirname(s) and glob_match(b, posixpath.basename(s))
+            for s in (norm(home() + STATE_REL), norm("/root" + STATE_REL)))
 
 
 def lit_end(t, j, whole):
@@ -457,7 +519,7 @@ def pass_word(t, cwd, tmp=()):
     st = [norm(d) for d in (home() + STATE_REL, "/root" + STATE_REL)]
     pd = [norm(d) for d in (allow_dir(),) if d.startswith('/')] + [d + "/" + PASS_NAME for d in st]
     r = resolve(t, cwd)
-    if r in st or any(under(r, d) for d in pd):
+    if r in st or any(under(r, d) for d in pd) or state_glob(r):
         return True
     for d in st:
         first = r[len(d) + 1:].split('/')[0] if under(r, d) and r != d else ""
@@ -501,21 +563,6 @@ def plain_subst(s):
             n += 1
         i += 1
     return n == 2 and all(c in "gpiImM0123456789" for c in s[i:])
-
-
-SCRIPT_WRITE = ("write", "Write", "touch", "link", "move", "copy", "Copy", "replace", "create", "mkstemp", "mkdtemp",
-                "TemporaryFile", "extract", "O_CREAT", "O_WRONLY", "O_RDWR", "O_TRUNC", "O_APPEND", "mknod", "mkfifo",
-                "system", "exec", "eval", "popen", "proc_open", "passthru", "spawn", "fork", "Command", "Deno.run",
-                "FileUtils", "put_contents", "sysopen", "output", "utime", "__import__", "getattr", "importlib", "`",
-                "qx", "%x", "\">", "'>", "\"+", "'+", "\"|", "'|")
-
-
-def script_writes(t):
-    """Interpreter script text that may write a file or start a process: CODE_WRITE, CODE_SPAWN, a word of
-    SCRIPT_WRITE, or a quoted open mode with `w` or `+` (`'w'`, `"rb+"`). Text with none of them only reads, and
-    the pass directory written in it is not judged (rule 16 b)."""
-    return bool(CODE_WRITE.search(t) or CODE_SPAWN.search(t)) or any(w in t for w in SCRIPT_WRITE) or \
-        re.search(r"""(['"])[rbt]*[w+][rbtw+]*\1""", t) is not None
 
 
 def allow_word(t):
@@ -955,8 +1002,7 @@ class Judge:
         # variables filled from a process listing, for `pids=$(pgrep x); kill $pids`
         for m in re.finditer(r'([A-Za-z_]\w*)=["\']?(\$\(|`)\s*(pgrep|pidof|ps)\b', main):
             self.procvars.add(m.group(1))
-        for m in re.finditer(r'([A-Za-z_]\w*)=["\']?(\$\(|`)\s*mktemp\b', main):
-            self.tmpvars.add(m.group(1))
+        self.tmpvars |= tmp_vars(main)
         # variables filled from a substitution that names f8-allow, for `X=$(which f8-allow); "$X" --rule r`
         for m in re.finditer(r'([A-Za-z_]\w*)=["\']?(\$\(|`)', main):
             body = main[m.end():]
@@ -1025,8 +1071,7 @@ class Judge:
             ptoks = self.lex(hline)
             words = [os.path.basename(w) for w in ptoks]
             # a body fed to python/perl/node/ruby is script text, judged like `python3 -c` text (rule 16)
-            if any(interp(w) for w in words) and (allow_word(body) or script_writes(body) and
-                                                  pass_word(body, ctx["cwd"], self.tmpvars)):
+            if any(interp(w) for w in words) and (allow_word(body) or pass_word(body, ctx["cwd"], self.tmpvars)):
                 self.deny("guard-pass", R_PASS)
             if any(w in SHELLS | {"su", "eval"} for w in words):
                 self.evaluate(body, on_device, depth + 1)
@@ -1392,45 +1437,23 @@ class Judge:
         if run is not None and run not in ALLOW_INFO:
             self.deny("guard-pass", R_PASS, hint=allow_hint(run))
         # a here-string fed to an interpreter is script text, like `python3 -c` text
-        if interp(w) and any(allow_word(s) or script_writes(s) and pass_word(s, ctx["cwd"], self.tmpvars)
-                             for s in herestr):
+        if interp(w) and any(allow_word(s) or pass_word(s, ctx["cwd"], self.tmpvars) for s in herestr):
             self.deny("guard-pass", R_PASS)
         # and so is what echo/printf pipes into an interpreter that reads its stdin (no script operand, or `-`)
         pt = ctx["pipe_text"] if ctx["piped_in"] else None
         if interp(w) and pt is not None and k is None and text is None and \
-                (allow_word(pt) or script_writes(pt) and pass_word(pt, ctx["cwd"], self.tmpvars)):
+                (allow_word(pt) or pass_word(pt, ctx["cwd"], self.tmpvars)):
             self.deny("guard-pass", R_PASS)
         # and only f8-allow writes passes: a command that is not read-only must not name the pass directory or the
         # state directory as a whole; the other files there (the decision log) only take no positive write. A plain
         # sed `s|…|…|` script is pattern text, not a file operand.
         pats = self.sed_scripts(rest) if w == "sed" else []
-        pats += self.read_script(w, rest, text)
         ro_state = w in STATE_RO and (w not in ("find", "xxd") or self.is_ro(w, rest))
         if any(pass_word(t, ctx["cwd"], self.tmpvars) for t in writes) or \
                 not ro_state and any(pass_word(t, ctx["cwd"], self.tmpvars) for t in alltok if t not in pats):
             self.deny("guard-pass", R_PASS)
         if any(state_word(t, ctx["cwd"]) for t in writes + [t for t in self.state_writes(w, rest) if t not in pats]):
             self.deny("guard-pass", R_PASS)
-
-    @staticmethod
-    def read_script(w, rest, text):
-        """The words from an interpreter's inline script text on (the text and its arguments) when the text only
-        reads (see script_writes; not `python -m`, not `perl`/`ruby -i`): they are not judged for the pass
-        directory."""
-        if not interp(w) or not text or script_writes(text) or \
-                w in ("perl", "ruby") and any(re.match(r'^(-[a-zA-Z]*i|--in-place)', a) for a in rest):
-            return []
-        if w == "deno":
-            return rest[1:]
-        for k, a in enumerate(rest):
-            if a == text and k:
-                o = rest[k - 1]
-            elif a.startswith('-') and len(a) > len(text) and a.endswith(text):
-                o = a[:len(a) - len(text)]
-            else:
-                continue
-            return [] if re.fullmatch(r'python[0-9.]*', w) and not o.startswith("--") and o.endswith('m') else rest[k:]
-        return []
 
     @staticmethod
     def sed_scripts(rest):
@@ -1526,7 +1549,7 @@ class Judge:
         """Files a command positively writes or removes, for the decision log (wider than write_targets)."""
         out = Judge.write_targets(w, rest)
         pos = [a for a in rest if not a.startswith('-')]
-        if w == "ln" or w == "perl" and any(re.match(r'^(-[a-zA-Z]*i|--in-place)', a) for a in rest):
+        if w == "ln" or w in ("perl", "ruby") and any(re.match(r'^(-[a-zA-Z0-9]*i|--in-place)', a) for a in rest):
             out += pos
         if w == "tar":
             out += Judge.opt_values(rest, "-C", "--directory")
@@ -1987,7 +2010,7 @@ class Judge:
         if w in RO:
             return True
         if w == "sed":
-            return not any(re.match(r'^(-[a-zA-Z]*i|--in-place)', a) for a in rest)
+            return not any(re.match(r'^(-[a-zA-Z0-9]*i|--in-place)', a) for a in rest)
         if w in ("awk", "gawk", "mawk"):
             return not any(a in ('-i', '--inplace') or a.startswith('-i') for a in rest)
         if w == "xxd":
