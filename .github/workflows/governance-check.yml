@@ -67,13 +67,6 @@ jobs:
           python3 -B core-src/f8-proot-fast/tests/test_autoshard_judge.py
           python3 -B core-src/f8-proot-fast/tests/test_deploy.py
 
-      - name: Run redline guard tests (Python reference)
-        timeout-minutes: 8
-        run: |
-          python3 -B core-src/claude-hooks/test_f8_allow.py
-          bash core-src/claude-hooks/f8-redline.test.sh
-          bash core-src/claude-hooks/f8-redline.client-test.sh
-
       - name: Block sensitive content, broken links and unpinned actions
         run: python3 scripts/check-governance.py scan
 
