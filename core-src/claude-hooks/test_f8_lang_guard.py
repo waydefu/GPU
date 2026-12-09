@@ -402,6 +402,32 @@ class Modes(unittest.TestCase):
         self.assertIn('另一個代理的回報', out)
         self.assertEqual(len(out.splitlines()), 1)
 
+    def test_phrase_negations_do_not_fire(self):
+        # pre-merge review of PR #167: a negation or an unfinished state must never get the opposite hint
+        cases = {
+            15: (['綠了也先不要合', '綠了先別合', '綠燈但不要合', '綠了，不合', '綠了再說，先別合', '綠了要合嗎？', '綠了就合嗎',
+                  'CI綠了嗎？要合嗎', '合約是綠色的', '已經綠了也合了', '合併後CI還是綠的'],
+                 ['綠就合', '綠了就合', '推上，綠了就合', '綠的都合', '綠了就合併刪除', '綠了就合併同步', '綠就合，簡單回報成果']),
+            14: (['快裝好了', '快弄好了', '等一下，快弄好了', '等我裝好了', '還沒裝好了', '應該連好了', '不知道有沒有裝好了',
+                  '已開始安裝', '已開始下載', '已安裝失敗', '已裝，但打不開', '已連，但沒反應', '已授權，但還是被擋',
+                  '已重開還是一樣', '已點了沒用'],
+                 ['好了', '無線偵錯開好了', '已登入', '已點開，截', '已信任']),
+            18: (['不要收工', '先別收工', '還不能收工', '收工前先檢查一下'], ['收工', '記錄後今天收工']),
+            11: (['不要直接做', '先別直接做', '不用直接做'], ['直接做', '不用問直接做']),
+        }
+        for rule, (misses, hits) in cases.items():
+            for prompt in misses:
+                with self.subTest(rule=rule, miss=prompt):
+                    self.assertNotIn(rule, self.rules(prompt))
+            for prompt in hits:
+                with self.subTest(rule=rule, hit=prompt):
+                    self.assertIn(rule, self.rules(prompt))
+        for prompt in ['準備收工交接', '寫個 HANDOFF 再收工']:
+            with self.subTest(whole_session=prompt):
+                self.assertTrue(self.hints(prompt).startswith('全部收工：'))
+        self.assertTrue(self.hints('綠就合').startswith('使用者授權：所指的 PR'))
+        self.assertTrue(self.hints('好了').startswith('使用者已完成他那一步：接著做下一步'))
+
     def test_phrase_two_rules(self):
         self.assertEqual(self.rules('所以具體呢'), [2, 4])
         self.assertEqual(self.rules('  為啥？？ '), [3])  # whitespace and punctuation are ignored

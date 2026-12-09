@@ -16,46 +16,56 @@ Existing hooks have entries too.
 - Events that fire per tool call, per prompt or per turn: a compiled language (Rust).
 - Rare events (a few dozen times a day or less): Python is fine.
 - Shell only for hooks with no parsing logic.
-- C: not chosen for any hook. At about 6 ms the Rust hooks already cost no more than starting a process,
-  and every hook parses untrusted JSON, where C would need hand-written memory safety for no gain.
+- C: not chosen for any hook. The Rust hooks already run in about the time of starting a bare process
+  (see below), and every hook parses untrusted JSON, where C would need hand-written memory safety for no gain.
 
-## Measurements (2026-12-10, this machine, inside PRoot, median of 8-15 runs)
+## Measurements
 
-| What | Time |
-|---|---|
-| process start: `true` | 20 ms |
-| process start: `bash -c :` | 50 ms |
-| process start: `python3 -I -c pass` | 93 ms |
-| f8-redline (Rust) | 6.6 ms |
-| f8-redline Python fallback | 105 ms |
-| f8-lang-guard (Rust): Stop / `--prompt` / `--batch` | 5.7 / 5.9 / 5.9 ms |
-| f8-review-record.py | 78 ms |
-| f8-resource-sample.sh (backgrounds its sampling) | 22 ms |
-| `rtk hook claude` (third-party, every Bash call, through a shell) | about 90 ms |
+Method: 2026-12-10, this machine, inside PRoot. A Python driver runs each command 15 times with
+`subprocess.run`, stdin from a prepared JSON hook input, timed with `time.perf_counter`; the table gives the
+median. Scratch paths for every state or log variable (`F8_LANG_GUARD_STATE`, `F8_LEDGER_DIR`,
+`F8_SHIP_LEDGER`, `F8_REDLINE_LOG`, which f8-redline does not read); `F8_BATTERY_CMD` pointed at a missing
+file. Two full runs agreed within 2 ms on every row (within 0.6 ms on every row under 12 ms); the second
+run is shown. Absolute values move with machine load, so compare rows within
+one run.
+
+| What | Input | Median |
+|---|---|---|
+| `true` | - | 3.1 ms |
+| `bash -c :` | - | 6.1 ms |
+| `python3 -I -c pass` | - | 24.1 ms |
+| f8-redline (Rust, deployed binary) | PreToolUse Bash `ls` (allowed, no output) | 3.9 ms |
+| f8-redline.py (Python fallback) | same | 61.7 ms |
+| f8-lang-guard Stop | a Traditional Chinese reply | 3.4 ms |
+| f8-lang-guard `--prompt` | `所以具體呢` (two hints) | 3.7 ms |
+| f8-lang-guard `--batch` | a two-entry transcript | 3.3 ms |
+| f8-lang-guard `--compact` | `source: compact` | 3.4 ms |
+| f8-review-record.py | not a reviewer (`agent_type: f8-scout`): returns before reading any ledger | 43.7 ms |
+| f8-resource-sample.sh | Stop event; the sampling itself runs detached after the hook returns | 11.0 ms |
+| `rtk hook claude` | not measured with this method (third-party) | - |
 
 ## Entries
 
 | Hook | Fires | Untrusted input | Language | Decision |
 |---|---|---|---|---|
-| f8-redline | every tool call | yes (tool input JSON) | Rust; the Python reference is the specification and the fallback | keep |
-| f8-lang-guard | every prompt, tool batch and turn end | yes (hook JSON, transcript tail, prompt) | Rust | keep |
-| f8-review-record.py | only when a reviewer subagent stops (tens per day) | yes (transcript) | Python | keep |
+| f8-redline | PreToolUse for the tools its matcher lists: Bash, Write, Edit, MultiEdit, NotebookEdit, Agent, Task, Workflow, Monitor, mcp__terminal__run_in_terminal | yes (tool input JSON) | Rust; the Python reference is the specification and the fallback | keep |
+| f8-lang-guard | every prompt (`--prompt`), tool batch (`--batch`), turn end (Stop) and SessionStart after a compaction (`--compact`) | yes (hook JSON, transcript tail, prompt) | Rust | keep |
+| f8-review-record.py | SubagentStop of f8-reviewer only (tens per day) | yes (transcript) | Python | keep |
 | f8-resource-sample.sh | every prompt and turn end | no parsing logic | shell | keep for now |
 | hybrid2-prompt-hint.py | (was every prompt) | - | Python | unregistered 2026-12-09 by the user's decision |
 
 Notes (judgement unless marked measured):
 
 - **f8-lang-guard phrase hints (2026-12-10).** Hints for the user's short phrases join the existing
-  `--prompt` mode instead of a new hook. UserPromptSubmit already starts this binary (measured 5.9 ms);
-  a separate Python hook would add about 90 ms per prompt (measured Python start). The rules are fixed
-  strings in `src/main.rs` and are covered by `test_f8_lang_guard.py`. Measured after the change
-  (2026-12-10, median of 15 runs, `--prompt`): a prompt that gets two hints 5.7 ms, a prompt over 30
-  characters (no hint) 6.6 ms; after tightening the rules on calibration, 6.1 ms and 5.7 ms. Judgement:
-  the differences are run-to-run noise; the cost is process start, not the matching.
-  Calibration on 1280 real prompts since 2026-12-01: the first rule set hinted 77.8% of prompts (58%
-  from a short-message fallback), so the fallback was dropped and the rules tightened (17.5% after).
-- **f8-review-record.py.** 78 ms (measured) on a cold path; its rules change often and are easier to
-  review in Python.
-- **f8-resource-sample.sh.** 22 ms (measured); a port would save a few seconds a day. Fold it into a
-  compiled hook when it is next rewritten.
-- **rtk hook.** Third-party; not ours to rewrite. Noted because it is the slowest per-tool-call hook.
+  `--prompt` mode instead of a new hook. UserPromptSubmit already starts this binary (measured 3.7 ms with
+  two hints); a separate Python hook would add at least the Python start, measured 24.1 ms per prompt, plus
+  its own work. The rules are fixed strings in `src/main.rs` and are covered by `test_f8_lang_guard.py`.
+  Calibration on 1280 real prompts since 2026-12-01 (measured): the first rule set hinted 77.8% of prompts
+  (58% from a short-message fallback), so the fallback was dropped and the rules tightened to 17.5%.
+- **f8-redline.** The deployed hook command is a `sh -c` wrapper that runs the binary and falls back to the
+  Python file; the wrapper's shell start (about `bash -c :`, measured 6.1 ms) comes on top of the 3.9 ms.
+- **f8-review-record.py.** 43.7 ms (measured, early-exit path) on a rare event; its rules change often and
+  are easier to review in Python.
+- **f8-resource-sample.sh.** 11.0 ms (measured) on two events per turn; a port would save little. Fold it
+  into a compiled hook when it is next rewritten.
+- **rtk hook.** Third-party, runs on every Bash call; not ours to rewrite and not measured here.

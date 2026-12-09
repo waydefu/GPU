@@ -115,14 +115,16 @@ def check_mcp():
     return out
 
 
+def check_hint_hook():
+    # The per-prompt hybrid2 hint hook was unregistered on 2026-12-09 (user decision); it must stay off under
+    # every hook event, not only UserPromptSubmit.
+    hooks = json.dumps(json.loads(read("/root/.claude/settings.json")).get("hooks", {}))
+    return [("hybrid2-prompt-hint" not in hooks, "claude hybrid2 hint hook unregistered",
+             "hybrid2-prompt-hint is still registered under hooks in ~/.claude/settings.json")]
+
+
 def check_runtime():
     out = []
-    s = json.loads(read("/root/.claude/settings.json"))
-    cmds = [x.get("command", "") for m in s.get("hooks", {}).get("UserPromptSubmit", []) for x in m.get("hooks", [])]
-    hook = "/root/.claude/hooks/hybrid2-prompt-hint.py"
-    # The per-prompt hybrid2 hint hook was unregistered on 2026-12-09 (user decision); it must stay off.
-    out.append((not any("hybrid2-prompt-hint" in c for c in cmds), "claude hybrid2 hint hook unregistered",
-                f"{hook} is still registered in ~/.claude/settings.json"))
     bad = []
     for line in read(f"{DEPLOY_DIR}/DEPLOYED.sha256").splitlines():
         digest, name = line.split(maxsplit=1)
@@ -183,12 +185,12 @@ def selftest():
     try:
         files = CLIENT_RULES + [ROSTER] + [f"{SHARED_DIR}/{n}.md" for n in BLOCKS] + ["/root/.config/Claude/claude_desktop_config.json",
                                 "/root/.claude.json", "/root/.codex/config.toml", "/root/.gemini/config/mcp_config.json",
-                                "/root/.hermes/config.yaml"]
+                                "/root/.hermes/config.yaml", "/root/.claude/settings.json"]
         for f in files:
             os.makedirs(os.path.dirname(tmp + f), exist_ok=True)
             shutil.copyfile(f, tmp + f)
         ROOT = tmp
-        groups = [check_blocks, check_facts, check_mcp]
+        groups = [check_blocks, check_facts, check_mcp, check_hint_hook]
         assert run_checks(groups), "selftest: live copy should be green first"
 
         def mutate(f, old, new):
@@ -200,16 +202,24 @@ def selftest():
         cases = [(HERMES, "1. 使用者的原始要求", "1. 使用者的要求", "block completion-gate " + HERMES),
                  (AGY, "低於 1500 MB 不開", "低於 1200 MB 不開", "block dispatch-limits " + AGY),
                  ("/root/.codex/config.toml", "f8_hybrid2_launch.py", "f8_hybrid2_relay.py", "mcp codex"),
-                 (CLAUDE, "選用", "可用", "hybrid2-rule " + CLAUDE)]
+                 (CLAUDE, "選用", "選-用", "hybrid2-rule " + CLAUDE)]
         for f, old, new, expect in cases:
             mutate(f, old, new)
             red = [n for g in groups for ok, n, _ in g() if not ok]
             assert red == [expect], f"selftest: expected only {expect!r} red, got {red}"
             mutate(f, new, old)
+        # a hint hook registered under any event (here Stop) turns the check red
+        settings = json.loads(read("/root/.claude/settings.json"))
+        settings.setdefault("hooks", {}).setdefault("Stop", []).append(
+            {"hooks": [{"type": "command", "command": "/root/.claude/hooks/hybrid2-prompt-hint.py"}]})
+        with open(p("/root/.claude/settings.json"), "w", encoding="utf-8") as fh:
+            json.dump(settings, fh)
+        red = [n for g in groups for ok, n, _ in g() if not ok]
+        assert red == ["claude hybrid2 hint hook unregistered"], f"selftest: hint hook not detected, got {red}"
         mutate(CODEX, "3. 可執行的測試", "3. 測試")
         sync()
         assert all(ok for ok, _, _ in check_blocks()), "selftest: sync did not repair the block"
-        print("selftest OK: 4 red cases detected, sync repaired drift")
+        print("selftest OK: 5 red cases detected, sync repaired drift")
     finally:
         ROOT = ""
         shutil.rmtree(tmp)
@@ -224,4 +234,4 @@ if __name__ == "__main__":
         sync()
     elif cmd != "check":
         sys.exit(__doc__)
-    sys.exit(0 if run_checks([check_blocks, check_facts, check_mcp, check_runtime, check_skills]) else 1)
+    sys.exit(0 if run_checks([check_blocks, check_facts, check_mcp, check_hint_hook, check_runtime, check_skills]) else 1)
