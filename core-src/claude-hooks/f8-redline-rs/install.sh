@@ -31,4 +31,6 @@ RS_HOOK=$stage f8-heavy python3 -I "$d/diff.py" "$n" "$seed" | tail -12
 cp "$py_src" "$py_dst.new" && chmod 600 "$py_dst.new" && mv -f "$py_dst.new" "$py_dst" || { echo "install: reference .py not installed, binary left untouched"; exit 1; }
 mv -f "$stage" "$dst" || { echo "install: rename failed"; exit 1; }
 trap - EXIT
+# the user's side of the guard (lifting a deny) is installed with the guard it talks to
+mkdir -p "$HOME/.local/bin" && install -m 755 "$d/../f8-allow" "$HOME/.local/bin/f8-allow" || { echo "install: guard installed, but f8-allow was not: copy $d/../f8-allow to ~/.local/bin by hand"; exit 1; }
 echo "install: OK -> $dst ($(sha256sum "$dst" | cut -c1-16)), $py_dst ($(sha256sum "$py_dst" | cut -c1-16))"
