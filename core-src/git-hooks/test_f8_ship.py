@@ -28,7 +28,11 @@ if sys.argv[1:3] == ["pr", "view"]:
 elif sys.argv[1:3] == ["api", "graphql"]:
     import json
     view = json.load(open(os.environ["GH_VIEW"]))
-    rollup = {"contexts": {"nodes": view["statusCheckRollup"]}} if view["statusCheckRollup"] else None
+    if "graphqlRaw" in view:
+        sys.exit(sys.stdout.write(view["graphqlRaw"]) and 0)
+    calls = int(open(os.environ["GH_LOG"]).read().count("api graphql"))
+    nodes = [] if calls <= int(os.environ.get("GH_GQL_EMPTY", "0")) else view["statusCheckRollup"]
+    rollup = {"contexts": {"pageInfo": {"hasNextPage": view.get("more", False)}, "nodes": nodes}} if nodes else None
     commit = {"oid": view.get("graphqlOid", view["headRefOid"]), "statusCheckRollup": rollup}
     json.dump({"data": {"repository": {"pullRequest": {"commits": {"nodes": [{"commit": commit}]}}}}}, sys.stdout)
 elif sys.argv[1:3] == ["pr", "merge"]:
@@ -256,6 +260,40 @@ class Ship(unittest.TestCase):
             json.dump(view, fh)
         code, _, err = self.ship("merge", "7", "--auto")
         self.assertEqual((code, "head moved" in err), (6, True))
+        self.assertEqual(self.merge_calls(), [])
+
+    def test_merge_auto_waits_for_checks_to_register(self):
+        head = self.pr_setup({"x.py": "1\n"})
+        self.write_view(head, [self.RUNNING])
+        self.env.update(GH_GQL_EMPTY="2", F8_SHIP_REGISTER_WAIT="5", F8_SHIP_REGISTER_POLL="0.05")
+        code, out, err = self.ship("merge", "7", "--auto")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(sum("api graphql" in c for c in self.gh_calls()), 3)
+        self.assertTrue(self.merge_calls()[-1].endswith("--auto"))
+        self.env.update(GH_GQL_EMPTY="1000", F8_SHIP_REGISTER_WAIT="0.2")  # never registers: times out and refuses
+        code, _, err = self.ship("merge", "7", "--auto")
+        self.assertEqual((code, "no checks reported yet" in err), (6, True))
+
+    def test_merge_auto_allow_no_checks(self):
+        self.commit({".f8-ship.json": '{"allow_no_checks": true}'})
+        self.git("push", "-q", "origin", "main")
+        head = self.pr_setup({"x.py": "1\n"})
+        self.write_view(head, [])
+        code, out, err = self.ship("merge", "7", "--auto")
+        self.assertEqual(code, 0, err)
+        self.assertNotIn("--auto", self.merge_calls()[-1])
+
+    def test_merge_auto_bad_graphql_and_paging(self):
+        head = self.pr_setup({"x.py": "1\n"})
+        with open(self.view) as fh:
+            view = json.load(fh)
+        for extra, want in (({"graphqlRaw": '{"errors": [{"message": "x"}]}'}, 2),
+                            ({"statusCheckRollup": [self.RUNNING], "more": True}, 6)):
+            with open(self.view, "w") as fh:
+                json.dump(dict(view, **extra), fh)
+            code, _, err = self.ship("merge", "7", "--auto")
+            self.assertEqual(code, want, err)
+            self.assertNotIn("Traceback", err)
         self.assertEqual(self.merge_calls(), [])
 
     def test_merge_auto_all_green_merges_now(self):

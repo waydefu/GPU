@@ -24,10 +24,6 @@ P5037 = re.compile(r'(^|[^0-9])5037($|[^0-9])')
 GLOB = re.compile(r'\{[^}]*\}|[*?\[\]]')
 
 
-def alower(t):  # ASCII only, so the Rust port lowers exactly the same characters
-    return re.sub(r'[A-Z]', lambda m: m.group(0).lower(), t)
-
-
 def fz(t):  # frozen path, also through globs/braces (gate-a-a1{,.bak}, gate-a-*/x)
     return bool(FROZEN.search(GLOB.sub('', t)) or re.search(r'evidence/session/[^/\s]*[*?\[{]', t))
 
@@ -50,12 +46,35 @@ R_ENV = "this agent keeps shell variables across commands and its hook cannot se
 R_CLIENT = "unknown --client; expected codex, hermes or agy. The guard is not running: fix the hook config."
 R_CODE = "code tools (JS/Python REPLs) must not start processes: the guard cannot read those commands. Run shell commands through the shell tool instead."
 R_LIVE = "this may modify live proot-fast8/auto-shard/f8desk artifacts; needs explicit authorization."
-R_SHIP = "publish through f8-ship (f8-ship push | pr | merge): it scans for leaks, refuses force pushes and the default branch, and records merges that need review. Direct git push, gh pr merge, gh repo create --push and the gh api calls that land code (merge, refs, contents, auto-merge) are blocked; other gh api writes (settings, protection, labels, issues) are allowed."
+R_SHIP = "publish through f8-ship (f8-ship push | pr | merge): it scans for leaks, refuses force pushes and the default branch, and records merges that need review. Direct git push, gh pr merge, gh repo create --push gh alias set and gh api writes outside the governance allow-list (repo settings, branch protection, rulesets, labels, issues, PR reviews and comments, Actions config) are blocked."
 
-# gh api writes that land code on a branch: everything else (settings, protection, rulesets, labels, issues) is governance
-PUBLISH_REST = re.compile(r'(?:^|/)repos/[^/]+/[^/]+/(?:pulls/[^/]+/merge|merges|merge-upstream|git/refs?|contents)(?:[/?#]|$)')
-PUBLISH_GQL = ("mergepullrequest", "enablepullrequestautomerge", "enqueuepullrequest", "createcommitonbranch",
-               "createref", "updateref", "deleteref", "mergebranch", "updatepullrequestbranch")
+# gh api writes are allowed only on these governance endpoints (settings, protection, rulesets, labels, issues,
+# reviews, Actions config); every other write, and any endpoint not written out literally, goes through f8-ship.
+# `*` is one path segment, `**` one or more; paths are case-sensitive, after an optional leading `/`.
+GOV_REPO = ("", "topics", "labels", "labels/*", "milestones", "milestones/*", "issues", "issues/*", "issues/*/comments",
+            "issues/*/labels", "issues/*/labels/*", "issues/*/assignees", "issues/*/lock", "issues/*/reactions",
+            "issues/comments/*", "issues/comments/*/reactions", "pulls", "pulls/*", "pulls/*/comments",
+            "pulls/*/comments/*/replies", "pulls/*/reviews", "pulls/*/reviews/**", "pulls/*/requested_reviewers",
+            "pulls/comments/*", "pulls/comments/*/reactions", "branches/*/protection", "branches/*/protection/**",
+            "rulesets", "rulesets/*", "actions/**", "environments/**", "hooks", "hooks/**", "vulnerability-alerts",
+            "automated-security-fixes", "private-vulnerability-reporting", "autolinks", "autolinks/*", "pages",
+            "pages/**", "collaborators/*", "invitations/*", "properties/values", "subscription", "dependabot/**",
+            "code-scanning/default-setup", "interaction-limits", "notifications", "forks", "generate")
+GOV_ROOT = ("user/repos", "orgs/*/repos", "notifications", "notifications/threads/*")
+GOV_GQL = frozenset("""updateRepository createRepository cloneTemplateRepository archiveRepository unarchiveRepository
+updateTopics createBranchProtectionRule updateBranchProtectionRule deleteBranchProtectionRule createRepositoryRuleset
+updateRepositoryRuleset deleteRepositoryRuleset addComment updateIssueComment deleteIssueComment minimizeComment
+unminimizeComment createIssue updateIssue closeIssue reopenIssue deleteIssue pinIssue unpinIssue transferIssue
+addLabelsToLabelable removeLabelsFromLabelable clearLabelsFromLabelable createLabel updateLabel deleteLabel
+addAssigneesToAssignable removeAssigneesFromAssignable updatePullRequest closePullRequest reopenPullRequest
+markPullRequestReadyForReview convertPullRequestToDraft requestReviews addPullRequestReview
+addPullRequestReviewComment addPullRequestReviewThread addPullRequestReviewThreadReply submitPullRequestReview
+updatePullRequestReview deletePullRequestReview dismissPullRequestReview updatePullRequestReviewComment
+deletePullRequestReviewComment resolveReviewThread unresolveReviewThread disablePullRequestAutoMerge
+dequeuePullRequest addReaction removeReaction lockLockable unlockLockable addProjectV2ItemById
+updateProjectV2ItemFieldValue deleteProjectV2Item archiveProjectV2Item createDiscussion updateDiscussion
+addDiscussionComment updateDiscussionComment markDiscussionCommentAsAnswer addStar removeStar
+updateSubscription""".split())
 
 RO = set("""grep rg egrep fgrep echo printf cat zcat zstdcat xzcat bzcat less more head tail wc ls stat file
 sha256sum sha1sum md5sum b3sum diff cmp man which type pgrep ps pidof cd pwd tree true false test [ [[ strings
@@ -587,10 +606,22 @@ class Judge:
             if len(pos) > 1 and pos[1].startswith(("/", "./", "../", "file://")):  # a local path publishes nothing
                 return False
             return not any(a == "--dry-run" or re.fullmatch(r'-[A-Za-z]*n[A-Za-z]*', a) for a in rest)
-        if pos[:2] == ["pr", "merge"]:
-            return "--disable-auto" not in rest
+        if pos[:2] == ["pr", "merge"]:  # only a bare `--disable-auto` (plus -R) stops an auto-merge without merging
+            k, only_disable = 0, "--disable-auto" in rest
+            while k < len(rest):
+                a = rest[k]
+                if a in ("-R", "--repo"):
+                    k += 1
+                elif a.startswith("-") and a != "--disable-auto" and not a.startswith(("--repo=", "-R")):
+                    only_disable = False
+                k += 1
+            return not only_disable
         if pos[:2] == ["repo", "create"]:
-            return "--push" in rest
+            return any(a == "--push" or a.startswith("--push=") for a in rest)
+        if pos[:2] in (["alias", "set"], ["alias", "import"]):  # an alias can hide `pr merge`
+            return True
+        if pos[:2] == ["repo", "sync"]:  # with a destination it updates a remote branch
+            return len(pos) > 2
         if not pos or pos[0] != "api":
             return False
         method, fields, raw_input = None, [], False
@@ -612,8 +643,7 @@ class Judge:
                     if c in "RHqtpA":  # other short options that take a value
                         break
         endpoint = pos[1] if len(pos) > 1 else ""
-        e = alower(endpoint).split('?')[0].rstrip('/')
-        gql = e == "graphql" or e.endswith("/graphql")  # also /graphql and https://api.github.com/graphql
+        gql = endpoint in ("graphql", "/graphql")
         if method is not None:
             writes = method.upper() not in ("GET", "HEAD")
         elif gql:
@@ -625,10 +655,29 @@ class Judge:
         if opaque:
             return True
         if gql:
-            return raw_input or Judge.graphql_publishes(fields)
-        if not endpoint or any(c in endpoint for c in "$`%\\"):  # not knowable before the shell runs
+            return raw_input or not Judge.graphql_governance(fields)
+        if any(f.startswith("default_branch=") for f in fields):  # would make an unchecked branch the default
             return True
-        return bool(PUBLISH_REST.search(re.sub(r'/+', '/', alower(endpoint))))
+        return not Judge.rest_governance(endpoint)
+
+    @staticmethod
+    def rest_governance(endpoint):
+        """True when the endpoint, written out literally, is on GOV_REPO / GOV_ROOT."""
+        segs = (endpoint[1:] if endpoint.startswith('/') else endpoint).split('/')
+        for t in segs:
+            if t in ("{owner}", "{repo}"):  # gh fills these with names, which have no '/'
+                continue
+            if t in ("", ".", "..") or not re.fullmatch(r'[A-Za-z0-9_.-]+', t):
+                return False
+
+        def match(pat, ss):
+            ps = pat.split('/') if pat else []
+            if ps and ps[-1] == "**":
+                return len(ss) >= len(ps) and all(p == "*" or p == x for p, x in zip(ps[:-1], ss))
+            return len(ss) == len(ps) and all(p == "*" or p == x for p, x in zip(ps, ss))
+        if len(segs) >= 3 and segs[0] == "repos":
+            return any(match(p, segs[3:]) for p in GOV_REPO)
+        return any(match(p, segs) for p in GOV_ROOT)
 
     @staticmethod
     def graphql_writes(fields):
@@ -654,24 +703,127 @@ class Judge:
         return False
 
     @staticmethod
-    def graphql_publishes(fields):
-        """A GraphQL write lands code when its document names a merge/ref/commit mutation, or cannot be read before
-        the shell runs: no inline document (@file, --input), a backtick or $(...)/${...}, or a $name that is not a
-        declared variable (`$name:` in the operation), where an unquoted shell variable could put a field name."""
+    def graphql_governance(fields):
+        """True when every query document is plain text whose mutations select only GOV_GQL fields at the top level.
+        Not plain: @file, a backtick, gh placeholders ({owner}, :branch, ...), a brace expansion ({a,b}, {1..3}), or
+        a $ not followed by a declared variable. Fragment spreads at the top of a mutation are refused."""
         docs = [f.split('=', 1)[1] for f in fields if f.startswith("query=")]
         if not docs:
-            return True
+            return False
         for d in docs:
-            if d.startswith('@') or '`' in d:
-                return True
+            if d.startswith('@') or '`' in d or re.search(r'[{:](?:owner|repo|branch)(?![A-Za-z0-9_])', d) \
+                    or re.search(r'\{[^{}\s]*(?:,|\.\.)[^{}\s]*\}', d):
+                return False
             for m in re.finditer(r'\$', d):
                 name = re.match(r'[A-Za-z_][A-Za-z0-9_]*', d[m.end():])
                 if not name or not re.search(r'\$' + name.group(0) + r'\s*:', d):
-                    return True
-            low = alower(d)
-            if any(x in low for x in PUBLISH_GQL):
-                return True
-        return False
+                    return False
+            toks = Judge.gql_tokens(d)
+            if toks is None or not Judge.gql_mutations_ok(toks):
+                return False
+        return True
+
+    @staticmethod
+    def gql_tokens(d):
+        """GraphQL lexer: names, punctuators and '...' (strings, numbers, commas, comments dropped); None on bad input."""
+        out, k = [], 0
+        while k < len(d):
+            c = d[k]
+            if c in " \t\n\r,\ufeff":
+                k += 1
+            elif c == '#':
+                while k < len(d) and d[k] not in "\n\r":
+                    k += 1
+            elif d.startswith('"""', k):
+                k += 3
+                while not d.startswith('"""', k):
+                    if k >= len(d):
+                        return None
+                    k += 4 if d.startswith('\\"""', k) else 1
+                k += 3
+            elif c == '"':
+                k += 1
+                while k < len(d) and d[k] != '"':
+                    if d[k] in "\n\r":
+                        return None
+                    k += 2 if d[k] == '\\' else 1
+                if k >= len(d):
+                    return None
+                k += 1
+            elif d.startswith('...', k):
+                out.append('...'); k += 3
+            elif c in "{}()[]:=@!$|&":
+                out.append(c); k += 1
+            elif c == '_' or 'A' <= c <= 'Z' or 'a' <= c <= 'z':
+                j = k
+                while k < len(d) and (d[k] == '_' or 'A' <= d[k] <= 'Z' or 'a' <= d[k] <= 'z' or '0' <= d[k] <= '9'):
+                    k += 1
+                out.append(d[j:k])
+            elif c == '-' or '0' <= c <= '9':
+                k += 1
+                while k < len(d) and (d[k] in "+-.eE" or '0' <= d[k] <= '9'):
+                    k += 1
+            else:
+                return None
+        return out
+
+    @staticmethod
+    def gql_mutations_ok(toks):
+        """Walk the definitions; inside each mutation's top-level selection set every field must be in GOV_GQL."""
+        def skip(i, o, c):  # toks[i] == o: index after the matching c, or None
+            depth = 0
+            while i < len(toks):
+                depth += (toks[i] == o) - (toks[i] == c)
+                i += 1
+                if depth == 0:
+                    return i
+            return None
+
+        def name(t):
+            return t[:1] == '_' or t[:1].isascii() and t[:1].isalpha()
+        i = 0
+        while i < len(toks):
+            t = toks[i]
+            if t == '{':
+                i = skip(i, '{', '}')
+            elif t in ("query", "subscription", "fragment", "mutation"):
+                mut = t == "mutation"
+                while i is not None and i < len(toks) and toks[i] != '{':
+                    i = skip(i, '(', ')') if toks[i] == '(' else i + 1
+                if i is None or i >= len(toks):
+                    return False
+                if not mut:
+                    i = skip(i, '{', '}')
+                    continue
+                i += 1
+                while i < len(toks) and toks[i] != '}':
+                    if not name(toks[i]):
+                        return False
+                    field = toks[i]; i += 1
+                    if i < len(toks) and toks[i] == ':':
+                        if i + 1 >= len(toks) or not name(toks[i + 1]):
+                            return False
+                        field = toks[i + 1]; i += 2
+                    if field not in GOV_GQL:
+                        return False
+                    if i < len(toks) and toks[i] == '(':
+                        i = skip(i, '(', ')')
+                    while i is not None and i < len(toks) and toks[i] == '@':
+                        i += 2
+                        if i < len(toks) and toks[i] == '(':
+                            i = skip(i, '(', ')')
+                    if i is not None and i < len(toks) and toks[i] == '{':
+                        i = skip(i, '{', '}')
+                    if i is None:
+                        return False
+                if i >= len(toks):
+                    return False
+                i += 1
+            else:
+                return False
+            if i is None:
+                return False
+        return True
 
     @staticmethod
     def is_ro(w, rest):

@@ -23,7 +23,7 @@ GOOD_CHECK = {"SUCCESS", "NEUTRAL", "SKIPPED"}
 # check that has not passed yet.
 CHECKS_QUERY = """query($owner: String!, $repo: String!, $n: Int!) { repository(owner: $owner, name: $repo) {
   pullRequest(number: $n) { commits(last: 1) { nodes { commit { oid statusCheckRollup { contexts(first: 100) {
-    nodes { __typename ... on CheckRun { name status conclusion isRequired(pullRequestNumber: $n) }
+    pageInfo { hasNextPage } nodes { __typename ... on CheckRun { name status conclusion isRequired(pullRequestNumber: $n) }
                        ... on StatusContext { context state isRequired(pullRequestNumber: $n) } } } } } } } } } }"""
 
 
@@ -237,13 +237,19 @@ def required_checks(gh, top, number, sha, allow_none):
                  "-f", f"query={CHECKS_QUERY}"], cwd=top)
         if p.returncode:
             raise Exit(p.returncode, "f8-ship: reading the checks failed: " + p.stderr.strip())
-        commit = json.loads(p.stdout)["data"]["repository"]["pullRequest"]["commits"]["nodes"][0]["commit"]
+        try:
+            commit = json.loads(p.stdout)["data"]["repository"]["pullRequest"]["commits"]["nodes"][0]["commit"]
+        except (ValueError, KeyError, IndexError, TypeError):
+            raise Exit(2, "f8-ship: reading the checks failed: unexpected GraphQL response: " + p.stdout.strip()[:300])
         if commit["oid"] != sha:
             raise Exit(6, "f8-ship: not mergeable: head moved")
-        checks = ((commit.get("statusCheckRollup") or {}).get("contexts") or {}).get("nodes") or []
+        contexts = (commit.get("statusCheckRollup") or {}).get("contexts") or {}
+        if (contexts.get("pageInfo") or {}).get("hasNextPage"):
+            raise Exit(6, "f8-ship: not mergeable: more than 100 checks; merge without --auto once they pass")
+        checks = contexts.get("nodes") or []
         if checks or allow_none or time.monotonic() >= deadline:
             break
-        time.sleep(5)
+        time.sleep(float(os.environ.get("F8_SHIP_REGISTER_POLL", "5")))
     if not checks:
         if allow_none:
             return True

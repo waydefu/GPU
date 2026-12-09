@@ -247,10 +247,11 @@ const R_ENV: &str = "this agent keeps shell variables across commands and its ho
 const R_CODE: &str = "code tools (JS/Python REPLs) must not start processes: the guard cannot read those commands. Run shell commands through the shell tool instead.";
 const R_CLIENT: &str = "unknown --client; expected codex, hermes or agy. The guard is not running: fix the hook config.";
 const R_LIVE: &str = "this may modify live proot-fast8/auto-shard/f8desk artifacts; needs explicit authorization.";
-const R_SHIP: &str = "publish through f8-ship (f8-ship push | pr | merge): it scans for leaks, refuses force pushes and the default branch, and records merges that need review. Direct git push, gh pr merge, gh repo create --push and the gh api calls that land code (merge, refs, contents, auto-merge) are blocked; other gh api writes (settings, protection, labels, issues) are allowed.";
-// gh api writes that land code on a branch (Python: PUBLISH_GQL); everything else is governance
-const PUBLISH_GQL: &[&str] = &["mergepullrequest", "enablepullrequestautomerge", "enqueuepullrequest", "createcommitonbranch",
-    "createref", "updateref", "deleteref", "mergebranch", "updatepullrequestbranch"];
+const R_SHIP: &str = "publish through f8-ship (f8-ship push | pr | merge): it scans for leaks, refuses force pushes and the default branch, and records merges that need review. Direct git push, gh pr merge, gh repo create --push gh alias set and gh api writes outside the governance allow-list (repo settings, branch protection, rulesets, labels, issues, PR reviews and comments, Actions config) are blocked.";
+// gh api writes are allowed only on these governance endpoints and mutations (Python: GOV_REPO, GOV_ROOT, GOV_GQL)
+const GOV_REPO: &[&str] = &["", "topics", "labels", "labels/*", "milestones", "milestones/*", "issues", "issues/*", "issues/*/comments", "issues/*/labels", "issues/*/labels/*", "issues/*/assignees", "issues/*/lock", "issues/*/reactions", "issues/comments/*", "issues/comments/*/reactions", "pulls", "pulls/*", "pulls/*/comments", "pulls/*/comments/*/replies", "pulls/*/reviews", "pulls/*/reviews/**", "pulls/*/requested_reviewers", "pulls/comments/*", "pulls/comments/*/reactions", "branches/*/protection", "branches/*/protection/**", "rulesets", "rulesets/*", "actions/**", "environments/**", "hooks", "hooks/**", "vulnerability-alerts", "automated-security-fixes", "private-vulnerability-reporting", "autolinks", "autolinks/*", "pages", "pages/**", "collaborators/*", "invitations/*", "properties/values", "subscription", "dependabot/**", "code-scanning/default-setup", "interaction-limits", "notifications", "forks", "generate"];
+const GOV_ROOT: &[&str] = &["user/repos", "orgs/*/repos", "notifications", "notifications/threads/*"];
+const GOV_GQL: &[&str] = &["updateRepository", "createRepository", "cloneTemplateRepository", "archiveRepository", "unarchiveRepository", "updateTopics", "createBranchProtectionRule", "updateBranchProtectionRule", "deleteBranchProtectionRule", "createRepositoryRuleset", "updateRepositoryRuleset", "deleteRepositoryRuleset", "addComment", "updateIssueComment", "deleteIssueComment", "minimizeComment", "unminimizeComment", "createIssue", "updateIssue", "closeIssue", "reopenIssue", "deleteIssue", "pinIssue", "unpinIssue", "transferIssue", "addLabelsToLabelable", "removeLabelsFromLabelable", "clearLabelsFromLabelable", "createLabel", "updateLabel", "deleteLabel", "addAssigneesToAssignable", "removeAssigneesFromAssignable", "updatePullRequest", "closePullRequest", "reopenPullRequest", "markPullRequestReadyForReview", "convertPullRequestToDraft", "requestReviews", "addPullRequestReview", "addPullRequestReviewComment", "addPullRequestReviewThread", "addPullRequestReviewThreadReply", "submitPullRequestReview", "updatePullRequestReview", "deletePullRequestReview", "dismissPullRequestReview", "updatePullRequestReviewComment", "deletePullRequestReviewComment", "resolveReviewThread", "unresolveReviewThread", "disablePullRequestAutoMerge", "dequeuePullRequest", "addReaction", "removeReaction", "lockLockable", "unlockLockable", "addProjectV2ItemById", "updateProjectV2ItemFieldValue", "deleteProjectV2Item", "archiveProjectV2Item", "createDiscussion", "updateDiscussion", "addDiscussionComment", "updateDiscussionComment", "markDiscussionCommentAsAnswer", "addStar", "removeStar", "updateSubscription"];
 
 const RO: &[&str] = &[
     "grep", "rg", "egrep", "fgrep", "echo", "printf", "cat", "zcat", "zstdcat", "xzcat", "bzcat", "less", "more", "head",
@@ -1382,10 +1383,28 @@ fn publishes(w: &str, rest: &[String], opaque: bool) -> bool {
         return !rest.iter().any(|a| dry(a));
     }
     if pos.len() >= 2 && pos[0] == "pr" && pos[1] == "merge" {
-        return !rest.iter().any(|a| a == "--disable-auto");
+        // only a bare `--disable-auto` (plus -R) stops an auto-merge without merging
+        let mut only_disable = rest.iter().any(|a| a == "--disable-auto");
+        let mut k = 0;
+        while k < rest.len() {
+            let a = rest[k].as_str();
+            if a == "-R" || a == "--repo" {
+                k += 1;
+            } else if a.starts_with('-') && a != "--disable-auto" && !a.starts_with("--repo=") && !a.starts_with("-R") {
+                only_disable = false;
+            }
+            k += 1;
+        }
+        return !only_disable;
     }
     if pos.len() >= 2 && pos[0] == "repo" && pos[1] == "create" {
-        return rest.iter().any(|a| a == "--push");
+        return rest.iter().any(|a| a == "--push" || a.starts_with("--push="));
+    }
+    if pos.len() >= 2 && pos[0] == "alias" && (pos[1] == "set" || pos[1] == "import") {
+        return true; // an alias can hide `pr merge`
+    }
+    if pos.len() >= 2 && pos[0] == "repo" && pos[1] == "sync" {
+        return pos.len() > 2; // with a destination it updates a remote branch
     }
     if pos.first() != Some(&"api") {
         return false;
@@ -1425,9 +1444,7 @@ fn publishes(w: &str, rest: &[String], opaque: bool) -> bool {
         }
     }
     let endpoint = pos.get(1).copied().unwrap_or("");
-    let e = alower(endpoint);
-    let e = e.split('?').next().unwrap_or("").trim_end_matches('/');
-    let gql = e == "graphql" || e.ends_with("/graphql");
+    let gql = endpoint == "graphql" || endpoint == "/graphql";
     let writes = match method {
         Some(m) => {
             let m = m.to_uppercase();
@@ -1443,74 +1460,95 @@ fn publishes(w: &str, rest: &[String], opaque: bool) -> bool {
         return true;
     }
     if gql {
-        return raw_input || graphql_publishes(&fields);
+        return raw_input || !graphql_governance(&fields);
     }
-    if endpoint.is_empty() || endpoint.chars().any(|c| "$`%\\".contains(c)) {
-        return true; // not knowable before the shell runs
+    if fields.iter().any(|f| f.starts_with("default_branch=")) {
+        return true; // would make an unchecked branch the default
     }
-    let mut norm = String::new();
-    for c in alower(endpoint).chars() {
-        if !(c == '/' && norm.ends_with('/')) {
-            norm.push(c);
-        }
-    }
-    publish_rest(&norm)
+    !rest_governance(endpoint)
 }
 
-/// ASCII-only lowercase (Python: alower).
-fn alower(t: &str) -> String {
-    t.chars().map(|c| c.to_ascii_lowercase()).collect()
-}
-
-/// Python PUBLISH_REST.search: (?:^|/)repos/[^/]+/[^/]+/(?:pulls/[^/]+/merge|merges|merge-upstream|git/refs?|contents)(?:[/?#]|$)
-fn publish_rest(s: &str) -> bool {
-    fn seg(r: &str) -> Option<&str> {
-        // [^/]+/ : a non-empty segment and its slash; returns what follows
-        let n = r.find('/')?;
-        if n == 0 { None } else { Some(&r[n + 1..]) }
-    }
-    fn term(r: &str, word: &str) -> bool {
-        r.strip_prefix(word).is_some_and(|t| t.is_empty() || t.starts_with(['/', '?', '#']))
-    }
-    for (i, _) in s.match_indices("repos/") {
-        if i > 0 && !s[..i].ends_with('/') {
+/// Mirrors Judge.rest_governance: the endpoint, written out literally, is on GOV_REPO / GOV_ROOT.
+fn rest_governance(endpoint: &str) -> bool {
+    let segs: Vec<&str> = endpoint.strip_prefix('/').unwrap_or(endpoint).split('/').collect();
+    for t in &segs {
+        if *t == "{owner}" || *t == "{repo}" {
             continue;
         }
-        let Some(r) = seg(&s[i + 6..]).and_then(seg) else { continue };
-        let pr = r.strip_prefix("pulls/").and_then(seg).is_some_and(|t| term(t, "merge"));
-        if pr || ["merges", "merge-upstream", "git/refs", "git/ref", "contents"].iter().any(|w| term(r, w)) {
-            return true;
+        if t.is_empty() || *t == "." || *t == ".." || !t.chars().all(|c| c.is_ascii_alphanumeric() || "_.-".contains(c)) {
+            return false;
         }
     }
-    false
+    fn matches(pat: &str, ss: &[&str]) -> bool {
+        let ps: Vec<&str> = if pat.is_empty() { Vec::new() } else { pat.split('/').collect() };
+        if ps.last() == Some(&"**") {
+            return ss.len() >= ps.len() && ps[..ps.len() - 1].iter().zip(ss).all(|(p, x)| *p == "*" || p == x);
+        }
+        ss.len() == ps.len() && ps.iter().zip(ss).all(|(p, x)| *p == "*" || p == x)
+    }
+    if segs.len() >= 3 && segs[0] == "repos" {
+        return GOV_REPO.iter().any(|p| matches(p, &segs[3..]));
+    }
+    GOV_ROOT.iter().any(|p| matches(p, &segs))
 }
 
-/// Mirrors Judge.graphql_publishes: a GraphQL write lands code when its document names a merge/ref/commit mutation
-/// or cannot be read before the shell runs (@file, a backtick, or a $ not followed by a declared variable name).
-fn graphql_publishes(fields: &[String]) -> bool {
+fn gql_name_char(c: char) -> bool {
+    c == '_' || c.is_ascii_alphanumeric()
+}
+
+/// Mirrors Judge.graphql_governance: every query document is plain text whose mutations select only GOV_GQL fields.
+fn graphql_governance(fields: &[String]) -> bool {
     let docs: Vec<&str> = fields.iter().filter_map(|f| f.strip_prefix("query=")).collect();
     if docs.is_empty() {
-        return true;
+        return false;
     }
     for d in docs {
         if d.starts_with('@') || d.contains('`') {
-            return true;
+            return false;
         }
         let cs: Vec<char> = d.chars().collect();
+        // re.search(r'[{:](?:owner|repo|branch)(?![A-Za-z0-9_])', d)
+        for (k, &c) in cs.iter().enumerate() {
+            if c != '{' && c != ':' {
+                continue;
+            }
+            for w in ["owner", "repo", "branch"] {
+                let wc: Vec<char> = w.chars().collect();
+                if cs.len() >= k + 1 + wc.len() && cs[k + 1..k + 1 + wc.len()] == wc[..] && !cs.get(k + 1 + wc.len()).is_some_and(|&c| gql_name_char(c)) {
+                    return false;
+                }
+            }
+        }
+        // re.search(r'\{[^{}\s]*(?:,|\.\.)[^{}\s]*\}', d): a brace run with no space or brace that holds , or ..
+        for (k, &c) in cs.iter().enumerate() {
+            if c != '{' {
+                continue;
+            }
+            let mut j = k + 1;
+            while j < cs.len() && cs[j] != '{' && cs[j] != '}' && !is_space(cs[j]) {
+                j += 1;
+            }
+            if cs.get(j) == Some(&'}') {
+                let run = &cs[k + 1..j];
+                if run.contains(&',') || run.windows(2).any(|w| w == ['.', '.']) {
+                    return false;
+                }
+            }
+        }
+        // every $name is a declared variable: re.search(r'\$' + name + r'\s*:', d)
         for (k, &c) in cs.iter().enumerate() {
             if c != '$' {
                 continue;
             }
             let start = k + 1;
             if !cs.get(start).is_some_and(|c| c.is_ascii_alphabetic() || *c == '_') {
-                return true;
+                return false;
             }
             let mut end = start;
-            while cs.get(end).is_some_and(|c| c.is_ascii_alphanumeric() || *c == '_') {
+            while cs.get(end).is_some_and(|&c| gql_name_char(c)) {
                 end += 1;
             }
             let name = &cs[start..end];
-            // re.search(r'\$' + name + r'\s*:', d)
             let declared = (0..cs.len()).any(|j| {
                 if cs[j] != '$' || cs.len() < j + 1 + name.len() || cs[j + 1..j + 1 + name.len()] != *name {
                     return false;
@@ -1522,15 +1560,169 @@ fn graphql_publishes(fields: &[String]) -> bool {
                 cs.get(q) == Some(&':')
             });
             if !declared {
-                return true;
+                return false;
             }
         }
-        let low = alower(d);
-        if PUBLISH_GQL.iter().any(|x| low.contains(x)) {
-            return true;
+        match gql_tokens(&cs) {
+            Some(toks) if gql_mutations_ok(&toks) => {}
+            _ => return false,
         }
     }
-    false
+    true
+}
+
+/// Mirrors Judge.gql_tokens: names, punctuators and "..." (strings, numbers, commas, comments dropped).
+fn gql_tokens(d: &[char]) -> Option<Vec<String>> {
+    let starts = |k: usize, p: &str| {
+        let pc: Vec<char> = p.chars().collect();
+        d.len() >= k + pc.len() && d[k..k + pc.len()] == pc[..]
+    };
+    let (mut out, mut k) = (Vec::new(), 0);
+    while k < d.len() {
+        let c = d[k];
+        if " \t\n\r,\u{feff}".contains(c) {
+            k += 1;
+        } else if c == '#' {
+            while k < d.len() && d[k] != '\n' && d[k] != '\r' {
+                k += 1;
+            }
+        } else if starts(k, "\"\"\"") {
+            k += 3;
+            while !starts(k, "\"\"\"") {
+                if k >= d.len() {
+                    return None;
+                }
+                k += if starts(k, "\\\"\"\"") { 4 } else { 1 };
+            }
+            k += 3;
+        } else if c == '"' {
+            k += 1;
+            while k < d.len() && d[k] != '"' {
+                if d[k] == '\n' || d[k] == '\r' {
+                    return None;
+                }
+                k += if d[k] == '\\' { 2 } else { 1 };
+            }
+            if k >= d.len() {
+                return None;
+            }
+            k += 1;
+        } else if starts(k, "...") {
+            out.push("...".to_string());
+            k += 3;
+        } else if "{}()[]:=@!$|&".contains(c) {
+            out.push(c.to_string());
+            k += 1;
+        } else if c == '_' || c.is_ascii_alphabetic() {
+            let j = k;
+            while k < d.len() && gql_name_char(d[k]) {
+                k += 1;
+            }
+            out.push(d[j..k].iter().collect());
+        } else if c == '-' || c.is_ascii_digit() {
+            k += 1;
+            while k < d.len() && ("+-.eE".contains(d[k]) || d[k].is_ascii_digit()) {
+                k += 1;
+            }
+        } else {
+            return None;
+        }
+    }
+    Some(out)
+}
+
+/// Mirrors Judge.gql_mutations_ok: inside each mutation's top-level selection set every field is in GOV_GQL.
+fn gql_mutations_ok(toks: &[String]) -> bool {
+    let skip = |mut i: usize, o: &str, c: &str| -> Option<usize> {
+        let mut depth: i64 = 0;
+        while i < toks.len() {
+            depth += (toks[i] == o) as i64 - (toks[i] == c) as i64;
+            i += 1;
+            if depth == 0 {
+                return Some(i);
+            }
+        }
+        None
+    };
+    let name = |t: &str| t.chars().next().is_some_and(|c| c == '_' || c.is_ascii_alphabetic());
+    let mut i = 0;
+    while i < toks.len() {
+        let t = toks[i].as_str();
+        if t == "{" {
+            match skip(i, "{", "}") {
+                Some(n) => i = n,
+                None => return false,
+            }
+        } else if ["query", "subscription", "fragment", "mutation"].contains(&t) {
+            let m = t == "mutation";
+            while i < toks.len() && toks[i] != "{" {
+                if toks[i] == "(" {
+                    match skip(i, "(", ")") {
+                        Some(n) => i = n,
+                        None => return false,
+                    }
+                } else {
+                    i += 1;
+                }
+            }
+            if i >= toks.len() {
+                return false;
+            }
+            if !m {
+                match skip(i, "{", "}") {
+                    Some(n) => i = n,
+                    None => return false,
+                }
+                continue;
+            }
+            i += 1;
+            while i < toks.len() && toks[i] != "}" {
+                if !name(&toks[i]) {
+                    return false;
+                }
+                let mut field = toks[i].as_str();
+                i += 1;
+                if i < toks.len() && toks[i] == ":" {
+                    if i + 1 >= toks.len() || !name(&toks[i + 1]) {
+                        return false;
+                    }
+                    field = toks[i + 1].as_str();
+                    i += 2;
+                }
+                if !GOV_GQL.contains(&field) {
+                    return false;
+                }
+                if i < toks.len() && toks[i] == "(" {
+                    match skip(i, "(", ")") {
+                        Some(n) => i = n,
+                        None => return false,
+                    }
+                }
+                while i < toks.len() && toks[i] == "@" {
+                    i += 2;
+                    if i < toks.len() && toks[i] == "(" {
+                        match skip(i, "(", ")") {
+                            Some(n) => i = n,
+                            None => return false,
+                        }
+                    }
+                }
+                if i < toks.len() && toks[i] == "{" {
+                    match skip(i, "{", "}") {
+                        Some(n) => i = n,
+                        None => return false,
+                    }
+                }
+            }
+            if i >= toks.len() {
+                return false;
+            }
+            i += 1;
+        } else {
+            return false;
+        }
+    }
+    true
 }
 
 /// Mirrors Judge.graphql_writes: the query document must open with `query` or `{` after whitespace, commas, BOMs

@@ -58,7 +58,11 @@ ATOMS = [';', '|', '||', '&&', '&', '|&', '(', ')', '$(', '`', '>', '>>', '2>&1'
          'repos/a/b/contents#x ', 'repos/a/b/git/ref ', 'repos/a/b/merge-upstream/ ', 'repos//b/pulls/1/merge ', 'merg%65 ',
          '/graphql ', 'https://h/graphql/ ', 'query=mutation($id: ID!) { a(x: $id) } ', 'query=mutation { $X } ',
          'query=mutation($X :ID){ mergePullRequest } ', 'query=$1 ', 'query=@f ', 'query=`x` ', '`echo merge` ', '--disable-auto ',
-         'repo create a/b ', '--push ', 'createCommitOnBranch ', 'ENQUEUEPULLREQUEST ', '\u212aelvin ', 'repos/a/b/pulls/\u0130/merge ']
+         'repo create a/b ', '--push ', 'createCommitOnBranch ', 'ENQUEUEPULLREQUEST ', '\u212aelvin ', 'repos/a/b/pulls/\u0130/merge ',
+         'query=mutation { addComment(input:{}) { a } } ', 'query=mutation M($i: ID) { resolveReviewThread(input:{threadId:$i}) { a } } ',
+         '{branch} ', ':owner ', '{P,} ', '{1..3} ', '... on Mutation ', 'fragment F on Mutation { mergePullRequest } ', '"""x""" ',
+         '"str\\"} " ', 'repos/{owner}/{repo}/labels ', 'repos/a/b/branches/main/protection/x ', 'user/repos ', 'orgs/o/repos ',
+         '-f default_branch=x ', '--push=1 ', 'alias set ', 'repo sync a/b ', '--disable-auto -R a/b ', '-A ', '/graphql ', '@include(if:true) ']
 
 def mutate(v):
     for _ in range(rnd.randint(1, 4)):
