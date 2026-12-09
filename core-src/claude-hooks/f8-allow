@@ -1,0 +1,145 @@
+#!/usr/bin/env python3
+"""f8-allow: user passes for the F8 redline guard. The user runs it in their own terminal; the guard denies
+any agent that runs it (except --list / --help) or writes into the pass directory (rule guard-pass).
+
+  f8-allow <sha> [--for 30m]          one-use pass for the command whose deny ended in [<id> sha=<sha>] (default 1h)
+  f8-allow --rule <id> --for <dur>    every deny of rule <id> until the pass expires (dur required, at most 24h)
+  f8-allow --list                     live passes, what they cover and when they expire
+  f8-allow --revoke <name>            delete one pass file
+  f8-allow --help
+
+Durations: 90s, 30m, 2h, 1d (at most 24h). Passes are files in ~/.local/state/f8-redline/allow/
+(F8_REDLINE_ALLOW_DIR overrides), mode 600. Never overridable: stable, display, gpu-client, frozen, guard-pass
+(and unknown-client, which is a broken hook config, not a command).
+"""
+import json, os, re, sys, time
+
+RULES = {"stable", "display", "gpu-client", "kill", "adb-port", "frozen", "ship", "pgrep-loop", "regex-bomb",
+         "mem-floor", "cd-state", "env-state", "big-var", "tty", "code-tool", "unknown-client", "internal-error",
+         "live-direct", "repo-delete", "make-public", "delete-root", "disk-device", "guard-delete", "mem-external",
+         "guard-pass"}
+NEVER = {"stable", "display", "gpu-client", "frozen", "guard-pass", "unknown-client"}
+MAX_SECONDS = 24 * 3600
+UNITS = {"s": 1, "m": 60, "h": 3600, "d": 86400}
+
+
+def allow_dir():
+    d = os.environ.get("F8_REDLINE_ALLOW_DIR")
+    return d if d is not None else (os.environ.get("HOME") or "/root") + "/.local/state/f8-redline/allow"
+
+
+def fail(msg):
+    print("f8-allow: " + msg, file=sys.stderr)
+    sys.exit(2)
+
+
+def duration(s):
+    m = re.fullmatch(r'([0-9]+)([smhd])', s or "")
+    if not m:
+        fail(f"bad duration {s!r}: use a number with s, m, h or d (30m, 2h)")
+    sec = int(m.group(1)) * UNITS[m.group(2)]
+    if not 0 < sec <= MAX_SECONDS:
+        fail(f"duration {s} is not between 1s and 24h")
+    return sec
+
+
+def write_pass(name, obj):
+    d = allow_dir()
+    os.makedirs(d, mode=0o700, exist_ok=True)
+    path = os.path.join(d, name)
+    tmp = path + ".tmp"
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    try:
+        os.fchmod(fd, 0o600)
+        os.write(fd, (json.dumps(obj) + "\n").encode())
+    finally:
+        os.close(fd)
+    os.replace(tmp, path)  # the guard reads only *.json, so it never sees a half-written pass
+    return path
+
+
+def when(t):
+    left = int(t - time.time())
+    return time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(t)) + (f" (in {left // 60}m)" if left > 0 else " (expired)")
+
+
+def list_passes():
+    d = allow_dir()
+    try:
+        names = sorted(n for n in os.listdir(d) if n.endswith(".json"))
+    except OSError:
+        names = []
+    if not names:
+        print("no passes")
+    for n in names:
+        try:
+            with open(os.path.join(d, n), "rb") as f:
+                o = json.loads(f.read(65537).decode())
+            u = o["until"]
+            if isinstance(u, bool) or not isinstance(u, (int, float)):
+                raise ValueError
+            what = f"one command, sha {o['sha']}" if "sha" in o else f"rule {o['id']}"
+            print(f"{n}  {what}  until {when(u)}")
+        except Exception:
+            print(f"{n}  invalid (the guard ignores it)")
+
+
+def main(argv):
+    if not argv or argv[0] in ("-h", "--help"):
+        print(__doc__.strip())
+        return 0 if argv else 2
+    if argv == ["--list"]:
+        list_passes()
+        return 0
+    if argv[0] == "--revoke":
+        if len(argv) != 2 or "/" in argv[1] or argv[1] in ("", ".", ".."):
+            fail("usage: f8-allow --revoke <name>  (a name from --list)")
+        name = argv[1] if argv[1].endswith(".json") else argv[1] + ".json"
+        try:
+            os.unlink(os.path.join(allow_dir(), name))
+        except FileNotFoundError:
+            fail(f"no pass named {name}")
+        print(f"revoked {name}")
+        return 0
+    opts, pos, k = {}, [], 0
+    while k < len(argv):
+        a = argv[k]
+        if a in ("--for", "--rule"):
+            if k + 1 >= len(argv):
+                fail(f"{a} needs a value")
+            opts[a] = argv[k + 1]
+            k += 2
+        elif a.startswith("-"):
+            fail(f"unknown option {a}; see f8-allow --help")
+        else:
+            pos.append(a)
+            k += 1
+    now = time.time()
+    if "--rule" in opts:
+        rid = opts["--rule"]
+        if pos:
+            fail("--rule takes no sha")
+        if rid not in RULES:
+            fail(f"unknown rule id {rid!r}")
+        if rid in NEVER:
+            fail(f"rule {rid} can never be overridden")
+        if "--for" not in opts:
+            fail("--rule needs --for <duration> (at most 24h)")
+        until = int(now) + duration(opts["--for"])
+        path = write_pass(f"rule-{rid}-{int(now)}.json", {"id": rid, "until": until})
+        print(f"pass {os.path.basename(path)}: every {rid} deny until {when(until)}")
+        return 0
+    if len(pos) != 1:
+        fail("usage: f8-allow <sha> [--for 30m] | --rule <id> --for <dur> | --list | --revoke <name>")
+    sha = pos[0].lower()
+    if not re.fullmatch(r'[0-9a-f]{12}', sha):
+        fail(f"bad sha {pos[0]!r}: copy the 12 hex digits after sha= in the deny message")
+    until = int(now) + duration(opts.get("--for", "1h"))
+    path = write_pass(f"sha-{sha}.json", {"sha": sha, "until": until})
+    print(f"pass {os.path.basename(path)}: the command with sha {sha}, once, until {when(until)}")
+    print("note: rules stable, display, gpu-client, frozen and guard-pass still deny it")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
