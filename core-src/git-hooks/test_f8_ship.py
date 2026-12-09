@@ -38,6 +38,10 @@ elif sys.argv[1:3] == ["api", "graphql"]:
     commit = {"oid": view.get("graphqlOid", view["headRefOid"]), "statusCheckRollup": rollup}
     json.dump({"data": {"repository": {"pullRequest": {"commits": {"nodes": [{"commit": commit}]}}}}}, sys.stdout)
 elif sys.argv[1:3] == ["pr", "merge"]:
+    if os.environ.get("GH_MERGED_THEN_FAIL"):  # merged on GitHub, then a local step (--delete-branch) failed
+        import json
+        view = json.load(open(os.environ["GH_VIEW"]))
+        json.dump(dict(view, state="MERGED"), open(os.environ["GH_VIEW"], "w"))
     sys.exit(int(os.environ.get("GH_MERGE_RC", "0")))
 elif sys.argv[1:3] == ["pr", "create"]:
     print(os.environ.get("GH_CREATE_URL", "https://example.invalid/pr/8"))
@@ -871,6 +875,17 @@ print(rc, signal.getsignal(signal.SIGTERM) is old, pid[0] if pid else None)
         self.env["GH_MERGE_RC"] = "9"
         self.assertEqual(self.ship("merge", "7")[0], 9)
         self.assertEqual(self.ledger_lines(), [])
+
+    def test_merge_recorded_when_only_a_local_gh_step_failed(self):
+        """Red control (agent-skills #78): gh merged, then --delete-branch failed locally; the review is still owed."""
+        head = self.pr_setup({"x.py": "1\n"})
+        self.env.update(GH_MERGE_RC="1", GH_MERGED_THEN_FAIL="1")
+        code, out, err = self.ship("merge", "7", "--delete-branch")
+        self.assertEqual(code, 0, err)
+        self.assertIn("a local step failed", err)
+        self.assertIn("review required", out)
+        self.assertEqual(json.loads(self.ledger_lines()[-1])["head_sha"], head)
+        self.assertEqual(self.ship("owed")[0], 7)
 
     def test_classify_cli(self):
         self.feature({"x.py": "1\n", "docs/a.md": "d\n"})
