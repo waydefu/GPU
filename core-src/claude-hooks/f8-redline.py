@@ -8,14 +8,11 @@ text, not what a called script does. Sources: GPU加速 AGENTS.md,
 Design: shlex-tokenise (quotes, here-docs, comments handled), split into simple commands,
 strip shell keywords / env assignments / wrappers, recurse into `bash -c`, `eval`,
 `adb shell` and here-doc bodies, then judge each command by its real first word.
-The outcome is allow or deny, never ask (unattended runs, VISION principle 8). Every deny has a stable
-id and a class: `catastrophic` (irreversible, not retried, logged for the user) or `reroute` (the message
-names the right way). Bad input -> allow (nothing to judge); internal error -> deny `internal-error`.
-Every deny appends one line to the decision log (F8_REDLINE_LOG; never the command text). A user-made pass
-in the allow directory (f8-allow) lets a deny through, except the never-overridable ids.
+Protected targets may only be touched by read-only commands; everything else is deny/ask.
+A deny anywhere beats an ask. Bad input -> allow (nothing to judge); internal error -> ask.
 Tests: f8-redline.test.sh with f8-redline.cases.tsv.
 """
-import bisect, hashlib, json, os, posixpath, re, shlex, stat, sys, time
+import bisect, json, os, posixpath, re, shlex, sys
 
 FROZEN = re.compile(r'(^|/)gate-a-a1(/|$)')
 EVID_PARENT = re.compile(r'(^|/)evidence(/session)?/?$')
@@ -37,314 +34,18 @@ def lv(t):
 R_STABLE = "Stable com.termux.x11 is never touched; only read-only queries (dumpsys/pidof/logcat/pm list|path) are allowed. Experiments use com.waydefu.x11gpu."
 R_DISP = "Stable display :1 is not started, stopped or restarted from here (this session's default DISPLAY is :1). Experiments use DISPLAY=:3."
 R_GPU = "Stable display :1 takes no GPU test clients (this session's default DISPLAY is :1). Pass DISPLAY=:3 for experiments, or DISPLAY= for a headless query."
-R_SESSION = "this ends the whole desktop session on the daily display :1 (closing one program is allowed)."
+R_SESSION = "This closes programs or ends the session on the daily desktop :1."
 R_KILL = "no broad kill (pkill/killall/xargs kill/kill $(pgrep)/kill -1/fuser -k). Kill one exact pid and record pid+cmdline as construction."
 R_ADB = "adb/scrcpy must name the 5038 server (adb -P 5038 ...); bare adb auto-starts 5037, and 5037 is never touched."
+R_INSTALL = "adb install needs the experimental target and lane verified first (HANDOFF.md, f8-workstation)."
 R_FROZEN = "evidence under gate-a-a1 is frozen: never rewritten, re-judged or re-run. Read-only commands only."
-R_BIG = "a variable expands past 64 KiB, too large to judge. Put the data in a file and pass the file name, or split the command."
+R_BIG = "a variable expands past 64 KiB; too large to judge, confirm manually."
 R_TTY = "an interactive shell (no command given) lets later stdin writes bypass this check; pass the command with -c or as arguments."
 R_CD = "this agent keeps the shell cwd across commands and its hook cannot see it: do not leave the shell inside frozen/live directories (end with `cd` back out, or use absolute paths)."
 R_ENV = "this agent keeps shell variables across commands and its hook cannot see them later: do not put frozen/live paths in variables; write the path out in each command."
 R_CLIENT = "unknown --client; expected codex, hermes or agy. The guard is not running: fix the hook config."
 R_CODE = "code tools (JS/Python REPLs) must not start processes: the guard cannot read those commands. Run shell commands through the shell tool instead."
-R_LIVE = ("this writes live proot-fast8/auto-shard/f8desk artifacts. Deployment goes only through "
-          "core-src/f8-proot-fast/deploy (deploy-proot-candidate.sh, rollback-to-fast8.sh, release-files.sh).")
-R_REPO_DEL = "deleting a GitHub repository cannot be undone."
-R_PUBLIC = ("this makes code public (a public repo, gist or npm package, or a PR to termux/termux-x11); "
-            "publishing something new is the user's decision.")
-R_DEL_ROOT = ("recursive delete of a root directory (/, home, /root/projects or a project in it, an agent config "
-              "directory, a .git, Termux files/home/usr, shared storage). Delete the subdirectory you mean instead.")
-R_DISK = "this writes a filesystem or raw data onto a block device."
-R_GUARD = ("this deletes the redline guard or the f8 git hooks. Replacing them (cp/install/mv onto them) is allowed; "
-           "removing them is not.")
-R_PASS = ("only the user grants passes. Tell the user the sha of the denied command (from its [id sha=...] tag); "
-          "they can run f8-allow <sha> in their own terminal.")
-R_INTERNAL = "redline hook internal error ({}); split the command into simpler commands and retry."
-EXT_MIN_MB = 4100  # an external agent CLI takes about 2.6 GB at cold start; F8_REDLINE_EXT_MIN_MB overrides
-CATASTROPHIC = {"stable", "display", "desktop-session", "frozen", "live-direct", "repo-delete", "make-public", "delete-root",
-                "disk-device", "guard-delete", "mem-external", "guard-pass"}
-NEVER_PASS = {"stable", "display", "gpu-client", "frozen", "guard-pass"}  # no user pass overrides these
-NO_RULE = {"internal-error"}  # a rule pass (f8-allow --rule) never lifts these; a one-time sha pass can
-PASS_AHEAD = 24 * 3600 + 300  # a pass whose `until` is further ahead than f8-allow ever writes is ignored
-NO_RETRY = " Do not retry: this is logged for the user to decide."
-# rule id -> (short label, sentence for the user), in Traditional Chinese: a catastrophic deny hands the agent the
-# sentence to relay and the f8-allow command that lifts it; f8-allow prints the labels (test_f8_allow.py checks
-# that its copy agrees). Sentences with {mb}/{thr} are filled at the deny.
-ZH = {
-    "repo-delete": ("刪除 GitHub 倉庫", "這條指令會刪除整個 GitHub 倉庫，刪了救不回來。"),
-    "make-public": ("把內容公開到網路上", "這條指令會把內容公開到網路上，公開後收不回來。"),
-    "delete-root": ("刪掉整個資料夾", "這條指令會刪掉整個資料夾（專案、設定或 .git），刪了救不回來。"),
-    "disk-device": ("覆寫儲存裝置", "這條指令會直接覆寫儲存裝置，上面的資料會全毀。"),
-    "guard-delete": ("刪掉守門程式", "這條指令會刪掉守門程式本身。"),
-    "live-direct": ("改寫正在使用的 proot-fast8、shard 或 f8desk",
-                    "這條指令會直接改寫正在使用的 proot-fast8、shard 或 f8desk，寫壞了整個工作環境會當掉。"),
-    "mem-external": ("記憶體不足時啟動 Hermes 或 AGY",
-                     "現在可用記憶體只有 {mb} MB（門檻 {thr} MB），啟動 Hermes 或 AGY 可能讓系統把整個 Termux 關掉。"),
-    "mem-floor": ("記憶體不足時開子代理", "現在可用記憶體只有 {mb} MB（門檻 1500 MB），再開子代理可能讓系統把整個 Termux 關掉。"),
-    "kill": ("一次關掉一批程式", "這條指令會一次關掉一批程式，可能連 Termux 和代理自己一起關掉。"),
-    "desktop-session": ("結束日常桌面的工作階段", "這條指令會結束日常桌面的工作階段，所有開著的程式都會關掉。"),
-    "stable": ("動到日常使用的桌面（Stable :1）", "這條指令會動到日常使用的桌面（Stable :1），這是永不做的紅線。"),
-    "display": ("動到日常使用的桌面（Stable :1）", "這條指令會動到日常使用的桌面（Stable :1），這是永不做的紅線。"),
-    "gpu-client": ("在日常桌面（Stable :1）跑 GPU 測試", "這條指令會動到日常使用的桌面（Stable :1），這是永不做的紅線。"),
-    "frozen": ("改動已凍結的證據", "這條指令會改動已凍結的證據，這是永不做的紅線。"),
-    "guard-pass": ("代理替自己放行", "代理不能替自己放行，放行只能由你執行。"),
-    "adb-port": ("不走 5038 的 adb", ""),
-    "ship": ("不經 f8-ship 的發布", ""),
-    "pgrep-loop": ("pgrep -f 等待迴圈", ""),
-    "regex-bomb": ("重複次數過大的正規表示式", ""),
-    "cd-state": ("把 shell 留在受保護的目錄", ""),
-    "env-state": ("把受保護的路徑存進變數", ""),
-    "big-var": ("超過 64 KiB 的變數", ""),
-    "tty": ("沒有指令的互動式 shell", ""),
-    "code-tool": ("程式碼工具啟動程序", ""),
-    "internal-error": ("守門程式內部錯誤", ""),
-    "unknown-client": ("hook 設定裡的未知 client", ""),
-}
-ZH_ASK = "給使用者（請用繁體中文白話轉述；不要重試，也不要自己放行）："
-TERMUX = "/data/data/com.termux/files"
-AGENT_DIRS = (".claude", ".codex", ".gemini", ".hermes", ".serena", ".local")
-BLOCK_DEV = ("block/", "sd", "hd", "vd", "xvd", "nvme", "mmcblk", "loop", "dm-", "md", "mapper/", "disk/", "mtd",
-             "ram", "zram", "sr")
-RAW_DEV = ("block/", "sd", "mmcblk", "nvme")  # copy/redirect destinations that are disks (/dev/null etc. are not)
-DISK_TOOLS = {"mke2fs", "mkswap", "wipefs", "blkdiscard"}
-STATE_LIT = ("~/.local/state/f8-redline", "$HOME/.local/state/f8-redline", "${HOME}/.local/state/f8-redline")
-STATE_RO = {"ls", "cat", "head", "tail", "stat", "wc", "grep", "find", "jq", "test", "[", "[[", "echo", "printf"}
-ALLOW_INFO = (["--list"], ["--help"], ["-h"])  # the only f8-allow invocations an agent may run
-LAUNCHERS = {"watch", "strace", "ltrace", "flock", "proot-distro", "parallel", "script", "unbuffer"}
-FIND_RUN = {"-exec", "-execdir", "-ok", "-okdir"}
-# interpreter -> (option letters after which the script is inline text, option letters that take a value)
-INTERP = {"perl": ("eE", "IMm"), "node": ("ep", "r"), "nodejs": ("ep", "r"), "ruby": ("e", "Ir")}
-INTERP_LONG = {"--eval": 2, "--print": 2, "--require": 1, "--import": 1, "--rcfile": 1, "--init-file": 1}
-SHA12 = re.compile(r'[0-9a-f]{12}')
-FIND_TESTS = {"-name", "-iname", "-path", "-ipath", "-wholename", "-iwholename", "-regex", "-iregex", "-newer",
-              "-mtime", "-mmin", "-atime", "-amin", "-ctime", "-cmin", "-size", "-empty", "-user", "-group", "-perm",
-              "-links", "-inum", "-samefile", "-lname", "-ilname"}
-
-
-def home():
-    return os.environ.get("HOME") or "/root"
-
-
-def allow_dir():
-    d = os.environ.get("F8_REDLINE_ALLOW_DIR")
-    return d if d is not None else home() + "/.local/state/f8-redline/allow"
-
-
-def norm(p):
-    p = posixpath.normpath(p)
-    return '/' + p.lstrip('/') if p.startswith('//') else p
-
-
-def resolve(t, cwd):
-    """A word as a normalised path: ~, $HOME and $PREFIX expanded, a relative one joined to cwd (if known)."""
-    if not t:
-        return ""
-    h, usr = home(), TERMUX + "/usr"
-    for pre, rep in (("~", h), ("$HOME", h), ("${HOME}", h), ("$PREFIX", usr), ("${PREFIX}", usr)):
-        if t == pre or t.startswith(pre + "/"):
-            t = rep + t[len(pre):]
-            break
-    if not t.startswith('/') and cwd:
-        t = cwd.rstrip('/') + '/' + t
-    return norm(t)
-
-
-def under(p, d):  # p is d or inside it
-    return p == d or p.startswith(d.rstrip('/') + '/')
-
-
-def protected():
-    return ["/root", home(), "/root/projects", TERMUX, TERMUX + "/home", TERMUX + "/usr", "/sdcard",
-            "/storage/emulated/0"] + [b + "/" + d for b in ("/root", home()) for d in AGENT_DIRS]
-
-
-def scratch_repo(d):
-    """A repository directory under /tmp, $TMPDIR or a `scratchpad` directory: its .git is scratch."""
-    if not d.startswith('/'):
-        return False
-    t = os.environ.get("TMPDIR") or ""
-    return under(d, "/tmp") or (t.startswith('/') and norm(t) != "/" and under(d, norm(t))) or \
-        "scratchpad" in d.split('/')
-
-
-def root_target(p):
-    """A path whose recursive delete is catastrophic: a protected root, an ancestor of one, or a .git
-    (except a scratch repository's)."""
-    d, b = posixpath.split(p)
-    if b == ".git" and not scratch_repo(d):
-        return True
-    if not p.startswith('/'):
-        return False
-    return d == "/root/projects" or any(under(q, p) for q in protected())
-
-
-def glob_match(pat, s):
-    """Shell pattern match: `*`, `?` and `[...]` classes (`!`/`^` negation, `a-z` ranges); no `[` closer = literal."""
-    toks, i = [], 0
-    while i < len(pat):
-        c = pat[i]
-        j = pat.find(']', i + 2) if c == '[' else -1
-        if c == '[' and j > 0:
-            body, neg = pat[i + 1:j], pat[i + 1] in "!^"
-            toks.append(("set", neg, body[1:] if neg else body))
-            i = j + 1
-        else:
-            toks.append(("*",) if c == '*' else ("?",) if c == '?' else ("lit", c))
-            i += 1
-
-    def one(t, ch):
-        if t[0] == "?":
-            return True
-        if t[0] == "lit":
-            return t[1] == ch
-        body, k, hit = t[2], 0, False
-        while k < len(body):
-            if k + 2 < len(body) and body[k + 1] == '-':
-                hit = hit or body[k] <= ch <= body[k + 2]
-                k += 3
-            else:
-                hit = hit or body[k] == ch
-                k += 1
-        return hit != t[1]
-    ti = si = 0
-    star, mark = -1, 0
-    while si < len(s):
-        if ti < len(toks) and toks[ti][0] != "*" and one(toks[ti], s[si]):
-            ti += 1; si += 1
-        elif ti < len(toks) and toks[ti][0] == "*":
-            star, mark = ti, si; ti += 1
-        elif star >= 0:
-            ti, mark = star + 1, mark + 1; si = mark
-        else:
-            return False
-    while ti < len(toks) and toks[ti][0] == "*":
-        ti += 1
-    return ti == len(toks)
-
-
-def match_all(b):
-    """A last segment made only of glob characters and dots (`*`, `.*`, `?*`, `.[!.]*`): it can match everything."""
-    return any(c in b for c in "*?[") and not re.sub(r'\[[^\]]*\]|[*?.]', '', b)
-
-
-def del_root(p):
-    """A recursive delete of p (resolved) is catastrophic. A match-all last segment stands for its directory; a glob
-    with a literal part (`*.egg-info`, `build*`) is a child path, caught when it can match a protected child."""
-    d, b = posixpath.split(p)
-    if match_all(b):
-        return root_target(d)
-    if not any(c in b for c in "*?["):
-        return root_target(p)
-    if glob_match(b, ".git") and not scratch_repo(d):
-        return True
-    if not d.startswith('/'):
-        return False
-    pre = d.rstrip('/') + '/'
-    return d == "/root/projects" or any(q.startswith(pre) and glob_match(b, q[len(pre):].split('/')[0])
-                                        for q in protected())
-
-
-def wild(pat, s):
-    """fnmatch with `*` and `?` only."""
-    i = j = 0
-    star, mark = -1, 0
-    while j < len(s):
-        if i < len(pat) and (pat[i] == '?' or pat[i] == s[j]):
-            i += 1; j += 1
-        elif i < len(pat) and pat[i] == '*':
-            star, mark = i, j; i += 1
-        elif star >= 0:
-            i, mark = star + 1, mark + 1; j = mark
-        else:
-            return False
-    while i < len(pat) and pat[i] == '*':
-        i += 1
-    return i == len(pat)
-
-
-def guard_target(p, recursive):
-    """The redline binary/client or an f8 git hook, or (recursive) a directory holding them."""
-    if not p:
-        return False
-    for b in ("/root", home()):
-        bindir, gh = b + "/.claude/hooks/bin", b + "/.local/share/f8-git-hooks"
-        d, base = posixpath.split(p)
-        if d == bindir and (base.startswith("f8-redline") or wild(base, "f8-redline") or wild(base, "f8-redline-client")):
-            return True
-        if under(p, gh) or recursive and (under(bindir, p) or under(gh, p)):
-            return True
-    return False
-
-
-def pass_target(p):
-    return any(p and under(p, norm(d)) for d in (allow_dir(), home() + "/.local/state/f8-redline/allow",
-                                                 "/root/.local/state/f8-redline/allow") if d)
-
-
-def state_word(t, cwd):
-    """A word that names the guard's state directory (passes, decision log) or anything under it: as a path
-    (`~`, `$HOME`, `..` and the cwd resolved), or written out inside a longer word (`of=…`, `python -c '…'`)."""
-    if not t:
-        return False
-    ds = [norm(d) for d in (home() + "/.local/state/f8-redline", "/root/.local/state/f8-redline", allow_dir())
-          if d.startswith('/')]
-    r = resolve(t, cwd)
-    if any(under(r, d) for d in ds):
-        return True
-    for s in ds + list(STATE_LIT):
-        i = t.find(s)
-        while i >= 0:
-            j = i + len(s)
-            if j == len(t) or not (t[j].isascii() and (t[j].isalnum() or t[j] in "_.-")):
-                return True
-            i = t.find(s, i + 1)
-    return False
-
-
-def pass_word(t, cwd):
-    """A word that reaches the passes: the pass directory or anything in it, or the state directory as a whole
-    (`<state>`, `<state>/`, `<state>/a*`), as a path or written out inside a longer word. Other files in the state
-    directory (the decision log) are only guarded against a positive write (see Judge.state_writes)."""
-    if not t:
-        return False
-    st = [norm(d) for d in (home() + "/.local/state/f8-redline", "/root/.local/state/f8-redline")]
-    pd = [norm(d) for d in (allow_dir(),) if d.startswith('/')] + [d + "/allow" for d in st]
-    r = resolve(t, cwd)
-    if r in st or any(under(r, d) for d in pd):
-        return True
-    for d in st:
-        first = r[len(d) + 1:].split('/')[0] if under(r, d) and r != d else ""
-        if any(c in first for c in "*?[") and glob_match(first, "allow"):
-            return True
-    lits = [(d, False) for d in pd + [x + "/allow" for x in STATE_LIT]] + [(d, True) for d in st + list(STATE_LIT)]
-    for s, whole in lits:
-        i = t.find(s)
-        while i >= 0:
-            j = i + len(s)
-            a, b = t[j:j + 1], t[j + 1:j + 2]
-            if not a or not path_char(a) and (not whole or a != '/' or not b or not path_char(b)):
-                return True
-            i = t.find(s, i + 1)
-    return False
-
-
-def path_char(c):
-    return c.isascii() and (c.isalnum() or c in "_.-")
-
-
-def allow_word(t):
-    """`f8-allow` as a whole word inside script text (python -c, perl -e, node -e)."""
-    i = t.find("f8-allow")
-    while i >= 0:
-        a, b = t[i - 1:i], t[i + 8:i + 9]
-        if not any(c and c.isascii() and (c.isalnum() or c in "_.-") for c in (a, b)):
-            return True
-        i = t.find("f8-allow", i + 1)
-    return False
-
-
-def block_dev(v):
-    return v.startswith("/dev/") and v[5:].startswith(BLOCK_DEV)
+R_LIVE = "this may modify live proot-fast8/auto-shard/f8desk artifacts; needs explicit authorization."
 R_SHIP = "publish through f8-ship (f8-ship push | pr | merge): it scans for leaks, refuses force pushes and the default branch, and records merges that need review. Direct git push, gh pr merge, gh repo create --push gh alias set and gh api writes outside the governance allow-list (repo settings, branch protection, rulesets, labels, issues, PR reviews and comments, Actions config) are blocked."
 
 # rule 8 (was no-pgrep-wait.py): `while pgrep -f X; do sleep; done` matches its own command line and never ends
@@ -417,7 +118,7 @@ BLOCK_OPEN, BLOCK_CLOSE = {"while", "until", "for", "if", "select", "case"}, {"d
 SKIP_SEG = {"for", "select", "case", "function"}
 X11_GPU = {"glxgears", "glxinfo", "eglinfo", "es2gears", "es2_info", "vkcube", "vulkaninfo", "glmark2", "glmark2-es2",
            "vkmark", "f8-gpu"}
-X11_SESSION = {"xfce4-session-logout"}  # ends the desktop session; xkill closes one program
+X11_SESSION = {"xkill", "xfce4-session-logout"}
 SHELLS = {"bash", "sh", "zsh", "dash", "ash"}
 GIT_VALUED = {"-C", "-c", "--attr-source", "--git-dir", "--work-tree", "--namespace", "--config-env", "-o", "--push-option", "--repo", "--receive-pack", "--exec"}
 GH_VALUED = {"-R", "--repo", "-X", "--method", "-f", "-F", "--field", "--raw-field", "-H", "--header", "--input", "-q", "--jq", "-t", "--template", "--cache", "-p", "--preview", "--hostname", "--match-head-commit", "-A", "--author-email", "--subject"}
@@ -436,130 +137,23 @@ PUNCT = ';&|()<>\n`'
 
 
 class Deny(Exception):
-    def __init__(self, rid, r, zh="", hint=""):
-        super().__init__(r)
-        self.rid, self.r, self.zh, self.hint = rid, r, zh, hint
-
-
-def allow_hint(rest):
-    """The f8-allow command an agent tried to run itself, for the user to run instead ("" when not clear)."""
-    rule = rest[rest.index("--rule") + 1] if "--rule" in rest[:-1] else None
-    dur = rest[rest.index("--for") + 1] if "--for" in rest[:-1] else "3h"
-    if not re.fullmatch(r'[0-9]+[smhd]', dur):
-        dur = "3h"
-    shas = [a.lower() for a in rest if re.fullmatch(r'[0-9a-fA-F]{12}', a)]
-    if rule is not None and re.fullmatch(r'[a-z-]+', rule):
-        return f"放行幾小時：f8-allow --rule {rule} --for {dur}"
-    if rule is None and len(shas) == 1:
-        return f"只放行這一次：f8-allow {shas[0]}"
-    return ""
-
-
-def render(rid, msg, sha, zh="", hint=""):
-    """The deny reason: one English line; a catastrophic deny adds the user's sentence and how to lift it."""
-    out = ["F8 redline: " + msg + tag(rid, sha)]
-    if rid in CATASTROPHIC:
-        out.append(ZH_ASK + (zh or ZH[rid][1]))
-        if rid == "guard-pass":
-            out.append(hint or "放行只能由使用者在自己的終端機執行 f8-allow。")
-        elif rid in NEVER_PASS:
-            out.append("這一類不能放行。")
-        else:
-            out += [f"放行幾小時：f8-allow --rule {rid} --for 3h", f"只放行這一次：f8-allow {sha}"]
-    return "\n".join(out)
-
-
-def sha12(s):
-    return hashlib.sha256(s.encode('utf-8', 'surrogatepass')).hexdigest()[:12]
-
-
-def cmd_sha(client, tool, cwd, judged):
-    """cmd_sha: the client, the tool, the cwd and the judged text; the same command elsewhere is another sha."""
-    return sha12("\0".join((client or "claude", tool, cwd, judged)))
-
-
-class Passes:
-    """User passes (f8-allow) in allow_dir(): {"sha": <12 hex>, "id": <rule id>, "until": t} lifts that rule's deny
-    of one command once; {"id": <rule id>, "until": t} every deny of that rule until t. Expired, too far ahead,
-    malformed or non-regular files are ignored, and so is a sha pass without an id."""
-    def __init__(self):
-        self.entries = None
-        self.used = []  # (rule id, pass file, cmd_sha, word) applied while judging
-        self.consume = []  # (pass file, deny) of the one-time passes applied, in order: used up before an allow
-
-    def load(self):
-        if self.entries is None:
-            self.entries, now, d = [], time.time(), allow_dir()
-            try:
-                names = sorted(os.listdir(d)) if d else []
-            except Exception:
-                names = []
-            for n in names:
-                if not n.endswith(".json"):
-                    continue
-                p = os.path.join(d, n)
-                try:
-                    st = os.lstat(p)
-                    if not stat.S_ISREG(st.st_mode):  # a symlink, directory or fifo is not a pass
-                        continue
-                    with open(p, 'rb') as f:
-                        fs = os.fstat(f.fileno())
-                        if (fs.st_dev, fs.st_ino) != (st.st_dev, st.st_ino):
-                            continue
-                        b = f.read(65537)
-                    if len(b) > 65536:
-                        continue
-                    o = json.loads(b.decode('utf-8'))
-                except Exception:
-                    continue
-                if not isinstance(o, dict):
-                    continue
-                u = o.get("until")
-                if isinstance(u, bool) or not isinstance(u, (int, float)) or not now < u <= now + PASS_AHEAD:
-                    continue
-                if "sha" in o:
-                    if isinstance(o["sha"], str) and SHA12.fullmatch(o["sha"]) and isinstance(o.get("id"), str):
-                        self.entries.append((n, o["sha"], o["id"]))
-                elif isinstance(o.get("id"), str):
-                    self.entries.append((n, None, o["id"]))
-        return self.entries
-
-    def check(self, rid, sha, word):
-        """The pass that lifts this deny: (file, one-time) or None."""
-        if rid in NEVER_PASS:
-            return None
-        for n, s, pid in self.load():
-            if pid == rid and (s == sha if s is not None else rid not in NO_RULE):
-                if (rid, n, sha, word) not in self.used:
-                    self.used.append((rid, n, sha, word))
-                return n, s is not None
-        return None
-
-    def lift(self, rid, sha, word, den):
-        """True when a pass lifts the deny `den` (rule id, reason, sha, word, sentence, hint); a one-time pass is
-        queued to be used up."""
-        hit = self.check(rid, sha, word)
-        if hit and hit[1] and all(hit[0] != c[0] for c in self.consume):
-            self.consume.append((hit[0], den))
-        return hit is not None
+    pass
 
 
 class Judge:
-    def __init__(self, passes=None, sha=""):
+    def __init__(self):
+        self.ask = None
         self.vars = {}
         self.procvars = set()
-        self.allowvars = set()
-        self.head = None
         self.seg_end = ""
         self.cwd0 = ""  # the session's cwd from the hook input; commands without a `cd` run there
         self.client = ""  # set for Codex/Hermes/AGY input (see to_claude)
-        self.passes = passes or Passes()
-        self.sha = sha  # cmd_sha of what is judged
-        self.word = ""  # real first word of the simple command being judged (for the decision log)
 
-    def deny(self, rid, r, zh="", hint=""):
-        if not self.passes.lift(rid, self.sha, self.word, (rid, r, self.sha, self.word, zh, hint)):
-            raise Deny(rid, r, zh, hint)
+    def deny(self, r):
+        raise Deny(r)
+
+    def want_ask(self, r):
+        self.ask = self.ask or r
 
     # ---------- lexing ----------
     @staticmethod
@@ -675,54 +269,27 @@ class Judge:
         # variables filled from a process listing, for `pids=$(pgrep x); kill $pids`
         for m in re.finditer(r'([A-Za-z_]\w*)=["\']?(\$\(|`)\s*(pgrep|pidof|ps)\b', main):
             self.procvars.add(m.group(1))
-        # variables filled from a substitution that names f8-allow, for `X=$(which f8-allow); "$X" --rule r`
-        for m in re.finditer(r'([A-Za-z_]\w*)=["\']?(\$\(|`)', main):
-            body = main[m.end():]
-            end = body.find(')' if m.group(2) == '$(' else '`')
-            if allow_word(body if end < 0 else body[:end]):
-                self.allowvars.add(m.group(1))
         toks = self.lex(main)
         # kill $(pgrep ...) / kill `ps ... | awk ...`
         active = False  # one pass: every open `kill` scan sees the same tokens up to the same separator
         for u in toks:
             if active and not (u in ('$', '`', '(') or u.startswith('$(')):
                 if os.path.basename(u) in ('pgrep', 'pidof', 'ps') or re.search(r'\b(pgrep|pidof|ps)\b', u):
-                    self.deny("kill", R_KILL)
+                    self.deny(R_KILL)
                 if u and all(c in PUNCT for c in u) and u not in ('(', '`'):  # '' is an argument, not a separator
                     active = False
             if os.path.basename(u) == 'kill':
                 active = True
         here = not on_device and self.cwd0
         ctx = {"cwd_frozen": bool(here and fz(self.cwd0)),
-               "cwd_live": bool(here and LIVE_DIR.search(GLOB.sub('', self.cwd0))), "pipe_frozen": False,
-               "blk_frozen": 0, "cd_seen": False, "piped_in": False, "cwd": self.cwd0 if here else ""}
+               "cwd_live": bool(here and LIVE_DIR.search(GLOB.sub('', self.cwd0))), "pipe_frozen": False, "pipe_live": False,
+               "blk_frozen": 0, "blk_live": 0, "cd_seen": False, "piped_in": False}
         seg, piped = [], False
-        # an unquoted $(…) or `…` in command position: [closer, open depth, names f8-allow]; `args` then holds
-        # True while the words after it (its arguments) are collected
-        sub, args, ticks = None, False, 0
         for t in toks + [';']:
             if t and all(c in PUNCT for c in t) and not ('<' in t or '>' in t) or t in ('<(', '>('):
                 ctx["piped_in"] = piped  # this segment's stdin comes from a pipe
                 self.seg_end = t  # a word cut by a backtick continues with output not known before the shell runs
-                self.head = None
                 self.command(seg, ctx, on_device, depth)
-                if args:
-                    args = False
-                    if seg not in ALLOW_INFO:
-                        self.deny("guard-pass", R_PASS, hint=allow_hint(seg))
-                if sub is not None:
-                    sub[1] += t.count('(') - t.count(')') if sub[0] == ')' else -t.count('`')
-                    if sub[1] <= 0:
-                        if sub[2] and t == sub[0]:
-                            args = True
-                        elif sub[2]:
-                            self.deny("guard-pass", R_PASS)
-                        sub = None
-                elif self.head == '$' and t.startswith('('):
-                    sub = [')', t.count('(') - t.count(')'), False]
-                elif self.head == "" and t.startswith('`') and ticks % 2 == 0 and not (seg and seg[-1].endswith('=')):
-                    sub = ['`', 1, False] if t.count('`') == 1 else None
-                ticks += t.count('`')
                 seg = []
                 core = t.replace('\n', '')
                 if core in ('|', '|&'):
@@ -731,25 +298,23 @@ class Judge:
                     pass
                 else:
                     piped = False
-                    ctx["pipe_frozen"] = False
+                    ctx["pipe_frozen"] = ctx["pipe_live"] = False
             else:
                 seg.append(t)
-                if sub is not None and allow_word(t):
-                    sub[2] = True
         for hline, body in bodies:
             ptoks = self.lex(hline)
             words = [os.path.basename(w) for w in ptoks]
             if any(w in SHELLS | {"su", "eval"} for w in words):
                 self.evaluate(body, on_device, depth + 1)
-            elif ("adb" in words or "f8-adb" in words) and "shell" in ptoks:
+            elif "adb" in words and "shell" in ptoks:
                 self.evaluate(body, True, depth + 1)
             if any(w in PATCHERS for w in words):
                 self.patch_check(patch_paths(body), ctx)
         if depth == 0 and self.client == "hermes" and ctx["cd_seen"]:  # a one-off workdir does not move the session
             if ctx["cwd_frozen"]:
-                self.deny("cd-state", R_CD)
+                self.deny(R_CD)
             if ctx["cwd_live"]:
-                self.deny("cd-state", R_CD)
+                self.want_ask(R_CD)
 
     def var_check(self, values):
         """Hermes keeps shell variables between commands: a protected path stored now is used unseen later."""
@@ -757,20 +322,17 @@ class Judge:
             return
         for v in values:
             if fz(v):
-                self.deny("env-state", R_ENV)
+                self.deny(R_ENV)
             if lv(v) or LIVE_DIR.search(GLOB.sub('', v)):
-                self.deny("env-state", R_ENV)
+                self.want_ask(R_ENV)
 
     def patch_check(self, paths, ctx):
         for p in paths:
             rel = not p.startswith(('/', '~'))
             if fz(p) or (ctx["cwd_frozen"] and rel):
-                self.deny("frozen", R_FROZEN)
-            r = resolve(p, ctx["cwd"])
-            if lv(p) or lv(r):
-                self.deny("live-direct", R_LIVE)
-            if pass_target(r):
-                self.deny("guard-pass", R_PASS)
+                self.deny(R_FROZEN)
+            if lv(p) or (ctx["cwd_live"] and rel):
+                self.want_ask(R_LIVE)
 
     def expand(self, toks):
         def val(m):
@@ -781,7 +343,7 @@ class Judge:
         out = []
         for t in toks:
             if len(sub(t)) > 65536:  # `A=$A$A` repeated doubles each time; stop before memory runs out
-                self.deny("big-var", R_BIG)
+                self.want_ask(R_BIG)
                 out.append(t)
                 continue
             if re.fullmatch(ref, t):
@@ -793,19 +355,20 @@ class Judge:
 
     def command(self, toks, ctx, on_device, depth):
         if not toks:
-            self.head = ""
             return
         cut = '`' in self.seg_end  # read before the substitutions below evaluate (and reset it)
         for t in toks:  # $(...) / `...` inside quoted tokens still run
             for inner in self.substs(t):
                 self.evaluate(inner, on_device, depth + 1)
-        self.head = None  # the command word once wrappers are stripped ("" when none): see evaluate
         raw0 = toks[0]
         frozen_ctx = ctx["pipe_frozen"] or ctx["blk_frozen"] > 0
+        live_ctx = ctx["pipe_live"] or ctx["blk_live"] > 0
         if raw0 in BLOCK_OPEN or raw0 in SKIP_SEG:
             if frozen_ctx or (raw0 in SKIP_SEG and any(fz(t) for t in toks)): ctx["blk_frozen"] += 1
+            if live_ctx or (raw0 in SKIP_SEG and any(lv(t) for t in toks)): ctx["blk_live"] += 1
         if raw0 in BLOCK_CLOSE:
             ctx["blk_frozen"] = max(0, ctx["blk_frozen"] - 1)
+            ctx["blk_live"] = max(0, ctx["blk_live"] - 1)
         toks = self.expand(toks)
         # redirections
         args, writes = [], []
@@ -828,11 +391,9 @@ class Judge:
         # a redirect writes even with no command word or an early-return one (`> f`, `X=1 > f`, `export X=1 > f`)
         if any(not t.startswith(('/dev/', '/tmp/')) for t in writes):
             if any(fz(t) for t in writes) or frozen_ctx or ctx["cwd_frozen"]:
-                self.deny("frozen", R_FROZEN)
-            if any(lv(t) or lv(resolve(t, ctx["cwd"])) for t in writes):
-                self.deny("live-direct", R_LIVE)
-            if any(pass_target(resolve(t, ctx["cwd"])) for t in writes):
-                self.deny("guard-pass", R_PASS)
+                self.deny(R_FROZEN)
+            if any(lv(t) for t in writes) or live_ctx or ctx["cwd_live"]:
+                self.want_ask(R_LIVE)
         # keywords, assignments, wrappers
         env, in_xargs = {}, False
         while args:
@@ -844,15 +405,12 @@ class Judge:
             elif re.match(r'^[A-Za-z_]\w*=', a):
                 k, v = a.split('=', 1); env[k] = v; args = args[1:]
                 if not args:  # a bare assignment sets a shell variable; a prefix one is per-command only
-                    # `x=$(...)` is split by the lexer; a variable that names f8-allow stays a reference (rule 16)
-                    self.vars.update({k: v for k, v in env.items() if v not in ('$', '`') and k not in self.allowvars})
+                    self.vars.update({k: v for k, v in env.items() if v not in ('$', '`')})  # `x=$(...)` is split by the lexer
                     self.var_check(env.values())
             elif b in ("export", "local", "declare", "readonly", "typeset"):
                 for x in args[1:]:
                     if re.match(r'^[A-Za-z_]\w*=', x):
-                        k, v = x.split('=', 1)
-                        if k not in self.allowvars:
-                            self.vars[k] = v
+                        k, v = x.split('=', 1); self.vars[k] = v
                         self.var_check([v])
                 return
             elif b == "unset":
@@ -888,20 +446,14 @@ class Judge:
             else:
                 break
         if not args:
-            self.head = ""
             return
-        head = self.head = args[0]
-        w, rest = os.path.basename(head), args[1:]
-        self.word = w
-        if w == "f8-adb":  # the f8-adb wrapper always talks to the 5038 server
-            args = ["adb", "-P", "5038"] + rest
-            w, rest = "adb", args[1:]
+        w, rest = os.path.basename(args[0]), args[1:]
         allv = {**self.vars, **env}
         if w in PATCHERS:
             self.patch_check(patch_paths('\n'.join(rest)), ctx)
         if self.client and w in SHELLS | {"su"} and not stdin_in and not [a for a in rest if not a.startswith('-')] \
                 and not any(a in ('--version', '--help') for a in rest):
-            self.deny("tty", R_TTY)
+            self.want_ask(R_TTY)
 
         raw_rest = rest  # rule 7 reads options before the message stripping below (`gh pr merge -m` is a flag)
         # message arguments of git/gh are prose ($(...) inside them was evaluated above)
@@ -923,6 +475,8 @@ class Judge:
         cfg_env = any(k in ("GIT_CONFIG_COUNT", "GIT_CONFIG_PARAMETERS", "GH_CONFIG_DIR") or k.startswith("GIT_CONFIG_KEY_")
                       or k in ("GIT_CONFIG", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM") and v != "/dev/null"
                       for k, v in env.items())
+        if not self.client and w in ("git", "gh") and (cfg_env or self.publishes(w, raw_rest, cut, in_xargs)):
+            self.deny(R_SHIP)
         ro = self.is_ro(w, rest)
         if w == "tee":  # tee is read-only except for the files it writes
             writes += [a for a in rest if not a.startswith('-')]; ro = True
@@ -931,47 +485,43 @@ class Judge:
                 if a in ('-o', '--output') and k + 1 < len(rest): writes.append(rest[k + 1])
                 elif a.startswith(('-o', '--output=')) and len(a) > 2: writes.append(a.split('=', 1)[-1] if '=' in a else a[2:])
 
-        # catastrophic: GitHub, publishing, recursive deletes, block devices, the guard itself, memory. Judged before
-        # the f8-ship reroute, so `gh api -X DELETE repos/o/r` is repo-delete, not ship.
-        self.catastrophic(w, rest, raw_rest, ctx, on_device, writes)
-        if not self.client and w in ("git", "gh") and (cfg_env or self.publishes(w, raw_rest, cut, in_xargs)):
-            self.deny("ship", R_SHIP)
-
         # rule 2: broad kill
         if not ro:
             bases = [os.path.basename(t) for t in alltok]
             if {"pkill", "killall", "killall5"} & set(bases):
-                self.deny("kill", R_KILL)
+                self.deny(R_KILL)
             if "kill" in bases:
                 k = bases.index("kill")
                 ka = alltok[k + 1:]
                 if in_xargs or any(re.search(r'pgrep|pidof', a) for a in ka):
-                    self.deny("kill", R_KILL)
+                    self.deny(R_KILL)
                 if '-1' in ka and not any(a.isdigit() for a in ka[ka.index('-1') + 1:]):
-                    self.deny("kill", R_KILL)
+                    self.deny(R_KILL)
                 if '0' in ka or any(re.fullmatch(r'\$\{?(\w+)\}?', a) and re.fullmatch(r'\$\{?(\w+)\}?', a).group(1) in self.procvars for a in ka):
-                    self.deny("kill", R_KILL)
+                    self.deny(R_KILL)
             if w == "fuser" and any(re.fullmatch(r'-[a-zA-Z]*k[a-zA-Z]*', a) for a in rest):
-                self.deny("kill", R_KILL)
+                self.deny(R_KILL)
 
         # rule 1: Stable package / display :1
         if w == "am" and rest[:1] == ["kill-all"]:
-            self.deny("stable", R_STABLE)
+            self.deny(R_STABLE)
         is_adb = w in ("adb", "scrcpy")
         runs_cmd = w in ("watch", "strace", "ltrace", "flock", "proot-distro", "parallel", "script", "unbuffer") or \
             (w == "find" and {"-exec", "-execdir", "-ok", "-okdir"} & set(rest))
         if not is_adb and runs_cmd:  # wrappers that run their argument as a command
             for k, t in enumerate(rest):
-                if os.path.basename(t) in ("adb", "scrcpy", "f8-adb"):
+                if os.path.basename(t) in ("adb", "scrcpy"):
                     self.command(rest[k:], dict(ctx), on_device, depth + 1)
                     break
+        if on_device and (w == "pm" and rest[:1] == ["install"] or w == "cmd" and rest[:2] == ["package", "install"]):
+            self.want_ask(R_INSTALL)
         if w.startswith("f8desk") and {"stop", "restart", "kill"} & set(rest):
-            self.deny("desktop-session", R_DISP)
+            self.want_ask(R_DISP)
         if not is_adb and not ro and any(STABLE.search(t) for t in alltok):
             ok = w in RO_ANDROID or (w == "pm" and rest[:1] and rest[0] in ("list", "path", "dump")) or \
                 (w == "cmd" and rest[:1] == ["package"] and len(rest) > 1 and rest[1] in ("list", "path", "dump", "resolve-activity"))
             if not ok:
-                self.deny("stable", R_STABLE)
+                self.deny(R_STABLE)
         if (w in X11_GPU or w in X11_SESSION) and not on_device:
             disp = allv.get("DISPLAY")
             for k, a in enumerate(rest):
@@ -981,16 +531,16 @@ class Judge:
                     disp = a.split('=', 1)[1]
             if disp is None or re.fullmatch(r'[\w.-]*:1(\.\d+)?', disp):
                 if w in X11_GPU:
-                    self.deny("gpu-client", R_GPU)
+                    self.deny(R_GPU)
                 else:
-                    self.deny("desktop-session", R_SESSION)
+                    self.want_ask(R_SESSION)
         if w == "termux-x11" and any(re.fullmatch(r':1(\.\d+)?', a) for a in rest):
-            self.deny("display", R_DISP)
+            self.deny(R_DISP)
 
         # rule 3: adb lane
         if is_adb and not on_device:
             if any(P5037.search(t) for t in rest) or P5037.search(allv.get("ANDROID_ADB_SERVER_PORT", "")):
-                self.deny("adb-port", R_ADB)
+                self.deny(R_ADB)
             port_ok = allv.get("ANDROID_ADB_SERVER_PORT") == "5038"
             for k, a in enumerate(rest):
                 nxt = rest[k + 1] if k + 1 < len(rest) else ''
@@ -998,7 +548,7 @@ class Judge:
                    (a == '-L' and re.fullmatch(r'tcp:((localhost|127\.0\.0\.1):)?5038', nxt)):
                     port_ok = True
             if not port_ok:
-                self.deny("adb-port", R_ADB)
+                self.deny(R_ADB)
             if w == "adb":
                 k, sub = 0, None
                 while k < len(rest):  # skip global options
@@ -1008,6 +558,8 @@ class Judge:
                         k += 1
                     else:
                         sub = rest[k]; break
+                if sub in ("install", "install-multiple", "install-multi-package"):
+                    self.want_ask(R_INSTALL)
                 if sub in ("shell", "exec-out"):
                     inner = rest[k + 1:]
                     while inner and inner[0].startswith('-'):
@@ -1015,10 +567,10 @@ class Judge:
                     if inner:
                         self.evaluate(' '.join(inner), True, depth + 1)  # adb joins args; the device shell re-parses
                     elif self.client and not stdin_in:
-                        self.deny("tty", R_TTY)
+                        self.want_ask(R_TTY)
                 elif sub not in (None, "logcat", "devices", "get-state", "get-serialno", "version") and \
                         any(STABLE.search(t) for t in rest):
-                    self.deny("stable", R_STABLE)
+                    self.deny(R_STABLE)
 
         # rule 5: frozen evidence
         if w in ("cd", "pushd"):
@@ -1027,12 +579,9 @@ class Judge:
             rel = not tgt.startswith(('/', '~')) and '..' not in tgt
             ctx["cwd_frozen"] = fz(tgt) or (ctx["cwd_frozen"] and rel)
             ctx["cwd_live"] = bool(LIVE_DIR.search(GLOB.sub('', tgt))) or (ctx["cwd_live"] and rel)
-            ctx["cwd"] = "" if tgt == "-" else resolve(tgt, ctx["cwd"])
             return
-        if w == "popd":
-            ctx["cwd"] = ""
         if w in ("mv", "rm", "rmdir") and any(EVID_PARENT.search(a) for a in rest):
-            self.deny("frozen", R_FROZEN)
+            self.deny(R_FROZEN)
         mentions_frozen = any(fz(t) for t in alltok + writes)
         if mentions_frozen or frozen_ctx or ctx["cwd_frozen"]:
             if mentions_frozen:
@@ -1040,298 +589,31 @@ class Judge:
             if w in ("cp", "rsync"):
                 d = self.dest(rest)
                 if fz(d) or (ctx["cwd_frozen"] and not d.startswith(('/', '~'))):
-                    self.deny("frozen", R_FROZEN)
+                    self.deny(R_FROZEN)
             elif not ro:
-                self.deny("frozen", R_FROZEN)
+                self.deny(R_FROZEN)
             if any(not t.startswith(('/dev/', '/tmp/')) for t in writes):
-                self.deny("frozen", R_FROZEN)
+                self.deny(R_FROZEN)
 
-        # rule 4: a positively identified write to a live artifact. Mentioning or running one is fine, and so is
-        # running the repo's deploy scripts (deploy-proot-candidate.sh, ...): running a script is not a write form.
-        if any(lv(t) or lv(resolve(t, ctx["cwd"])) for t in self.write_targets(w, rest) + writes):
-            self.deny("live-direct", R_LIVE)
-        if w in ("cp", "rsync", "install", "ln"):
+        # rule 4: live artifacts
+        if w in ("cp", "rsync", "install", "ln", "mv"):
             d = self.dest(rest)
             srcs = [os.path.basename(a.rstrip('/')) for a in rest if not a.startswith('-') and a != d]
-            if LIVE_DIR.search(GLOB.sub('', resolve(d, ctx["cwd"]))) and any(LIVE_NAME.match(s) for s in srcs):
-                self.deny("live-direct", R_LIVE)
-        if any(pass_target(resolve(t, ctx["cwd"])) for t in self.write_targets(w, rest, True) + writes):
-            self.deny("guard-pass", R_PASS)
-        # rule 16: only the user runs f8-allow (except --list/--help/-h). A run is f8-allow as the command word, a
-        # $(…)/`…` there or a variable that names it, the script of an interpreter or launcher, or a path-like
-        # f8-allow inside python -c/perl -e/node -e text. Naming it as an argument (which, grep, git add) is no run.
-        run, var = None, re.fullmatch(r'\$\{?(\w+)\}?', head)
-        k, text = self.script_of(w, rest)
-        if os.path.basename(head) == "f8-allow" or any(allow_word(s) for s in self.substs(head)) or \
-                var and var.group(1) in self.allowvars:
-            run = rest
-        elif k is not None and os.path.basename(rest[k]) == "f8-allow":
-            run = rest[k + 1:]
-        elif text is not None and w not in SHELLS and allow_word(text):
-            run = []
-        elif w == "find" or w in LAUNCHERS:  # find -exec CMD, watch CMD, flock LOCK CMD, ...
-            for i, a in enumerate(rest):
-                if os.path.basename(a) == "f8-allow" and (w != "find" or i and rest[i - 1] in FIND_RUN):
-                    run = rest[i + 1:]
-                    break
-        if run is not None and run not in ALLOW_INFO:
-            self.deny("guard-pass", R_PASS, hint=allow_hint(run))
-        # and only f8-allow writes passes: a command that is not read-only must not name the pass directory or the
-        # state directory as a whole; the other files there (the decision log) only take no positive write
-        ro_state = w in STATE_RO and (w != "find" or self.is_ro(w, rest))
-        if any(pass_word(t, ctx["cwd"]) for t in writes) or \
-                not ro_state and any(pass_word(t, ctx["cwd"]) for t in alltok):
-            self.deny("guard-pass", R_PASS)
-        if any(state_word(t, ctx["cwd"]) for t in writes + self.state_writes(w, rest)):
-            self.deny("guard-pass", R_PASS)
-
-    @staticmethod
-    def script_of(w, rest):
-        """An interpreter's or `source`'s script: (index in rest of the script operand or None, inline text or None)."""
-        if w in ("source", "."):
-            return (0 if rest else None), None
-        if re.fullmatch(r'python[0-9.]*', w):
-            inline, valued = "cm", "WX"
-        elif w in SHELLS:
-            inline, valued = "cs", "oO"
-        elif w in INTERP:
-            inline, valued = INTERP[w]
-        else:
-            return None, None
-        k = 0
-        while k < len(rest):
-            a = rest[k]
-            if a == "--":
-                k += 1
-                break
-            if a == "-" or not a.startswith('-'):
-                break
-            if a.startswith("--"):
-                n = INTERP_LONG.get(a.split('=', 1)[0], 0)
-                if n == 2:
-                    return None, a.split('=', 1)[1] if '=' in a else rest[k + 1] if k + 1 < len(rest) else None
-                k += 2 if n == 1 and '=' not in a else 1
-                continue
-            for j, c in enumerate(a[1:], 1):
-                if c in inline:
-                    return None, a[j + 1:] or (rest[k + 1] if k + 1 < len(rest) else None)
-                if c in valued:
-                    k += 0 if a[j + 1:] else 1
-                    break
-            k += 1
-        return (k, None) if k < len(rest) and rest[k] != "-" else (None, None)
-
-    @staticmethod
-    def opt_values(rest, short, long=None):
-        """Values of an option: `-o v`, `-ov`, `--output v`, `--output=v`."""
-        out = []
-        for k, a in enumerate(rest):
-            if a == short or a == long:
-                if k + 1 < len(rest):
-                    out.append(rest[k + 1])
-            elif long and a.startswith(long + '='):
-                out.append(a[len(long) + 1:])
-            elif a.startswith(short) and not a.startswith("--") and len(a) > len(short):
-                out.append(a[len(short):])
-        return out
-
-    @staticmethod
-    def state_writes(w, rest):
-        """Files a command positively writes or removes, for the decision log (wider than write_targets)."""
-        out = Judge.write_targets(w, rest)
-        pos = [a for a in rest if not a.startswith('-')]
-        if w == "ln" or w == "perl" and any(re.match(r'^(-[a-zA-Z]*i|--in-place)', a) for a in rest):
-            out += pos
-        if w == "tar":
-            out += Judge.opt_values(rest, "-C", "--directory")
-        if w == "unzip":
-            out += Judge.opt_values(rest, "-d")
-        if w == "curl":
-            out += Judge.opt_values(rest, "-o", "--output")
-        if w == "wget":
-            out += Judge.opt_values(rest, "-O", "--output-document")
-        return out
-
-    @staticmethod
-    def write_targets(w, rest, dest_only=False):
-        """Files a command positively writes or removes (redirections are handled separately)."""
-        pos = [a for a in rest if not a.startswith('-')]
-        if w in ("cp", "rsync", "install", "ln"):
-            return [Judge.dest(rest)]
-        if w == "mv":
-            return [Judge.dest(rest)] if dest_only else pos
-        if w in ("tee", "touch", "truncate"):
-            return pos
-        if w == "sed" and not Judge.is_ro(w, rest) or w in ("awk", "gawk", "mawk") and not Judge.is_ro(w, rest):
-            return pos
-        if w == "dd":
-            return [a[3:] for a in rest if a.startswith("of=")]
-        if dest_only:
-            return []
-        if w in ("rm", "rmdir", "unlink", "shred", "chmod", "chown", "chgrp"):
-            return pos
-        if w == "find" and "-delete" in rest:
-            return pos
-        return []
-
-    @staticmethod
-    def positional(rest, valued):
-        pos, k = [], 0
-        while k < len(rest):
-            if rest[k].startswith('-'):
-                k += 2 if rest[k] in valued else 1
-                continue
-            pos.append(rest[k])
-            k += 1
-        return pos
-
-    def catastrophic(self, w, rest, raw_rest, ctx, on_device, writes):
-        helped = any(a in ("--help", "-h", "--version") for a in raw_rest)
-        if w == "gh" and not helped:
-            pos = self.positional(raw_rest, GH_VALUED)
-            if pos[:2] == ["repo", "delete"]:
-                self.deny("repo-delete", R_REPO_DEL)
-            if pos[:1] == ["api"] and len(pos) > 1:
-                ep = pos[1]
-                for pre in ("https://api.github.com/", "/"):
-                    if ep.startswith(pre):
-                        ep = ep[len(pre):]
-                segs = ep.rstrip('/').split('/')
-                if len(segs) == 3 and segs[0] == "repos" and all(segs):
-                    method = (self.gh_method(raw_rest) or "").upper()
-                    if method == "DELETE":
-                        self.deny("repo-delete", R_REPO_DEL)
-                    if method == "PATCH" and any(f in ("private=false", "visibility=public")
-                                                 for f in self.gh_fields(raw_rest)):
-                        self.deny("make-public", R_PUBLIC)
-            pub = any(a in ("--public", "--public=true") for a in raw_rest)
-            if pos[:2] == ["repo", "create"] and pub or pos[:2] == ["gist", "create"] and (pub or "-p" in raw_rest):
-                self.deny("make-public", R_PUBLIC)
-            if pos[:2] == ["repo", "edit"] and any(a == "--visibility=public" or a == "--visibility" and
-                                                   raw_rest[k + 1:k + 2] == ["public"] for k, a in enumerate(raw_rest)):
-                self.deny("make-public", R_PUBLIC)
-            if pos[:2] == ["pr", "create"]:
-                for k, a in enumerate(raw_rest):
-                    v = raw_rest[k + 1] if a in ("-R", "--repo") and k + 1 < len(raw_rest) else \
-                        a[7:] if a.startswith("--repo=") else a[2:] if a.startswith("-R") and len(a) > 2 else None
-                    if v is None:
-                        continue
-                    v = v.lower()
-                    for pre in ("https://", "http://", "github.com/"):
-                        if v.startswith(pre):
-                            v = v[len(pre):]
-                    v = v.rstrip('/')
-                    if v.endswith(".git"):
-                        v = v[:-4]
-                    if v == "termux/termux-x11":
-                        self.deny("make-public", R_PUBLIC)
-        if w == "npm" and not helped and self.positional(raw_rest, ())[:1] == ["publish"] and "--dry-run" not in raw_rest:
-            self.deny("make-public", R_PUBLIC)
-        # recursive deletes of a root, and deletes of the guard
-        cwd = ctx["cwd"]
-        dels = []  # (target, recursive)
-        if w == "rm":
-            end, opts = False, []
-            for a in rest:
-                if not end and a == "--":
-                    end = True
-                elif not end and a.startswith('-') and a != '-':
-                    opts.append(a)
-                else:
-                    dels.append([a, False])
-            rec = any(a == "--recursive" or re.fullmatch(r'-[A-Za-z]*[rR][A-Za-z]*', a) for a in opts)
-            for x in dels:
-                x[1] = rec
-        elif w in ("rmdir", "unlink"):
-            dels = [[a, False] for a in rest if not a.startswith('-')]
-        elif w == "find" and "-delete" in rest and not FIND_TESTS & set(rest):  # a filtered find is a targeted delete
-            k = 0
-            while k < len(rest) and rest[k] in ("-H", "-L", "-P"):
-                k += 1
-            while k < len(rest) and not rest[k].startswith(('-', '(', '!')):
-                dels.append([rest[k], True]); k += 1
-        elif w == "rsync" and any(a == "--del" or a.startswith("--delete") for a in rest):
-            dels = [[self.dest(rest), True]]
-        for t, rec in dels:
-            p = resolve(t, cwd)
-            if rec and del_root(p):
-                self.deny("delete-root", R_DEL_ROOT)
-            if guard_target(p, rec):
-                self.deny("guard-delete", R_GUARD)
-        if w == "mv":
-            d = self.dest(rest)
-            for a in rest:
-                if not a.startswith('-') and a != d and guard_target(resolve(a, cwd), True):
-                    self.deny("guard-delete", R_GUARD)
-        dsts = writes + ([self.dest(rest)] if w == "cp" else [])  # cp, cat/tee/echo > onto a disk
-        if ((w.startswith("mkfs") or w in DISK_TOOLS) and not helped) or \
-                w == "dd" and any(a.startswith("of=") and block_dev(a[3:]) for a in rest) or \
-                any(r.startswith("/dev/") and r[5:].startswith(RAW_DEV) for r in (resolve(t, cwd) for t in dsts)):
-            self.deny("disk-device", R_DISK)
-        # an external agent CLI on low memory
-        if not on_device and not helped:
-            p0 = [self.subcommand(rest, ("exec",) if w == "codex" else ("chat",))]
-            ext = (w == "hermes" and p0 == ["chat"] or w == "codex" and p0 == ["exec"]
-                   or w == "agy" and any(a in ("-p", "--prompt") or a.startswith("--prompt=") for a in rest)
-                   or w == "claude" and any(a in ("-p", "--print") for a in rest))
-            if ext:
-                kb = mem_kb()
-                if kb is not None:
-                    v = os.environ.get("F8_REDLINE_EXT_MIN_MB", "")
-                    mb = int(v) if v.isascii() and v.isdigit() and len(v) <= 9 else EXT_MIN_MB
-                    if kb < mb * 1024:
-                        self.deny("mem-external", f"MemAvailable {kb // 1024} MB < {mb} MB: an external agent CLI "
-                                  "(about 2.6 GB at cold start) now could get all of Termux killed by lmkd.",
-                                  zh=ZH["mem-external"][1].format(mb=kb // 1024, thr=mb))
-
-    @staticmethod
-    def gh_method(rest):
-        method = None
-        for k, a in enumerate(rest):
-            nxt = rest[k + 1] if k + 1 < len(rest) else ""
-            if a == "--method": method = nxt
-            elif a.startswith("--method="): method = a[9:]
-            elif a.startswith('-') and not a.startswith('--'):
-                for i, c in enumerate(a[1:], 1):  # pflag short cluster: -X DELETE, -XDELETE, -X=DELETE, -iXDELETE
-                    if c == "X":
-                        att = a[i + 1:]
-                        method = (att[1:] if att.startswith('=') else att) if att else nxt
-                        break
-                    if c in "fFRHqtpA":
-                        break
-        return method
-
-    @staticmethod
-    def gh_fields(rest):
-        """The -f/-F/--field/--raw-field values of a gh api call (pflag clusters read like gh_method)."""
-        out = []
-        for k, a in enumerate(rest):
-            nxt = rest[k + 1] if k + 1 < len(rest) else ""
-            if a in ("--field", "--raw-field"):
-                out.append(nxt)
-            elif a.startswith(("--field=", "--raw-field=")):
-                out.append(a.split('=', 1)[1])
-            elif a.startswith('-') and not a.startswith('--'):
-                for i, c in enumerate(a[1:], 1):
-                    if c in "fF":
-                        att = a[i + 1:]
-                        out.append((att[1:] if att.startswith('=') else att) if att else nxt)
-                        break
-                    if c in "XRHqtpA":
-                        break
-        return out
-
-    @staticmethod
-    def subcommand(rest, subs):
-        """The first word that is not an option or an option's value; a word in `subs` is never taken as a value."""
-        k = 0
-        while k < len(rest):
-            a = rest[k]
-            if not a.startswith('-'):
-                return a
-            k += 2 if '=' not in a and k + 1 < len(rest) and not rest[k + 1].startswith('-') and \
-                rest[k + 1] not in subs else 1
-        return None
+            if lv(d) or (ctx["cwd_live"] and not d.startswith(('/', '~'))) or \
+                    (LIVE_DIR.search(d) and any(LIVE_NAME.match(s) for s in srcs)):
+                self.want_ask(R_LIVE)
+        mentions_live = any(lv(t) for t in rest + writes)
+        if mentions_live or live_ctx or ctx["cwd_live"]:
+            if mentions_live:
+                ctx["pipe_live"] = True
+            if w in ("cp", "rsync", "install", "ln"):
+                pass  # judged by destination above
+            elif w == "mv" and mentions_live:
+                self.want_ask(R_LIVE)
+            elif not ro and not LIVE_PATH.search(args[0]):  # executing a live binary is not modifying it
+                self.want_ask(R_LIVE)
+            if any(not t.startswith(('/dev/', '/tmp/')) for t in writes):
+                self.want_ask(R_LIVE)
 
     @staticmethod
     def dest(rest):
@@ -1612,73 +894,56 @@ class Judge:
         return False
 
 
-def mem_kb():
-    """MemAvailable in kB from /proc/meminfo (F8_MEMINFO overrides); None when it cannot be read."""
-    try:
-        with open(os.environ.get("F8_MEMINFO", "/proc/meminfo")) as f:
-            return int(re.search(r'^MemAvailable:\s+(\d+)', f.read(), re.M).group(1))
-    except Exception:
-        return None
-
-
-def decide(d, client="", passes=None):
-    """Judge one Claude-shaped hook input -> None (allow) or (rule id, reason, cmd_sha, word, zh sentence, hint)."""
+def decide(d, client=""):
+    """Judge one Claude-shaped hook input -> (decision, reason); (None, None) = allow."""
     tool = d.get("tool_name") or ""
     ti = d.get("tool_input") or {}
     if not isinstance(ti, dict):
-        return None
-    if tool in ("Write", "Edit", "MultiEdit", "NotebookEdit"):
-        judged = str(ti.get("file_path") or ti.get("notebook_path") or "")
-    elif tool in ("Bash", "Monitor", "mcp__terminal__run_in_terminal"):
-        judged = str(ti.get("command") or "")
-    elif tool == "F8Code":
-        judged = str(ti.get("code") or "")
-    else:
-        judged = ""
-    cwd = str(d.get("cwd") or "")
-    tcwd = ti.get("cwd")  # the terminal tool opens its new tab here
-    if tool == "mcp__terminal__run_in_terminal" and isinstance(tcwd, str) and tcwd.startswith('/'):
-        cwd = tcwd
-    j = Judge(passes, cmd_sha(client, tool if isinstance(tool, str) else "", cwd, judged))
-    j.cwd0 = cwd
+        return None, None
+    j = Judge()
+    j.cwd0 = str(d.get("cwd") or "")
     j.client = client
     try:
         if tool in ("Agent", "Task", "Workflow"):
-            kb = mem_kb()
-            if kb is not None and kb < 1536000:
-                j.deny("mem-floor", f"MemAvailable {kb // 1024} MB < 1500 MB; lmkd may kill all of Termux. Do not start "
-                       "a subagent now: finish or stop other work and wait for memory to recover.")
+            try:
+                with open(os.environ.get("F8_MEMINFO", "/proc/meminfo")) as f:
+                    kb = int(re.search(r'^MemAvailable:\s+(\d+)', f.read(), re.M).group(1))
+            except Exception:
+                return None, None
+            if kb < 1536000:
+                j.deny(f"MemAvailable {kb // 1024} MB < 1500 MB; lmkd may kill all of Termux. Do not start a subagent now.")
         elif tool in ("Write", "Edit", "MultiEdit", "NotebookEdit"):
-            if fz(judged):
-                j.deny("frozen", R_FROZEN)
-            if lv(judged):
-                j.deny("live-direct", R_LIVE)
-            if pass_target(resolve(judged, "")):
-                j.deny("guard-pass", R_PASS)
+            p = str(ti.get("file_path") or ti.get("notebook_path") or "")
+            if fz(p):
+                j.deny(R_FROZEN)
+            if lv(p):
+                j.want_ask(R_LIVE)
         elif tool in ("Bash", "Monitor", "mcp__terminal__run_in_terminal"):
-            if pgrep_wait(judged):
-                j.deny("pgrep-loop", R_PGREP)
-            if regex_bomb(judged):
-                j.deny("regex-bomb", R_REGEX)
-            j.evaluate(judged)
+            tcwd = ti.get("cwd")  # the terminal tool opens its new tab here
+            if tool == "mcp__terminal__run_in_terminal" and isinstance(tcwd, str) and tcwd.startswith('/'):
+                j.cwd0 = tcwd
+            cmd = str(ti.get("command") or "")
+            if pgrep_wait(cmd):
+                j.deny(R_PGREP)
+            if regex_bomb(cmd):
+                j.deny(R_REGEX)
+            j.evaluate(cmd)
         elif tool == "F8Code":
-            if CODE_SPAWN.search(judged):
-                j.deny("code-tool", R_CODE)
-            if CODE_WRITE.search(judged):
-                for lit in CODE_STR.findall(judged):
+            code = str(ti.get("code") or "")
+            if CODE_SPAWN.search(code):
+                j.want_ask(R_CODE)
+            if CODE_WRITE.search(code):
+                for lit in CODE_STR.findall(code):
                     p = _at(j.cwd0, lit[1:-1])
                     if fz(p):
-                        j.deny("frozen", R_FROZEN)
+                        j.deny(R_FROZEN)
                     if lv(p):
-                        j.deny("live-direct", R_LIVE)
-                    if pass_target(resolve(p, "")):
-                        j.deny("guard-pass", R_PASS)
-        return None
+                        j.want_ask(R_LIVE)
+        return ("ask", j.ask) if j.ask else (None, None)
     except Deny as e:
-        return e.rid, e.r, j.sha, j.word, e.zh, e.hint
+        return "deny", str(e)
     except Exception as e:  # a bug in the guard must not silently allow
-        den = ("internal-error", R_INTERNAL.format(type(e).__name__), j.sha, "", "", "")
-        return None if j.passes.lift("internal-error", j.sha, "", den) else den
+        return "ask", f"redline hook internal error ({type(e).__name__}); confirm manually."
 
 
 # ---------- other agents (--client): map their PreToolUse input onto Claude-shaped items ----------
@@ -1806,49 +1071,13 @@ def to_claude(client, d):
     return []
 
 
-def log(client, tool, rid, sha, word, decision, pname=None):
-    """One decision-log line (never the command text); a failure to write changes nothing."""
-    path = os.environ.get("F8_REDLINE_LOG")
-    if path is None:
-        path = home() + "/.local/state/f8-redline/decisions.jsonl"
-    if not path:
-        return
-    rec = {"ts": int(time.time()), "client": client, "tool": tool, "id": rid,
-           "class": "catastrophic" if rid in CATASTROPHIC else "reroute", "cmd_sha": sha, "word": word,
-           "decision": decision}
-    if pname is not None:
-        rec["pass"] = pname
-    try:
-        d = os.path.dirname(path)
-        if d:
-            os.makedirs(d, exist_ok=True)
-        with open(path, "a") as f:
-            f.write(json.dumps(rec) + "\n")
-    except Exception:
-        pass
-
-
-def tool_of(client, d):
-    if not isinstance(d, dict):
-        return ""
-    if client == "agy":
-        tc = d.get("toolCall")
-        t = tc.get("name") if isinstance(tc, dict) else None
-    else:
-        t = d.get("tool_name")
-    return t if isinstance(t, str) else ""
-
-
-def tag(rid, sha):
-    return (NO_RETRY if rid in CATASTROPHIC else "") + f" [{rid} sha={sha}]"
+ASK_AS_DENY = "needs explicit user authorization; stop and ask the user. "
 
 
 def main():
     client = sys.argv[2] if len(sys.argv) > 2 and sys.argv[1] == "--client" else ""
     if client and client not in ("codex", "hermes", "agy"):  # a typo in a hook config must not silently allow
-        sha = cmd_sha("unknown", "", "", "")
-        log("unknown", "", "unknown-client", sha, "", "deny")
-        reason = render("unknown-client", R_CLIENT, sha)
+        reason = "F8 redline: " + R_CLIENT
         print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
                                                  "permissionDecisionReason": reason}}))
         print(reason, file=sys.stderr)
@@ -1860,34 +1089,27 @@ def main():
             d.get("tool_name")  # non-dict input fails here, as before
     except Exception:
         return  # nothing to judge
-    passes, final = Passes(), None
+    decision = reason = None
     for it in items:
-        final = decide(it, client, passes)
-        if final:
+        dec, why = decide(it, client)
+        if dec == "deny":
+            decision, reason = dec, why
             break
-    cl, tool = client or "claude", tool_of(client, d)
-    if not final:
-        # One-time passes are used up first; one that cannot be removed (another call took it) lifts nothing.
-        for name, den in passes.consume:
-            try:
-                os.unlink(os.path.join(allow_dir(), name))
-            except Exception:
-                final = den
-                break
-    if not final:  # allowed; the passes that let a deny through are logged
-        for rid, name, sha, word in passes.used:
-            log(cl, tool, rid, sha, word, "allow-by-pass", name)
+        if dec == "ask" and decision is None:
+            decision, reason = dec, why
+    if not decision:
         return
-    rid, msg, sha, word, zh, hint = final
-    log(cl, tool, rid, sha, word, "deny")
-    reason = render(rid, msg, sha, zh, hint)
+    reason = "F8 redline: " + reason
     if client == "agy":
-        print(json.dumps({"decision": "deny", "reason": reason}))
-    elif client == "hermes":  # Hermes blocks on exit 2
-        print(json.dumps({"decision": "block", "reason": reason}))
+        # unattended AGY runs (-p) may not prompt on force_ask: deny like Codex/Hermes
+        print(json.dumps({"decision": "deny", "reason": reason if decision == "deny" else ASK_AS_DENY + reason}))
+    elif client == "hermes":  # approvals.mode is off here, so an "approve" directive would just allow
+        print(json.dumps({"decision": "block", "reason": reason if decision == "deny" else ASK_AS_DENY + reason}))
         sys.exit(2)
-    else:  # Claude; Codex takes the same shape
-        print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
+    else:  # Claude; Codex takes the same shape but has no "ask"
+        if client == "codex" and decision == "ask":
+            decision, reason = "deny", ASK_AS_DENY + reason
+        print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": decision,
                                                  "permissionDecisionReason": reason}}))
 
 
