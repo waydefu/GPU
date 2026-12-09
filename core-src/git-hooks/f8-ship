@@ -1,6 +1,16 @@
 #!/usr/bin/env python3
 """f8-ship: deterministic single exit for agent git publishing (push / pr / merge / revert / owed / classify).
 
+Usage:
+  f8-ship push [-u] [--tags] [--delete] [<remote> [<refspec>...]]
+  f8-ship pr [gh pr create options...]        push the current branch, then gh pr create with these options
+  f8-ship merge <number> [--merge|--squash|--rebase] [--delete-branch] [--auto]
+  f8-ship revert <number> [--by <revert-pr>]  after a review BLOCK
+  f8-ship owed [--all]                        reviews and BLOCKs still owed (exit 7 if any)
+  f8-ship classify [<A>..<B>]                 does this diff need a review
+  -h / --help anywhere prints this and does nothing else.
+Details: waydefu/GPU core-src/git-hooks/README.md
+
 Exit: 0 ok, 2 usage/env, 3 policy refusal, 4 repo check failed, 5 leak scan blocked, 6 PR not mergeable,
 7 review owed, else passthrough of the git/gh exit code.
 """
@@ -579,8 +589,11 @@ def do_classify(args):
 def main(argv):
     cmds = {"push": do_push, "pr": do_pr, "merge": do_merge, "revert": do_revert, "owed": do_owed,
             "classify": do_classify}
+    if "-h" in argv or "--help" in argv:  # never act on a help request: `pr` would otherwise publish (behaviour test)
+        print(__doc__.strip())
+        return 0
     if not argv or argv[0] not in cmds:
-        print("usage: f8-ship push|pr|merge|revert|owed|classify ...", file=sys.stderr)
+        print("usage: f8-ship push|pr|merge|revert|owed|classify ... (f8-ship --help)", file=sys.stderr)
         return 2
     try:
         return cmds[argv[0]](argv[1:])

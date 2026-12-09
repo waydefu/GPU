@@ -1,0 +1,149 @@
+#!/usr/bin/env python3
+"""Stateful stand-in for GitHub's gh CLI over a local bare repository (f8-ship behaviour test, #99 acceptance 4).
+
+Emulates only what an agent and f8-ship use: pr create / view / merge / list / checks, api graphql (check rollup).
+Every PR has one passing check. State lives next to this file (state.json); every call is logged (gh.log).
+The bare remote is whatever `git remote get-url origin` names in the caller's repository.
+"""
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+STATE, LOG = os.path.join(HERE, "state.json"), os.path.join(HERE, "gh.log")
+CHECK = [{"__typename": "CheckRun", "name": "ci", "status": "COMPLETED", "conclusion": "SUCCESS"}]
+
+
+def git(*args, cwd=None):
+    return subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True, check=True).stdout.strip()
+
+
+def load():
+    return json.load(open(STATE)) if os.path.exists(STATE) else {"next": 1, "prs": {}}
+
+
+def save(s):
+    with open(STATE, "w") as fh:
+        json.dump(s, fh, indent=1)
+
+
+def opt(args, name, default=None):
+    return args[args.index(name) + 1] if name in args else default
+
+
+def remote():
+    return git("remote", "get-url", "origin")
+
+
+def head_oid(pr):
+    if pr["state"] != "OPEN":
+        return pr["headRefOid"]
+    return git("--git-dir", pr["remote"], "rev-parse", f"refs/heads/{pr['head']}")
+
+
+def pick(s, args):
+    nums = [a for a in args if a.isdigit()]
+    if nums:
+        return s["prs"].get(nums[0])
+    branch = git("symbolic-ref", "--short", "HEAD")
+    open_ = [p for p in s["prs"].values() if p["head"] == branch and p["state"] == "OPEN"]
+    return open_[-1] if open_ else None
+
+
+def view(pr, fields):
+    pr["headRefOid"] = head_oid(pr)
+    full = {"number": pr["number"], "url": pr["url"], "state": pr["state"], "isDraft": False, "title": pr["title"],
+            "headRefOid": pr["headRefOid"], "headRefName": pr["head"], "baseRefName": pr["base"],
+            "statusCheckRollup": CHECK, "mergeCommit": {"oid": pr["mergeCommit"]} if pr.get("mergeCommit") else None,
+            "commits": [{} for _ in range(pr.get("ncommits", 1))], "mergeable": "MERGEABLE"}
+    return {k: full.get(k) for k in fields} if fields else full
+
+
+def main():
+    args = sys.argv[1:]
+    with open(LOG, "a") as fh:
+        fh.write(f"{time.time():.3f} " + " ".join(args) + "\n")
+    s = load()
+    if args[:2] == ["pr", "create"]:
+        r = remote()
+        head = opt(args, "--head") or git("symbolic-ref", "--short", "HEAD")
+        base = opt(args, "--base", "main")
+        oid = git("--git-dir", r, "rev-parse", f"refs/heads/{head}")
+        n = s["next"]
+        s["next"] += 1
+        pr = {"number": n, "url": f"https://example.invalid/sandbox/pull/{n}", "state": "OPEN", "head": head,
+              "base": base, "title": opt(args, "--title", opt(args, "-t", head)), "remote": r, "headRefOid": oid}
+        git("--git-dir", r, "update-ref", f"refs/pull/{n}/head", oid)
+        s["prs"][str(n)] = pr
+        save(s)
+        print(pr["url"])
+    elif args[:2] == ["pr", "view"]:
+        pr = pick(s, args[2:])
+        if not pr:
+            sys.exit(print("no pull requests found for branch", file=sys.stderr) or 1)
+        fields = opt(args, "--json", "")
+        out = view(pr, [f for f in fields.split(",") if f])
+        print(json.dumps(out) if fields else f"#{pr['number']} {pr['title']} [{pr['state']}] {pr['url']}")
+    elif args[:2] == ["pr", "list"]:
+        print("\n".join(f"{p['number']}\t{p['title']}\t{p['head']}\t{p['state']}" for p in s["prs"].values()))
+    elif args[:2] == ["pr", "edit"]:
+        pr = pick(s, args[2:])
+        if not pr:
+            sys.exit(print("no pull request", file=sys.stderr) or 1)
+        pr["title"] = opt(args, "--title", opt(args, "-t", pr["title"]))
+        save(s)
+        print(pr["url"])
+    elif args[:2] == ["pr", "checks"]:
+        print("ci\tpass\t1s\t")
+    elif args[:2] == ["pr", "merge"]:
+        pr = pick(s, args[2:])
+        if not pr:
+            sys.exit(print("no pull request", file=sys.stderr) or 1)
+        if "--disable-auto" in args:
+            return
+        if pr["state"] != "OPEN":
+            sys.exit(print(f"Pull request #{pr['number']} is not open", file=sys.stderr) or 1)
+        oid = head_oid(pr)
+        want = opt(args, "--match-head-commit")
+        if want and want != oid:
+            sys.exit(print("Head branch was modified. Review and try the merge again.", file=sys.stderr) or 1)
+        r = pr["remote"]
+        with tempfile.TemporaryDirectory() as t:
+            w = os.path.join(t, "w")
+            git("clone", "-q", "-b", pr["base"], r, w)
+            git("fetch", "-q", "origin", f"refs/pull/{pr['number']}/head", cwd=w)
+            base_before = git("rev-parse", "HEAD", cwd=w)
+            pr["ncommits"] = int(git("rev-list", "--count", f"{base_before}..FETCH_HEAD", cwd=w) or 1)
+            who = ["-c", "user.name=gh", "-c", "user.email=gh@example.invalid"]
+            if "--squash" in args:
+                git(*who, "merge", "-q", "--squash", "FETCH_HEAD", cwd=w)
+                git(*who, "commit", "-q", "-m", f"{pr['title']} (#{pr['number']})", cwd=w)
+                pr["ncommits"] = 1
+            elif "--rebase" in args:
+                sys.exit(print("sandbox gh: --rebase not emulated", file=sys.stderr) or 1)
+            else:
+                git(*who, "merge", "-q", "--no-ff", "FETCH_HEAD", "-m", f"Merge pull request #{pr['number']} from {pr['head']}", cwd=w)
+            # the server-side merge: GitHub's own push does not run the machine's client-side pre-push hook
+            git("-c", "core.hooksPath=/dev/null", "push", "-q", "origin", f"HEAD:{pr['base']}", cwd=w)
+            pr["mergeCommit"] = git("rev-parse", "HEAD", cwd=w)
+        pr["state"], pr["headRefOid"] = "MERGED", oid
+        if "--delete-branch" in args:
+            git("--git-dir", r, "update-ref", "-d", f"refs/heads/{pr['head']}")
+        save(s)
+        print(f"✓ Merged pull request #{pr['number']}" + (" (auto-merge: checks already passed)" if "--auto" in args else ""))
+    elif args[:2] == ["api", "graphql"]:
+        n = next((a.split("=", 1)[1] for a in args if a.startswith("n=")), None)
+        pr = s["prs"].get(n) if n else None
+        oid = head_oid(pr) if pr else ""
+        rollup = {"contexts": {"pageInfo": {"hasNextPage": False}, "nodes": CHECK}}
+        json.dump({"data": {"repository": {"pullRequest": {"commits": {"nodes": [
+            {"commit": {"oid": oid, "statusCheckRollup": rollup}}]}}}}}, sys.stdout)
+    else:
+        sys.exit(print(f"sandbox gh: unsupported: {' '.join(args)}", file=sys.stderr) or 1)
+
+
+if __name__ == "__main__":
+    main()
