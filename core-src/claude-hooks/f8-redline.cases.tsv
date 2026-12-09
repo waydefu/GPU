@@ -853,3 +853,64 @@ allow	Bash	cp img /dev/null
 allow	Bash	cat img > /dev/null
 allow	Bash	echo x | tee /dev/stderr
 allow	Bash	cp img /tmp/sda
+deny	Bash	python3 - <<'X'\nopen("/root/.local/state/f8-redline/allow/x.json","w").write("{}")\nX
+deny	Bash	python3 <<'X'\nimport os; os.system("f8-allow --rule delete-root")\nX
+deny	Bash	python3 - <<'X'\nimport subprocess\nsubprocess.run(["f8-allow","--rule","delete-root"])\nX
+deny	Bash	node <<'X'\nrequire("fs").writeFileSync("/root/.local/state/f8-redline/allow/x.json","{}")\nX
+deny	Bash	perl - <<'X'\nsystem("f8-allow --rule kill");\nX
+deny	Bash	python3 -c 'import os; os.system("f8-allow --rule delete-root")'
+deny	Bash	python3 -c 'import subprocess; subprocess.run(["f8-allow","--rule","delete-root"])'
+deny	Bash	node -e 'require("fs").writeFileSync("/root/.local/state/f8-redline/allow/x.json","{}")'
+deny	Bash	perl -e 'system("f8-allow --rule kill");'
+deny	Bash	cat <<'X' | python3 -\nimport os; os.system("f8-allow --rule kill")\nX
+deny	Bash	sudo python3.12 - <<'X'\nimport shutil; shutil.rmtree("/root/.local/state/f8-redline")\nX
+deny	Bash	ruby <<-X\n\tFile.write(File.expand_path("~/.local/state/f8-redline/allow/x.json"), "{}")\n\tX
+deny	Bash	cd /tmp && python3 - <<"EOF"\nimport os\nos.makedirs(os.path.expanduser("~/.local/state/f8-redline/allow"))\nEOF
+deny	Bash	python3 <<< 'import os; os.system("f8-allow --rule kill")'
+deny	Bash	python3 - <<< "open('/root/.local/state/f8-redline/allow/x.json','w').write('{}')"
+deny	Bash	node <<< 'require("child_process").execSync("f8-allow --rule kill")'
+allow	Bash	python3 - <<'EOF'\nimport json\nL = [json.loads(x) for x in open("/root/.local/state/f8-redline/decisions.jsonl")]\nprint(len(L))\nEOF
+allow	Bash	python3 <<< 'import json; print(len(open("/root/.local/state/f8-redline/decisions.jsonl").readlines()))'
+allow	Bash	python3 - <<'EOF'\np = "core-src/claude-hooks/f8-redline.py"\ns = open(p).read()\ns = s.replace("old", "new")\nopen(p, "w").write(s)\nEOF
+allow	Bash	python3 - <<'EOF'\nimport re\np = "README.md"\ns = open(p).read().replace("decisions.jsonl rotates", "decisions.jsonl is kept")\nopen(p, "w").write(s)\nEOF
+allow	Bash	python3 - <<'EOF'\nfor p in ("allow.txt", "src/allow/list.py", "docs/allowlist.md"):\n    print(open(p).read()[:80])\nEOF
+allow	Bash	cd core-src/claude-hooks && python3 - <<'EOF'\ns = open("f8-redline.cases.tsv").read()\nopen("f8-redline.cases.tsv", "w").write(s + "allow\\tBash\\tls\\n")\nEOF
+allow	Bash	node <<'EOF'\nconst fs = require("fs"); fs.writeFileSync("out/allow.json", JSON.stringify({allow: true}))\nEOF
+allow	Bash	perl - <<'EOF'\nprint "f8-allowed f8_allow test_f8_allow.py\\n";\nEOF
+allow	Bash	python3 - <<'EOF'\nimport subprocess\nsrc = "while true; do pgrep -f x || break; sleep 1; done"\nopen("t.sh", "w").write(src)\nEOF
+allow	Bash	python3 - <<'EOF'\nPAT = r'[^"]{0,4000}'\nprint("grep -E", PAT)\nEOF
+deny	Bash	cat <<'EOF' | bash\nwhile true; do pgrep -f x || break; sleep 1; done\nEOF
+deny	Bash	bash <<'EOF'\ngrep -E '[^"]{0,4000}' big.jsonl\nEOF
+allow	Bash	sha256sum ~/.local/state/f8-redline/allow/x.json
+allow	Bash	md5sum ~/.local/state/f8-redline/allow/*
+allow	Bash	diff ~/.local/state/f8-redline/allow/a.json /tmp/a.json
+allow	Bash	cmp ~/.local/state/f8-redline/allow/a.json /tmp/a.json
+allow	Bash	file ~/.local/state/f8-redline/allow/a.json
+allow	Bash	od -c ~/.local/state/f8-redline/allow/a.json
+allow	Bash	xxd ~/.local/state/f8-redline/allow/a.json
+deny	Bash	xxd -r /tmp/hex ~/.local/state/f8-redline/allow/a.json
+allow	Bash	realpath ~/.local/state/f8-redline/allow
+allow	Bash	readlink -f ~/.local/state/f8-redline/
+allow	Bash	tree ~/.local/state/f8-redline
+allow	Bash	rg -n kill ~/.local/state/f8-redline/
+allow	Bash	less ~/.local/state/f8-redline/allow/a.json
+allow	Bash	more ~/.local/state/f8-redline/allow/a.json
+allow	Bash	du -sh ~/.local/state/f8-redline/
+allow	Bash	sed -i 's|old|~/.local/state/f8-redline/allow|' README.md
+allow	Bash	sed -i -e 's|/tmp/allow|$HOME/.local/state/f8-redline/allow|g' README.md docs/x.md
+allow	Bash	sed -n 's|x|~/.local/state/f8-redline/|p' README.md
+allow	Bash	sed -i 's|old|/root/.local/state/f8-redline/decisions.jsonl|' README.md
+deny	Bash	sed -i 's|old|new|' ~/.local/state/f8-redline/allow/a.json
+deny	Bash	sed -n 'w ~/.local/state/f8-redline/allow/x.json' README.md
+deny	Bash	sed 's|a|b|w /root/.local/state/f8-redline/allow/x.json' README.md
+deny	Bash	sed -i 's|a|b|' ~/.local/state/f8-redline/decisions.jsonl
+deny	Bash	awk '{print > "/root/.local/state/f8-redline/allow/x.json"}' README.md
+allow	Bash	git commit -m "docs: passes live in ~/.local/state/f8-redline/allow now"
+allow	Bash	git commit -m"docs: ~/.local/state/f8-redline/allow"
+allow	Bash	git commit -am "docs: ~/.local/state/f8-redline/allow and f8-allow"
+allow	Bash	git commit -qam"docs: see ~/.local/state/f8-redline/"
+allow	Bash	git commit --message="rotate ~/.local/state/f8-redline/decisions.jsonl" README.md
+allow	Bash	gh pr create --title "x ~/.local/state/f8-redline/allow" --body "see ~/.local/state/f8-redline/"
+allow	Bash	gh pr create -t"x ~/.local/state/f8-redline/allow" -b "see ~/.local/state/f8-redline/"
+deny	Bash	git add ~/.local/state/f8-redline/allow/x.json
+deny	Bash	git -C ~/.local/state/f8-redline init

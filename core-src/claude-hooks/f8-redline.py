@@ -78,8 +78,9 @@ ZH = {
     "guard-delete": ("刪掉守門程式", "這條指令會刪掉守門程式本身。"),
     "live-direct": ("改寫正在使用的 proot-fast8、shard 或 f8desk",
                     "這條指令會直接改寫正在使用的 proot-fast8、shard 或 f8desk，寫壞了整個工作環境會當掉。"),
-    "mem-external": ("記憶體不足時啟動 Hermes 或 AGY",
-                     "現在可用記憶體只有 {mb} MB（門檻 {thr} MB），啟動 Hermes 或 AGY 可能讓系統把整個 Termux 關掉。"),
+    "mem-external": ("記憶體不足時啟動外部代理程式",
+                     "現在可用記憶體只有 {mb} MB（門檻 {thr} MB），再啟動外部代理程式（Hermes、AGY、Codex 或 Claude）"
+                     "可能讓系統把整個 Termux 關掉。"),
     "mem-floor": ("記憶體不足時開子代理", "現在可用記憶體只有 {mb} MB（門檻 1500 MB），再開子代理可能讓系統把整個 Termux 關掉。"),
     "kill": ("一次關掉一批程式", "這條指令會一次關掉一批程式，可能連 Termux 和代理自己一起關掉。"),
     "desktop-session": ("結束日常桌面的工作階段", "這條指令會結束日常桌面的工作階段，所有開著的程式都會關掉。"),
@@ -108,7 +109,10 @@ BLOCK_DEV = ("block/", "sd", "hd", "vd", "xvd", "nvme", "mmcblk", "loop", "dm-",
 RAW_DEV = ("block/", "sd", "mmcblk", "nvme")  # copy/redirect destinations that are disks (/dev/null etc. are not)
 DISK_TOOLS = {"mke2fs", "mkswap", "wipefs", "blkdiscard"}
 STATE_LIT = ("~/.local/state/f8-redline", "$HOME/.local/state/f8-redline", "${HOME}/.local/state/f8-redline")
-STATE_RO = {"ls", "cat", "head", "tail", "stat", "wc", "grep", "find", "jq", "test", "[", "[[", "echo", "printf"}
+STATE_RO = {"ls", "cat", "head", "tail", "stat", "wc", "grep", "find", "jq", "test", "[", "[[", "echo", "printf",
+            "sha256sum", "md5sum", "diff", "cmp", "file", "od", "xxd", "realpath", "readlink", "tree", "rg", "less",
+            "more", "du"}
+NO_HINT = "這一類不能放行。"  # the guard-pass hint when the agent's f8-allow names an id f8-allow refuses
 ALLOW_INFO = (["--list"], ["--help"], ["-h"])  # the only f8-allow invocations an agent may run
 LAUNCHERS = {"watch", "strace", "ltrace", "flock", "proot-distro", "parallel", "script", "unbuffer"}
 FIND_RUN = {"-exec", "-execdir", "-ok", "-okdir"}
@@ -332,6 +336,26 @@ def path_char(c):
     return c.isascii() and (c.isalnum() or c in "_.-")
 
 
+def interp(w):
+    """A command that runs script text or its stdin as code: python*, perl, node, ruby."""
+    return w in ("perl", "node", "nodejs", "ruby") or re.fullmatch(r'python[0-9.]*', w) is not None
+
+
+def plain_subst(s):
+    """One sed `s` command with no w/e flag (`s|old|new|g`): pattern text, not a file it writes or runs."""
+    if len(s) < 2 or s[0] != 's' or s[1] in '\\\n':
+        return False
+    d, i, n = s[1], 2, 0
+    while i < len(s) and n < 2:
+        if s[i] == '\\':
+            i += 2
+            continue
+        if s[i] == d:
+            n += 1
+        i += 1
+    return n == 2 and all(c in "gpiImM0123456789" for c in s[i:])
+
+
 def allow_word(t):
     """`f8-allow` as a whole word inside script text (python -c, perl -e, node -e)."""
     i = t.find("f8-allow")
@@ -445,10 +469,13 @@ def allow_hint(rest):
     """The f8-allow command an agent tried to run itself, for the user to run instead ("" when not clear)."""
     rule = rest[rest.index("--rule") + 1] if "--rule" in rest[:-1] else None
     dur = rest[rest.index("--for") + 1] if "--for" in rest[:-1] else "3h"
-    if not re.fullmatch(r'[0-9]+[smhd]', dur):
-        dur = "3h"
+    m = re.fullmatch(r'([0-9]+)([smhd])', dur)
+    if not m or not 0 < int(m.group(1)) * {"s": 1, "m": 60, "h": 3600, "d": 86400}[m.group(2)] <= 24 * 3600:
+        dur = "3h"  # f8-allow refuses 0 and more than 24 h
     shas = [a.lower() for a in rest if re.fullmatch(r'[0-9a-fA-F]{12}', a)]
-    if rule is not None and re.fullmatch(r'[a-z-]+', rule):
+    if rule in NEVER_PASS or rule in NO_RULE or rule == "unknown-client":
+        return NO_HINT  # f8-allow refuses these with --rule
+    if rule is not None and rule in ZH:
         return f"放行幾小時：f8-allow --rule {rule} --for {dur}"
     if rule is None and len(shas) == 1:
         return f"只放行這一次：f8-allow {shas[0]}"
@@ -643,6 +670,14 @@ class Judge:
         return '\n'.join(main), bodies
 
     @staticmethod
+    def shell_text(text):
+        """The text without the bodies of here-docs fed to an interpreter (for pgrep-loop and regex-bomb)."""
+        main, bodies = Judge.heredocs(text)
+        if not any(interp(os.path.basename(w)) for h, _ in bodies for w in Judge.lex(h)):
+            return text
+        return main + ''.join('\n' + b for h, b in bodies if not any(interp(os.path.basename(w)) for w in Judge.lex(h)))
+
+    @staticmethod
     def _heredoc_pos(line):
         sq = dq = False
         arith = 0
@@ -739,6 +774,9 @@ class Judge:
         for hline, body in bodies:
             ptoks = self.lex(hline)
             words = [os.path.basename(w) for w in ptoks]
+            # a body fed to python/perl/node/ruby is script text, judged like `python3 -c` text (rule 16)
+            if any(interp(w) for w in words) and (allow_word(body) or pass_word(body, ctx["cwd"])):
+                self.deny("guard-pass", R_PASS)
             if any(w in SHELLS | {"su", "eval"} for w in words):
                 self.evaluate(body, on_device, depth + 1)
             elif ("adb" in words or "f8-adb" in words) and "shell" in ptoks:
@@ -808,7 +846,7 @@ class Judge:
             ctx["blk_frozen"] = max(0, ctx["blk_frozen"] - 1)
         toks = self.expand(toks)
         # redirections
-        args, writes = [], []
+        args, writes, herestr = [], [], []
         stdin_in = ctx["piped_in"]  # input from a pipe, file or here-doc: not an interactive shell
         i = 0
         while i < len(toks):
@@ -819,6 +857,8 @@ class Judge:
                 if args and args[-1].isdigit():
                     args.pop()
                 tgt = toks[i + 1] if i + 1 < len(toks) else ''
+                if t == '<<<':
+                    herestr.append(tgt)
                 if '>' in t and not tgt.isdigit() and tgt != '-':  # `>&2`/`>&-` are dups, `>& f` writes f
                     writes.append(tgt)
                 i += 2
@@ -914,6 +954,12 @@ class Judge:
                 if a in MSG_FLAGS:
                     skip = True; continue
                 if '=' in a and a.split('=', 1)[0] in MSG_FLAGS:
+                    continue
+                # a short cluster ending in the message flag takes the next word (`git commit -am msg`); one
+                # with text after it holds the message itself (`-m"msg"`, `-am"msg"`, gh `-t"title"`)
+                lead = re.match(r'-[A-Za-z]*?[' + ('m' if w == "git" else 'bt') + ']', a)
+                if lead:
+                    skip = lead.end() == len(a)
                     continue
                 kept.append(a)
             rest = kept
@@ -1076,14 +1122,48 @@ class Judge:
                     break
         if run is not None and run not in ALLOW_INFO:
             self.deny("guard-pass", R_PASS, hint=allow_hint(run))
+        # a here-string fed to an interpreter is script text, like `python3 -c` text
+        if interp(w) and any(allow_word(s) or pass_word(s, ctx["cwd"]) for s in herestr):
+            self.deny("guard-pass", R_PASS)
         # and only f8-allow writes passes: a command that is not read-only must not name the pass directory or the
-        # state directory as a whole; the other files there (the decision log) only take no positive write
-        ro_state = w in STATE_RO and (w != "find" or self.is_ro(w, rest))
+        # state directory as a whole; the other files there (the decision log) only take no positive write. A plain
+        # sed `s|…|…|` script is pattern text, not a file operand.
+        pats = self.sed_scripts(rest) if w == "sed" else []
+        ro_state = w in STATE_RO and (w not in ("find", "xxd") or self.is_ro(w, rest))
         if any(pass_word(t, ctx["cwd"]) for t in writes) or \
-                not ro_state and any(pass_word(t, ctx["cwd"]) for t in alltok):
+                not ro_state and any(pass_word(t, ctx["cwd"]) for t in alltok if t not in pats):
             self.deny("guard-pass", R_PASS)
-        if any(state_word(t, ctx["cwd"]) for t in writes + self.state_writes(w, rest)):
+        if any(state_word(t, ctx["cwd"]) for t in writes + [t for t in self.state_writes(w, rest) if t not in pats]):
             self.deny("guard-pass", R_PASS)
+
+    @staticmethod
+    def sed_scripts(rest):
+        """The script words of a sed command (`-e X`, `--expression=X`, else the first operand) that are one plain
+        `s` command (see plain_subst)."""
+        out, k, explicit, first = [], 0, False, None
+        while k < len(rest):
+            a = rest[k]
+            if a in ("-e", "--expression", "-f", "--file"):
+                explicit = True
+                if a in ("-e", "--expression") and k + 1 < len(rest):
+                    out.append(rest[k + 1])
+                k += 2
+            elif a.startswith(("--expression=", "--file=")):
+                explicit = True
+                if a.startswith("--expression="):
+                    out.append(a[13:])
+                k += 1
+            elif a in ("-l", "--line-length"):
+                k += 2
+            elif a.startswith('-') and a != '-':
+                k += 1
+            else:
+                if first is None:
+                    first = a
+                k += 1
+        if not explicit and first is not None:
+            out.append(first)
+        return [s for s in out if plain_subst(s)]
 
     @staticmethod
     def script_of(w, rest):
@@ -1656,9 +1736,10 @@ def decide(d, client="", passes=None):
             if pass_target(resolve(judged, "")):
                 j.deny("guard-pass", R_PASS)
         elif tool in ("Bash", "Monitor", "mcp__terminal__run_in_terminal"):
-            if pgrep_wait(judged):
+            shell = Judge.shell_text(judged)  # a python/perl/node/ruby here-doc body is not a shell command
+            if pgrep_wait(shell):
                 j.deny("pgrep-loop", R_PGREP)
-            if regex_bomb(judged):
+            if regex_bomb(shell):
                 j.deny("regex-bomb", R_REGEX)
             j.evaluate(judged)
         elif tool == "F8Code":

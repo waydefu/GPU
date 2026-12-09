@@ -24,7 +24,7 @@ LABELS = {
     "disk-device": "覆寫儲存裝置",
     "guard-delete": "刪掉守門程式",
     "live-direct": "改寫正在使用的 proot-fast8、shard 或 f8desk",
-    "mem-external": "記憶體不足時啟動 Hermes 或 AGY",
+    "mem-external": "記憶體不足時啟動外部代理程式",
     "mem-floor": "記憶體不足時開子代理",
     "kill": "一次關掉一批程式",
     "desktop-session": "結束日常桌面的工作階段",

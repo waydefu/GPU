@@ -96,6 +96,16 @@ ATOMS = [';', '|', '||', '&&', '&', '|&', '(', ')', '$(', '`', '>', '>>', '2>&1'
          'mv ', 'ln -s ', 'ln ', 'perl -pi -e x ', 'perl -i ', 'wget -O ', '--output-document=', '--directory=', '-C',
          'curl --output=', '-o', 'chown x ', 'tee -a ', 'rmdir ', '/root/.local/state/f8-redline ', '~/.local/state/f8-redline/a* ',
          '~/.local/state/f8-redline/decisions.jsonl.2 ', '$HOME/.local/state/f8-redline/', '"/root/.local/state/f8-redline/"',
+         # interpreter here-docs and here-strings (script text), pgrep/regex text inside them, sed patterns, messages
+         "python3 - <<'X'\nopen('/root/.local/state/f8-redline/allow/x.json','w')\nX\n", "python3 <<'X'\nos.system('f8-allow --rule kill')\nX\n",
+         'node <<EOF\nrequire("fs").writeFileSync("~/.local/state/f8-redline/allow/x","{}")\nEOF\n', "perl - <<-X\n\tsystem('f8-allow');\n\tX\n",
+         "cat <<'X' | python3 -\nprint(open('/root/.local/state/f8-redline/decisions.jsonl').read())\nX\n", 'ruby <<R\nR\n',
+         "python3.12 - <<'P'\ns = 'while true; do pgrep -f x; done'\nr = '[^\"]{0,4000}' # grep\nP\n", "python3 - <<'X'\n", '\nX\n',
+         'python3 <<< ', "node - <<< 'f8-allow' ", '| python3 - ', 'sudo python3 - <<E\n', '\nE\n', 'perl -e ', 'python3 -c ',
+         "sed -i 's|a|~/.local/state/f8-redline/allow|' ", "sed -e 's/x/$HOME\\/.local\\/state\\/f8-redline\\/allow/g' ",
+         "'s|a|b|w /root/.local/state/f8-redline/allow/x' ", "s|a|b|gw ", '-am ', '-qam"', '-m"x ', '-t"t ', '-bt ', 'commit ',
+         'sha256sum ', 'md5sum ', 'cmp ', 'od -c ', 'xxd -r ', 'xxd ', 'realpath ', 'readlink -f ', 'tree ', 'rg x ', 'du -sh ',
+         '--rule stable ', '--rule internal-error ', '--rule unknown-client ', '--for 25h ', '--for 0s ', '--for 99999999999999999999h ',
          # rule 12: glob segments, scratch repositories
          '*.egg-info ', 'build* ', 'tmp-* ', 'out? ', '.[!.]* ', '?* ', '.* ', '** ', '[a-z]* ', '[!a] ', '[ab', '.c* ', '/root/.c* ',
          '/root/p* ', '/root/projects/w* ', './*.log ', '.g?t ', '/tmp/r/.git ', '/root/projects/x/scratchpad/r/.git ',

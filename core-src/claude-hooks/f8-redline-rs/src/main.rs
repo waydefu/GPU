@@ -260,7 +260,10 @@ const PASS_AHEAD: f64 = 86700.0; // 24 h 5 min: a pass further ahead than f8-all
 const RAW_DEV: &[&str] = &["block/", "sd", "mmcblk", "nvme"]; // copy/redirect destinations that are disks
 const DISK_TOOLS: &[&str] = &["mke2fs", "mkswap", "wipefs", "blkdiscard"];
 const STATE_LIT: &[&str] = &["~/.local/state/f8-redline", "$HOME/.local/state/f8-redline", "${HOME}/.local/state/f8-redline"];
-const STATE_RO: &[&str] = &["ls", "cat", "head", "tail", "stat", "wc", "grep", "find", "jq", "test", "[", "[[", "echo", "printf"];
+const STATE_RO: &[&str] = &[
+    "ls", "cat", "head", "tail", "stat", "wc", "grep", "find", "jq", "test", "[", "[[", "echo", "printf", "sha256sum", "md5sum",
+    "diff", "cmp", "file", "od", "xxd", "realpath", "readlink", "tree", "rg", "less", "more", "du",
+];
 const LAUNCHERS: &[&str] = &["watch", "strace", "ltrace", "flock", "proot-distro", "parallel", "script", "unbuffer"];
 const FIND_RUN: &[&str] = &["-exec", "-execdir", "-ok", "-okdir"];
 // interpreter -> (option letters after which the script is inline text, option letters that take a value)
@@ -275,14 +278,21 @@ const ZH: &[(&str, &str)] = &[
     ("disk-device", "這條指令會直接覆寫儲存裝置，上面的資料會全毀。"),
     ("guard-delete", "這條指令會刪掉守門程式本身。"),
     ("live-direct", "這條指令會直接改寫正在使用的 proot-fast8、shard 或 f8desk，寫壞了整個工作環境會當掉。"),
-    ("mem-external", "現在可用記憶體只有 {mb} MB（門檻 {thr} MB），啟動 Hermes 或 AGY 可能讓系統把整個 Termux 關掉。"),
+    ("mem-external", "現在可用記憶體只有 {mb} MB（門檻 {thr} MB），再啟動外部代理程式（Hermes、AGY、Codex 或 Claude）可能讓系統把整個 Termux 關掉。"),
     ("desktop-session", "這條指令會結束日常桌面的工作階段，所有開著的程式都會關掉。"),
     ("stable", "這條指令會動到日常使用的桌面（Stable :1），這是永不做的紅線。"),
     ("display", "這條指令會動到日常使用的桌面（Stable :1），這是永不做的紅線。"),
     ("frozen", "這條指令會改動已凍結的證據，這是永不做的紅線。"),
     ("guard-pass", "代理不能替自己放行，放行只能由你執行。"),
 ];
-const ZH_ASK: &str = "給使用者（請用繁體中文白話轉述；不要重試，也不要自己放行）：";
+// every rule id (Python: the keys of ZH; a unit test checks they agree)
+const RULE_IDS: &[&str] = &[
+    "repo-delete", "make-public", "delete-root", "disk-device", "guard-delete", "live-direct", "mem-external", "mem-floor",
+    "kill", "desktop-session", "stable", "display", "gpu-client", "frozen", "guard-pass", "adb-port", "ship", "pgrep-loop",
+    "regex-bomb", "cd-state", "env-state", "big-var", "tty", "code-tool", "internal-error", "unknown-client",
+];
+const NO_HINT: &str = "這一類不能放行。"; // the guard-pass hint when the agent's f8-allow names an id f8-allow refuses
+const ZH_ASK: &str ="給使用者（請用繁體中文白話轉述；不要重試，也不要自己放行）：";
 const TERMUX: &str = "/data/data/com.termux/files";
 const AGENT_DIRS: &[&str] = &[".claude", ".codex", ".gemini", ".hermes", ".serena", ".local"];
 const BLOCK_DEV: &[&str] = &["block/", "sd", "hd", "vd", "xvd", "nvme", "mmcblk", "loop", "dm-", "md", "mapper/", "disk/", "mtd", "ram", "zram", "sr"];
@@ -1521,6 +1531,10 @@ impl Judge<'_> {
         for (hline, body) in bodies {
             let ptoks = lex(&hline);
             let words: Vec<&str> = ptoks.iter().map(|w| basename(w)).collect();
+            // a body fed to python/perl/node/ruby is script text, judged like `python3 -c` text (rule 16)
+            if words.iter().any(|w| interp(w)) && (allow_word(&body) || pass_word(&body, &ctx.cwd)) {
+                self.deny("guard-pass", R_PASS)?;
+            }
             if words.iter().any(|w| has(SHELLS, w) || *w == "su" || *w == "eval") {
                 self.evaluate(&body, on_device, depth + 1)?;
             } else if (words.contains(&"adb") || words.contains(&"f8-adb")) && ptoks.iter().any(|t| t == "shell") {
@@ -1658,7 +1672,7 @@ impl Judge<'_> {
         }
         let toks = self.expand(toks)?;
         // redirections
-        let (mut args, mut writes): (Vec<String>, Vec<String>) = (Vec::new(), Vec::new());
+        let (mut args, mut writes, mut herestr): (Vec<String>, Vec<String>, Vec<String>) = (Vec::new(), Vec::new(), Vec::new());
         let mut stdin_in = ctx.piped_in; // input from a pipe, file or here-doc: not an interactive shell
         let mut i = 0;
         while i < toks.len() {
@@ -1671,6 +1685,9 @@ impl Judge<'_> {
                     args.pop();
                 }
                 let tgt = toks.get(i + 1).map_or("", |s| s.as_str());
+                if t == "<<<" {
+                    herestr.push(tgt.to_string());
+                }
                 // `>&2`/`>&-` are dups, `>& f` writes f
                 if t.contains('>') && !py_isdigit(tgt) && tgt != "-" {
                     writes.push(tgt.to_string());
@@ -1831,6 +1848,20 @@ impl Judge<'_> {
                     continue;
                 }
                 if x.split_once('=').is_some_and(|(k, _)| has(MSG_FLAGS, k)) {
+                    continue;
+                }
+                // a short cluster ending in the message flag takes the next word (`git commit -am msg`); one with
+                // text after it holds the message itself (`-m"msg"`, `-am"msg"`, gh `-t"title"`)
+                // Python: re.match(r'-[A-Za-z]*?[m]', x) for git, [bt] for gh
+                let flags = if w == "git" { "m" } else { "bt" };
+                let xs: Vec<char> = x.chars().collect();
+                let lead = if xs.first() == Some(&'-') {
+                    xs[1..].iter().take_while(|c| c.is_ascii_alphabetic()).position(|c| flags.contains(*c)).map(|p| p + 2)
+                } else {
+                    None
+                };
+                if let Some(end) = lead {
+                    skip = end == xs.len();
                     continue;
                 }
                 kept.push(x);
@@ -2079,13 +2110,22 @@ impl Judge<'_> {
         if let Some(run) = run.filter(|r| !allow_info(r)) {
             self.deny_zh("guard-pass", R_PASS.into(), String::new(), allow_hint(&run))?;
         }
-        // and only f8-allow writes passes: a command that is not read-only must not name the pass directory or the
-        // state directory as a whole; the other files there (the decision log) only take no positive write
-        let ro_state = has(STATE_RO, &w) && (w != "find" || is_ro(&w, &rest));
-        if writes.iter().any(|t| pass_word(t, &ctx.cwd)) || (!ro_state && alltok.iter().any(|t| pass_word(t, &ctx.cwd))) {
+        // a here-string fed to an interpreter is script text, like `python3 -c` text
+        if interp(&w) && herestr.iter().any(|s| allow_word(s) || pass_word(s, &ctx.cwd)) {
             self.deny("guard-pass", R_PASS)?;
         }
-        if writes.iter().chain(state_writes(&w, &rest).iter()).any(|t| state_word(t, &ctx.cwd)) {
+        // and only f8-allow writes passes: a command that is not read-only must not name the pass directory or the
+        // state directory as a whole; the other files there (the decision log) only take no positive write. A plain
+        // sed `s|…|…|` script is pattern text, not a file operand.
+        let pats = if w == "sed" { sed_scripts(&rest) } else { Vec::new() };
+        let ro_state = has(STATE_RO, &w) && (!matches!(w.as_str(), "find" | "xxd") || is_ro(&w, &rest));
+        if writes.iter().any(|t| pass_word(t, &ctx.cwd))
+            || (!ro_state && alltok.iter().any(|t| !pats.contains(t) && pass_word(t, &ctx.cwd)))
+        {
+            self.deny("guard-pass", R_PASS)?;
+        }
+        let sw = state_writes(&w, &rest);
+        if writes.iter().chain(sw.iter().filter(|t| !pats.contains(t))).any(|t| state_word(t, &ctx.cwd)) {
             self.deny("guard-pass", R_PASS)?;
         }
         Ok(())
@@ -2244,7 +2284,10 @@ impl Judge<'_> {
                         self.deny_zh(
                             "mem-external",
                             format!("MemAvailable {} MB < {mb} MB: an external agent CLI (about 2.6 GB at cold start) now could get all of Termux killed by lmkd.", kb / 1024),
-                            format!("現在可用記憶體只有 {} MB（門檻 {mb} MB），啟動 Hermes 或 AGY 可能讓系統把整個 Termux 關掉。", kb / 1024),
+                            format!(
+                                "現在可用記憶體只有 {} MB（門檻 {mb} MB），再啟動外部代理程式（Hermes、AGY、Codex 或 Claude）可能讓系統把整個 Termux 關掉。",
+                                kb / 1024
+                            ),
                             String::new(),
                         )?;
                     }
@@ -2263,7 +2306,15 @@ fn allow_hint(rest: &[String]) -> String {
     let mut dur = val("--for").unwrap_or_else(|| "3h".into());
     let cs: Vec<char> = dur.chars().collect();
     let ok = cs.len() >= 2 && "smhd".contains(cs[cs.len() - 1]) && cs[..cs.len() - 1].iter().all(|c| c.is_ascii_digit());
-    if !ok {
+    // f8-allow refuses 0 and more than 24 h (Python's int has no overflow: one that overflows u64 is too long)
+    let unit: u64 = match cs.last() {
+        Some('s') => 1,
+        Some('m') => 60,
+        Some('h') => 3600,
+        _ => 86400,
+    };
+    let secs = ok.then(|| cs[..cs.len() - 1].iter().collect::<String>().parse::<u64>().ok()).flatten();
+    if !secs.and_then(|n| n.checked_mul(unit)).is_some_and(|s| 0 < s && s <= 24 * 3600) {
         dur = "3h".into();
     }
     let shas: Vec<String> = rest
@@ -2272,18 +2323,95 @@ fn allow_hint(rest: &[String]) -> String {
         .map(|a| a.to_ascii_lowercase())
         .collect();
     match rule {
-        Some(r) if !r.is_empty() && r.chars().all(|c| c.is_ascii_lowercase() || c == '-') => {
-            format!("放行幾小時：f8-allow --rule {r} --for {dur}")
-        }
+        // f8-allow refuses these with --rule
+        Some(r) if has(NEVER_PASS, &r) || has(NO_RULE, &r) || r == "unknown-client" => NO_HINT.to_string(),
+        Some(r) if has(RULE_IDS, &r) => format!("放行幾小時：f8-allow --rule {r} --for {dur}"),
         None if shas.len() == 1 => format!("只放行這一次：f8-allow {}", shas[0]),
         _ => String::new(),
     }
 }
 
-/// A command that may name the f8-allow source: read-only, VCS, or a copy that does not land in the state.
 /// The f8-allow invocations an agent may run: exactly --list, --help or -h (Python ALLOW_INFO).
 fn allow_info(a: &[String]) -> bool {
     a.len() == 1 && matches!(a[0].as_str(), "--list" | "--help" | "-h")
+}
+
+/// A command that runs script text or its stdin as code: python*, perl, node, ruby (Python: interp).
+fn interp(w: &str) -> bool {
+    matches!(w, "perl" | "node" | "nodejs" | "ruby")
+        || w.strip_prefix("python").is_some_and(|r| r.chars().all(|c| c.is_ascii_digit() || c == '.'))
+}
+
+/// One sed `s` command with no w/e flag (`s|old|new|g`): pattern text, not a file it writes or runs.
+fn plain_subst(s: &str) -> bool {
+    let c: Vec<char> = s.chars().collect();
+    if c.len() < 2 || c[0] != 's' || c[1] == '\\' || c[1] == '\n' {
+        return false;
+    }
+    let (d, mut i, mut n) = (c[1], 2, 0);
+    while i < c.len() && n < 2 {
+        if c[i] == '\\' {
+            i += 2;
+            continue;
+        }
+        if c[i] == d {
+            n += 1;
+        }
+        i += 1;
+    }
+    n == 2 && c[i.min(c.len())..].iter().all(|x| "gpiImM0123456789".contains(*x))
+}
+
+/// The script words of a sed command (`-e X`, `--expression=X`, else the first operand) that are one plain `s`
+/// command (Judge.sed_scripts).
+fn sed_scripts(rest: &[String]) -> Vec<String> {
+    let (mut out, mut k, mut explicit, mut first): (Vec<String>, usize, bool, Option<String>) = (Vec::new(), 0, false, None);
+    while k < rest.len() {
+        let a = rest[k].as_str();
+        if matches!(a, "-e" | "--expression" | "-f" | "--file") {
+            explicit = true;
+            if matches!(a, "-e" | "--expression") && k + 1 < rest.len() {
+                out.push(rest[k + 1].clone());
+            }
+            k += 2;
+        } else if a.starts_with("--expression=") || a.starts_with("--file=") {
+            explicit = true;
+            if let Some(v) = a.strip_prefix("--expression=") {
+                out.push(v.to_string());
+            }
+            k += 1;
+        } else if a == "-l" || a == "--line-length" {
+            k += 2;
+        } else if a.starts_with('-') && a != "-" {
+            k += 1;
+        } else {
+            if first.is_none() {
+                first = Some(a.to_string());
+            }
+            k += 1;
+        }
+    }
+    if !explicit {
+        out.extend(first);
+    }
+    out.into_iter().filter(|s| plain_subst(s)).collect()
+}
+
+/// The text without the bodies of here-docs fed to an interpreter, for pgrep-loop and regex-bomb (Judge.shell_text).
+fn shell_text(text: &str) -> String {
+    let (main, bodies) = heredocs(text);
+    let fed = |h: &str| lex(h).iter().any(|w| interp(basename(w)));
+    if !bodies.iter().any(|(h, _)| fed(h)) {
+        return text.to_string();
+    }
+    let mut out = main;
+    for (h, b) in &bodies {
+        if !fed(h) {
+            out.push('\n');
+            out.push_str(b);
+        }
+    }
+    out
 }
 
 /// re.match(r'^(-[a-zA-Z]*i|--in-place)', a): an in-place edit flag of sed or perl.
@@ -3232,10 +3360,11 @@ fn judge(j: &mut Judge, tool: &str, judged: &str) -> R {
             }
         }
         "Bash" | "Monitor" | "mcp__terminal__run_in_terminal" => {
-            if pgrep_wait(judged) {
+            let shell = shell_text(judged); // a python/perl/node/ruby here-doc body is not a shell command
+            if pgrep_wait(&shell) {
                 j.deny("pgrep-loop", R_PGREP)?;
             }
-            if regex_bomb(judged) {
+            if regex_bomb(&shell) {
                 j.deny("regex-bomb", R_REGEX)?;
             }
             j.evaluate(judged, false, 0)?;
@@ -3732,7 +3861,7 @@ fn render(rid: &str, msg: &str, sha: &str, zh: &str, hint: &str) -> String {
         if rid == "guard-pass" {
             out.push(if hint.is_empty() { "放行只能由使用者在自己的終端機執行 f8-allow。".to_string() } else { hint.to_string() });
         } else if has(NEVER_PASS, rid) {
-            out.push("這一類不能放行。".into());
+            out.push(NO_HINT.into());
         } else {
             out.push(format!("放行幾小時：f8-allow --rule {rid} --for 3h"));
             out.push(format!("只放行這一次：f8-allow {sha}"));
@@ -3901,6 +4030,19 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// RULE_IDS (the ids a guard-pass hint may name) are the keys of the Python reference's ZH table.
+    #[test]
+    fn rule_ids_match_python_zh() {
+        let py = std::str::from_utf8(PY_REFERENCE).unwrap();
+        let body = &py[py.find("\nZH = {\n").unwrap()..];
+        let body = &body[..body.find("\n}\n").unwrap()];
+        let keys: Vec<&str> = body
+            .lines()
+            .filter_map(|l| l.strip_prefix("    \"").and_then(|r| r.split_once("\": (")).map(|(k, _)| k))
+            .collect();
+        assert_eq!(keys, RULE_IDS);
+    }
 
     /// internal-error is never lifted by a rule pass, but a one-time sha pass naming it works (same as
     /// test_f8_allow.py's check of the Python Passes; a guard bug cannot be triggered from the case runners).
