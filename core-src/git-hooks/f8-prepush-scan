@@ -6,6 +6,7 @@ Exit 0 clean, 1 hit (one stderr line per hit, never the matched text), 2 any une
 import fnmatch
 import os
 import re
+import signal
 import subprocess
 import sys
 
@@ -21,6 +22,7 @@ GIT_ENV = dict(os.environ, GIT_NO_REPLACE_OBJECTS="1")
 SECRET = re.compile(
     r"-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----"
     r"|-----BEGIN PGP PRIVATE KEY[ ]BLOCK-----"
+    r"|PuTTY-User-Key-File-[0-9]+: (?:ssh|ecdsa)-"
     r"|(?<![A-Za-z0-9])(?:"
     r"gh[pousr]_[A-Za-z0-9]{36,}"
     r"|github_pat_[A-Za-z0-9_]{22,}"
@@ -29,6 +31,13 @@ SECRET = re.compile(
     r"|AKIA[0-9A-Z]{16}"
     r"|AIza[0-9A-Za-z_-]{35}"
     r"|xox[a-z]-[0-9A-Za-z-]{10,}"
+    r"|GOCSPX-[A-Za-z0-9_-]{28,}"
+    r"|ya29\.[A-Za-z0-9_-]{50,}"
+    r"|1//0[A-Za-z0-9_-]{40,}"
+    r"|eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{20,}"
+    r"|hf_[A-Za-z0-9]{34,}"
+    r"|npm_[A-Za-z0-9]{36,}"
+    r"|[rs]k_live_[A-Za-z0-9]{24,}"
     r")(?![A-Za-z0-9])"
 )
 
@@ -163,20 +172,58 @@ def rev_list(*args, input=None):
     return git("rev-list", "--reverse", *args, input=input).decode().split()
 
 
-def remote_refs(remote):
-    """Tracking refs of this remote, skipping any ref another remote could also own (`a` vs `a/b`): scan more, never less."""
-    others = [r for r in git("remote").decode("utf-8", "surrogateescape").split() if r != remote]
-    refs = git("for-each-ref", "--format=%(refname)", f"refs/remotes/{remote}/").decode("utf-8", "surrogateescape")
-    return [ref for ref in refs.split() if not any(ref.startswith(f"refs/remotes/{r}/") for r in others)]
+def ls_remote_timeout():
+    raw = os.environ.get("F8_PREPUSH_LSREMOTE_TIMEOUT", "20")
+    try:
+        value = float(raw)
+    except ValueError:
+        value = 0
+    if not value > 0:
+        raise ScanError("F8_PREPUSH_LSREMOTE_TIMEOUT must be a positive number of seconds")
+    return value
 
 
-def scan_ref(remote, local, remote_sha, label, blobs, reported):
+def destination_commits(url):
+    """Local commits the push destination advertises: only these may be excluded from a new ref's scan.
+
+    Tracking refs come from the fetch URL and the last fetch, so they say nothing about where this push goes.
+    If the destination cannot be asked (error, timeout) or advertises nothing, nothing is excluded."""
+    timeout = ls_remote_timeout()
+    env = dict(GIT_ENV, GIT_TERMINAL_PROMPT="0")
+    # own session: no terminal to prompt on, and a timeout kills ssh/remote helpers along with git
+    proc = subprocess.Popen(["git", "ls-remote", "--", url], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                            stderr=subprocess.DEVNULL, env=env, start_new_session=True)
+    try:
+        out, _ = proc.communicate(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        os.killpg(proc.pid, signal.SIGKILL)
+        proc.stdout.close()  # do not wait for EOF from a helper that may have left the group
+        proc.wait()
+        out = None
+    if out is None or proc.returncode:
+        print("f8-prepush-scan: note: cannot list the destination's refs; scanning the full history", file=sys.stderr)
+        return []
+    shas = sorted({line.split()[0] for line in out.decode("utf-8", "surrogateescape").splitlines()
+                   if line.split() and OID.fullmatch(line.split()[0])})
+    if not shas:
+        return []
+    # advertised objects this repository lacks cannot be in the pushed history; non-commits cannot be excluded
+    proc = subprocess.run(["git", "cat-file", "--batch-check=%(objectname) %(objecttype)"], capture_output=True,
+                          input="".join(f"{s}\n" for s in shas).encode(), env=dict(GIT_ENV, GIT_NO_LAZY_FETCH="1"))
+    if proc.returncode:
+        raise ScanError(f"git cat-file failed with exit {proc.returncode}")
+    return [parts[0] for parts in (line.split() for line in proc.stdout.decode().splitlines())
+            if len(parts) == 2 and parts[1] == "commit"]
+
+
+def scan_ref(have, local, remote_sha, label, blobs, reported):
+    """have(): commits the destination already has (asked once per push, only when a new ref needs it)."""
     peeled = git("rev-parse", "--verify", "--quiet", f"{local}^{{}}").decode().strip()
     kind = git("cat-file", "-t", peeled).decode().strip()
     if kind == "commit":
         if ZERO.fullmatch(remote_sha):
-            exclude = "".join(f"^{ref}\n" for ref in remote_refs(remote))
-            commits = rev_list("--stdin", input=f"{local}\n{exclude}".encode("utf-8", "surrogateescape"))
+            exclude = "".join(f"^{sha}\n" for sha in have())
+            commits = rev_list("--stdin", input=f"{local}\n{exclude}".encode())
         else:
             commits = rev_list(f"{remote_sha}..{local}")
         return scan(commit_items(commits), allowlist(local), blobs, reported)
@@ -198,6 +245,13 @@ def main(argv):
                 raise ScanError("expected --scan-range A..B")
             hits = scan(commit_items(rev_list(f"{a}..{b}")), allowlist(b), blobs, reported)
         elif len(argv) == 2:
+            cache = []
+
+            def have():
+                if not cache:
+                    cache.append(destination_commits(argv[1]))
+                return cache[0]
+
             for raw in sys.stdin.read().splitlines():
                 if not raw.strip():
                     continue
@@ -206,7 +260,7 @@ def main(argv):
                     raise ScanError("cannot parse pre-push stdin")
                 if ZERO.fullmatch(parts[1]):
                     continue  # ref deletion publishes no content
-                hits += scan_ref(argv[0], parts[1], parts[3], parts[2], blobs, reported)
+                hits += scan_ref(have, parts[1], parts[3], parts[2], blobs, reported)
         else:
             raise ScanError("usage: f8-prepush-scan <remote> <url> < refs | --scan-range A..B")
         return 1 if hits else 0

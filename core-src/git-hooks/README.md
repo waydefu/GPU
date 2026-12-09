@@ -4,11 +4,16 @@ git `pre-push` 掃描器：推送前檢查「這次會新增到遠端的物件�
 
 - 安裝：全機一次裝好用 `install-global-hooks.sh`（見下方「全域 hook」）；只裝單一 repo 用 `ln -s <本檔目錄>/f8-prepush-scan .git/hooks/pre-push`；手動或 CI：`f8-prepush-scan --scan-range A..B`。
 - 退出碼：0 乾淨；1 命中，stderr 每筆一行 `規則 物件短碼 路徑 [line N]`，不印命中內容，路徑本身符合 SECRET 時印 `<redacted path>`；2 任何非預期狀況（git 或 `cat-file` 失敗／截斷、stdin 無法解析、允許清單格式錯、無法掃描的物件型別），一律擋下。git 子行程一律帶 `GIT_NO_REPLACE_OBJECTS=1`。
-- 規則：`FORBIDDEN_NAME` 檔名為 `raw-logcat.txt`／`collect-input.txt`／`x3.maps`；`TOO_LARGE` blob 大於 1 MiB；`SECRET` PEM／PGP 私鑰標頭、GitHub／Anthropic／OpenAI／AWS／Google／Slack 金鑰樣式（前後界定只排除英數，`_` 前綴照樣命中），也套用在路徑名。**所有 blob 都做內容掃描**，含大檔與二進位：含 NUL 或 UTF-16 BOM 的檔同時掃「去掉 NUL」、`utf-16-le`、`utf-16-be` 三份，任一命中即報；行號只以 `\n` 計。
-- 範圍：commit（含指向 commit 的 tag）在遠端 sha 全零時掃 `<local>` 扣掉 `refs/remotes/<remote>/` 下歸屬無歧義的 ref（有另一個 remote 名與它前綴重疊，如 `a` 與 `a/b`，該 ref 就不拿來排除，寧可多掃），否則 `<remote>..<local>`；每個 commit 都看，先加金鑰再刪掉仍會被擋；merge 看與每個 parent 都不同的路徑（`diff-tree -c`）。tag 指向 tree 時掃整棵 tree，指向 blob 時掃該 blob；刪 ref 略過。
+- 規則：`FORBIDDEN_NAME` 檔名為 `raw-logcat.txt`／`collect-input.txt`／`x3.maps`；`TOO_LARGE` blob 大於 1 MiB；`SECRET` PEM／PGP 私鑰標頭、PuTTY 私鑰檔（`.ppk` 首行）、GitHub／Anthropic／OpenAI／AWS／Google API key／Slack 金鑰，以及 2026-12-09 補上的 Google OAuth client secret（`GOCSPX-`）、Google access token（`ya29.`）、Google refresh token（`1//0`）、JWT（三段 base64url，前兩段 `eyJ` 開頭）、Hugging Face（`hf_`）、npm（`npm_`）、Stripe live key（`sk_live_`／`rk_live_`）樣式（各有長度下限；前後界定只排除英數，`_` 前綴照樣命中；樣式內有界重複不超過 200），也套用在路徑名。**所有 blob 都做內容掃描**，含大檔與二進位：含 NUL 或 UTF-16 BOM 的檔同時掃「去掉 NUL」、`utf-16-le`、`utf-16-be` 三份，任一命中即報；行號只以 `\n` 計。
+- 範圍：commit（含指向 commit 的 tag）在遠端 sha 非零時掃 `<remote>..<local>`。遠端 sha 全零（新 ref）時，向**這次推送的目的地**問它有什麼：`git ls-remote <hook 第二個參數，即 push URL>`（`GIT_TERMINAL_PROMPT=0`、stdin 關閉、獨立 session，不會跳出帳密提示；逾時 `F8_PREPUSH_LSREMOTE_TIMEOUT` 秒，預設 20，逾時連同 ssh／remote helper 整組殺掉；值不是正數→退出 2），掃 `<local>` 扣掉「目的地公告、且本機物件庫有的 commit」能到達的部分；公告了但本機沒有的 sha 略過。ls-remote 失敗或逾時（stderr 印一行 `note: cannot list the destination's refs`，不印 URL）或目的地什麼都沒公告時一律不扣，掃 `<local>` 的整段歷史。
+  - 2026-12-09 變更：以前新 ref 扣掉的是 `refs/remotes/<remote>/*`。那些 ref 來自 fetch URL 與上次 fetch 當時的遠端，跟這次推到哪裡無關：另設 push URL（`remote set-url --push`）或把 remote 換成別的 repo 後，私有 repo 的歷史會被當成已公開而不掃，金鑰可推進新 repo（已重現）。現在不再用追蹤 ref 排除。
+  - 代價：每次推送新 ref 多一次 ls-remote 往返（同一次推送只問一次；實測推到本機 bare repo 中位數多約 12 ms，經網路約多一次連線往返）；第一次推到空 repo 會掃整段歷史，歷史長的 repo 會比較慢，含舊金鑰的歷史會被擋。
+  - 其餘：每個 commit 都看，先加金鑰再刪掉仍會被擋；merge 看與每個 parent 都不同的路徑（`diff-tree -c`）。tag 指向 tree 時掃整棵 tree，指向 blob 時掃該 blob；刪 ref 略過。
 - 允許清單 `.f8-prepush-allow`：每列 `<TOO_LARGE|SECRET> <路徑 glob>`（`fnmatch`，`*` 可跨 `/`），`#` 為註解；`FORBIDDEN_NAME` 列被忽略；`TOO_LARGE` 只豁免大小，大檔仍掃金鑰。讀的是**被推送的 tip 裡的版本**，不是工作區：豁免本身會跟著公開、可審查，也不會被未 commit 的本機檔悄悄放行。風險：推送者可在同一次推送裡加豁免來放行自己。
 
-已知限制：`git push --no-verify`、改 `core.hooksPath` 或刪 hook、直接用 GitHub API／網頁上傳都會繞過；樣式只抓常見格式，抓不到通用密碼、自訂 token、編碼或壓縮過的內容；commit 訊息與 annotated tag 訊息不掃；遠端分支已被刪除但本機追蹤 ref 過期時，新分支會把該 ref 的 commit 誤當成已公開而少掃；遠端 sha 本機沒有（別人推過、要 force push）時 git 失敗→退出 2；檔名規則看 basename，`.gz`／`.zst` 等變體不擋；大檔記憶體用量約為 blob 大小數倍，數百 MB 的 blob 可能耗盡記憶體（掃描失敗時推送仍被擋）；去掉 NUL 可能在二進位檔拼出假陽性；路徑脫敏只看完整路徑是否符合樣式。
+已知限制：`git push --no-verify`、改 `core.hooksPath` 或刪 hook、直接用 GitHub API／網頁上傳都會繞過；樣式只抓常見格式，抓不到通用密碼、自訂 token、編碼或壓縮過的內容；commit 訊息與 annotated tag 訊息不掃；新 ref 的排除以目的地當下公告的 ref 為準（含 GitHub 的 `refs/pull/*`），目的地 repo 本身若已含外洩內容，這些 commit 不會再被掃；`url.<base>.insteadOf` 會再套用一次在 ls-remote 的 URL 上，鏈式改寫的設定可能讓它問到別的 repo；`f8-ship` 傳給掃描器的是 fetch URL（`git remote get-url`），另設 push URL 時它那一層的排除依據是 fetch 端，實際推送時全域 hook 會用真正的 push URL 再掃一次；遠端 sha 本機沒有（別人推過、要 force push）時 git 失敗→退出 2；檔名規則看 basename，`.gz`／`.zst` 等變體不擋；大檔記憶體用量約為 blob 大小數倍，數百 MB 的 blob 可能耗盡記憶體（掃描失敗時推送仍被擋）；去掉 NUL 可能在二進位檔拼出假陽性；路徑脫敏只看完整路徑是否符合樣式。2026-12-09 新樣式套到 `/root/projects` 下 32 個 repo 的 HEAD：只有 clinic 一處測試檔的假 `ya29.` token 命中（日後改到該檔會被擋，需要時在 `.f8-prepush-allow` 加 `SECRET <glob>`）。
+
+測試：`python3 -B test_f8_prepush_scan.py`（本機 bare repo 當遠端，`RealPush` 經 `core.hooksPath` 跑真的 `git push`）；`F8_PREPUSH_SCAN_UNDER_TEST=<檔案>` 可把整套測試指向另一份掃描器做紅色對照。
 
 # f8-ship
 
