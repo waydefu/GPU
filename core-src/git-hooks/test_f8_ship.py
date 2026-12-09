@@ -558,6 +558,26 @@ class Ship(unittest.TestCase):
         code, out, _ = self.ship("owed")
         self.assertEqual(code, 0, out)
 
+    def test_exact_revert_also_registered_for_another_block_is_reviewed(self):
+        """Red control: an exact revert of PR 7 registered (--by) for PR 5's block too does not clear 5 unreviewed."""
+        self.blocked_merge()
+        other = "b" * 40
+        with open(self.ledger, "a") as fh:
+            fh.write(json.dumps({"remote_url": self.git("remote", "get-url", "origin"), "pr": 5, "head_sha": other,
+                                 "url": "https://example.invalid/pr/5", "status": "pending"}) + "\n")
+        self.verdict(other, "block")
+        self.assertEqual(self.ship("revert", "7")[0], 0)
+        rev = self.revert_pr()
+        self.assertEqual(self.ship("revert", "5", "--by", "8")[0], 0)
+        code, out, err = self.ship("merge", "8")
+        self.assertEqual(code, 0, err)
+        self.assertIn("review required", out)
+        code, out, _ = self.ship("owed")
+        self.assertEqual(code, 7)
+        self.assertIn(f"review of https://example.invalid/pr/8 at {rev}", out)
+        self.verdict(rev)
+        self.assertEqual(self.ship("owed")[0], 0)
+
     def test_partial_revert_of_docs_is_reviewed(self):
         """Red control: a registered 'revert' that only undoes review-exempt paths still gets a review."""
         head = self.pr_setup({"x.py": "evil()\n", "notes.md": "b\n"})
