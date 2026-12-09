@@ -405,9 +405,14 @@ class Ship(unittest.TestCase):
         self.write_view(head, state="MERGED", mergeCommit={"oid": merged}, commits=[{}])
         return head
 
+    def revert_branch(self):
+        """The branch f8-ship revert pushed, as named in its gh pr create call."""
+        create = [c for c in self.gh_calls() if c.startswith("pr create")][-1].split()
+        return create[create.index("--head") + 1]
+
     def revert_pr(self):
         """Publish the revert branch as PR 8."""
-        self.git("fetch", "-q", "origin", "f8-revert-7")
+        self.git("fetch", "-q", "origin", self.revert_branch())
         rev = self.git("rev-parse", "FETCH_HEAD")
         self.git("push", "-q", "origin", f"{rev}:refs/pull/8/head")
         self.write_view(rev, number=8)
@@ -424,10 +429,12 @@ class Ship(unittest.TestCase):
                 self.assertIn("f8-ship revert 7", err)
                 code, out, err = self.ship("revert", "7")
                 self.assertEqual(code, 0, err)
-                self.assertTrue(self.remote_has("f8-revert-7"))
-                self.assertIn("--head f8-revert-7", [c for c in self.gh_calls() if "pr create" in c][0])
+                self.assertTrue(self.revert_branch().startswith("f8-revert-7-"))
+                self.assertTrue(self.remote_has(self.revert_branch()))
                 self.assertEqual(self.ship("revert", "7")[0], 3)  # one revert PR per block
-                self.assertEqual(self.ship("owed")[0], 7)  # still owed until the revert merges
+                code, out, _ = self.ship("owed")  # still owed until the revert merges, and says how
+                self.assertEqual(code, 7)
+                self.assertIn("merge its revert PR with f8-ship merge 8", out)
                 rev = self.revert_pr()
                 self.git("fetch", "-q", "origin", "main")
                 self.assertEqual(self.git("diff", "FETCH_HEAD", rev, "--", "x.py", "y.py"),
@@ -440,19 +447,88 @@ class Ship(unittest.TestCase):
                 self.assertEqual(self.ship("owed")[0], 0)
 
     def test_revert_pr_changed_needs_review(self):
-        """Red control: a 'revert' PR that also changes something else is not let through unreviewed."""
+        """Red control: a 'revert' PR that also changes something else resolves the block but is reviewed itself."""
         self.blocked_merge()
         self.assertEqual(self.ship("revert", "7")[0], 0)
-        self.git("fetch", "-q", "origin", "f8-revert-7")
+        self.git("fetch", "-q", "origin", self.revert_branch())
         self.git("checkout", "-q", "-B", "rv", "FETCH_HEAD")
         extra = self.commit({"z.py": "3\n"})
         self.git("push", "-q", "origin", f"{extra}:refs/pull/8/head")
         self.git("checkout", "-q", "main")
         self.write_view(extra, number=8)
-        code, _, err = self.ship("merge", "8")
-        self.assertEqual(code, 6)
-        self.assertIn("not an exact revert", err)
-        self.assertEqual(self.merge_calls()[-1].split()[2], "7")  # only PR 7's merge ever ran
+        code, out, err = self.ship("merge", "8")
+        self.assertEqual(code, 0, err)
+        self.assertIn(f"review required", out)
+        self.assertIn("It replaces the blocked https://example.invalid/pr/7", out)
+        code, out, _ = self.ship("owed")
+        self.assertEqual(code, 7)
+        self.assertEqual(out.count("\n"), 1)  # the block is resolved; PR 8's own review is owed
+        self.assertIn(f"review of https://example.invalid/pr/8 at {extra}", out)
+
+    def test_exact_revert_despite_nearby_base_change(self):
+        """A clean revert stays exact when the base changed lines next to the reverted ones (diff context)."""
+        lines = [f"line {i}\n" for i in range(1, 11)]
+        self.commit({"f.txt": "".join(lines)})
+        self.git("push", "-q", "origin", "main")
+        changed = lines.copy()
+        changed[4] = "line 5 changed\n"
+        head = self.pr_setup({"f.txt": "".join(changed)})
+        self.assertEqual(self.ship("merge", "7")[0], 0)
+        self.git("merge", "-q", "--no-ff", "-m", "merge", "feat")
+        merged = self.git("rev-parse", "HEAD")
+        changed[6] = "line 7 elsewhere\n"
+        self.commit({"f.txt": "".join(changed)})
+        self.git("push", "-q", "origin", "main")
+        self.verdict(head, "block")
+        self.write_view(head, state="MERGED", mergeCommit={"oid": merged}, commits=[{}])
+        self.assertEqual(self.ship("revert", "7")[0], 0)
+        self.revert_pr()
+        code, out, err = self.ship("merge", "8")
+        self.assertEqual(code, 0, err)
+        self.assertNotIn("review required", out)
+        self.assertEqual(self.ship("owed")[0], 0)
+
+    def test_conflicting_revert_by_hand(self):
+        """A revert git cannot apply: retrying works, and a hand-made revert PR registered with --by resolves it."""
+        self.commit({"f.txt": "a\n"})
+        self.git("push", "-q", "origin", "main")
+        head = self.pr_setup({"f.txt": "b\n"})
+        self.assertEqual(self.ship("merge", "7")[0], 0)
+        self.git("merge", "-q", "--no-ff", "-m", "merge", "feat")
+        merged = self.git("rev-parse", "HEAD")
+        self.commit({"f.txt": "c\n"})  # a later change on the same line
+        self.git("push", "-q", "origin", "main")
+        self.verdict(head, "block")
+        self.write_view(head, state="MERGED", mergeCommit={"oid": merged}, commits=[{}])
+        for _ in range(2):  # a failed attempt leaves nothing behind that stops the next one
+            code, _, err = self.ship("revert", "7")
+            self.assertEqual(code, 6, err)
+            self.assertIn("f8-ship revert 7 --by <pr>", err)
+        self.assertNotIn("f8-revert", self.git("branch", "--list"))
+        code, out, _ = self.ship("owed")
+        self.assertIn("register it with f8-ship revert 7 --by <pr>", out)
+        self.git("checkout", "-q", "-b", "undo")
+        fix = self.commit({"f.txt": "a\n"})
+        self.git("push", "-q", "origin", f"{fix}:refs/pull/9/head")
+        self.git("checkout", "-q", "main")
+        self.write_view(fix, number=9, state="CLOSED")
+        self.assertEqual(self.ship("revert", "7", "--by", "9")[0], 3)  # only an open PR can be the revert
+        self.write_view(fix, number=9)
+        self.assertEqual(self.ship("revert", "7", "--by", "9")[0], 0)
+        code, out, err = self.ship("merge", "9")
+        self.assertEqual(code, 0, err)
+        self.assertIn("review required", out)
+        self.verdict(fix)
+        self.assertEqual(self.ship("owed")[0], 0)
+        self.write_view(fix, number=9, state="CLOSED")
+        self.assertEqual(self.ship("revert", "7", "--by", "9")[0], 3)  # resolved: nothing left to register
+
+    def test_same_repo_spellings(self):
+        for u in ("https://github.com/waydefu/GPU.git", "https://github.com/waydefu/GPU", "git@github.com:waydefu/GPU.git",
+                  "ssh://git@github.com/waydefu/GPU.git", "https://GitHub.com/waydefu/GPU/", "ssh://git@github.com:22/waydefu/GPU"):
+            self.assertEqual(M.same_repo(u), "github.com/waydefu/GPU", u)
+        self.assertEqual(M.same_repo("/tmp/x/remote.git"), "/tmp/x/remote")
+        self.assertNotEqual(M.same_repo("https://github.com/waydefu/GPU2"), "github.com/waydefu/GPU")
 
     def test_revert_cancels_queued_auto_merge(self):
         head = self.pr_setup({"x.py": "1\n"}, [self.RUNNING])
