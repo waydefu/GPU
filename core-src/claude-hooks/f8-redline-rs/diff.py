@@ -85,6 +85,17 @@ ATOMS = [';', '|', '||', '&&', '&', '|&', '(', ')', '$(', '`', '>', '>>', '2>&1'
          '$HOME/.local/state/f8-redline', '${HOME}/.local/state/f8-redline-x', 'of=/root/.local/state/f8-redline/allow/p.json ',
          '/root/.local/state/x/../f8-redline/allow ', 'tar -xf p.tar -C ', 'unzip p.zip -d ', 'curl -o ', 'git clone /tmp/r ',
          'jq . ', 'ls ', 'stat ', 'tail -f ', 'find ~/.local/state/f8-redline -delete', 'test -d ', '[ -e ',
+         # rule 16: f8-allow as an argument of read-only and git commands vs. run; decision-log reads and writes
+         'which f8-allow ', 'grep f8-allow ', 'echo f8-allow ', 'type f8-allow ', 'command -v f8-allow ', 'git mv ', 'git rm ',
+         'git restore ', 'git show HEAD:', 'sha256sum ', 'wc -l ', 'install -m755 ', '~/.local/bin/f8-allow ', 'source ', '. ',
+         'X=$(which f8-allow); ', 'X="$(which f8-allow)"; ', 'X=`which f8-allow`; ', 'A=f8-allow; ', '$X ', '"$A" ', '${X} ',
+         'bash -x ', 'sh -o x ', 'ruby -e ', 'python3 -W x ', '-uc ', '-I ', '--eval=', '--require x ', 'find . -exec ',
+         '-execdir ', 'watch ', 'flock l ', 'sudo ', 'env ', '$(true) ', '$(echo f8-allow) ', 'eval ', '-- ',
+         'python3 -c \'open("/root/.local/state/f8-redline/decisions.jsonl")\' ', 'awk 1 ', 'sort ', 'sort -o ', 'printf %s ',
+         'echo ', '> ~/.local/state/f8-redline/decisions.jsonl', '>> /root/.local/state/f8-redline/decisions.jsonl.1 ', 'rm ',
+         'mv ', 'ln -s ', 'ln ', 'perl -pi -e x ', 'perl -i ', 'wget -O ', '--output-document=', '--directory=', '-C',
+         'curl --output=', '-o', 'chown x ', 'tee -a ', 'rmdir ', '/root/.local/state/f8-redline ', '~/.local/state/f8-redline/a* ',
+         '~/.local/state/f8-redline/decisions.jsonl.2 ', '$HOME/.local/state/f8-redline/', '"/root/.local/state/f8-redline/"',
          # rule 12: glob segments, scratch repositories
          '*.egg-info ', 'build* ', 'tmp-* ', 'out? ', '.[!.]* ', '?* ', '.* ', '** ', '[a-z]* ', '[!a] ', '[ab', '.c* ', '/root/.c* ',
          '/root/p* ', '/root/projects/w* ', './*.log ', '.g?t ', '/tmp/r/.git ', '/root/projects/x/scratchpad/r/.git ',
@@ -121,6 +132,7 @@ def mutate(v):
 
 CWDS = [None] * 6 + ['/x/evidence/session/gate-a-a1/R3', '/usr/local/bin', '/root/projects', '', 5, ['/gate-a-a1'], '/root',
                      '/root/.claude/hooks', '/root/projects/x', '/root/.local/state/f8-redline/allow', 'rel/dir',
+                     '/root/.local/state/f8-redline', '/root/.local/state',
                      '/h/proot-fast/out8', 'evidence/session/gate-a-*', '/root/projects/GPU加速', {'cwd': '/usr/bin'}, 0, True,
                      '/root/projects/waydefu-GPU', '/root/projects/waydefu-GPU/core-src/claude-hooks', '/tmp/r',
                      '/root/.local/state/f8-redline', '/root/.local/state', '/x/scratchpad/r', '/dev']

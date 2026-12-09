@@ -126,6 +126,19 @@ done <<'EOF'
 /root/projects/waydefu-GPU|allow|cat core-src/claude-hooks/f8-allow
 /root/projects/waydefu-GPU/core-src/claude-hooks|allow|head ./f8-allow
 /root/.local/state/f8-redline/allow|guard-pass|touch x.json
+/root/projects/waydefu-GPU|allow|which f8-allow
+/root/projects/waydefu-GPU|allow|grep f8-allow README.md
+/root/projects/waydefu-GPU|allow|echo f8-allow
+/root/projects/waydefu-GPU|allow|git commit -m "f8-allow: x" core-src/claude-hooks/f8-allow
+/root/projects/waydefu-GPU/core-src/claude-hooks|guard-pass|python3 ./f8-allow --rule kill
+/root/projects/waydefu-GPU|guard-pass|X=$(which f8-allow); "$X" --rule kill
+/root/.local/state/f8-redline|allow|jq -c . decisions.jsonl
+/root/.local/state/f8-redline|allow|python3 -c 'print(open("decisions.jsonl").read())'
+/root/.local/state/f8-redline|guard-pass|rm decisions.jsonl
+/root/.local/state/f8-redline|guard-pass|echo x >> decisions.jsonl.1
+/root/.local/state/f8-redline|guard-pass|python3 x.py allow/
+/root/.local/state/f8-redline|guard-pass|rm -rf .
+/root/.local/state|guard-pass|python3 x.py f8-redline
 /root/projects/waydefu-GPU|allow|rm -rf *.egg-info
 /root/projects/waydefu-GPU|allow|rm -rf dist/ build/ *.egg-info
 /root/projects/waydefu-GPU|allow|rm -rf build*

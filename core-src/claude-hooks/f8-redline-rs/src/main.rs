@@ -260,10 +260,12 @@ const PASS_AHEAD: f64 = 86700.0; // 24 h 5 min: a pass further ahead than f8-all
 const RAW_DEV: &[&str] = &["block/", "sd", "mmcblk", "nvme"]; // copy/redirect destinations that are disks
 const DISK_TOOLS: &[&str] = &["mke2fs", "mkswap", "wipefs", "blkdiscard"];
 const STATE_LIT: &[&str] = &["~/.local/state/f8-redline", "$HOME/.local/state/f8-redline", "${HOME}/.local/state/f8-redline"];
-const STATE_RO: &[&str] = &["ls", "cat", "head", "tail", "stat", "wc", "grep", "find", "jq", "test", "[", "[["];
-const DEV_ALLOW: &str = "/core-src/claude-hooks/f8-allow"; // the source copy, which read-only/VCS commands may name
-const DEV_RO: &[&str] = &["cat", "head", "grep", "diff", "chmod", "ls", "wc", "sha256sum"];
-const DEV_GIT: &[&str] = &["add", "diff", "show", "log", "restore", "checkout"];
+const STATE_RO: &[&str] = &["ls", "cat", "head", "tail", "stat", "wc", "grep", "find", "jq", "test", "[", "[[", "echo", "printf"];
+const LAUNCHERS: &[&str] = &["watch", "strace", "ltrace", "flock", "proot-distro", "parallel", "script", "unbuffer"];
+const FIND_RUN: &[&str] = &["-exec", "-execdir", "-ok", "-okdir"];
+// interpreter -> (option letters after which the script is inline text, option letters that take a value)
+const INTERP: &[(&str, &str, &str)] = &[("perl", "eE", "IMm"), ("node", "ep", "r"), ("nodejs", "ep", "r"), ("ruby", "e", "Ir")];
+const INTERP_LONG: &[(&str, u8)] = &[("--eval", 2), ("--print", 2), ("--require", 1), ("--import", 1), ("--rcfile", 1), ("--init-file", 1)];
 const NO_RETRY: &str = " Do not retry: this is logged for the user to decide.";
 // rule id -> sentence for the user (Python: ZH[id][1]; the short labels live there and in f8-allow)
 const ZH: &[(&str, &str)] = &[
@@ -609,6 +611,50 @@ fn state_word(t: &str, cwd: &str) -> bool {
         while let Some(k) = t[from..].find(s) {
             let i = from + k;
             if t[i + s.len()..].chars().next().is_none_or(|c| !path_char(c)) {
+                return true;
+            }
+            from = i + 1;
+        }
+    }
+    false
+}
+/// A word that reaches the passes: the pass directory or anything in it, or the state directory as a whole
+/// (`<state>`, `<state>/`, `<state>/a*`), as a path or written out inside a longer word. Other files in the state
+/// directory (the decision log) are only guarded against a positive write (see state_writes).
+fn pass_word(t: &str, cwd: &str) -> bool {
+    if t.is_empty() {
+        return false;
+    }
+    let st: Vec<String> = vec![norm(&(home() + "/.local/state/f8-redline")), norm("/root/.local/state/f8-redline")];
+    let ad = allow_dir();
+    let mut pd: Vec<String> = if ad.starts_with('/') { vec![norm(&ad)] } else { Vec::new() };
+    pd.extend(st.iter().map(|d| format!("{d}/allow")));
+    let r = resolve(t, cwd);
+    if st.contains(&r) || pd.iter().any(|d| under(&r, d)) {
+        return true;
+    }
+    for d in &st {
+        let first = if under(&r, d) && r != *d { r[d.len() + 1..].split('/').next().unwrap_or("") } else { "" };
+        if first.contains(['*', '?', '[']) && glob_match(first, "allow") {
+            return true;
+        }
+    }
+    let mut lits: Vec<(String, bool)> = pd.iter().map(|d| (d.clone(), false)).collect();
+    lits.extend(STATE_LIT.iter().map(|x| (format!("{x}/allow"), false)));
+    lits.extend(st.iter().map(|d| (d.clone(), true)));
+    lits.extend(STATE_LIT.iter().map(|x| (x.to_string(), true)));
+    // every s starts with an ASCII char, so i + 1 is a char boundary (Python: t.find(s, i + 1))
+    for (s, whole) in &lits {
+        let mut from = 0;
+        while let Some(k) = t[from..].find(s.as_str()) {
+            let i = from + k;
+            let mut it = t[i + s.len()..].chars();
+            let (a, b) = (it.next(), it.next());
+            let hit = match a {
+                None => true,
+                Some(a) => !path_char(a) && (!*whole || a != '/' || b.is_none_or(|b| !path_char(b))),
+            };
+            if hit {
                 return true;
             }
             from = i + 1;
@@ -1195,6 +1241,52 @@ fn heredocs(text: &str) -> (String, Vec<(String, String)>) {
     (main.join("\n"), bodies)
 }
 
+/// Names from re.finditer(r'([A-Za-z_]\w*)=["\']?(\$\(|`)', main) whose substitution text (up to the first `)` or
+/// backtick) names f8-allow. A failing word run is skipped whole, as in scan_procvars.
+fn scan_allowvars(main: &str, out: &mut HashSet<String>) {
+    let c: Vec<char> = main.chars().collect();
+    let n = c.len();
+    let opener = |r: usize| -> Option<(usize, char)> {
+        let mut j = r;
+        if c.get(j) != Some(&'=') {
+            return None;
+        }
+        j += 1;
+        if matches!(c.get(j), Some('"' | '\'')) {
+            j += 1;
+        }
+        if starts_at(&c, j, "$(") {
+            Some((j + 2, ')'))
+        } else if c.get(j) == Some(&'`') {
+            Some((j + 1, '`'))
+        } else {
+            None
+        }
+    };
+    let mut s = 0;
+    while s < n {
+        if !is_word(c[s]) {
+            s += 1;
+            continue;
+        }
+        let mut r = s;
+        while r < n && is_word(c[r]) {
+            r += 1;
+        }
+        let start = (s..r).find(|&k| c[k].is_ascii_alphabetic() || c[k] == '_');
+        match (start, opener(r)) {
+            (Some(k), Some((e, closer))) => {
+                let body: String = c[e..].iter().take_while(|&&x| x != closer).collect();
+                if allow_word(&body) {
+                    out.insert(c[k..r].iter().collect());
+                }
+                s = e;
+            }
+            _ => s = r,
+        }
+    }
+}
+
 /// Names from re.finditer(r'([A-Za-z_]\w*)=["\']?(\$\(|`)\s*(pgrep|pidof|ps)\b', main).
 /// Every start inside one word run shares the same tail, so a failing run is skipped whole.
 fn scan_procvars(main: &str, out: &mut HashSet<String>) {
@@ -1311,6 +1403,8 @@ struct Judge<'a> {
     word: String,       // real first word of the simple command being judged (for the decision log)
     vars: HashMap<String, String>,
     procvars: HashSet<String>,
+    allowvars: HashSet<String>, // variables filled from a substitution that names f8-allow (rule 16)
+    head: Option<String>,       // command word of the last simple command once wrappers are stripped ("" when none)
     cwd0: String, // the session's cwd from the hook input; commands without a `cd` run there
     seg_end: String, // separator after the current segment: a word cut by a backtick continues with unknown output
     client: String, // set for Codex/Hermes/AGY input (see to_claude)
@@ -1339,6 +1433,8 @@ impl Judge<'_> {
         let main = strip_comments(&main);
         // variables filled from a process listing, for `pids=$(pgrep x); kill $pids`
         scan_procvars(&main, &mut self.procvars);
+        // variables filled from a substitution that names f8-allow, for `X=$(which f8-allow); "$X" --rule r`
+        scan_allowvars(&main, &mut self.allowvars);
         let mut toks = lex(&main);
         // kill $(pgrep ...) / kill `ps ... | awk ...`
         // Python rescans from every `kill` token (O(n^2)); every live scan sees the same tokens
@@ -1366,13 +1462,45 @@ impl Judge<'_> {
             cwd: if here { self.cwd0.clone() } else { String::new() },
             ..Ctx::default()
         };
-        let (mut seg, mut piped) = (Vec::new(), false);
+        let (mut seg, mut piped): (Vec<String>, bool) = (Vec::new(), false);
+        // an unquoted $(…) or `…` in command position: (closer, open depth, names f8-allow); `args` then holds
+        // true while the words after it (its arguments) are collected
+        let (mut sub, mut args, mut ticks): (Option<(char, i64, bool)>, bool, usize) = (None, false, 0);
         toks.push(";".into());
         for t in toks {
             if (!t.is_empty() && all_punct(&t) && !(t.contains('<') || t.contains('>'))) || t == "<(" || t == ">(" {
                 ctx.piped_in = piped;
                 self.seg_end = t.clone();
+                self.head = None;
                 self.command(&seg, &mut ctx, on_device, depth)?;
+                if args {
+                    args = false;
+                    if !allow_info(&seg) {
+                        self.deny_zh("guard-pass", R_PASS.into(), String::new(), allow_hint(&seg))?;
+                    }
+                }
+                let count = |c: char| t.chars().filter(|&x| x == c).count() as i64;
+                if let Some((closer, depth_now, hit)) = sub {
+                    let d = depth_now + if closer == ')' { count('(') - count(')') } else { -count('`') };
+                    sub = Some((closer, d, hit));
+                    if d <= 0 {
+                        if hit && t.chars().eq([closer]) {
+                            args = true;
+                        } else if hit {
+                            self.deny("guard-pass", R_PASS)?;
+                        }
+                        sub = None;
+                    }
+                } else if self.head.as_deref() == Some("$") && t.starts_with('(') {
+                    sub = Some((')', count('(') - count(')'), false));
+                } else if self.head.as_deref() == Some("")
+                    && t.starts_with('`')
+                    && ticks % 2 == 0
+                    && !seg.last().is_some_and(|x| x.ends_with('='))
+                {
+                    sub = if count('`') == 1 { Some(('`', 1, false)) } else { None };
+                }
+                ticks += count('`') as usize;
                 seg.clear();
                 let core = t.replace('\n', "");
                 if core == "|" || core == "|&" {
@@ -1384,6 +1512,9 @@ impl Judge<'_> {
                     ctx.pipe_frozen = false;
                 }
             } else {
+                if let Some(s) = sub.as_mut() {
+                    s.2 |= allow_word(&t);
+                }
                 seg.push(t);
             }
         }
@@ -1505,6 +1636,7 @@ impl Judge<'_> {
 
     fn command(&mut self, toks: &[String], ctx: &mut Ctx, on_device: bool, depth: u32) -> R {
         if toks.is_empty() {
+            self.head = Some(String::new());
             return Ok(());
         }
         let cut = self.seg_end.contains('`'); // read before the substitutions below evaluate (and reset it)
@@ -1514,6 +1646,7 @@ impl Judge<'_> {
                 self.evaluate(&inner, on_device, depth + 1)?;
             }
         }
+        self.head = None; // the command word once wrappers are stripped ("" when none): see evaluate
         let raw0 = toks[0].as_str();
         let frozen_ctx = ctx.pipe_frozen || ctx.blk_frozen > 0;
         let skip = has(SKIP_SEG, raw0);
@@ -1582,8 +1715,9 @@ impl Judge<'_> {
                 a = &a[1..];
                 if a.is_empty() {
                     // a bare assignment sets a shell variable; a prefix one is per-command only
+                    // `x=$(...)` is split by the lexer; a variable that names f8-allow stays a reference (rule 16)
                     for (k, v) in &env {
-                        if v != "$" && v != "`" {
+                        if v != "$" && v != "`" && !self.allowvars.contains(k) {
                             self.vars.insert(k.clone(), v.clone());
                         }
                     }
@@ -1593,7 +1727,9 @@ impl Judge<'_> {
             } else if matches!(b, "export" | "local" | "declare" | "readonly" | "typeset") {
                 for x in &a[1..] {
                     if let Some((k, v)) = assign_split(x) {
-                        self.vars.insert(k.to_string(), v.to_string());
+                        if !self.allowvars.contains(k) {
+                            self.vars.insert(k.to_string(), v.to_string());
+                        }
                         self.var_check(&[v.to_string()])?;
                     }
                 }
@@ -1649,8 +1785,11 @@ impl Judge<'_> {
             }
         }
         if a.is_empty() {
+            self.head = Some(String::new());
             return Ok(());
         }
+        let head = a[0].clone();
+        self.head = Some(head.clone());
         let mut arg0 = a[0].clone();
         let mut w = basename(&arg0).to_string();
         let mut rest: Vec<String> = a[1..].to_vec();
@@ -1914,35 +2053,39 @@ impl Judge<'_> {
         if tg.iter().any(|t| pass_target(&resolve(t, &ctx.cwd))) {
             self.deny("guard-pass", R_PASS)?;
         }
-        // rule 16: only the user runs f8-allow. Any word that is f8-allow runs or changes it (`python3 …/f8-allow`,
-        // `$(which f8-allow)` is judged as `which f8-allow`), except --list/--help/-h and the source copy named by a
-        // read-only or VCS command.
-        let info = |a: &[String]| a.len() == 1 && matches!(a[0].as_str(), "--list" | "--help" | "-h");
-        for (k, t) in alltok.iter().chain(writes.iter()).enumerate() {
-            if basename(t) != "f8-allow" {
-                continue;
+        // rule 16: only the user runs f8-allow (except --list/--help/-h). A run is f8-allow as the command word, a
+        // $(…)/`…` there or a variable that names it, the script of an interpreter or launcher, or a path-like
+        // f8-allow inside python -c/perl -e/node -e text. Naming it as an argument (which, grep, git add) is no run.
+        let (k, text) = script_of(&w, &rest);
+        let mut run: Option<Vec<String>> = None;
+        if basename(&head) == "f8-allow"
+            || substs(&head).iter().any(|s| allow_word(s))
+            || var_ref_name(&head).is_some_and(|n| self.allowvars.contains(&n))
+        {
+            run = Some(rest.clone());
+        } else if let Some(k) = k.filter(|&k| basename(&rest[k]) == "f8-allow") {
+            run = Some(rest[k + 1..].to_vec());
+        } else if text.as_deref().is_some_and(|t| !has(SHELLS, &w) && allow_word(t)) {
+            run = Some(Vec::new());
+        } else if w == "find" || has(LAUNCHERS, &w) {
+            // find -exec CMD, watch CMD, flock LOCK CMD, ...
+            for (i, a) in rest.iter().enumerate() {
+                if basename(a) == "f8-allow" && (w != "find" || (i > 0 && has(FIND_RUN, &rest[i - 1]))) {
+                    run = Some(rest[i + 1..].to_vec());
+                    break;
+                }
             }
-            let after: &[String] = if k < alltok.len() { &alltok[k + 1..] } else { &[] };
-            if k < alltok.len() && info(after) {
-                continue;
-            }
-            if k > 0
-                && k < alltok.len()
-                && format!("/{}", resolve(t, &ctx.cwd)).ends_with(DEV_ALLOW)
-                && dev_ro(&w, &rest, &ctx.cwd)
-            {
-                continue;
-            }
-            self.deny_zh("guard-pass", R_PASS.into(), String::new(), allow_hint(after))?;
         }
-        let interp = matches!(w.as_str(), "perl" | "node" | "nodejs")
-            || w.strip_prefix("python").is_some_and(|r| r.chars().all(|c| c.is_ascii_digit() || c == '.'));
-        if interp && rest.iter().any(|t| allow_word(t) && basename(t) != "f8-allow") {
+        if let Some(run) = run.filter(|r| !allow_info(r)) {
+            self.deny_zh("guard-pass", R_PASS.into(), String::new(), allow_hint(&run))?;
+        }
+        // and only f8-allow writes passes: a command that is not read-only must not name the pass directory or the
+        // state directory as a whole; the other files there (the decision log) only take no positive write
+        let ro_state = has(STATE_RO, &w) && (w != "find" || is_ro(&w, &rest));
+        if writes.iter().any(|t| pass_word(t, &ctx.cwd)) || (!ro_state && alltok.iter().any(|t| pass_word(t, &ctx.cwd))) {
             self.deny("guard-pass", R_PASS)?;
         }
-        // and only f8-allow writes the state directory: anything but a read-only command naming it is denied
-        let ro_state = has(STATE_RO, &w) && (w != "find" || is_ro(&w, &rest));
-        if writes.iter().any(|t| state_word(t, &ctx.cwd)) || (!ro_state && alltok.iter().any(|t| state_word(t, &ctx.cwd))) {
+        if writes.iter().chain(state_writes(&w, &rest).iter()).any(|t| state_word(t, &ctx.cwd)) {
             self.deny("guard-pass", R_PASS)?;
         }
         Ok(())
@@ -2138,18 +2281,104 @@ fn allow_hint(rest: &[String]) -> String {
 }
 
 /// A command that may name the f8-allow source: read-only, VCS, or a copy that does not land in the state.
-fn dev_ro(w: &str, rest: &[String], cwd: &str) -> bool {
-    if has(DEV_RO, w) || (w == "sed" && rest.iter().any(|a| a == "-n") && is_ro(w, rest)) {
-        return true;
+/// The f8-allow invocations an agent may run: exactly --list, --help or -h (Python ALLOW_INFO).
+fn allow_info(a: &[String]) -> bool {
+    a.len() == 1 && matches!(a[0].as_str(), "--list" | "--help" | "-h")
+}
+
+/// re.match(r'^(-[a-zA-Z]*i|--in-place)', a): an in-place edit flag of sed or perl.
+fn in_place(a: &str) -> bool {
+    a.starts_with("--in-place")
+        || a.strip_prefix('-').is_some_and(|r| r.chars().take_while(|c| c.is_ascii_alphabetic()).any(|c| c == 'i'))
+}
+
+/// An interpreter's or `source`'s script: (index in rest of the script operand, inline text), as Judge.script_of.
+fn script_of(w: &str, rest: &[String]) -> (Option<usize>, Option<String>) {
+    if w == "source" || w == "." {
+        return (if rest.is_empty() { None } else { Some(0) }, None);
     }
-    if w == "git" {
-        let mut k = 0;
-        while k < rest.len() && rest[k].starts_with('-') {
-            k += if rest[k] == "-C" || rest[k] == "-c" { 2 } else { 1 };
+    let python = w.strip_prefix("python").is_some_and(|r| r.chars().all(|c| c.is_ascii_digit() || c == '.'));
+    let (inline, valued): (&str, &str) = if python {
+        ("cm", "WX")
+    } else if has(SHELLS, w) {
+        ("cs", "oO")
+    } else if let Some(&(_, i, v)) = INTERP.iter().find(|x| x.0 == w) {
+        (i, v)
+    } else {
+        return (None, None);
+    };
+    let mut k = 0;
+    while k < rest.len() {
+        let a = rest[k].as_str();
+        if a == "--" {
+            k += 1;
+            break;
         }
-        return k < rest.len() && has(DEV_GIT, &rest[k]);
+        if a == "-" || !a.starts_with('-') {
+            break;
+        }
+        if a.starts_with("--") {
+            let key = a.split('=').next().unwrap_or(a);
+            let n = INTERP_LONG.iter().find(|x| x.0 == key).map_or(0, |x| x.1);
+            if n == 2 {
+                let text = match a.split_once('=') {
+                    Some((_, v)) => Some(v.to_string()),
+                    None => rest.get(k + 1).cloned(),
+                };
+                return (None, text);
+            }
+            k += if n == 1 && !a.contains('=') { 2 } else { 1 };
+            continue;
+        }
+        let cs: Vec<char> = a.chars().collect();
+        for j in 1..cs.len() {
+            let tail: String = cs[j + 1..].iter().collect();
+            if inline.contains(cs[j]) {
+                return (None, if tail.is_empty() { rest.get(k + 1).cloned() } else { Some(tail) });
+            }
+            if valued.contains(cs[j]) {
+                if tail.is_empty() {
+                    k += 1;
+                }
+                break;
+            }
+        }
+        k += 1;
     }
-    (w == "cp" || w == "install") && !state_word(&dest(rest), cwd)
+    if k < rest.len() && rest[k] != "-" { (Some(k), None) } else { (None, None) }
+}
+
+/// Values of an option: `-o v`, `-ov`, `--output v`, `--output=v` (Judge.opt_values).
+fn opt_values(rest: &[String], short: &str, long: Option<&str>) -> Vec<String> {
+    let mut out = Vec::new();
+    for (k, a) in rest.iter().enumerate() {
+        if a == short || Some(a.as_str()) == long {
+            if let Some(v) = rest.get(k + 1) {
+                out.push(v.clone());
+            }
+        } else if let Some(v) = long.and_then(|l| a.strip_prefix(l)).and_then(|r| r.strip_prefix('=')) {
+            out.push(v.to_string());
+        } else if a.starts_with(short) && !a.starts_with("--") && a.len() > short.len() {
+            out.push(a[short.len()..].to_string());
+        }
+    }
+    out
+}
+
+/// Files a command positively writes or removes, for the decision log (wider than write_targets).
+fn state_writes(w: &str, rest: &[String]) -> Vec<String> {
+    let mut out = write_targets(w, rest, false);
+    if w == "ln" || (w == "perl" && rest.iter().any(|a| in_place(a))) {
+        out.extend(rest.iter().filter(|a| !a.starts_with('-')).cloned());
+    }
+    match w {
+        "tar" => out.extend(opt_values(rest, "-C", Some("--directory"))),
+        "unzip" => out.extend(opt_values(rest, "-d", None)),
+        "curl" => out.extend(opt_values(rest, "-o", Some("--output"))),
+        "wget" => out.extend(opt_values(rest, "-O", Some("--output-document"))),
+        _ => {}
+    }
+    out
 }
 
 /// The -f/-F/--field/--raw-field values of a gh api call (pflag clusters read like gh_method).
@@ -2967,6 +3196,8 @@ fn decide(d: &[(String, J)], client: &str, ps: &mut Passes) -> Option<Denied> {
         word: String::new(),
         vars: HashMap::new(),
         procvars: HashSet::new(),
+        allowvars: HashSet::new(),
+        head: None,
         cwd0,
         seg_end: String::new(),
         client: client.to_string(),

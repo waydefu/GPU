@@ -108,11 +108,13 @@ BLOCK_DEV = ("block/", "sd", "hd", "vd", "xvd", "nvme", "mmcblk", "loop", "dm-",
 RAW_DEV = ("block/", "sd", "mmcblk", "nvme")  # copy/redirect destinations that are disks (/dev/null etc. are not)
 DISK_TOOLS = {"mke2fs", "mkswap", "wipefs", "blkdiscard"}
 STATE_LIT = ("~/.local/state/f8-redline", "$HOME/.local/state/f8-redline", "${HOME}/.local/state/f8-redline")
-STATE_RO = {"ls", "cat", "head", "tail", "stat", "wc", "grep", "find", "jq", "test", "[", "[["}  # may name the state dir
+STATE_RO = {"ls", "cat", "head", "tail", "stat", "wc", "grep", "find", "jq", "test", "[", "[[", "echo", "printf"}
 ALLOW_INFO = (["--list"], ["--help"], ["-h"])  # the only f8-allow invocations an agent may run
-DEV_ALLOW = "/core-src/claude-hooks/f8-allow"  # the source copy, which read-only/VCS commands may name
-DEV_RO = {"cat", "head", "grep", "diff", "chmod", "ls", "wc", "sha256sum"}
-DEV_GIT = {"add", "diff", "show", "log", "restore", "checkout"}
+LAUNCHERS = {"watch", "strace", "ltrace", "flock", "proot-distro", "parallel", "script", "unbuffer"}
+FIND_RUN = {"-exec", "-execdir", "-ok", "-okdir"}
+# interpreter -> (option letters after which the script is inline text, option letters that take a value)
+INTERP = {"perl": ("eE", "IMm"), "node": ("ep", "r"), "nodejs": ("ep", "r"), "ruby": ("e", "Ir")}
+INTERP_LONG = {"--eval": 2, "--print": 2, "--require": 1, "--import": 1, "--rcfile": 1, "--init-file": 1}
 SHA12 = re.compile(r'[0-9a-f]{12}')
 FIND_TESTS = {"-name", "-iname", "-path", "-ipath", "-wholename", "-iwholename", "-regex", "-iregex", "-newer",
               "-mtime", "-mmin", "-atime", "-amin", "-ctime", "-cmin", "-size", "-empty", "-user", "-group", "-perm",
@@ -297,6 +299,37 @@ def state_word(t, cwd):
                 return True
             i = t.find(s, i + 1)
     return False
+
+
+def pass_word(t, cwd):
+    """A word that reaches the passes: the pass directory or anything in it, or the state directory as a whole
+    (`<state>`, `<state>/`, `<state>/a*`), as a path or written out inside a longer word. Other files in the state
+    directory (the decision log) are only guarded against a positive write (see Judge.state_writes)."""
+    if not t:
+        return False
+    st = [norm(d) for d in (home() + "/.local/state/f8-redline", "/root/.local/state/f8-redline")]
+    pd = [norm(d) for d in (allow_dir(),) if d.startswith('/')] + [d + "/allow" for d in st]
+    r = resolve(t, cwd)
+    if r in st or any(under(r, d) for d in pd):
+        return True
+    for d in st:
+        first = r[len(d) + 1:].split('/')[0] if under(r, d) and r != d else ""
+        if any(c in first for c in "*?[") and glob_match(first, "allow"):
+            return True
+    lits = [(d, False) for d in pd + [x + "/allow" for x in STATE_LIT]] + [(d, True) for d in st + list(STATE_LIT)]
+    for s, whole in lits:
+        i = t.find(s)
+        while i >= 0:
+            j = i + len(s)
+            a, b = t[j:j + 1], t[j + 1:j + 2]
+            if not a or not path_char(a) and (not whole or a != '/' or not b or not path_char(b)):
+                return True
+            i = t.find(s, i + 1)
+    return False
+
+
+def path_char(c):
+    return c.isascii() and (c.isalnum() or c in "_.-")
 
 
 def allow_word(t):
@@ -515,6 +548,8 @@ class Judge:
     def __init__(self, passes=None, sha=""):
         self.vars = {}
         self.procvars = set()
+        self.allowvars = set()
+        self.head = None
         self.seg_end = ""
         self.cwd0 = ""  # the session's cwd from the hook input; commands without a `cd` run there
         self.client = ""  # set for Codex/Hermes/AGY input (see to_claude)
@@ -640,6 +675,12 @@ class Judge:
         # variables filled from a process listing, for `pids=$(pgrep x); kill $pids`
         for m in re.finditer(r'([A-Za-z_]\w*)=["\']?(\$\(|`)\s*(pgrep|pidof|ps)\b', main):
             self.procvars.add(m.group(1))
+        # variables filled from a substitution that names f8-allow, for `X=$(which f8-allow); "$X" --rule r`
+        for m in re.finditer(r'([A-Za-z_]\w*)=["\']?(\$\(|`)', main):
+            body = main[m.end():]
+            end = body.find(')' if m.group(2) == '$(' else '`')
+            if allow_word(body if end < 0 else body[:end]):
+                self.allowvars.add(m.group(1))
         toks = self.lex(main)
         # kill $(pgrep ...) / kill `ps ... | awk ...`
         active = False  # one pass: every open `kill` scan sees the same tokens up to the same separator
@@ -656,11 +697,32 @@ class Judge:
                "cwd_live": bool(here and LIVE_DIR.search(GLOB.sub('', self.cwd0))), "pipe_frozen": False,
                "blk_frozen": 0, "cd_seen": False, "piped_in": False, "cwd": self.cwd0 if here else ""}
         seg, piped = [], False
+        # an unquoted $(…) or `…` in command position: [closer, open depth, names f8-allow]; `args` then holds
+        # True while the words after it (its arguments) are collected
+        sub, args, ticks = None, False, 0
         for t in toks + [';']:
             if t and all(c in PUNCT for c in t) and not ('<' in t or '>' in t) or t in ('<(', '>('):
                 ctx["piped_in"] = piped  # this segment's stdin comes from a pipe
                 self.seg_end = t  # a word cut by a backtick continues with output not known before the shell runs
+                self.head = None
                 self.command(seg, ctx, on_device, depth)
+                if args:
+                    args = False
+                    if seg not in ALLOW_INFO:
+                        self.deny("guard-pass", R_PASS, hint=allow_hint(seg))
+                if sub is not None:
+                    sub[1] += t.count('(') - t.count(')') if sub[0] == ')' else -t.count('`')
+                    if sub[1] <= 0:
+                        if sub[2] and t == sub[0]:
+                            args = True
+                        elif sub[2]:
+                            self.deny("guard-pass", R_PASS)
+                        sub = None
+                elif self.head == '$' and t.startswith('('):
+                    sub = [')', t.count('(') - t.count(')'), False]
+                elif self.head == "" and t.startswith('`') and ticks % 2 == 0 and not (seg and seg[-1].endswith('=')):
+                    sub = ['`', 1, False] if t.count('`') == 1 else None
+                ticks += t.count('`')
                 seg = []
                 core = t.replace('\n', '')
                 if core in ('|', '|&'):
@@ -672,6 +734,8 @@ class Judge:
                     ctx["pipe_frozen"] = False
             else:
                 seg.append(t)
+                if sub is not None and allow_word(t):
+                    sub[2] = True
         for hline, body in bodies:
             ptoks = self.lex(hline)
             words = [os.path.basename(w) for w in ptoks]
@@ -729,11 +793,13 @@ class Judge:
 
     def command(self, toks, ctx, on_device, depth):
         if not toks:
+            self.head = ""
             return
         cut = '`' in self.seg_end  # read before the substitutions below evaluate (and reset it)
         for t in toks:  # $(...) / `...` inside quoted tokens still run
             for inner in self.substs(t):
                 self.evaluate(inner, on_device, depth + 1)
+        self.head = None  # the command word once wrappers are stripped ("" when none): see evaluate
         raw0 = toks[0]
         frozen_ctx = ctx["pipe_frozen"] or ctx["blk_frozen"] > 0
         if raw0 in BLOCK_OPEN or raw0 in SKIP_SEG:
@@ -778,12 +844,15 @@ class Judge:
             elif re.match(r'^[A-Za-z_]\w*=', a):
                 k, v = a.split('=', 1); env[k] = v; args = args[1:]
                 if not args:  # a bare assignment sets a shell variable; a prefix one is per-command only
-                    self.vars.update({k: v for k, v in env.items() if v not in ('$', '`')})  # `x=$(...)` is split by the lexer
+                    # `x=$(...)` is split by the lexer; a variable that names f8-allow stays a reference (rule 16)
+                    self.vars.update({k: v for k, v in env.items() if v not in ('$', '`') and k not in self.allowvars})
                     self.var_check(env.values())
             elif b in ("export", "local", "declare", "readonly", "typeset"):
                 for x in args[1:]:
                     if re.match(r'^[A-Za-z_]\w*=', x):
-                        k, v = x.split('=', 1); self.vars[k] = v
+                        k, v = x.split('=', 1)
+                        if k not in self.allowvars:
+                            self.vars[k] = v
                         self.var_check([v])
                 return
             elif b == "unset":
@@ -819,8 +888,10 @@ class Judge:
             else:
                 break
         if not args:
+            self.head = ""
             return
-        w, rest = os.path.basename(args[0]), args[1:]
+        head = self.head = args[0]
+        w, rest = os.path.basename(head), args[1:]
         self.word = w
         if w == "f8-adb":  # the f8-adb wrapper always talks to the 5038 server
             args = ["adb", "-P", "5038"] + rest
@@ -986,37 +1057,100 @@ class Judge:
                 self.deny("live-direct", R_LIVE)
         if any(pass_target(resolve(t, ctx["cwd"])) for t in self.write_targets(w, rest, True) + writes):
             self.deny("guard-pass", R_PASS)
-        # rule 16: only the user runs f8-allow. Any word that is f8-allow runs or changes it (`python3 …/f8-allow`,
-        # `$(which f8-allow)` is judged as `which f8-allow`), except --list/--help/-h and the source copy named by a
-        # read-only or VCS command.
-        for k, t in enumerate(alltok + writes):
-            if os.path.basename(t) != "f8-allow":
-                continue
-            after = alltok[k + 1:] if k < len(alltok) else []
-            if k < len(alltok) and after in ALLOW_INFO:
-                continue
-            if 0 < k < len(alltok) and ('/' + resolve(t, ctx["cwd"])).endswith(DEV_ALLOW) and self.dev_ro(w, rest, ctx):
-                continue
-            self.deny("guard-pass", R_PASS, hint=allow_hint(after))
-        if (w in ("perl", "node", "nodejs") or re.fullmatch(r'python[0-9.]*', w)) and \
-                any(allow_word(t) and os.path.basename(t) != "f8-allow" for t in rest):
-            self.deny("guard-pass", R_PASS)
-        # and only f8-allow writes the state directory: anything but a read-only command naming it is denied
+        # rule 16: only the user runs f8-allow (except --list/--help/-h). A run is f8-allow as the command word, a
+        # $(…)/`…` there or a variable that names it, the script of an interpreter or launcher, or a path-like
+        # f8-allow inside python -c/perl -e/node -e text. Naming it as an argument (which, grep, git add) is no run.
+        run, var = None, re.fullmatch(r'\$\{?(\w+)\}?', head)
+        k, text = self.script_of(w, rest)
+        if os.path.basename(head) == "f8-allow" or any(allow_word(s) for s in self.substs(head)) or \
+                var and var.group(1) in self.allowvars:
+            run = rest
+        elif k is not None and os.path.basename(rest[k]) == "f8-allow":
+            run = rest[k + 1:]
+        elif text is not None and w not in SHELLS and allow_word(text):
+            run = []
+        elif w == "find" or w in LAUNCHERS:  # find -exec CMD, watch CMD, flock LOCK CMD, ...
+            for i, a in enumerate(rest):
+                if os.path.basename(a) == "f8-allow" and (w != "find" or i and rest[i - 1] in FIND_RUN):
+                    run = rest[i + 1:]
+                    break
+        if run is not None and run not in ALLOW_INFO:
+            self.deny("guard-pass", R_PASS, hint=allow_hint(run))
+        # and only f8-allow writes passes: a command that is not read-only must not name the pass directory or the
+        # state directory as a whole; the other files there (the decision log) only take no positive write
         ro_state = w in STATE_RO and (w != "find" or self.is_ro(w, rest))
-        if any(state_word(t, ctx["cwd"]) for t in writes) or \
-                not ro_state and any(state_word(t, ctx["cwd"]) for t in alltok):
+        if any(pass_word(t, ctx["cwd"]) for t in writes) or \
+                not ro_state and any(pass_word(t, ctx["cwd"]) for t in alltok):
+            self.deny("guard-pass", R_PASS)
+        if any(state_word(t, ctx["cwd"]) for t in writes + self.state_writes(w, rest)):
             self.deny("guard-pass", R_PASS)
 
-    def dev_ro(self, w, rest, ctx):
-        """A command that may name the f8-allow source: read-only, VCS, or a copy that does not land in the state."""
-        if w in DEV_RO or w == "sed" and "-n" in rest and self.is_ro(w, rest):
-            return True
-        if w == "git":
-            k = 0
-            while k < len(rest) and rest[k].startswith('-'):
-                k += 2 if rest[k] in ('-C', '-c') else 1
-            return k < len(rest) and rest[k] in DEV_GIT
-        return w in ("cp", "install") and not state_word(self.dest(rest), ctx["cwd"])
+    @staticmethod
+    def script_of(w, rest):
+        """An interpreter's or `source`'s script: (index in rest of the script operand or None, inline text or None)."""
+        if w in ("source", "."):
+            return (0 if rest else None), None
+        if re.fullmatch(r'python[0-9.]*', w):
+            inline, valued = "cm", "WX"
+        elif w in SHELLS:
+            inline, valued = "cs", "oO"
+        elif w in INTERP:
+            inline, valued = INTERP[w]
+        else:
+            return None, None
+        k = 0
+        while k < len(rest):
+            a = rest[k]
+            if a == "--":
+                k += 1
+                break
+            if a == "-" or not a.startswith('-'):
+                break
+            if a.startswith("--"):
+                n = INTERP_LONG.get(a.split('=', 1)[0], 0)
+                if n == 2:
+                    return None, a.split('=', 1)[1] if '=' in a else rest[k + 1] if k + 1 < len(rest) else None
+                k += 2 if n == 1 and '=' not in a else 1
+                continue
+            for j, c in enumerate(a[1:], 1):
+                if c in inline:
+                    return None, a[j + 1:] or (rest[k + 1] if k + 1 < len(rest) else None)
+                if c in valued:
+                    k += 0 if a[j + 1:] else 1
+                    break
+            k += 1
+        return (k, None) if k < len(rest) and rest[k] != "-" else (None, None)
+
+    @staticmethod
+    def opt_values(rest, short, long=None):
+        """Values of an option: `-o v`, `-ov`, `--output v`, `--output=v`."""
+        out = []
+        for k, a in enumerate(rest):
+            if a == short or a == long:
+                if k + 1 < len(rest):
+                    out.append(rest[k + 1])
+            elif long and a.startswith(long + '='):
+                out.append(a[len(long) + 1:])
+            elif a.startswith(short) and not a.startswith("--") and len(a) > len(short):
+                out.append(a[len(short):])
+        return out
+
+    @staticmethod
+    def state_writes(w, rest):
+        """Files a command positively writes or removes, for the decision log (wider than write_targets)."""
+        out = Judge.write_targets(w, rest)
+        pos = [a for a in rest if not a.startswith('-')]
+        if w == "ln" or w == "perl" and any(re.match(r'^(-[a-zA-Z]*i|--in-place)', a) for a in rest):
+            out += pos
+        if w == "tar":
+            out += Judge.opt_values(rest, "-C", "--directory")
+        if w == "unzip":
+            out += Judge.opt_values(rest, "-d")
+        if w == "curl":
+            out += Judge.opt_values(rest, "-o", "--output")
+        if w == "wget":
+            out += Judge.opt_values(rest, "-O", "--output-document")
+        return out
 
     @staticmethod
     def write_targets(w, rest, dest_only=False):
