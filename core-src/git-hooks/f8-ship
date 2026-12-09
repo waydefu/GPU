@@ -562,24 +562,27 @@ def do_review(args):
     cmd = [a.replace("{prompt}", prompt_path).replace("{dir}", top) for a in template]
     print(f"f8-ship: reviewing {e['url']} at {sha} with {cmd[0]} (minutes; report: {report_path})", flush=True)
     # output goes to files, not pipes: a process that left the group and kept the pipe open cannot hold f8-ship
-    with open(report_path + ".out", "w+", encoding="utf-8") as out_fh, \
-            open(report_path + ".err", "w+", encoding="utf-8") as err_fh:
-        try:  # own session: a timeout kills the reviewer's whole process group, its tool processes included
-            proc = subprocess.Popen(cmd, cwd=top, stdin=subprocess.DEVNULL, stdout=out_fh, stderr=err_fh,
-                                    start_new_session=True)
-        except OSError as error:
-            raise Exit(2, f"f8-ship: cannot start the reviewer {cmd[0]}: {error}")
-        try:
-            rc = proc.wait(timeout=float(os.environ.get("F8_SHIP_REVIEW_TIMEOUT", "1500")))
-        except subprocess.TimeoutExpired:
-            os.killpg(proc.pid, signal.SIGKILL)
-            proc.wait()
-            rc = None
-        out_fh.seek(0)
-        err_fh.seek(0)
-        stdout, stderr = out_fh.read(), err_fh.read() + ("\nf8-ship: reviewer timed out" if rc is None else "")
-    os.unlink(report_path + ".out")
-    os.unlink(report_path + ".err")
+    try:
+        with open(report_path + ".out", "w+", encoding="utf-8", errors="replace") as out_fh, \
+                open(report_path + ".err", "w+", encoding="utf-8", errors="replace") as err_fh:
+            try:  # own session: a timeout kills the reviewer's whole process group, its tool processes included
+                proc = subprocess.Popen(cmd, cwd=top, stdin=subprocess.DEVNULL, stdout=out_fh, stderr=err_fh,
+                                        start_new_session=True)
+            except OSError as error:
+                raise Exit(2, f"f8-ship: cannot start the reviewer {cmd[0]}: {error}")
+            try:
+                rc = proc.wait(timeout=float(os.environ.get("F8_SHIP_REVIEW_TIMEOUT", "1500")))
+            except subprocess.TimeoutExpired:
+                os.killpg(proc.pid, signal.SIGKILL)
+                proc.wait()
+                rc = None
+            out_fh.seek(0)
+            err_fh.seek(0)
+            stdout, stderr = out_fh.read(), err_fh.read() + ("\nf8-ship: reviewer timed out" if rc is None else "")
+    finally:
+        for leftover in (report_path + ".out", report_path + ".err"):
+            if os.path.exists(leftover):
+                os.unlink(leftover)
     with open(report_path, "w", encoding="utf-8") as fh:
         fh.write((stdout or "") + (stderr or ""))
     # the verdict is the report's last non-empty stdout line: echoing the prompt's two example lines is no verdict

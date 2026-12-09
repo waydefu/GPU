@@ -49,8 +49,9 @@ def texts(content):
 
 
 def read_transcript(path):
-    """(task prompt, final report): the first user text, and the last SubagentHandback message or assistant text."""
-    prompt, handback, last = None, None, None
+    """(task prompts, final report): every user text (a resumed reviewer gets its new sha in a later message, e.g.
+    SendMessage; tool results are not text blocks), and the last SubagentHandback message or assistant text."""
+    prompts, handback, last = [], None, None
     with open(path, encoding="utf-8") as fh:
         for line in fh:
             try:
@@ -60,10 +61,8 @@ def read_transcript(path):
             msg = rec.get("message") if isinstance(rec, dict) else None
             if not isinstance(msg, dict):
                 continue
-            if rec.get("type") == "user" and prompt is None:
-                t = "\n".join(texts(msg.get("content")))
-                if t.strip():
-                    prompt = t
+            if rec.get("type") == "user":
+                prompts.extend(texts(msg.get("content")))
             elif rec.get("type") == "assistant":
                 content = msg.get("content")
                 for b in content if isinstance(content, list) else []:
@@ -74,7 +73,7 @@ def read_transcript(path):
                 t = "\n".join(texts(content))
                 if t.strip():
                     last = t
-    return prompt or "", handback or last or ""
+    return "\n".join(prompts), handback or last or ""
 
 
 def agent_type(d):

@@ -63,6 +63,19 @@ class Record(unittest.TestCase):
         self.assertEqual(self.hook()[0], 0)
         self.assertEqual(self.statuses()[A], "approve")
 
+    def test_resumed_reviewer_asked_in_a_later_message(self):
+        """A reviewer resumed with SendMessage for a new sha: the sha is in a later user message, not the first."""
+        rows = [{"type": "user", "message": {"role": "user", "content": "Review commit 1234567 (no merge yet)"}},
+                {"type": "user", "message": {"content": [{"type": "tool_result", "content": f"log {B}"}]}},
+                {"type": "assistant", "message": {"content": [{"type": "text", "text": "first report"}]}},
+                {"type": "user", "message": {"role": "user", "content": f"Final review: u/a at {A}"}},
+                {"type": "assistant", "message": {"content": [{"type": "tool_use", "name": "SubagentHandback",
+                 "input": {"message": f"ok\nF8-REVIEW: APPROVE {A}\nF8-REVIEW: APPROVE {B}"}}]}}]
+        with open(self.tp, "w") as fh:
+            fh.write("\n".join(json.dumps(r) for r in rows) + "\n")
+        self.assertEqual(self.hook(), (0, ""))
+        self.assertEqual(self.statuses(), {A: "approve", B: "pending"})  # B only appeared in a tool result
+
     def test_only_f8_reviewer_counts(self):
         """Red control: the same report from another agent type records nothing."""
         self.transcript(f"Review {A}", f"F8-REVIEW: APPROVE {A}")

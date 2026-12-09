@@ -653,6 +653,7 @@ exit ${FAKE_RC:-0}
                           ({"FAKE_VERDICT": "F8-REVIEW: APPROVE %s", "FAKE_SLEEP": "5", "F8_SHIP_REVIEW_TIMEOUT": "1"}, 8),
                           ({"FAKE_VERDICT": "F8-REVIEW: APPROVE %s", "FAKE_DETACH": "1", "F8_SHIP_REVIEW_TIMEOUT": "1"}, 8),
                           ({"F8_SHIP_REVIEW_CMD": "/nonexistent/reviewer {prompt}"}, 2),
+                          ({"FAKE_VERDICT": "\\377\\376 F8-REVIEW: APPROVE %s"}, 8),  # not UTF-8: no traceback
                           ({"F8_SHIP_REVIEW_MIN_MB": "99999999"}, 75)):
             with self.subTest(env=env):
                 saved = dict(self.env)
@@ -663,7 +664,9 @@ exit ${FAKE_RC:-0}
                 self.assertEqual(got, code, err)
                 self.assertEqual(len(self.ledger_lines()), lines)
         self.assertEqual(self.ship("owed")[0], 7)
-        self.assertLess(time.monotonic() - start, 18)  # the detached 20 s sleeper did not hold f8-ship
+        self.assertLess(time.monotonic() - start, 18)
+        reviews = os.path.join(os.path.dirname(self.ledger), "reviews")
+        self.assertEqual([f for f in os.listdir(reviews) if f.endswith((".out", ".err"))], [])  # no leftovers  # the detached 20 s sleeper did not hold f8-ship
 
     def test_review_never_overwrites_a_recorded_verdict(self):
         """Red control (review MAJOR): a BLOCK recorded while the reviewer ran stays; the late APPROVE is refused."""
