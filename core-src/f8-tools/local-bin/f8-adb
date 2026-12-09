@@ -134,7 +134,10 @@ def ensure():
         port = p2
         ok, out = connect(port)
     if not ok:
-        fail("connect refused for 127.0.0.1:%s (%s)" % (port, out[:80]))
+        # the probe only returns a port that answers the adb protocol, so a refusal here is the TLS handshake:
+        # seen 2026-12-09 as "Handshake failed. Kicking transport" in the server log after the pairing expired
+        fail("connect refused for 127.0.0.1:%s (%s). The port answers adb, so the pairing has most likely expired: "
+             "the user must pair again in the phone's Wireless debugging settings" % (port, out[:80]))
     serial, state = devices()
     if state == "device":
         return serial
