@@ -450,6 +450,18 @@ def do_merge(args):
     cmd = ([gh, "pr", "merge", number, "--" + method, "--match-head-commit", sha] + (["--delete-branch"] if delete else [])
            + (["--auto"] if auto else []))
     rc = run(cmd, cwd=top, capture=False).returncode
+    if rc and not auto:
+        # gh can merge on GitHub and then fail a local step (--delete-branch switching to a base branch that another
+        # worktree holds): the merge happened, so it is recorded like any other
+        after = run([gh, "pr", "view", number, "--json", "state,headRefOid"], cwd=top)
+        try:
+            merged = json.loads(after.stdout) if not after.returncode else {}
+        except ValueError:
+            merged = {}
+        if merged.get("state") == "MERGED" and merged.get("headRefOid") == sha:
+            print(f"f8-ship: gh exited {rc} after the merge itself succeeded (a local step failed); recording it",
+                  file=sys.stderr)
+            rc = 0
     if rc:
         if ledger_fh:
             ledger_fh.close()
