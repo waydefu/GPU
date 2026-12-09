@@ -50,8 +50,9 @@ R_SHIP = "publish through f8-ship (f8-ship push | pr | merge): it scans for leak
 
 # gh api writes are allowed only on these governance endpoints (settings, protection, rulesets, labels, issues,
 # reviews, Actions config); every other write, and any endpoint not written out literally, goes through f8-ship.
-# `*` is one path segment, `**` one or more; paths are case-sensitive, after an optional leading `/`.
-GOV_REPO = ("", "topics", "labels", "labels/*", "milestones", "milestones/*", "issues", "issues/*", "issues/*/comments",
+# `*` is one path segment, `**` one or more; paths are case-sensitive, after an optional leading `/`. The repository
+# itself takes only PATCH (no default_branch, no --input); `git/refs/heads/**` only a bodiless DELETE.
+GOV_REPO = ("topics", "labels", "labels/*", "milestones", "milestones/*", "issues", "issues/*", "issues/*/comments",
             "issues/*/labels", "issues/*/labels/*", "issues/*/assignees", "issues/*/lock", "issues/*/reactions",
             "issues/comments/*", "issues/comments/*/reactions", "pulls", "pulls/*", "pulls/*/comments",
             "pulls/*/comments/*/replies", "pulls/*/reviews", "pulls/*/reviews/**", "pulls/*/requested_reviewers",
@@ -60,8 +61,10 @@ GOV_REPO = ("", "topics", "labels", "labels/*", "milestones", "milestones/*", "i
             "automated-security-fixes", "private-vulnerability-reporting", "autolinks", "autolinks/*", "pages",
             "pages/**", "collaborators/*", "invitations/*", "properties/values", "subscription", "dependabot/**",
             "code-scanning/default-setup", "interaction-limits", "notifications", "forks", "generate")
+BRACE = re.compile(r'\{[^{}\s]*(?:,|\.\.)[^{}\s]*\}')  # a bash brace expansion left unquoted
+FIELD_KEY = re.compile(r'[A-Za-z_][A-Za-z0-9_\[\]]*')
 GOV_ROOT = ("user/repos", "orgs/*/repos", "notifications", "notifications/threads/*")
-GOV_GQL = frozenset("""updateRepository createRepository cloneTemplateRepository archiveRepository unarchiveRepository
+GOV_GQL = frozenset("""deleteRef updateRepository createRepository cloneTemplateRepository archiveRepository unarchiveRepository
 updateTopics createBranchProtectionRule updateBranchProtectionRule deleteBranchProtectionRule createRepositoryRuleset
 updateRepositoryRuleset deleteRepositoryRuleset addComment updateIssueComment deleteIssueComment minimizeComment
 unminimizeComment createIssue updateIssue closeIssue reopenIssue deleteIssue pinIssue unpinIssue transferIssue
@@ -421,6 +424,7 @@ class Judge:
                 and not any(a in ('--version', '--help') for a in rest):
             self.want_ask(R_TTY)
 
+        raw_rest = rest  # rule 7 reads options before the message stripping below (`gh pr merge -m` is a flag)
         # message arguments of git/gh are prose ($(...) inside them was evaluated above)
         if w in ("git", "gh"):
             kept, skip = [], False
@@ -436,7 +440,7 @@ class Judge:
             rest = kept
         alltok = [args[0]] + rest
         # rule 7: publishing goes through f8-ship (Claude only; other clients are out of scope)
-        if not self.client and w in ("git", "gh") and self.publishes(w, rest, cut):
+        if not self.client and w in ("git", "gh") and self.publishes(w, raw_rest, cut):
             self.deny(R_SHIP)
         ro = self.is_ro(w, rest)
         if w == "tee":  # tee is read-only except for the files it writes
@@ -606,16 +610,23 @@ class Judge:
             if len(pos) > 1 and pos[1].startswith(("/", "./", "../", "file://")):  # a local path publishes nothing
                 return False
             return not any(a == "--dry-run" or re.fullmatch(r'-[A-Za-z]*n[A-Za-z]*', a) for a in rest)
-        if pos[:2] == ["pr", "merge"]:  # only a bare `--disable-auto` (plus -R) stops an auto-merge without merging
-            k, only_disable = 0, "--disable-auto" in rest
+        if pos[:2] == ["pr", "merge"]:  # only `pr merge [<pr>] --disable-auto [-R x]` stops an auto-merge without merging
+            k, other = 0, []
             while k < len(rest):
-                a = rest[k]
-                if a in ("-R", "--repo"):
-                    k += 1
-                elif a.startswith("-") and a != "--disable-auto" and not a.startswith(("--repo=", "-R")):
-                    only_disable = False
+                if rest[k] in ("-R", "--repo"):
+                    k += 2
+                    continue
+                if not rest[k].startswith("--repo="):
+                    other.append(rest[k])
                 k += 1
-            return not only_disable
+            for t in ("pr", "merge", "--disable-auto"):
+                if t in other:
+                    other.remove(t)
+                else:
+                    return True
+            return not (len(other) <= 1 and not any(a.startswith('-') for a in other))
+        if pos[:2] == ["repo", "edit"]:
+            return any(a == "--default-branch" or a.startswith("--default-branch=") for a in rest)
         if pos[:2] == ["repo", "create"]:
             return any(a == "--push" or a.startswith("--push=") for a in rest)
         if pos[:2] in (["alias", "set"], ["alias", "import"]):  # an alias can hide `pr merge`
@@ -644,25 +655,22 @@ class Judge:
                         break
         endpoint = pos[1] if len(pos) > 1 else ""
         gql = endpoint in ("graphql", "/graphql")
-        if method is not None:
-            writes = method.upper() not in ("GET", "HEAD")
-        elif gql:
-            writes = raw_input or Judge.graphql_writes(fields)
-        else:
-            writes = raw_input or bool(fields)
-        if not writes:
+        if method is not None and method.upper() in ("GET", "HEAD"):
             return False
-        if opaque:
+        if method is None and not fields and not raw_input:
+            return False  # without -X, gh POSTs only when it has fields or --input
+        if opaque or raw_input and gql or any(BRACE.search(a) for a in rest):
             return True
-        if gql:
-            return raw_input or not Judge.graphql_governance(fields)
-        if any(f.startswith("default_branch=") for f in fields):  # would make an unchecked branch the default
+        if any(not FIELD_KEY.fullmatch(f.split('=', 1)[0]) for f in fields):  # a key shaped by the shell
             return True
-        return not Judge.rest_governance(endpoint)
+        if gql:  # every document is walked, read or not: operationName and extra query fields cannot hide a mutation
+            return not Judge.graphql_governance(fields)
+        keys = {f.split('=', 1)[0] for f in fields}
+        return not Judge.rest_governance(endpoint, (method or "POST").upper(), raw_input, keys)
 
     @staticmethod
-    def rest_governance(endpoint):
-        """True when the endpoint, written out literally, is on GOV_REPO / GOV_ROOT."""
+    def rest_governance(endpoint, method, raw_input, keys):
+        """True when the endpoint, written out literally, is on GOV_REPO / GOV_ROOT (with the method rules above)."""
         segs = (endpoint[1:] if endpoint.startswith('/') else endpoint).split('/')
         for t in segs:
             if t in ("{owner}", "{repo}"):  # gh fills these with names, which have no '/'
@@ -675,32 +683,13 @@ class Judge:
             if ps and ps[-1] == "**":
                 return len(ss) >= len(ps) and all(p == "*" or p == x for p, x in zip(ps[:-1], ss))
             return len(ss) == len(ps) and all(p == "*" or p == x for p, x in zip(ps, ss))
+        if len(segs) == 3 and segs[0] == "repos":
+            return method == "PATCH" and not raw_input and "default_branch" not in keys
         if len(segs) >= 3 and segs[0] == "repos":
+            if match("git/refs/heads/**", segs[3:]):
+                return method == "DELETE" and not raw_input and not keys
             return any(match(p, segs[3:]) for p in GOV_REPO)
         return any(match(p, segs) for p in GOV_ROOT)
-
-    @staticmethod
-    def graphql_writes(fields):
-        """Allow-list: the query document, after whitespace, commas, BOMs and # comments, must open with `query` or `{`.
-        Anything else (mutation, subscription, fragment-first, $(...), `...`, @file) is treated as a write; so is a
-        document that mentions `mutation` when an operationName field could pick that operation."""
-        docs = [f.split('=', 1)[1] for f in fields if f.startswith("query=")]
-        if not docs:
-            return False
-        named = any(f.startswith("operationName=") for f in fields)
-        for d in docs:
-            k = 0
-            while k < len(d):
-                if d[k].isspace() or d[k] in ",\ufeff":
-                    k += 1
-                elif d[k] == '#':
-                    nl = d.find('\n', k)
-                    k = len(d) if nl < 0 else nl + 1
-                else:
-                    break
-            if not d[k:].startswith(("query", "{")) or (named and any(x in d for x in ("mutation", "$", "`"))):
-                return True
-        return False
 
     @staticmethod
     def graphql_governance(fields):
@@ -781,9 +770,14 @@ class Judge:
 
         def name(t):
             return t[:1] == '_' or t[:1].isascii() and t[:1].isalpha()
+        # `mutation` only ever opens a definition: anywhere else it is a document glued by a brace expansion
+        # ({{a},mutation{...}} becomes two query fields) and is refused
+        starts = [k for k, t in enumerate(toks) if t == "mutation"]
         i = 0
         while i < len(toks):
             t = toks[i]
+            if t == "mutation" and starts and starts[0] == i:
+                starts.pop(0)
             if t == '{':
                 i = skip(i, '{', '}')
             elif t in ("query", "subscription", "fragment", "mutation"):
@@ -794,6 +788,8 @@ class Judge:
                     return False
                 if not mut:
                     i = skip(i, '{', '}')
+                    if i is None:
+                        return False
                     continue
                 i += 1
                 while i < len(toks) and toks[i] != '}':
@@ -823,7 +819,7 @@ class Judge:
                 return False
             if i is None:
                 return False
-        return True
+        return not starts
 
     @staticmethod
     def is_ro(w, rest):
