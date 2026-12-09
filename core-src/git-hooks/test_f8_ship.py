@@ -209,6 +209,16 @@ class Ship(unittest.TestCase):
     def ledger_lines(self):
         return self.lines(self.ledger)
 
+    def test_help_does_nothing(self):
+        """Red control from the behaviour test: `f8-ship pr --help` pushed the branch and opened a PR."""
+        self.feature({"x.py": "1\n"})
+        for args in (["pr", "--help"], ["pr", "-h"], ["merge", "7", "--help"], ["--help"], ["push", "-h"]):
+            code, out, _ = self.ship(*args)
+            self.assertEqual(code, 0, args)
+            self.assertIn("f8-ship pr [gh pr create options...]", out)
+        self.assertFalse(self.remote_has("feat"))
+        self.assertFalse(os.path.exists(self.log))  # gh never called
+
     def test_merge_check_gates(self):
         ok = {"__typename": "CheckRun", "name": "ci", "status": "COMPLETED", "conclusion": "SUCCESS"}
         head = self.pr_setup({"x.py": "1\n"})
