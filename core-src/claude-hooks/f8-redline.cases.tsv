@@ -463,3 +463,21 @@ deny	Bash	gh api -X DELETE repos/a/b/git/refs/heads/master
 deny	Bash	gh api -X DELETE repos/a/b/labels/x -H 'X-HTTP-Method-Override: PATCH'
 allow	Bash	gh api -X DELETE repos/a/b/git/refs/heads/main-old
 allow	Bash	gh api --paginate -X PATCH repos/a/b -F allow_auto_merge=true -H 'Accept: application/vnd.github+json'
+deny	Bash	git -c alias.x=push x origin feat
+deny	Bash	git -cALIAS.x=push x origin feat
+deny	Bash	git config alias.x push && git x origin feat
+deny	Bash	git --config-env=alias.x=V x origin feat
+deny	Bash	git push -on origin feat
+deny	Bash	git push -o n origin feat
+allow	Bash	git push -vn origin feat
+deny	Bash	echo -fdefault_branch=feat | xargs gh api -X PATCH repos/a/b -f description=x
+deny	Bash	echo 'merge 5' | xargs gh pr
+deny	Bash	echo push origin x | xargs git
+allow	Bash	git ls-files -z | xargs -0 git add
+deny	Bash	env -S 'gh api -X PATCH repos/a/b -fdefault_branch=feat'
+deny	Bash	env --split-string='git push origin feat'
+deny	Bash	env -Sgit push origin feat
+allow	Bash	env -S 'git status'
+deny	Bash	GH_CONFIG_DIR=/tmp/g gh mm 5
+deny	Bash	GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=alias.x GIT_CONFIG_VALUE_0=push git x origin feat
+allow	Bash	GIT_PAGER=cat git log -1

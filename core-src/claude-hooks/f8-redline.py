@@ -395,7 +395,11 @@ class Judge:
             elif b in ("env", "sudo", "nice", "stdbuf", "setsid", "ionice", "chrt", "taskset"):
                 args = args[1:]
                 while args and args[0].startswith('-'):
-                    args = args[2:] if args[0] in ('-u', '-n', '-g', '-c', '-C', '-p') else args[1:]
+                    o = args[0]
+                    if b == "env" and (o in ("-S", "--split-string") or o.startswith(("--split-string=", "-S"))):
+                        head = o.split('=', 1)[1] if o.startswith("--split-string=") else o[2:] if o.startswith("-S") else ""
+                        return self.evaluate(' '.join(([head] if head else []) + args[1:]), on_device, depth + 1)
+                    args = args[2:] if o in ('-u', '-n', '-g', '-c', '-C', '-p') else args[1:]
             elif b == "timeout":
                 args = args[1:]
                 while args and args[0].startswith('-'):
@@ -440,7 +444,9 @@ class Judge:
             rest = kept
         alltok = [args[0]] + rest
         # rule 7: publishing goes through f8-ship (Claude only; other clients are out of scope)
-        if not self.client and w in ("git", "gh") and self.publishes(w, raw_rest, cut):
+        # git/gh config from the environment can define aliases (GIT_CONFIG_*, GH_CONFIG_DIR) the Judge cannot see
+        cfg_env = any(k.startswith("GIT_CONFIG") or k == "GH_CONFIG_DIR" for k in env)
+        if not self.client and w in ("git", "gh") and (cfg_env or self.publishes(w, raw_rest, cut or in_xargs)):
             self.deny(R_SHIP)
         ro = self.is_ro(w, rest)
         if w == "tee":  # tee is read-only except for the files it writes
@@ -605,11 +611,19 @@ class Judge:
         if any(a in ("--help", "-h") for a in rest):
             return False
         if w == "git":
+            if opaque and not pos:  # xargs or a backtick supplies the subcommand
+                return True
+            low = [''.join(c.lower() if 'A' <= c <= 'Z' else c for c in a) for a in rest]
+            if any(a.startswith(("alias.", "-calias.", "--config-env=alias.")) for a in low):
+                return True  # an alias (-c alias.x=push, git config alias.x push) can stand for push
             if not pos or pos[0] != "push":
                 return False
             if len(pos) > 1 and pos[1].startswith(("/", "./", "../", "file://")):  # a local path publishes nothing
                 return False
-            return not any(a == "--dry-run" or re.fullmatch(r'-[A-Za-z]*n[A-Za-z]*', a) for a in rest)
+            # -n in a short cluster, but not after -o, whose value the rest of the cluster is (-on is -o n)
+            return not any(a == "--dry-run" or re.fullmatch(r'-[A-Za-mp-z]*n[A-Za-z]*', a) for a in rest)
+        if opaque and (not pos or pos[0] in ("api", "pr", "repo", "alias")):  # xargs or a backtick adds words
+            return True
         if pos[:2] == ["pr", "merge"]:  # only `pr merge [<pr>] --disable-auto [-R x]` stops an auto-merge without merging
             k, other = 0, []
             while k < len(rest):

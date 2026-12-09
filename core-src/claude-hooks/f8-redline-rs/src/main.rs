@@ -1053,6 +1053,26 @@ impl Judge {
                 a = &a[if a.len() > 1 && a[1] == "bypass" { 2 } else { 1 }..];
             } else if matches!(b, "env" | "sudo" | "nice" | "stdbuf" | "setsid" | "ionice" | "chrt" | "taskset") {
                 a = &a[1..];
+                if b == "env" {
+                    // env -S / --split-string: the string is a command line of its own
+                    let mut k = 0;
+                    while k < a.len() && a[k].starts_with('-') {
+                        let o = a[k].as_str();
+                        if o == "--split-string" || o.starts_with("--split-string=") || o.starts_with("-S") {
+                            let head = if let Some(h) = o.strip_prefix("--split-string=") {
+                                h.to_string()
+                            } else if let Some(h) = o.strip_prefix("-S") {
+                                h.to_string()
+                            } else {
+                                String::new()
+                            };
+                            let mut parts: Vec<String> = if head.is_empty() { Vec::new() } else { vec![head] };
+                            parts.extend(a[k + 1..].iter().cloned());
+                            return self.evaluate(&parts.join(" "), on_device, depth + 1);
+                        }
+                        k += if ["-u", "-n", "-g", "-c", "-C", "-p"].contains(&o) { 2 } else { 1 };
+                    }
+                }
                 a = &a[skip_opts(a, &["-u", "-n", "-g", "-c", "-C", "-p"])..];
             } else if b == "timeout" {
                 a = &a[1..];
@@ -1119,7 +1139,9 @@ impl Judge {
         }
         let alltok: Vec<String> = std::iter::once(arg0.clone()).chain(rest.iter().cloned()).collect();
         // rule 7: publishing goes through f8-ship (Claude only; other clients are out of scope)
-        if self.client.is_empty() && (w == "git" || w == "gh") && publishes(&w, &raw_rest, cut) {
+        // git/gh config from the environment can define aliases (GIT_CONFIG_*, GH_CONFIG_DIR) the Judge cannot see
+        let cfg_env = env.keys().any(|k| k.starts_with("GIT_CONFIG") || k == "GH_CONFIG_DIR");
+        if self.client.is_empty() && (w == "git" || w == "gh") && (cfg_env || publishes(&w, &raw_rest, cut || in_xargs)) {
             return deny(R_SHIP);
         }
         let mut ro = is_ro(&w, &rest);
@@ -1369,6 +1391,16 @@ fn publishes(w: &str, rest: &[String], opaque: bool) -> bool {
         return false;
     }
     if w == "git" {
+        if opaque && pos.is_empty() {
+            return true; // xargs or a backtick supplies the subcommand
+        }
+        // an alias (-c alias.x=push, git config alias.x push) can stand for push
+        if rest.iter().any(|a| {
+            let l = a.to_ascii_lowercase();
+            l.starts_with("alias.") || l.starts_with("-calias.") || l.starts_with("--config-env=alias.")
+        }) {
+            return true;
+        }
         if pos.first() != Some(&"push") {
             return false;
         }
@@ -1376,12 +1408,17 @@ fn publishes(w: &str, rest: &[String], opaque: bool) -> bool {
         if pos.get(1).is_some_and(|d| ["/", "./", "../", "file://"].iter().any(|p| d.starts_with(p))) {
             return false;
         }
-        // re.fullmatch(r'-[A-Za-z]*n[A-Za-z]*', a)
+        // re.fullmatch(r'-[A-Za-mp-z]*n[A-Za-z]*', a): -n in a cluster, not after -o (-on is -o n)
         let dry = |a: &str| {
             a == "--dry-run"
-                || a.strip_prefix('-').is_some_and(|r| r.chars().all(|c| c.is_ascii_alphabetic()) && r.contains('n'))
+                || a.strip_prefix('-').is_some_and(|r| {
+                    r.chars().all(|c| c.is_ascii_alphabetic()) && r.find(['n', 'o']).is_some_and(|i| r.as_bytes()[i] == b'n')
+                })
         };
         return !rest.iter().any(|a| dry(a));
+    }
+    if opaque && pos.first().is_none_or(|p| ["api", "pr", "repo", "alias"].contains(p)) {
+        return true; // xargs or a backtick adds words
     }
     if pos.len() >= 2 && pos[0] == "pr" && pos[1] == "merge" {
         // only `pr merge [<pr>] --disable-auto [-R x]` stops an auto-merge without merging
