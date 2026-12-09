@@ -1,0 +1,29 @@
+#!/bin/sh
+# Global pre-push (git config --global core.hooksPath): leak-scan every push from every tool and agent, then run
+# the repository's own pre-push hook with the same input. Any failure blocks the push. Installed by
+# install-global-hooks.sh next to f8-prepush-scan; `git push --no-verify` still bypasses it (see README).
+here=$(dirname "$(realpath "$0")")
+scan=$here/f8-prepush-scan
+if [ ! -x "$scan" ]; then
+  echo "f8 pre-push: $scan is missing; push blocked (re-run install-global-hooks.sh)" >&2
+  exit 1
+fi
+in=$(mktemp) || exit 1
+trap 'rm -f "$in"' EXIT
+cat >"$in" || exit 1
+"$scan" "$@" <"$in" || exit 1
+common=$(git rev-parse --path-format=absolute --git-common-dir) || exit 1
+own=$common/hooks/pre-push
+# a repository that links or copies the same scanner as its own hook would scan twice
+if [ -x "$own" ] && ! cmp -s "$own" "$scan"; then
+  "$own" "$@" <"$in" || exit 1
+fi
+# the global hooks path hides this repository's other hooks unless a pass-through exists for them
+for h in "$common"/hooks/*; do
+  n=${h##*/}
+  case $n in *.sample|pre-push) continue ;; esac
+  if [ -f "$h" ] && [ -x "$h" ] && [ ! -e "$here/$n" ]; then
+    echo "f8 hooks: $h does not run while core.hooksPath is global; enable it with: install-global-hooks.sh --add $n" >&2
+  fi
+done
+exit 0

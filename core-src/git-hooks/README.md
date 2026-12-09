@@ -2,7 +2,7 @@
 
 git `pre-push` 掃描器：推送前檢查「這次會新增到遠端的物件」裡新增或修改的 blob，擋住公開後收不回的外洩。只用確定性規則，不含 LLM 審查。
 
-- 安裝（每個 repo 自行決定）：`ln -s <本檔目錄>/f8-prepush-scan .git/hooks/pre-push`；手動或 CI：`f8-prepush-scan --scan-range A..B`。
+- 安裝：全機一次裝好用 `install-global-hooks.sh`（見下方「全域 hook」）；只裝單一 repo 用 `ln -s <本檔目錄>/f8-prepush-scan .git/hooks/pre-push`；手動或 CI：`f8-prepush-scan --scan-range A..B`。
 - 退出碼：0 乾淨；1 命中，stderr 每筆一行 `規則 物件短碼 路徑 [line N]`，不印命中內容，路徑本身符合 SECRET 時印 `<redacted path>`；2 任何非預期狀況（git 或 `cat-file` 失敗／截斷、stdin 無法解析、允許清單格式錯、無法掃描的物件型別），一律擋下。git 子行程一律帶 `GIT_NO_REPLACE_OBJECTS=1`。
 - 規則：`FORBIDDEN_NAME` 檔名為 `raw-logcat.txt`／`collect-input.txt`／`x3.maps`；`TOO_LARGE` blob 大於 1 MiB；`SECRET` PEM／PGP 私鑰標頭、GitHub／Anthropic／OpenAI／AWS／Google／Slack 金鑰樣式（前後界定只排除英數，`_` 前綴照樣命中），也套用在路徑名。**所有 blob 都做內容掃描**，含大檔與二進位：含 NUL 或 UTF-16 BOM 的檔同時掃「去掉 NUL」、`utf-16-le`、`utf-16-be` 三份，任一命中即報；行號只以 `\n` 計。
 - 範圍：commit（含指向 commit 的 tag）在遠端 sha 全零時掃 `<local>` 扣掉 `refs/remotes/<remote>/` 下歸屬無歧義的 ref（有另一個 remote 名與它前綴重疊，如 `a` 與 `a/b`，該 ref 就不拿來排除，寧可多掃），否則 `<remote>..<local>`；每個 commit 都看，先加金鑰再刪掉仍會被擋；merge 看與每個 parent 都不同的路徑（`diff-tree -c`）。tag 指向 tree 時掃整棵 tree，指向 blob 時掃該 blob；刪 ref 略過。
@@ -22,3 +22,15 @@ git `pre-push` 掃描器：推送前檢查「這次會新增到遠端的物件�
 - 審查分類：路徑為 `.md`（非 CLAUDE／AGENTS／GEMINI／SOUL／SKILL.md），或在 `evidence` 目錄下且副檔名屬資料類（md txt json jsonl tsv csv log png jpg jpeg zst gz xz），且路徑任一層都不是 `.claude`／`.github`／`.codex`／`.gemini`／`skills`／`hooks`，才免審；其他路徑都要審。需審時先開好 ledger（開不了→2，不合併），合併成功後追加一行 `status: "pending"` 並提示派 `f8-reviewer`；免審不寫 ledger。
 - 環境變數：`F8_SHIP_SCAN`（預設同目錄 `f8-prepush-scan`，否則 PATH）、`F8_SHIP_GH`（預設 `gh`）、`F8_SHIP_REGISTER_WAIT`（`--auto` 等 check 登記的秒數，預設 60）、`F8_SHIP_LEDGER`（預設 `~/.local/state/f8-ship/ledger.jsonl`，父目錄 0700）。
 - 測試：`python3 -B test_f8_ship.py`（假 gh、本機 bare remote、假金鑰於執行時組合）。
+
+## 全域 hook（`install-global-hooks.sh`、`f8-hooks/`）
+
+讓這台機器上**所有**推送都先經外洩掃描，不只 Claude：Codex、Hermes、AGY、使用者自己打的 `git push`、各種 GUI 工具都算。規則 7 只管得到 Claude 的指令，這一層管的是 git 本身。
+
+- 安裝：`install-global-hooks.sh` 把 `f8-hooks/pre-push`、`f8-hooks/passthru`、`f8-prepush-scan` 複製到 `~/.local/share/f8-git-hooks`（`F8_HOOKS_DIR` 可改），再設 `git config --global core.hooksPath`。全域 `core.hooksPath` 已指向別處時拒絕，不覆蓋。`--uninstall` 只在指向本目錄時取消設定。
+- `pre-push`：先跑掃描器，失敗就擋；再以同一份 stdin 與參數執行該 repo 自己的 `<common-dir>/hooks/pre-push`（linked worktree 也找 common dir），失敗也擋。repo 自己的 hook 內容與掃描器相同（舊式 `ln -s` 安裝）時不重跑。掃描器不在就擋，不放行。
+- 其他 hook 名稱：git 只看一個 hooks 目錄，全域路徑會蓋掉各 repo 的 `.git/hooks/*`。每個轉接 stub 在 PRoot 上每次約 15 ms（實測：commit 35 ms，掛 5 個 stub 變 152 ms），所以只替**實際有 repo 在用**的名稱建立轉接：安裝時掃 `F8_HOOKS_SCAN_ROOT`（預設 `/root/projects`）兩層內的 repo；之後新出現的 hook，推送時會在 stderr 指名提示 `install-global-hooks.sh --add <名稱>`。2026-12-09 盤點：32 個 repo 除了 GPU 的 pre-push 掃描器外沒有任何 hook，所以目前除了 push 之外的 git 操作零額外成本。
+- 不管的情況：repo 自己設了 `core.hooksPath`（husky 等）時以它為準，全域掃描不會跑；`git push --no-verify`、GitHub 網頁或 API 上傳一樣繞過。`f8-ship` 自己也掃，所以經 `f8-ship` 推送會掃兩次（第二次只掃剛掃過的新 commit，成本小），兩層互不依賴。
+- 1 MiB 上限：2026-12-09 盤點，各 repo 現有大於 1 MiB 的檔共 10 個（clinic 6、world-unbound 3、GPU 1）；只有新增或改動的大 blob 會被擋，要放行就在 `.f8-prepush-allow` 加 `TOO_LARGE <glob>`。
+- 測試：`python3 test_f8_hooks.py`（10 項，含「沒安裝時金鑰推得出去」的紅色對照；拿掉掃描、轉接、去重、失敗即擋、缺 stub 提示任一行，測試都會轉紅）。
+

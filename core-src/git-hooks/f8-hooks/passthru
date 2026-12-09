@@ -1,0 +1,9 @@
+#!/bin/sh
+# Pass-through for one hook name under the global core.hooksPath: run the repository's own hook of that name.
+# Linked only for names some repository uses (install-global-hooks.sh --add): each one costs ~15 ms per run on PRoot.
+d=$(git rev-parse --path-format=absolute --git-common-dir) || exit 1
+h=$d/hooks/${0##*/}
+if [ -f "$h" ] && [ -x "$h" ]; then
+  exec "$h" "$@"
+fi
+exit 0
