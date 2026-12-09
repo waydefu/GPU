@@ -445,8 +445,10 @@ class Judge:
         alltok = [args[0]] + rest
         # rule 7: publishing goes through f8-ship (Claude only; other clients are out of scope)
         # git/gh config from the environment can define aliases (GIT_CONFIG_*, GH_CONFIG_DIR) the Judge cannot see
-        cfg_env = any(k.startswith("GIT_CONFIG") or k == "GH_CONFIG_DIR" for k in env)
-        if not self.client and w in ("git", "gh") and (cfg_env or self.publishes(w, raw_rest, cut or in_xargs)):
+        cfg_env = any(k in ("GIT_CONFIG_COUNT", "GIT_CONFIG_PARAMETERS", "GH_CONFIG_DIR") or k.startswith("GIT_CONFIG_KEY_")
+                      or k in ("GIT_CONFIG", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM") and v != "/dev/null"
+                      for k, v in env.items())
+        if not self.client and w in ("git", "gh") and (cfg_env or self.publishes(w, raw_rest, cut, in_xargs)):
             self.deny(R_SHIP)
         ro = self.is_ro(w, rest)
         if w == "tee":  # tee is read-only except for the files it writes
@@ -597,7 +599,7 @@ class Judge:
         return pos[-1] if pos else ''
 
     @staticmethod
-    def publishes(w, rest, opaque=False):
+    def publishes(w, rest, opaque=False, xargs=False):
         """git push (not --dry-run/-n/--help), gh pr merge, or a gh api call that writes."""
         pos, k = [], 0  # positional words, skipping the values of options that take one
         valued = GIT_VALUED if w == "git" else GH_VALUED
@@ -611,18 +613,24 @@ class Judge:
         if any(a in ("--help", "-h") for a in rest):
             return False
         if w == "git":
-            if opaque and not pos:  # xargs or a backtick supplies the subcommand
+            if (opaque or xargs) and not pos:  # xargs or a backtick supplies the subcommand
                 return True
             low = [''.join(c.lower() if 'A' <= c <= 'Z' else c for c in a) for a in rest]
-            if any(a.startswith(("alias.", "-calias.", "--config-env=alias.")) for a in low):
-                return True  # an alias (-c alias.x=push, git config alias.x push) can stand for push
+            # an alias can stand for push: -c alias.x=push, --config-env=alias.x=V, git config alias.x push
+            inline = any(a.startswith(("-calias.", "--config-env=alias.")) or a in ("-c", "--config-env")
+                         and k + 1 < len(low) and low[k + 1].startswith("alias.") for k, a in enumerate(low))
+            reading = any(a.startswith("--get") or a in ("--list", "-l") for a in low)
+            if inline or pos[:1] == ["config"] and not reading and any(a.startswith("alias.") for a in low):
+                return True
             if not pos or pos[0] != "push":
                 return False
             if len(pos) > 1 and pos[1].startswith(("/", "./", "../", "file://")):  # a local path publishes nothing
                 return False
             # -n in a short cluster, but not after -o, whose value the rest of the cluster is (-on is -o n)
             return not any(a == "--dry-run" or re.fullmatch(r'-[A-Za-mp-z]*n[A-Za-z]*', a) for a in rest)
-        if opaque and (not pos or pos[0] in ("api", "pr", "repo", "alias")):  # xargs or a backtick adds words
+        if (opaque or xargs) and (not pos or pos[0] == "alias" or pos[0] == "api" and xargs  # words added unseen
+                                  or pos[0] == "pr" and (len(pos) < 2 or pos[1] == "merge")
+                                  or pos[0] == "repo" and (len(pos) < 2 or pos[1] in ("create", "edit", "sync"))):
             return True
         if pos[:2] == ["pr", "merge"]:  # only `pr merge [<pr>] --disable-auto [-R x]` stops an auto-merge without merging
             k, other = 0, []
@@ -677,7 +685,7 @@ class Judge:
             return True
         if any("method-override" in ''.join(c.lower() if 'A' <= c <= 'Z' else c for c in a) for a in rest):
             return True  # X-HTTP-Method-Override would change the method judged below
-        if opaque or raw_input and gql or any(BRACE.search(a) for a in rest):
+        if opaque or xargs or raw_input and gql or any(BRACE.search(a) for a in rest):
             return True
         if any(not FIELD_KEY.fullmatch(f.split('=', 1)[0]) for f in fields):  # a key shaped by the shell
             return True

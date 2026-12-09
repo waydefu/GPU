@@ -1140,8 +1140,12 @@ impl Judge {
         let alltok: Vec<String> = std::iter::once(arg0.clone()).chain(rest.iter().cloned()).collect();
         // rule 7: publishing goes through f8-ship (Claude only; other clients are out of scope)
         // git/gh config from the environment can define aliases (GIT_CONFIG_*, GH_CONFIG_DIR) the Judge cannot see
-        let cfg_env = env.keys().any(|k| k.starts_with("GIT_CONFIG") || k == "GH_CONFIG_DIR");
-        if self.client.is_empty() && (w == "git" || w == "gh") && (cfg_env || publishes(&w, &raw_rest, cut || in_xargs)) {
+        let cfg_env = env.iter().any(|(k, v)| {
+            ["GIT_CONFIG_COUNT", "GIT_CONFIG_PARAMETERS", "GH_CONFIG_DIR"].contains(&k.as_str())
+                || k.starts_with("GIT_CONFIG_KEY_")
+                || (["GIT_CONFIG", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM"].contains(&k.as_str()) && v != "/dev/null")
+        });
+        if self.client.is_empty() && (w == "git" || w == "gh") && (cfg_env || publishes(&w, &raw_rest, cut, in_xargs)) {
             return deny(R_SHIP);
         }
         let mut ro = is_ro(&w, &rest);
@@ -1374,7 +1378,7 @@ fn dest(rest: &[String]) -> String {
 }
 
 /// git push (not --dry-run/-n/--help), gh pr merge, or a gh api call that writes. Mirrors Judge.publishes.
-fn publishes(w: &str, rest: &[String], opaque: bool) -> bool {
+fn publishes(w: &str, rest: &[String], opaque: bool, xargs: bool) -> bool {
     let valued = if w == "git" { GIT_VALUED } else { GH_VALUED };
     let mut pos: Vec<&str> = Vec::new();
     let mut k = 0;
@@ -1391,14 +1395,18 @@ fn publishes(w: &str, rest: &[String], opaque: bool) -> bool {
         return false;
     }
     if w == "git" {
-        if opaque && pos.is_empty() {
+        if (opaque || xargs) && pos.is_empty() {
             return true; // xargs or a backtick supplies the subcommand
         }
-        // an alias (-c alias.x=push, git config alias.x push) can stand for push
-        if rest.iter().any(|a| {
-            let l = a.to_ascii_lowercase();
-            l.starts_with("alias.") || l.starts_with("-calias.") || l.starts_with("--config-env=alias.")
-        }) {
+        // an alias can stand for push: -c alias.x=push, --config-env=alias.x=V, git config alias.x push
+        let low: Vec<String> = rest.iter().map(|a| a.to_ascii_lowercase()).collect();
+        let inline = low.iter().enumerate().any(|(k, a)| {
+            a.starts_with("-calias.")
+                || a.starts_with("--config-env=alias.")
+                || ((a == "-c" || a == "--config-env") && low.get(k + 1).is_some_and(|n| n.starts_with("alias.")))
+        });
+        let reading = low.iter().any(|a| a.starts_with("--get") || a == "--list" || a == "-l");
+        if inline || (pos.first() == Some(&"config") && !reading && low.iter().any(|a| a.starts_with("alias."))) {
             return true;
         }
         if pos.first() != Some(&"push") {
@@ -1417,8 +1425,14 @@ fn publishes(w: &str, rest: &[String], opaque: bool) -> bool {
         };
         return !rest.iter().any(|a| dry(a));
     }
-    if opaque && pos.first().is_none_or(|p| ["api", "pr", "repo", "alias"].contains(p)) {
-        return true; // xargs or a backtick adds words
+    if (opaque || xargs)
+        && (pos.is_empty()
+            || pos[0] == "alias"
+            || (pos[0] == "api" && xargs)
+            || (pos[0] == "pr" && (pos.len() < 2 || pos[1] == "merge"))
+            || (pos[0] == "repo" && (pos.len() < 2 || ["create", "edit", "sync"].contains(&pos[1]))))
+    {
+        return true; // words added unseen
     }
     if pos.len() >= 2 && pos[0] == "pr" && pos[1] == "merge" {
         // only `pr merge [<pr>] --disable-auto [-R x]` stops an auto-merge without merging
@@ -1509,7 +1523,7 @@ fn publishes(w: &str, rest: &[String], opaque: bool) -> bool {
     if rest.iter().any(|a| a.to_ascii_lowercase().contains("method-override")) {
         return true; // X-HTTP-Method-Override would change the method judged below
     }
-    if opaque || (raw_input && gql) || rest.iter().any(|a| brace_expansion(&a.chars().collect::<Vec<char>>())) {
+    if opaque || xargs || (raw_input && gql) || rest.iter().any(|a| brace_expansion(&a.chars().collect::<Vec<char>>())) {
         return true;
     }
     let key = |f: &String| f.split_once('=').map_or(f.clone(), |(k, _)| k.to_string());

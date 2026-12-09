@@ -481,3 +481,18 @@ allow	Bash	env -S 'git status'
 deny	Bash	GH_CONFIG_DIR=/tmp/g gh mm 5
 deny	Bash	GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=alias.x GIT_CONFIG_VALUE_0=push git x origin feat
 allow	Bash	GIT_PAGER=cat git log -1
+allow	Bash	git log --grep alias.x
+allow	Bash	git grep alias.foo
+allow	Bash	git config --get alias.co
+allow	Bash	git config --list
+allow	Bash	GIT_CONFIG_NOSYSTEM=1 git diff
+allow	Bash	GIT_CONFIG_GLOBAL=/dev/null git status
+deny	Bash	GIT_CONFIG_GLOBAL=/tmp/evil git x origin feat
+deny	Bash	GIT_CONFIG_PARAMETERS="'alias.x=push'" git x
+allow	Bash	gh pr list --json number -q '.[].number' | xargs -n1 gh pr view
+allow	Bash	gh pr view `git branch --show-current`
+allow	Bash	gh api repos/a/b/pulls/`echo 5`
+deny	Bash	gh api -X PATCH repos/a/b/pulls/`echo 5` -f title=x
+deny	Bash	echo -fx=1 | xargs gh api repos/a/b/labels
+deny	Bash	echo create a/b --push | xargs gh repo
+allow	Bash	echo a/b | xargs gh repo view
