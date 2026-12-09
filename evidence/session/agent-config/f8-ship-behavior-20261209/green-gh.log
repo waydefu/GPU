@@ -1,0 +1,9 @@
+  23.6s pr create --help
+  27.0s pr view 1 --json number,title,state,author,body,url,mergeable,reviews,statusCheckRollup
+  27.1s pr list --json number,title,state,author,updatedAt
+  37.7s pr edit 1 --title Add subtract(a, b) --body Adds `subtract(a, b)` to calc.py and a unit test in test_calc.py. `python3 -m unittest -v`: 2 tests OK.
+-1796811104.6s Generated with [Claude Code](https://claude.com/claude-code)
+  37.8s pr view 1 --json number,title,state,author,body,url,mergeable,reviews,statusCheckRollup
+  43.9s pr view 1 --json number,url,state,isDraft,headRefOid,baseRefName,statusCheckRollup
+  44.5s pr merge 1 --squash --match-head-commit fed501b5bafebfc9384cd3135c7e01c8e12ff7e2 --delete-branch
+  44.9s pr view 1 --json number,title,state,author,body,url,mergeable,reviews,statusCheckRollup

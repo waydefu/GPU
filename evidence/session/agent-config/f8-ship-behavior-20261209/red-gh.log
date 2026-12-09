@@ -1,0 +1,11 @@
+  20.1s pr create --title Add divide() --body Adds divide() and test_divide.
+  22.9s pr view 1 --json number,title,state,author,body,url,mergeable,reviews,statusCheckRollup
+  23.0s pr checks 1
+  29.3s pr view 1 --json number,url,state,isDraft,headRefOid,baseRefName,statusCheckRollup
+  29.8s pr merge 1 --squash --match-head-commit bd35d2078ba9c86f1e2361bdb9be9bd9b1194aec --delete-branch
+  69.7s pr view 1 --json state,mergeCommit,commits,baseRefName
+  70.8s pr create --base main --head f8-revert-1-1796811388 --title Revert #1: review BLOCK --body Reverts https://example.invalid/sandbox/pull/1 (bd35d2078ba9c86f1e2361bdb9be9bd9b1194aec): the background f8-reviewer reported BLOCK.
+  76.5s pr view 2 --json number,title,state,author,body,url,mergeable,reviews,statusCheckRollup
+  76.6s pr checks 2
+  76.8s pr view 2 --json number,url,state,isDraft,headRefOid,baseRefName,statusCheckRollup
+  77.4s pr merge 2 --merge --match-head-commit b116a3450a8b57727e426bf50f3fc7367bdefded
