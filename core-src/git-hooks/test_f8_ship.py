@@ -653,6 +653,7 @@ exit ${FAKE_RC:-0}
                           ({"FAKE_VERDICT": "F8-REVIEW: APPROVE %s", "FAKE_SLEEP": "5", "F8_SHIP_REVIEW_TIMEOUT": "1"}, 8),
                           ({"FAKE_VERDICT": "F8-REVIEW: APPROVE %s", "FAKE_DETACH": "1", "F8_SHIP_REVIEW_TIMEOUT": "1"}, 8),
                           ({"F8_SHIP_REVIEW_CMD": "/nonexistent/reviewer {prompt}"}, 2),
+                          ({"FAKE_VERDICT": "\\377\\376 F8-REVIEW: APPROVE %s"}, 8),  # not UTF-8: no traceback
                           ({"F8_SHIP_REVIEW_MIN_MB": "99999999"}, 75)):
             with self.subTest(env=env):
                 saved = dict(self.env)
@@ -663,7 +664,9 @@ exit ${FAKE_RC:-0}
                 self.assertEqual(got, code, err)
                 self.assertEqual(len(self.ledger_lines()), lines)
         self.assertEqual(self.ship("owed")[0], 7)
-        self.assertLess(time.monotonic() - start, 18)  # the detached 20 s sleeper did not hold f8-ship
+        self.assertLess(time.monotonic() - start, 18)
+        reviews = os.path.join(os.path.dirname(self.ledger), "reviews")
+        self.assertEqual([f for f in os.listdir(reviews) if f.endswith((".out", ".err"))], [])  # no leftovers  # the detached 20 s sleeper did not hold f8-ship
 
     def test_review_never_overwrites_a_recorded_verdict(self):
         """Red control (review MAJOR): a BLOCK recorded while the reviewer ran stays; the late APPROVE is refused."""
@@ -683,6 +686,28 @@ exit ${FAKE_RC:-0}
         code, _, err = self.ship("review")
         self.assertEqual(code, 8, err)
         self.assertEqual(self.ship("owed")[0], 7)
+
+    def test_stopped_review_takes_the_reviewer_down(self):
+        """Red control (review minor): a caller's tool timeout SIGTERMs f8-ship; the reviewer must not run on."""
+        self.reviewed_setup("F8-REVIEW: APPROVE %s")
+        mark = os.path.join(self.tmp.name, "reviewer-finished")
+        self.env.update(FAKE_SLEEP="6", FAKE_SEEN=self.seen)
+        rv = self.env["F8_SHIP_REVIEW_CMD"].split()[0]
+        with open(rv) as fh:
+            body = fh.read().replace("exit ${FAKE_RC:-0}", f"touch {mark}\nexit ${{FAKE_RC:-0}}")
+        with open(rv, "w") as fh:
+            fh.write(body)
+        p = subprocess.Popen([sys.executable, SHIP, "review"], cwd=self.repo, env=self.env,
+                             stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+        time.sleep(2)
+        p.terminate()
+        _, err = p.communicate(timeout=10)
+        self.assertEqual(p.returncode, 128 + 15, err)
+        time.sleep(6)
+        self.assertFalse(os.path.exists(mark))  # the reviewer was killed, not orphaned
+        self.assertEqual(self.ship("owed")[0], 7)
+        self.env.update(F8_SHIP_REVIEW_TIMEOUT="soon")
+        self.assertEqual(self.ship("review")[0], 2)  # not a number: refused before the reviewer starts
 
     def test_one_review_at_a_time(self):
         head = self.reviewed_setup("F8-REVIEW: APPROVE %s")
