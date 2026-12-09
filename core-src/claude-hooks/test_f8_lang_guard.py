@@ -16,10 +16,13 @@ def hook():
     h = os.environ.get('HOOK')
     if h:
         return h
-    cargo = shutil.which('cargo') or os.path.expanduser('~/.cargo/bin/cargo')
-    if not os.path.exists(cargo):
+    # rustup's cargo first: on the F8 box Termux's Android cargo precedes it on PATH and fails to link (-llog)
+    cargo = os.path.expanduser('~/.cargo/bin/cargo')
+    cargo = cargo if os.path.exists(cargo) else shutil.which('cargo')
+    if not cargo:
         raise unittest.SkipTest('no HOOK and no cargo')
-    subprocess.run([cargo, 'build', '--release', '-q', '--manifest-path', os.path.join(CRATE, 'Cargo.toml')], check=True)
+    env = dict(os.environ, PATH=os.path.dirname(cargo) + os.pathsep + os.environ.get('PATH', ''))  # and its rustc
+    subprocess.run([cargo, 'build', '--release', '-q', '--manifest-path', os.path.join(CRATE, 'Cargo.toml')], check=True, env=env)
     return os.path.join(CRATE, 'target', 'release', 'f8-lang-guard')
 
 
