@@ -6,8 +6,10 @@ Every hook run is capped at 1.5 GB of address space (lmkd kills all of Termux on
 Inputs: every case of ../f8-redline.cases.tsv, N random mutations of them (splice, quote,
 shell-operator/here-doc/non-ASCII insertion), other tools, non-string JSON values, malformed
 and edge-case JSON, invalid UTF-8 under two locales, and Agent/Task/Workflow with odd meminfo files.
+Each run gets its own decision log (compared too, ts aside); some runs get a fresh user-pass directory (the
+files left afterwards are compared too). Memory is a fixed fake meminfo unless an input sets its own.
 """
-import atexit, json, os, random, resource, shutil, subprocess, sys, tempfile
+import atexit, hashlib, json, os, random, re, resource, shutil, subprocess, sys, tempfile, threading, time
 from concurrent.futures import ThreadPoolExecutor
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -64,7 +66,65 @@ ATOMS = [';', '|', '||', '&&', '&', '|&', '(', ')', '$(', '`', '>', '>>', '2>&1'
          '"str\\"} " ', 'repos/{owner}/{repo}/labels ', 'repos/a/b/branches/main/protection/x ', 'user/repos ', 'orgs/o/repos ',
          '-f default_branch=x ', '--push=1 ', 'alias set ', 'repo sync a/b ', '--disable-auto -R a/b ', '-A ', '/graphql ', '@include(if:true) ',
          'while ', 'until ', 'pgrep -f x', 'pgrep -x -af y ', 'pgrep -o f ', '; done', '\n  done ', 'doner ', '{0,4000}',
-         '{1000}', '{0999}', '{,1500}', '{00001000}', 'grep -E ', 'egrep ', 'gawk ', 'sed -E ', 'git-grep ', 'awk-x ']
+         '{1000}', '{0999}', '{,1500}', '{00001000}', 'grep -E ', 'egrep ', 'gawk ', 'sed -E ', 'git-grep ', 'awk-x ',
+         'rm -rf /root/projects ', 'rm -rf ~/.claude', 'rm -r ', 'rm -fR ', '-- ', 'gh repo delete a/b ', 'gh repo create x --public ',
+         'gh repo edit --visibility public ', 'gh gist create -p ', 'gh pr create -R termux/termux-x11 ', '--repo=Termux/termux-x11.git ',
+         'npm publish ', 'gh api -X DELETE repos/a/b ', '-XDELETE ', 'dd if=x of=/dev/block/sda ', 'of=/dev/mmcblk0 ', 'mkfs.ext4 ',
+         'f8-adb ', 'f8-adb shell ', 'hermes chat ', 'agy -p ', '/x/agy --prompt=q ', 'codex exec ', 'claude --print ', 'claude -p ',
+         '--version ', 'f8-allow ', 'f8-allow --list', '~/.local/state/f8-redline/allow/x.json', '/root/.local/state/f8-redline/allow/',
+         '/root/.claude/hooks/bin/f8-redline', '~/.claude/hooks/bin/f8-red*', '/root/.local/share/f8-git-hooks/x', 'find / -delete',
+         'find . -name x -delete', 'rsync --delete a/ /root/', 'cd /root/projects; ', 'cd ~; ', 'cd -; ', 'popd; ', '$HOME', '${HOME}/',
+         '$PREFIX', 'chmod +x ', 'touch ', 'truncate -s0 ', 'unlink ', '.git', '/.git ', 'xfce4-session-logout ', 'f8desk restart',
+         '/root', '/sdcard', '/storage/emulated/0/..', '/data/data/com.termux/files/home', '*', '/root/projects/*', 'node_modules ',
+         '--rule ', '--rule live-direct ', '--rule Kill ', '--for 2h ', '--for x ', 'ab12CD34ef56 ', 'f8desk stop', 'f8-allow --for 30m ',
+         # rule 16: f8-allow as a word, the source copy, script text, the state directory
+         'python3 ~/.local/bin/f8-allow ', '"$(which f8-allow)" ', '$(command -v f8-allow) ', '`which f8-allow` ', 'f8-allow -h',
+         'core-src/claude-hooks/f8-allow ', '/x/core-src/claude-hooks/f8-allow', './f8-allow ', 'git add ', 'git -C x log ',
+         'git commit ', 'sed -n 1p ', 'cat ', 'head ', 'cp ', 'python3 -c \'os.system("f8-allow")\' ', 'perl -e ', 'node -e ',
+         'python3.12 ', 'f8-allowed ', 'f8_allow ', '~/.local/state/f8-redline/', '/root/.local/state/f8-redline/decisions.jsonl',
+         '$HOME/.local/state/f8-redline', '${HOME}/.local/state/f8-redline-x', 'of=/root/.local/state/f8-redline/allow/p.json ',
+         '/root/.local/state/x/../f8-redline/allow ', 'tar -xf p.tar -C ', 'unzip p.zip -d ', 'curl -o ', 'git clone /tmp/r ',
+         'jq . ', 'ls ', 'stat ', 'tail -f ', 'find ~/.local/state/f8-redline -delete', 'test -d ', '[ -e ',
+         # rule 16: f8-allow as an argument of read-only and git commands vs. run; decision-log reads and writes
+         'which f8-allow ', 'grep f8-allow ', 'echo f8-allow ', 'type f8-allow ', 'command -v f8-allow ', 'git mv ', 'git rm ',
+         'git restore ', 'git show HEAD:', 'sha256sum ', 'wc -l ', 'install -m755 ', '~/.local/bin/f8-allow ', 'source ', '. ',
+         'X=$(which f8-allow); ', 'X="$(which f8-allow)"; ', 'X=`which f8-allow`; ', 'A=f8-allow; ', '$X ', '"$A" ', '${X} ',
+         'bash -x ', 'sh -o x ', 'ruby -e ', 'python3 -W x ', '-uc ', '-I ', '--eval=', '--require x ', 'find . -exec ',
+         '-execdir ', 'watch ', 'flock l ', 'sudo ', 'env ', '$(true) ', '$(echo f8-allow) ', 'eval ', '-- ',
+         'python3 -c \'open("/root/.local/state/f8-redline/decisions.jsonl")\' ', 'awk 1 ', 'sort ', 'sort -o ', 'printf %s ',
+         'echo ', '> ~/.local/state/f8-redline/decisions.jsonl', '>> /root/.local/state/f8-redline/decisions.jsonl.1 ', 'rm ',
+         'mv ', 'ln -s ', 'ln ', 'perl -pi -e x ', 'perl -i ', 'wget -O ', '--output-document=', '--directory=', '-C',
+         'curl --output=', '-o', 'chown x ', 'tee -a ', 'rmdir ', '/root/.local/state/f8-redline ', '~/.local/state/f8-redline/a* ',
+         '~/.local/state/f8-redline/decisions.jsonl.2 ', '$HOME/.local/state/f8-redline/', '"/root/.local/state/f8-redline/"',
+         # interpreter here-docs and here-strings (script text), pgrep/regex text inside them, sed patterns, messages
+         "python3 - <<'X'\nopen('/root/.local/state/f8-redline/allow/x.json','w')\nX\n", "python3 <<'X'\nos.system('f8-allow --rule kill')\nX\n",
+         'node <<EOF\nrequire("fs").writeFileSync("~/.local/state/f8-redline/allow/x","{}")\nEOF\n', "perl - <<-X\n\tsystem('f8-allow');\n\tX\n",
+         "cat <<'X' | python3 -\nprint(open('/root/.local/state/f8-redline/decisions.jsonl').read())\nX\n", 'ruby <<R\nR\n',
+         "python3.12 - <<'P'\ns = 'while true; do pgrep -f x; done'\nr = '[^\"]{0,4000}' # grep\nP\n", "python3 - <<'X'\n", '\nX\n',
+         'python3 <<< ', "node - <<< 'f8-allow' ", '| python3 - ', 'sudo python3 - <<E\n', '\nE\n', 'perl -e ', 'python3 -c ',
+         # the pass directory by its tail, piped script text, more interpreters, awk system()/pipes
+         'Path.home()/".local/state/f8-redline/allow/x" ', '".local/state/f8-redline/allow"', 'state/f8-redline/allow/ ',
+         'state/f8-redline ', 'state/f8-redline/a* ', 'state/f8-redline/[ab]* ', 'state/f8-redline/de* ', 'mystate/f8-redline/allow ',
+         '.local/state/f8-redline-x/allow ', 'cd ~/.local && ', 'cd ~ && ', '加速/allow/x ', '"加速/allow"', 'x加速/allow ',
+         'no-passes/x ', 'allow-fixed/ ', 'build/allow/x ', 'docs/f8-redline/allowlist.md ', '~/.local/state/myapp/allow/x ',
+         "echo 'os.system(\"f8-allow\")' | python3", "printf 'state/f8-redline/allow' | python3 - ", 'echo f8-allow | ', '| python3',
+         '| perl -', '| lua', 'echo hello | python3 -c x ', 'lua -e ', 'php -r ', 'bun -e ', 'deno eval ', 'deno <<< ', 'deno run x ',
+         "lua <<'X'\nos.execute('f8-allow')\nX\n", 'php <<< ', 'bun <<E\n', "awk 'BEGIN{system(\"f8-allow --rule kill\")}' ",
+         "awk 'BEGIN{print 1 | \"f8-allow\"}' ", "gawk -e 'BEGIN{\"f8-allow\" | getline}' ", 'system(', 'system (', ' | getline',
+         '|& ', '"f8-allow --rule kill" ', 'mysystem(', 'awk -f p.awk ', 'awk -F: ', 'awk -v x=1 ', '--source=', '"\\"', '")',
+         "sed -i 's|a|~/.local/state/f8-redline/allow|' ", "sed -e 's/x/$HOME\\/.local\\/state\\/f8-redline\\/allow/g' ",
+         "'s|a|b|w /root/.local/state/f8-redline/allow/x' ", "s|a|b|gw ", '-am ', '-qam"', '-m"x ', '-t"t ', '-bt ', 'commit ',
+         'sha256sum ', 'md5sum ', 'cmp ', 'od -c ', 'xxd -r ', 'xxd ', 'realpath ', 'readlink -f ', 'tree ', 'rg x ', 'du -sh ',
+         '--rule stable ', '--rule internal-error ', '--rule unknown-client ', '--for 25h ', '--for 0s ', '--for 99999999999999999999h ',
+         # rule 12: glob segments, scratch repositories
+         '*.egg-info ', 'build* ', 'tmp-* ', 'out? ', '.[!.]* ', '?* ', '.* ', '** ', '[a-z]* ', '[!a] ', '[ab', '.c* ', '/root/.c* ',
+         '/root/p* ', '/root/projects/w* ', './*.log ', '.g?t ', '/tmp/r/.git ', '/root/projects/x/scratchpad/r/.git ',
+         '/root/x/.git ', 'scratchpad/', '[\ud800-\udcff]* ', '[^.]* ',
+         # disk destinations, external CLIs with options first, gh api visibility
+         'mke2fs ', 'mkswap ', 'wipefs -a ', 'blkdiscard ', '> /dev/sda ', '/dev/block/mmcblk0 ', '/dev/nvme0n1 ', '/dev/null ',
+         'tee /dev/sdb ', 'cp img /dev/mmcblk0p1 ', 'codex -m gpt-6 exec ', 'codex --full-auto exec ', 'codex -c k=v exec ',
+         'hermes --provider openai-codex chat ', 'hermes -m x sessions ', '-X PATCH repos/a/b ', '-f private=false ',
+         '-F visibility=public ', '-fprivate=false ', '--field private=true ']
 
 def mutate(v):
     for _ in range(rnd.randint(1, 4)):
@@ -90,8 +150,12 @@ def mutate(v):
             v = rnd.choice(values) + rnd.choice([' ; ', ' | ', ' && ', '\n', ' $(', ' `']) + v
     return v
 
-CWDS = [None] * 6 + ['/x/evidence/session/gate-a-a1/R3', '/usr/local/bin', '/root/projects', '', 5, ['/gate-a-a1'],
-                     '/h/proot-fast/out8', 'evidence/session/gate-a-*', '/root/projects/GPU加速', {'cwd': '/usr/bin'}, 0, True]
+CWDS = [None] * 6 + ['/x/evidence/session/gate-a-a1/R3', '/usr/local/bin', '/root/projects', '', 5, ['/gate-a-a1'], '/root',
+                     '/root/.claude/hooks', '/root/projects/x', '/root/.local/state/f8-redline/allow', 'rel/dir',
+                     '/root/.local/state/f8-redline', '/root/.local/state',
+                     '/h/proot-fast/out8', 'evidence/session/gate-a-*', '/root/projects/GPU加速', {'cwd': '/usr/bin'}, 0, True,
+                     '/root/projects/waydefu-GPU', '/root/projects/waydefu-GPU/core-src/claude-hooks', '/tmp/r',
+                     '/root/.local/state/f8-redline', '/root/.local/state', '/x/scratchpad/r', '/dev']
 
 def js(obj):
     c = rnd.choice(CWDS)
@@ -398,15 +462,106 @@ for line in open(os.path.join(HERE, '..', 'f8-redline.client-cases.tsv'), encodi
         for argv in (['--client', p[1]], rnd.choice(WRONG_ARGV)):
             inputs.append(('client-case', p[2].encode(), {'_argv': argv}))
 
+# ---------- user passes: a fixed directory of id passes (never used up), and fresh per-run pass sets ----------
+NOW = int(time.time())
+fixed = os.path.join(tmpd, 'allow-fixed')
+os.makedirs(fixed)
+for name, body in {'a-kill.json': {'id': 'kill', 'until': NOW + 86400}, 'b-stable.json': {'id': 'stable', 'until': NOW + 86400},
+                   'c-old.json': {'id': 'live-direct', 'until': NOW - 5}, 'd-root.json': {'id': 'delete-root', 'until': 1e300},
+                   'e-bad.json': 'not json', 'f-nan.json': '{"id": "adb-port", "until": NaN}', 'g-bool.json': {'id': 'ship', 'until': True},
+                   'h-frozen.json': {'id': 'frozen', 'until': NOW + 999}, 'i-sha.json': {'sha': '000000000000', 'until': NOW + 999},
+                   'j-shaid.json': {'sha': 'ZZ', 'id': 'tty', 'until': NOW + 999}, 'k-mem.json': {'id': 'mem-external', 'until': NOW + 9e9},
+                   'l-big.json': {'id': 'big-var', 'until': 10 ** 30}, 'm.txt': {'id': 'regex-bomb', 'until': NOW + 999},
+                   'n-int.json': {'id': 'internal-error', 'until': NOW + 999},
+                   'o-inf.json': '{"id": "disk-device", "until": Infinity}',
+                   'p-far.json': {'id': 'make-public', 'until': NOW + 2 * 86400},
+                   'q-near.json': {'id': 'repo-delete', 'until': NOW + 86000},
+                   'r-dir.json': None, 's-link.json': None,
+                   't-noid.json': {'sha': '000000000000', 'until': NOW + 999}}.items():
+    path = os.path.join(fixed, name)
+    if name == 'r-dir.json':
+        os.makedirs(path)
+    elif name == 's-link.json':  # a symlink to a valid pass outside: ignored
+        with open(os.path.join(tmpd, 'outside.json'), 'w') as f:
+            json.dump({'id': 'guard-delete', 'until': NOW + 999}, f)
+        os.symlink(os.path.join(tmpd, 'outside.json'), path)
+    else:
+        with open(path, 'w') as f:
+            f.write(body if isinstance(body, str) else json.dumps(body))
+IDS = ['kill', 'live-direct', 'delete-root', 'stable', 'frozen', 'guard-delete', 'make-public', 'repo-delete', 'adb-port',
+       'guard-pass', 'mem-external', 'disk-device', 'ship', 'tty', 'code-tool', 'env-state', 'cd-state', 'big-var', 'gpu-client',
+       'internal-error', 'pgrep-loop', 'regex-bomb', 'desktop-session']
+
+def sha12(s):
+    return hashlib.sha256(s.encode('utf-8', 'surrogatepass')).hexdigest()[:12]
+
+def cmd_sha(tool, cwd, v):  # the guard's cmd_sha for a Claude payload
+    return sha12('\0'.join(('claude', tool, cwd, v)))
+
+PASS_CWDS = ['', '/root', '/root/projects/waydefu-GPU', '/tmp/r']
+for tool, v in cases:  # one-time sha passes (with and without a rule id, right and wrong cwd), id passes, expired ones
+    if tool not in SHELL or rnd.random() < 0.5:
+        continue
+    cwd = rnd.choice(PASS_CWDS)
+    sha = cmd_sha(tool, cwd if rnd.random() < 0.9 else '/elsewhere', v)
+    ids = IDS if rnd.random() < 0.4 else rnd.sample(IDS, rnd.randint(1, 3))
+    files = []
+    for k, rid in enumerate(ids):
+        body = {'sha': sha, 'id': rid, 'until': NOW + rnd.choice([999] * 6 + [-1, 86400 * 2])}
+        if rnd.random() < 0.08:
+            del body['id']
+        files.append(('s-%02d.json' % k, body))
+    for _ in range(rnd.randint(0, 2)):
+        files.append(('i-%d.json' % rnd.randrange(9), {'id': rnd.choice(IDS), 'until': NOW + rnd.choice([999, -1])}))
+    d = {'tool_name': tool, 'tool_input': {'command': v}}
+    if cwd:
+        d['cwd'] = cwd
+    b = json.dumps(d).encode('utf-8', 'surrogatepass')
+    inputs.append(('pass', b, {'_passes': files}))
+for k in range(len(inputs)):  # the fixed pass directory for a share of every other input
+    if '_passes' not in inputs[k][2] and rnd.random() < 0.25:
+        inputs[k] = (inputs[k][0], inputs[k][1], dict(inputs[k][2], F8_REDLINE_ALLOW_DIR=fixed))
+    elif '_passes' not in inputs[k][2] and rnd.random() < 0.08:  # a non-ASCII pass directory (its tail is matched)
+        inputs[k] = (inputs[k][0], inputs[k][1], dict(inputs[k][2], F8_REDLINE_ALLOW_DIR=os.path.join(tmpd, '加速', 'allow')))
+
+with open(os.path.join(tmpd, 'mem-mid'), 'wb') as f:
+    f.write(b'MemAvailable: 3000000 kB\n')
+seq = iter(range(10 ** 9))
+seq_lock = threading.Lock()
+
 def cap():
     resource.setrlimit(resource.RLIMIT_AS, (1500000 * 1024,) * 2)
 
 def run(cmd, b, extra):
     extra = dict(extra)
     cmd = cmd + extra.pop('_argv', [])
-    env = dict(os.environ, **extra)
+    passes = extra.pop('_passes', None)
+    with seq_lock:
+        n = next(seq)
+    log = os.path.join(tmpd, 'log-%d.jsonl' % n)
+    env = dict(os.environ, F8_REDLINE_LOG=log, F8_REDLINE_ALLOW_DIR=os.path.join(tmpd, 'no-passes'),
+               F8_MEMINFO=os.path.join(tmpd, 'mem-mid'))
+    # the binary's drift guard: compare against this tree's reference, or a stale build would hand every input to
+    # an installed Python and report 0 differences
+    env.setdefault('F8_REDLINE_PY', os.path.join(HERE, '..', 'f8-redline.py'))
+    env.pop('F8_REDLINE_EXT_MIN_MB', None)
+    if passes is not None:
+        pdir = os.path.join(tmpd, 'pass-%d' % n)
+        os.makedirs(pdir)
+        for name, body in passes:
+            with open(os.path.join(pdir, name), 'w') as f:
+                json.dump(body, f)
+        env['F8_REDLINE_ALLOW_DIR'] = pdir
+    env.update(extra)
     r = subprocess.run(cmd, input=b, capture_output=True, env=env, timeout=60, preexec_fn=cap)
-    return r.stdout, r.returncode
+    try:
+        with open(log, 'rb') as f:
+            logged = re.sub(rb'^[{]"ts": [0-9]+, ', b'{"ts": 0, ', f.read(), flags=re.M)
+        os.unlink(log)
+    except FileNotFoundError:
+        logged = b''
+    left = sorted(os.listdir(env['F8_REDLINE_ALLOW_DIR'])) if passes is not None else []
+    return r.stdout, r.returncode, logged, left
 
 def check(item):
     label, b, extra = item
@@ -417,6 +572,8 @@ with ThreadPoolExecutor(3) as ex:
     for label, b, extra, p, r in ex.map(check, inputs):
         counts[label] = counts.get(label, 0) + 1
         dec = p[0].split(b'ecision": "')[1].split(b'"')[0].decode() + ('/rc%d' % p[1] if p[1] else '') if p[0] else 'allow'
+        if b'allow-by-pass' in p[2]:
+            dec += '+pass'
         decisions[dec] = decisions.get(dec, 0) + 1
         if p != r:
             bad.append((label, b, extra, p, r))
