@@ -449,6 +449,23 @@ class Modes(unittest.TestCase):
             for prompt in hits:
                 with self.subTest(rule=rule, shape_hit=prompt):
                     self.assertIn(rule, self.rules(prompt))
+        # third review: "…好了" is often a suggestion; rule 18 and 11 deferrals and first-person forms
+        third = {
+            14: (['算了直接重開好了', '乾脆重開好了', '那就重開好了', '直接改好了', '先改好了', '試著重開好了', '改用無線連好了',
+                  '我以為裝好了', '以為連好了', '大概裝好了', '似乎裝好了', '理論上裝好了', '照理說裝好了', '再五分鐘就裝好了',
+                  '剩一步就弄好了', '差一點就裝好了', '一半裝好了', '部分裝好了', '已點開，先別截', '已關，別截', '已點錯，截'],
+                 ['好了', '登好了', '裝好了', '無線偵錯開好了', '手機重開好了', '配對好了', 'WiFi連好了', 'USB偵錯開好了']),
+            18: (['明天再收工', '晚點收工', '等一下再收工', '等等收工', '快收工', '這麼早收工'],
+                 ['做完再收工', '寫個 HANDOFF 再收工', '先收工']),
+            11: (['我直接做', '那我直接做', '算了我直接做', '當初應該直接做'], ['直接做', '不用問，直接做', '好，直接做吧']),
+        }
+        for rule, (misses, hits) in third.items():
+            for prompt in misses:
+                with self.subTest(rule=rule, third_miss=prompt):
+                    self.assertNotIn(rule, self.rules(prompt))
+            for prompt in hits:
+                with self.subTest(rule=rule, third_hit=prompt):
+                    self.assertIn(rule, self.rules(prompt))
         self.assertEqual(self.rules('為什麼綠了就合'), [3])
         self.assertTrue(self.hints('收工').startswith('收工：清理本輪'))
         self.assertTrue(self.hints('記錄後今天收工').startswith('收工：清理本輪'))

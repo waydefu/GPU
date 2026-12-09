@@ -374,7 +374,7 @@ fn phrase_hints(raw: &str) -> Vec<&'static str> {
     let has = |w: &[&str]| w.iter().any(|x| s.contains(x));
     let is = |w: &[&str]| w.contains(&s.as_str());
     let question = raw.contains('嗎') || raw.contains('？') || raw.contains('?');
-    let sl = s.to_lowercase();
+    let sl = s.to_ascii_lowercase();
     let rule7 = has(&["還有什麼", "還有啥", "還有嗎", "只有這些", "就這些"]);
     let rules: [(bool, &'static str); 19] = [
         // 20
@@ -395,7 +395,7 @@ fn phrase_hints(raw: &str) -> Vec<&'static str> {
         (has(&["完整列", "列完整", "完整清單", "全部列出"]), "「完整列出」＝保留全部重要項目與既有決策，不省略。"),
         // 11: the sentence must end with the order
         (!question && ["直接做", "直接做吧", "直接做即可"].iter().any(|x| s.ends_with(x))
-            && !has(&["不要", "不准", "不許", "不能", "不可", "不用直接", "禁止", "勿", "別", "誰", "你", "為", "怎"]),
+            && !has(&["不要", "不准", "不許", "不能", "不可", "不用直接", "禁止", "勿", "別", "誰", "你", "為", "怎", "我", "應該", "當初"]),
          "「直接做」＝在已授權的範圍內直接執行，不再確認；既有關卡照舊。"),
         // 12
         (n <= 12 && (has(&["白話", "簡單說", "簡單講", "簡單解釋", "說人話"]) || (s.contains("簡單") && s.contains("一點"))
@@ -416,7 +416,8 @@ fn phrase_hints(raw: &str) -> Vec<&'static str> {
         (is(&["先不用", "不用了", "不用", "先不要", "維持現狀"]), "這項不做：記下這個決定，之後不再提。"),
         // 18: the sentence must end with the order to stop (a question or a sentence that goes on is not one)
         (n <= 12 && !question && ["收工", "收工交接", "收工吧"].iter().any(|x| s.ends_with(x))
-            && !has(&["不", "別", "沒", "誰", "已", "為", "怎", "可"]),
+            && !has(&["不", "別", "沒", "誰", "已", "為", "怎", "可", "明天", "晚點", "等", "快", "這麼", "待會", "稍後", "之後",
+                     "晚上", "改天"]),
          if has(&["全部", "整個", "交接"]) || sl.contains("handoff") {
             "全部收工：清理（暫存檔、背景工作、用完的工作目錄）、把狀態寫進交接文件、停止派新工作、回報未完成項。"
         } else {
@@ -426,18 +427,22 @@ fn phrase_hints(raw: &str) -> Vec<&'static str> {
     rules.iter().filter(|r| r.0).map(|r| r.1).take(2).collect()
 }
 
-/// Strings that make a "done" sentence doubtful (who did it, negation, unfinished, failed).
-const NOT_DONE: [&str; 16] = ["你", "誰", "他", "它", "不", "沒", "快", "等", "應該", "可能", "好像", "失敗", "開始", "但", "還是", "才"];
+/// Strings that make the middle of a "已… 截" sentence doubtful (who did it, negation, unfinished, failed).
+const NOT_DONE: [&str; 18] = ["你", "誰", "他", "它", "不", "沒", "快", "等", "應該", "可能", "好像", "失敗", "開始", "但", "還是", "才",
+                              "別", "錯"];
 
-/// Rule 14 shape (lowercased normalised text): 好了 / X+V+好了 / 已… exactly / 已H + O + 截….
+/// Rule 14 shape (ASCII-lowercased normalised text): 好了 / noun+V+好了 / 已… exactly / 已H + O + 截….
 fn shape14(s: &str) -> bool {
-    let clean = |x: &str, max: usize| x.chars().count() <= max && !NOT_DONE.iter().any(|w| x.contains(w));
+    let clean = |x: &str| x.chars().count() <= 6 && !NOT_DONE.iter().any(|w| x.contains(w));
     if ["好了", "開了", "點了", "按了", "登了", "裝了"].contains(&s) {
         return true;
     }
     if let Some(head) = s.strip_suffix("好了") {
         let verbs = ["開", "登", "裝", "弄", "連", "點", "設", "修", "按", "做", "改", "配對", "重開"];
-        if verbs.iter().any(|v| head.strip_suffix(v).is_some_and(|x| clean(x, 8))) {
+        // X is empty or a device noun: "…好了" after anything else is often a suggestion (那就重開好了)
+        let nouns = ["", "無線偵錯", "usb偵錯", "偵錯", "配對", "權限", "開發者選項", "wifi", "藍牙", "熱點", "vpn", "帳號", "app",
+                     "瀏覽器", "終端機", "手機", "電腦"];
+        if verbs.iter().any(|v| head.strip_suffix(v).is_some_and(|x| nouns.contains(&x))) {
             return true;
         }
     }
@@ -449,7 +454,7 @@ fn shape14(s: &str) -> bool {
     let heads = ["已登入", "已點", "已開", "已展開", "已按", "已切", "已選", "已連", "已重開", "已裝", "已關"];
     let tails = ["截", "截圖", "你截", "你截看看", "你看", "你看看"];
     heads.iter().any(|h| s.strip_prefix(h).is_some_and(|rest| {
-        tails.iter().any(|t| rest.strip_suffix(t).is_some_and(|o| clean(o, 6)))
+        tails.iter().any(|t| rest.strip_suffix(t).is_some_and(|o| clean(o)))
     }))
 }
 
