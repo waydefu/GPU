@@ -7,6 +7,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -597,6 +598,7 @@ cat "$1" >> "$FAKE_SEEN"
 sha=$(grep -o 'the commit [0-9a-f]*' "$1" | head -1 | cut -d' ' -f3)
 printf 'review report\\n'
 [ -n "$FAKE_VERDICT" ] && printf "$FAKE_VERDICT\\n" "$sha"
+[ -n "$FAKE_DETACH" ] && { setsid sleep 20 & sleep 5; }  # a child that leaves the group and keeps stdout open
 [ -n "$FAKE_SLEEP" ] && sleep "$FAKE_SLEEP"
 [ -n "$FAKE_ECHO" ] && cat "$1"
 [ -n "$FAKE_LEDGER_BLOCK" ] && printf '{"head_sha": "%s", "status": "block"}\\n' "$sha" >> "$FAKE_LEDGER_BLOCK"
@@ -643,11 +645,13 @@ exit ${FAKE_RC:-0}
         """Red controls: no verdict line, a verdict for another sha, a failed or missing reviewer, too little memory."""
         head = self.reviewed_setup("")
         lines = len(self.ledger_lines())
+        start = time.monotonic()
         for env, code in (({}, 8), ({"FAKE_VERDICT": "F8-REVIEW: APPROVE " + "b" * 40}, 8),
                           ({"FAKE_VERDICT": "F8-REVIEW: APPROVE %s", "FAKE_RC": "3"}, 8),
                           ({"FAKE_VERDICT": "F8-REVIEW: APPROVE %s", "FAKE_RC": "75"}, 8),  # not "memory short"
                           ({"FAKE_VERDICT": "F8-REVIEW: APPROVE %s\\nmore text"}, 8),  # verdict not the last line
                           ({"FAKE_VERDICT": "F8-REVIEW: APPROVE %s", "FAKE_SLEEP": "5", "F8_SHIP_REVIEW_TIMEOUT": "1"}, 8),
+                          ({"FAKE_VERDICT": "F8-REVIEW: APPROVE %s", "FAKE_DETACH": "1", "F8_SHIP_REVIEW_TIMEOUT": "1"}, 8),
                           ({"F8_SHIP_REVIEW_CMD": "/nonexistent/reviewer {prompt}"}, 2),
                           ({"F8_SHIP_REVIEW_MIN_MB": "99999999"}, 75)):
             with self.subTest(env=env):
@@ -659,6 +663,7 @@ exit ${FAKE_RC:-0}
                 self.assertEqual(got, code, err)
                 self.assertEqual(len(self.ledger_lines()), lines)
         self.assertEqual(self.ship("owed")[0], 7)
+        self.assertLess(time.monotonic() - start, 18)  # the detached 20 s sleeper did not hold f8-ship
 
     def test_review_never_overwrites_a_recorded_verdict(self):
         """Red control (review MAJOR): a BLOCK recorded while the reviewer ran stays; the late APPROVE is refused."""
