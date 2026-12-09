@@ -43,7 +43,7 @@ ok "Python killed/timed out (124) with no binary: deny" '[ "$(jq -r .hookSpecifi
 
 printf '#!/bin/sh\ncat >/dev/null\nsleep 30\n' > "$t/rs-hang"; chmod +x "$t/rs-hang"; wrap "$t/rs-hang" "$t/py-crash"
 s0=$SECONDS; run codex "$IN"; el=$((SECONDS-s0))
-ok "hung binary: given up after 4 s, then deny (before the client's 10 s)" '[ $el -le 9 ] && [ "$(jq -r .hookSpecificOutput.permissionDecision <<<"$out")" = deny ]'
+ok "hung binary: given up after 3 s, then deny (before the client's 10 s)" '[ $el -le 9 ] && [ "$(jq -r .hookSpecificOutput.permissionDecision <<<"$out")" = deny ]'
 wrap "$t/rs-hang" "$t/py-deny"; run agy "$IN"
 ok "hung binary: Python judges instead" '[ "$out" = "{\"decision\":\"deny\"}" ]'
 
