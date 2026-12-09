@@ -10,8 +10,8 @@ its own task prompt named. A reviewer dispatched for a pending sha that stops wi
 
 The main agent is the party under review and writes the reviewer's prompt, so a verdict must prove something:
 - only the verdict block at the end of the report counts (the last non-empty line and the verdict lines directly
-  above it, each a whole plain line); a verdict quoted anywhere else is ignored, and two different verdicts for one
-  sha in the block reject it;
+  above it, each a whole plain line); a verdict quoted anywhere else is ignored, but APPROVE and BLOCK for one sha
+  of the block (both in the block, or the opposite one as a whole line above it) reject it;
 - an APPROVE needs an Opus or Fable reviewer (model from the agent's .meta.json, else from its transcript) and a
   transcript that looked at the change: a Bash command naming the sha or its diff_base (first 7 characters), or
   `gh pr diff|view <pr>`, plus at least 3 tool calls besides the hand-back. A BLOCK needs no proof.
@@ -119,6 +119,11 @@ def read_meta(path):
 def end_block(report):
     """[(VERDICT, sha)] of the verdict lines ending the report: the last non-empty line and the verdict lines
     directly above it. Empty when the last non-empty line is not a verdict line."""
+    return split_report(report)[0]
+
+
+def split_report(report):
+    """(end block, [(VERDICT, sha)] of the whole-line verdicts above it)."""
     lines = report.split("\n")
     while lines and not lines[-1].strip():
         lines.pop()
@@ -129,7 +134,8 @@ def end_block(report):
             break
         block.append((m.group(1), m.group(2)))
         lines.pop()
-    return block[::-1]
+    earlier = [(m.group(1), m.group(2)) for m in map(VERDICT_LINE.fullmatch, lines) if m]
+    return block[::-1], earlier
 
 
 def opus_or_fable(models):
@@ -151,7 +157,7 @@ def looked_at(sha, entry, calls):
 
 
 WHY = {"not-last-line": "a verdict counts only in the plain 'F8-REVIEW: APPROVE|BLOCK <sha>' line(s) ending the report",
-       "conflicting": "APPROVE and BLOCK for the same sha in the final verdict block",
+       "conflicting": "both APPROVE and BLOCK lines for the same sha; keep only the one you mean",
        "no-evidence": "an APPROVE needs the review in the transcript: a Bash command on the change (its sha or diff "
                       "base, e.g. git diff <base>..<sha>, or gh pr diff <pr>) and at least "
                       f"{MIN_TOOL_CALLS} tool calls besides the hand-back"}
@@ -191,9 +197,13 @@ def main():
                             "transcript": tp})
 
         block = {}
-        for v, sha in end_block(report):
+        final, earlier = split_report(report)
+        for v, sha in final:
             if sha in asked:
                 block.setdefault(sha, set()).add(v.lower())
+        for v, sha in earlier:  # an opposite whole-line verdict above the end block: the reviewer must say which
+            if sha in block:
+                block[sha].add(v.lower())
         for sha in sorted(asked):
             verdicts = block.get(sha)
             if not verdicts:

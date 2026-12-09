@@ -305,10 +305,24 @@ class Record(unittest.TestCase):
         self.assertEqual(self.hook()[0], 2)
         self.assertEqual(self.statuses()[A], "pending")
 
-    def test_last_line_wins(self):
-        self.transcript(f"Review {A}", f"F8-REVIEW: APPROVE {A}\non second thought\nF8-REVIEW: BLOCK {A}")
-        self.hook()
-        self.assertEqual(self.statuses()[A], "block")
+    def test_opposite_verdict_above_the_end_block_conflicts(self):
+        # changed: was test_last_line_wins (APPROVE, prose, BLOCK -> block); an earlier opposite whole-line verdict
+        # now rejects either way, so the reviewer has to say which it is
+        for first, final in (("BLOCK", "APPROVE"), ("APPROVE", "BLOCK")):
+            self.transcript(f"Review {A}", f"F8-REVIEW: {first} {A}\non second thought\nF8-REVIEW: {final} {A}")
+            code, err = self.hook()
+            self.assertEqual(code, 2)
+            self.assertIn("conflicting", err)
+        self.assertEqual(self.statuses()[A], "pending")
+        self.assertEqual([(r["verdict"], r["reason"]) for r in self.reject_lines()],
+                         [("approve|block", "conflicting")] * 2)
+
+    def test_same_verdict_or_other_sha_above_the_end_block_is_ignored(self):
+        self.transcript(f"Review {A} and {B}", f"F8-REVIEW: APPROVE {A}\nF8-REVIEW: BLOCK {B}\nquoted above\n"
+                        f"F8-REVIEW: APPROVE {A}")
+        self.assertEqual(self.hook()[0], 2)  # B appears only above the block: not-last-line
+        self.assertEqual(self.statuses(), {A: "approve", B: "pending"})
+        self.assertEqual([(r["head_sha"], r["reason"]) for r in self.reject_lines()], [(B, "not-last-line")])
 
     def test_garbage_never_breaks_the_session(self):
         for raw in ("", "[1]", "{oops"):
