@@ -251,7 +251,7 @@ const R_PUBLIC: &str = "this makes code public (a public repo, gist or npm packa
 const R_DEL_ROOT: &str = "recursive delete of a root directory (/, home, /root/projects or a project in it, an agent config directory, a .git, Termux files/home/usr, shared storage). Delete the subdirectory you mean instead.";
 const R_DISK: &str = "this writes a filesystem or raw data onto a block device.";
 const R_GUARD: &str = "this deletes the redline guard or the f8 git hooks. Replacing them (cp/install/mv onto them) is allowed; removing them is not.";
-const R_PASS: &str = "only the user grants passes. Tell the user the sha of the denied command (from its [id sha=...] tag); they can run f8-allow <sha> in their own terminal.";
+const R_PASS: &str = "only the user grants passes. Tell the user the sha of the denied command (from its [id sha=...] tag); they can run f8-allow <sha> in their own terminal. If you were only editing or reading a file whose text mentions f8-allow or the pass directory, do it with the Edit or Write tool (or a script file) instead of inline interpreter code; no pass is needed for that.";
 const EXT_MIN_MB: u64 = 4100; // an external agent CLI takes about 2.6 GB at cold start; F8_REDLINE_EXT_MIN_MB overrides
 const CATASTROPHIC: &[&str] = &["stable", "display", "desktop-session", "frozen", "live-direct", "repo-delete", "make-public", "delete-root", "disk-device", "guard-delete", "mem-external", "guard-pass"];
 const NEVER_PASS: &[&str] = &["stable", "display", "gpu-client", "frozen", "guard-pass"]; // no user pass overrides these

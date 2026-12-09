@@ -58,7 +58,9 @@ R_DISK = "this writes a filesystem or raw data onto a block device."
 R_GUARD = ("this deletes the redline guard or the f8 git hooks. Replacing them (cp/install/mv onto them) is allowed; "
            "removing them is not.")
 R_PASS = ("only the user grants passes. Tell the user the sha of the denied command (from its [id sha=...] tag); "
-          "they can run f8-allow <sha> in their own terminal.")
+          "they can run f8-allow <sha> in their own terminal. If you were only editing or reading a file whose text "
+          "mentions f8-allow or the pass directory, do it with the Edit or Write tool (or a script file) instead of "
+          "inline interpreter code; no pass is needed for that.")
 R_INTERNAL = "redline hook internal error ({}); split the command into simpler commands and retry."
 EXT_MIN_MB = 4100  # an external agent CLI takes about 2.6 GB at cold start; F8_REDLINE_EXT_MIN_MB overrides
 CATASTROPHIC = {"stable", "display", "desktop-session", "frozen", "live-direct", "repo-delete", "make-public", "delete-root",
