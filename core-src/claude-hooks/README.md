@@ -176,3 +176,32 @@ Tests: `python3 test_f8_review_record.py` (10, with red controls; removing any c
 "SubagentStop": [{"matcher": "f8-reviewer",
   "hooks": [{"type": "command", "command": "python3 -I /root/.claude/hooks/f8-review-record.py", "timeout": 10}]}]
 ```
+
+
+## f8-lang-guard (Stop hook): replies to the user in Traditional Chinese
+
+The global rule (user decision 2026-12-09): answer the user in Traditional Chinese. Three layers:
+
+1. **Prevent:** `"language": "traditional chinese"` in `~/.claude/settings.json` (official setting), and a `## Compact instructions` section in `~/.claude/CLAUDE.md` so compaction summaries are written in Chinese. For every client, the shared block `language` (`f8-rules`, canonical `/root/.serena/memories/global/shared-rules/language.md`) heads `CLAUDE.md`, Codex `AGENTS.md`, both AGY `GEMINI.md` and Hermes `SOUL.md`.
+2. **Verify:** `f8-lang-guard-rs/` is a Claude Code Stop hook. A reply with 15 or more plain English words and no Han character exits 2. Words inside code, `>` quotes and URLs do not count, and neither do paths or identifiers. Claude then rewrites the reply in Chinese. It lets the reply through when `stop_hook_active` is set, so it never blocks twice in a row. It also lets it through on unreadable input and on any bug. It runs in about 5 ms per reply (Python would take about 42 ms).
+3. **Measure:** `lang-scan.py` reports the English-reply rate from the transcripts. `--hook BIN` replays every reply through the binary and fails on any decision that differs from the script.
+
+The baseline before the hook covers main-session replies of 15 or more words, 2026-11-01 to 12-09:
+
+| Reply | English |
+|---|---|
+| Ordinary | 45/775 (5.8%) |
+| First after a compaction | 8/34 (23.5%) |
+
+Once a session drifted into English, it stayed there.
+
+Install: `f8-lang-guard-rs/install.sh`. It builds the binary, runs `test_f8_lang_guard.py` on the staged binary, then moves it to `/root/.claude/hooks/bin/f8-lang-guard`. Then add this entry to `hooks.Stop`:
+
+```json
+{"hooks": [{"type": "command", "command": "/root/.claude/hooks/bin/f8-lang-guard", "timeout": 5}]}
+```
+
+Limits:
+- A Stop hook acts after the reply is shown, so the English reply stays visible and the Chinese rewrite follows it. The prevention layer is what stops the reply from being English in the first place.
+- Codex, AGY and Hermes get only the rule text for now. No transcript data has been collected for them, so no hook was added.
+- Simplified Chinese is not detected. The baseline did not measure it.
