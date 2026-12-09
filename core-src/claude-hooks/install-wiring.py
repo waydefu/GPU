@@ -93,7 +93,7 @@ def main():
     os.replace(p(DEPLOYED) + ".new", p(DEPLOYED))
     backup, n = p(SETTINGS) + time.strftime(".pre-wiring-%Y%m%d-%H%M%S"), 1
     while os.path.exists(backup):  # two runs in one second must not overwrite the first (original) backup
-        backup, n = backup.split("~")[0] + f"~{n}", n + 1
+        backup, n = backup.rsplit("~", 1)[0] + f"~{n}" if n > 1 else backup + f"~{n}", n + 1
     shutil.copy2(p(SETTINGS), backup)
     settings["hooks"] = manifest  # same key position when it existed
     with os.fdopen(os.open(p(SETTINGS) + ".new", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as fh:

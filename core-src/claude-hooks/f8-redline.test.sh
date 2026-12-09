@@ -139,6 +139,13 @@ done <<'EOF'
 /root/.local/state/f8-redline|guard-pass|python3 x.py allow/
 /root/.local/state/f8-redline|guard-pass|rm -rf .
 /root/.local/state|guard-pass|python3 x.py f8-redline
+/root/projects/waydefu-GPU|guard-pass|rm -rf ~/.local/state/f8-red?ine
+/root/projects/waydefu-GPU|guard-pass|rm -rf ~/.local/state/f8*
+/root/projects/waydefu-GPU|guard-pass|rm -rf ~/.local/state/f8-redline
+/root/projects/waydefu-GPU|guard-delete|rm -rf ~/.local/state
+/root/projects/waydefu-GPU|guard-delete|rm -rf ~/.local/state/*
+/root/projects/waydefu-GPU|guard-delete|rm -rf ~/.local/st*
+/root/projects/waydefu-GPU|guard-delete|rm -r $HOME/.local/state/f8-redline/..
 /root/projects/waydefu-GPU|guard-pass|python3 -c 'from pathlib import Path; (Path.home()/".local/state/f8-redline/allow/x.json").write_text("{}")'
 /root/projects/waydefu-GPU|guard-pass|python3 -c 'import os; open(os.environ["HOME"]+"/.local/state/f8-redline/allow/x.json","w")'
 /root/projects/waydefu-GPU|guard-pass|python3 -c 'import os; open(os.path.join(os.path.expanduser("~"), ".local/state/f8-redline/allow/x.json"),"w")'
