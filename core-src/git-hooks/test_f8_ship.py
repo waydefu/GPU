@@ -210,7 +210,7 @@ class Ship(unittest.TestCase):
         return self.lines(self.ledger)
 
     def test_help_does_nothing(self):
-        """Red control from the behaviour test: `f8-ship pr --help` pushed the branch and opened a PR."""
+        """Red control from the behaviour test: `f8-ship pr --help` pushed the branch (and in the sandbox, whose gh ignores --help, opened a PR)."""
         self.feature({"x.py": "1\n"})
         for args in (["pr", "--help"], ["pr", "-h"], ["merge", "7", "--help"], ["--help"], ["push", "-h"]):
             code, out, _ = self.ship(*args)
