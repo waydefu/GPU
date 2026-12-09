@@ -5,21 +5,13 @@
 
 Reads the main-session transcripts under ~/.claude/projects (subagents excluded). A turn's reply is the
 last assistant text before the next user prompt; "after compaction" is the reply that follows a compact
-summary. Each reply is classified exactly as f8-lang-guard-rs does (first match wins): japanese (MIN_KANA+
-kana, not counting U+30FB/U+30FC), korean (MIN_HANGUL+ Hangul syllables), english (MIN_WORDS+ plain English
-words and fewer Han characters than words), simplified (MIN_SIMPLIFIED+ distinct characters of SIMPLIFIED),
-else ok. --hook BIN also runs every reply through the hook binary (Stop mode) and exits 1 if any decision
-differs from this script's (parity check).
+summary. A reply is English when it has MIN_WORDS+ plain English words and no Han character, measured
+exactly as f8-lang-guard-rs does. --hook BIN also runs every reply through the hook binary and exits 1
+if any decision differs from this script's (parity check).
 """
 import argparse, collections, glob, json, os, re, subprocess, sys, time
 
 MIN_WORDS = 15
-MIN_KANA = 5
-MIN_HANGUL = 5
-MIN_SIMPLIFIED = 3
-SIMPLIFIED = set('们这时说对没为会过还进现开关问题发应该动实样经种间见长当学么机无与业东两从来个国将点门电话边让请认识读写钱给'
-                 '习书车语变换显终结录设计护报检测试验证图库网页码输错误仅则须确类项')
-CLASSES = ('ok', 'japanese', 'korean', 'english', 'simplified')
 WS_PIECE = re.compile(r'\S*\s|\S+$')
 
 
@@ -69,23 +61,6 @@ def measure(text):
     return sum(map(is_han, p)), count_words(p)
 
 
-def classify(text):
-    p = strip(text)
-    han = sum(map(is_han, p))
-    kana = sum(0x3040 <= ord(c) <= 0x30FF and c not in '・ー' for c in p)
-    hangul = sum(0xAC00 <= ord(c) <= 0xD7AF for c in p)
-    words = count_words(p)
-    if kana >= MIN_KANA:
-        return 'japanese'
-    if hangul >= MIN_HANGUL:
-        return 'korean'
-    if words >= MIN_WORDS and han < words:
-        return 'english'
-    if len(SIMPLIFIED.intersection(p)) >= MIN_SIMPLIFIED:
-        return 'simplified'
-    return 'ok'
-
-
 def replies(since):
     cutoff = time.mktime(time.strptime(since, '%Y-%m-%d'))
     for f in glob.glob(os.path.expanduser('~/.claude/projects/*/*.jsonl')):
@@ -124,27 +99,24 @@ def main():
     a = ap.parse_args()
     st, shown, mismatch = collections.Counter(), [], 0
     for ts, compact, sid, text in replies(a.since):
-        cls = classify(text)
+        han, words = measure(text)
+        english = han == 0 and words >= MIN_WORDS
         if a.hook:
             rc = subprocess.run([a.hook], input=json.dumps({'last_assistant_message': text, 'stop_hook_active': False}),
                                 text=True, capture_output=True).returncode
-            if rc != (0 if cls == 'ok' else 2):
+            if rc != (2 if english else 0):
                 mismatch += 1
-                han, words = measure(text)
-                print(f'MISMATCH hook={rc} script={cls} han={han} words={words} {sid} {ts}', file=sys.stderr)
+                print(f'MISMATCH hook={rc} script={english} han={han} words={words} {sid} {ts}', file=sys.stderr)
+        if words < MIN_WORDS:
+            continue
         k = 'compact' if compact else 'normal'
         st[k] += 1
-        st[k, cls] += 1
-        if cls != 'ok':
-            shown.append((ts, k, sid, cls, text[:90].replace('\n', ' ')))
+        st[k + '_english'] += english
+        if english:
+            shown.append((ts, k, sid, text[:90].replace('\n', ' ')))
     for k in ('normal', 'compact'):
-        n = st[k]
-        if not n:
-            print(f'{k}: 0 replies')
-            continue
-        bad = n - st[k, 'ok']
-        per = ', '.join(f'{c} {st[k, c]}' for c in CLASSES)
-        print(f'{k}: {bad}/{n} flagged ({100 * bad / n:.1f}%) | {per}')
+        n, e = st[k], st[k + '_english']
+        print(f'{k}: {e}/{n} English ({100 * e / n:.1f}%)' if n else f'{k}: 0 replies')
     for row in sorted(shown)[-a.show:]:
         print(*row, sep=' | ')
     if a.hook:

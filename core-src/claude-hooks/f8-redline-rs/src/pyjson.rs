@@ -14,7 +14,7 @@ pub fn surrogate_char(u: u32) -> char {
     char::from_u32(SUR_BASE + (u - 0xD800)).unwrap_or('\u{FFFD}')
 }
 
-fn sentinel_surrogate(c: char) -> Option<u32> {
+pub fn sentinel_surrogate(c: char) -> Option<u32> {
     let c = c as u32;
     (c >= SUR_BASE).then(|| c - SUR_BASE + 0xD800)
 }
