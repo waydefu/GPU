@@ -308,8 +308,7 @@ class Modes(unittest.TestCase):
         for m in ['<task-notification>', '[Subagent hand-back]', '<agent-message', '<cross-session-message']:
             with self.subTest(m=m):
                 self.assertContext(self.call('--prompt', {'prompt': 'x ' + m + ' report'}), 'UserPromptSubmit')
-        # an ordinary prompt longer than 30 characters (whitespace excluded) gets no hint either
-        self.assertEqual(self.call('--prompt', {'prompt': 'please fix the build and rerun the full test suite'}), '')
+        self.assertEqual(self.call('--prompt', {'prompt': 'please fix the build'}), '')
         self.assertEqual(self.call('--prompt', None, raw=b'{'), '')
 
     def test_compact(self):
@@ -361,7 +360,7 @@ class Modes(unittest.TestCase):
     RULE = {1: '「啥」＝', 2: '「所以」＝', 3: '「為啥」＝', 4: '「具體」＝', 5: '「你確定」＝', 6: '「細查」＝',
             7: '「還有什麼」＝', 8: '「沒懂」＝', 9: '「言簡意賅」＝', 10: '「完整列出」＝', 11: '「直接做」＝',
             12: '要白話：', 13: '要狀態：', 14: '使用者已完成他那一步', 15: '使用者授權：', 16: '「…是」＝',
-            17: '這項不做：', 18: '全部收工：', 18.5: '收工：清理本輪', 19: '短訊息：'}
+            17: '這項不做：', 18: '全部收工：', 18.5: '收工：清理本輪', 20: '回覆語言：'}
 
     def rules(self, prompt, **extra):
         """Matched rule numbers in output order."""
@@ -374,7 +373,9 @@ class Modes(unittest.TestCase):
         for prompt, rule in [('啥意思', 1), ('所以呢', 2), ('為啥', 3), ('具體', 4), ('你確定', 5), ('細查', 6),
                              ('只有這些？', 7), ('沒懂', 8), ('言簡意賅', 9), ('完整列出', 10), ('直接做', 11),
                              ('簡單解釋', 12), ('進度如何', 13), ('好了', 14), ('已登入', 14), ('綠了就合併', 15),
-                             ('建議是', 16), ('先不用', 17), ('收工', 18), ('全部收工', 18)]:
+                             ('建議是', 16), ('先不用', 17), ('收工', 18), ('全部收工', 18), ('中文', 20),
+                             ('無線偵錯開好了', 14), ('已點開，截', 14), ('記錄後今天收工', 18),
+                             ('0不一致是啥意思', 1)]:
             with self.subTest(prompt=prompt):
                 self.assertEqual(self.rules(prompt), [rule])
         self.assertTrue(self.hints('全部收工').startswith('全部收工：'))
@@ -385,7 +386,14 @@ class Modes(unittest.TestCase):
         self.assertNotIn(14, self.rules('壞了'))
         self.assertEqual(self.rules('還有啥'), [7])
         self.assertEqual(self.rules('這個是'), [16])
-        for prompt in ['是', '好', '繼續', 'OK', '/compact', '具體' + '說明一下這個方案的細節與數據' * 3]:
+        self.assertEqual(self.rules('現況是？'), [13, 16])
+        self.assertEqual(self.rules('完整確認後簡單說'), [12])  # 簡單說, not rule 10
+        # real prompts from the 2026-12-10 calibration that matched the first, looser rules
+        for prompt in ['是', '好', '繼續', 'OK', '/compact', '具體' + '說明一下這個方案的細節與數據' * 3,
+                       '看用啥寫好c或rust', '有啥比較有趣的', '那如果完整外觀重做呢', '簡單研究別人是怎麼設定的',
+                       '簡單整理一下md', '繼續做其他待辦', '動畫還是0.5好了', '還是查一下分支好了', '先不動好了',
+                       '已有Chromium', '收工？', '這邊可收工？', '聲明和其他的也都是', '可以啊', '953546', '看一下這個',
+                       '整理成表格檔放進 repo都要寫明具體用途']:
             with self.subTest(prompt=prompt):
                 self.assertEqual(self.hints(prompt), '')
         self.assertGreater(len('具體' + '說明一下這個方案的細節與數據' * 3), 30)
@@ -394,13 +402,12 @@ class Modes(unittest.TestCase):
         self.assertIn('另一個代理的回報', out)
         self.assertEqual(len(out.splitlines()), 1)
 
-    def test_phrase_two_rules_and_fallback(self):
+    def test_phrase_two_rules(self):
         self.assertEqual(self.rules('所以具體呢'), [2, 4])
-        self.assertEqual(self.rules('看一下這個'), [19])
         self.assertEqual(self.rules('  為啥？？ '), [3])  # whitespace and punctuation are ignored
 
     def test_phrase_never_echoes_prompt(self):
-        out = self.call('--prompt', {'prompt': '看一下XYZ"\\'})
+        out = self.call('--prompt', {'prompt': '簡單說XYZ"\\'})
         self.assertNotIn('XYZ', out)
         json.loads(out)
 

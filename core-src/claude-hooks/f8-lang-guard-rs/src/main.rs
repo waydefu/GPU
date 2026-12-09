@@ -357,10 +357,10 @@ fn prompt() -> Option<()> {
 
 /// Characters dropped before matching a short prompt (besides whitespace).
 const PROMPT_PUNCT: &str = "？?！!。，,.~～、：:；;…\"'「」『』“”‘’";
-const ACKS: [&str; 17] = ["好", "好的", "可以", "可", "行", "嗯", "對", "是", "ok", "okay", "yes", "繼續", "好繼續", "繼續吧", "謝謝", "了解", "收到"];
 
-/// Fixed hint texts for the user's short phrases (the user's table of 2026-12-10). At most two of rules
-/// 1-18, in rule order; rule 19 only when none matched. The prompt itself is never echoed.
+/// Fixed hint texts for the user's short phrases (the user's table of 2026-12-10, tightened after calibration
+/// on 1280 real prompts: precision over coverage, so when in doubt a rule does not fire). At most two hints,
+/// in rule order, rule 20 checked first. The prompt itself is never echoed.
 fn phrase_hints(raw: &str) -> Vec<&'static str> {
     let t = raw.trim();
     if t.starts_with('<') || t.starts_with('/') {
@@ -372,45 +372,57 @@ fn phrase_hints(raw: &str) -> Vec<&'static str> {
         return Vec::new();
     }
     let has = |w: &[&str]| w.iter().any(|x| s.contains(x));
+    let is = |w: &[&str]| w.contains(&s.as_str());
+    let question = raw.contains('嗎') || raw.contains('？') || raw.contains('?');
     let rule7 = has(&["還有什麼", "還有啥", "還有嗎", "只有這些", "就這些"]);
-    let quick = ["開了", "點了", "按了", "登了", "裝了"];
-    let rules: [(bool, &'static str); 18] = [
-        (n <= 12 && s.contains('啥') && !s.contains("為啥") && !rule7,
+    let rules: [(bool, &'static str); 19] = [
+        // 20
+        (is(&["中文", "用中文", "說中文", "請用中文", "繁中", "繁體中文", "用繁中"]),
+         "回覆語言：把上一則用繁體中文（台灣用語）重寫，之後都用繁體中文。"),
+        // 1
+        (n <= 12 && !rule7 && (s == "啥" || has(&["是啥", "啥意思", "啥東西", "這啥", "那啥", "啥是", "啥叫"])),
          "「啥」＝要快速建立認知：用一兩句白話說它是什麼、對使用者代表什麼；術語要解釋。"),
         (s.starts_with("所以"), "「所以」＝提煉結論與實際意義，不重講過程。"),
         (has(&["為啥", "為什麼", "為何"]), "「為啥」＝解釋根因：機制、因果與證據。"),
-        (s.contains("具體"), "「具體」＝給數據、細節與實際影響。"),
+        (n <= 12 && s.contains("具體"), "「具體」＝給數據、細節與實際影響。"),
         (has(&["你確定", "確定嗎", "真的嗎"]), "「你確定」＝重新驗證（實際再查或再跑一次），不要重複保證。"),
         (s.contains("細查"), "「細查」＝提高研究深度與證據品質：查官方資料或實測，標明來源。"),
         (rule7, "「還有什麼」＝主動檢查遺漏與替代方案，並列出沒檢查的範圍。"),
         (has(&["沒懂", "不懂"]), "「沒懂」＝換一種解釋：重新拆解、降低抽象、換例子，不重複原本的說法。"),
         (s.contains("言簡意賅"), "「言簡意賅」＝壓縮文字，但不刪必要資訊。"),
-        (s.contains("完整"), "「完整列出」＝保留全部重要項目與既有決策，不省略。"),
+        // 10
+        (has(&["完整列", "列完整", "完整清單", "全部列出"]), "「完整列出」＝保留全部重要項目與既有決策，不省略。"),
         (s.contains("直接做"), "「直接做」＝在已授權的範圍內直接執行，不再確認；既有關卡照舊。"),
-        (n <= 12 && has(&["簡單", "白話", "解釋"]),
+        // 12
+        (n <= 12 && (has(&["白話", "簡單說", "簡單講", "簡單解釋", "說人話"]) || (s.contains("簡單") && s.contains("一點"))
+            || s == "解釋" || (s.starts_with("解釋") && n <= 6)),
          "要白話：用清楚自然的白話重講，先講直觀概念，術語都解釋，換例子，不重複原本的說法。"),
-        (n <= 12 && has(&["進度", "下一步", "待辦", "現況"]),
+        // 13
+        (n <= 10 && has(&["進度", "現況", "待辦", "下一步"]) && !has(&["繼續", "然後", "做其他", "去做"]),
          "要狀態：給清楚明瞭的狀態清單，每項只標「已規劃／已實作／已測試／已部署／已驗收」其中之一，再列阻塞與下一步。"),
-        (n <= 10 && !raw.contains('嗎') && !raw.contains('？') && !raw.contains('?')
-            && (s.ends_with("好了") || s.starts_with('已') || quick.contains(&s.as_str())),
+        // 14
+        (n <= 12 && !question && (s == "好了"
+            || ["開好了", "登好了", "裝好了", "弄好了", "連好了", "點好了", "設好了", "修好了", "按好了", "做好了", "改好了",
+                "配對好了", "重開好了"].iter().any(|x| s.ends_with(x))
+            || ["已登入", "已點", "已開", "已展開", "已按", "已裝", "已安裝", "已連", "已重開", "已授權", "已信任", "已同意",
+                "已允許", "已配對", "已切", "已選", "已關"].iter().any(|x| s.starts_with(x))
+            || is(&["開了", "點了", "按了", "登了", "裝了"])),
          "使用者已完成他那一步：接著做，不再回頭確認。"),
         (s.contains('綠') && s.contains('合'), "使用者授權：這個 PR 的檢查通過後經 f8-ship 合併；審查與其他關卡照舊。"),
-        ((3..=10).contains(&n) && s.ends_with('是'), "「…是」＝先用一句話直接給答案，再補理由。"),
-        (["先不用", "不用了", "不用", "先不要", "維持現狀"].contains(&s.as_str()), "這項不做：記下這個決定，之後不再提。"),
-        (n <= 12 && s.contains("收工"), if has(&["全部", "整個"]) {
+        // 16
+        ((3..=10).contains(&n) && s.ends_with('是')
+            && !has(&["都是", "就是", "還是", "不是", "也是", "才是", "只是", "算是"])
+            && (t.ends_with('？') || t.ends_with('?') || n <= 6),
+         "「…是」＝先用一句話直接給答案，再補理由。"),
+        (is(&["先不用", "不用了", "不用", "先不要", "維持現狀"]), "這項不做：記下這個決定，之後不再提。"),
+        // 18: a question about whether to stop is not an order to stop
+        (n <= 12 && !question && s.contains("收工"), if has(&["全部", "整個"]) {
             "全部收工：清理（暫存檔、背景工作、用完的工作目錄）、把狀態寫進交接文件、停止派新工作、回報未完成項。"
         } else {
             "收工：清理本輪開的暫存檔、背景工作與用完的工作目錄，回報未完成項。看不出是整個會話還是只有這一輪時，當成只有這一輪；整個會話收工才寫交接文件並停止派工。"
         }),
     ];
-    let hits: Vec<&'static str> = rules.iter().filter(|r| r.0).map(|r| r.1).take(2).collect();
-    if !hits.is_empty() {
-        return hits;
-    }
-    if n <= 20 && !ACKS.contains(&s.to_lowercase().as_str()) {
-        return vec!["短訊息：先用一句話寫出你對範圍與完成標準的理解，然後直接動手，不要停下來問。"];
-    }
-    Vec::new()
+    rules.iter().filter(|r| r.0).map(|r| r.1).take(2).collect()
 }
 
 // ---- minimal JSON: a generic value parser (depth-limited) with field lookup ----

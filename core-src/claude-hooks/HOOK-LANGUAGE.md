@@ -48,7 +48,12 @@ Notes (judgement unless marked measured):
 - **f8-lang-guard phrase hints (2026-12-10).** Hints for the user's short phrases join the existing
   `--prompt` mode instead of a new hook. UserPromptSubmit already starts this binary (measured 5.9 ms);
   a separate Python hook would add about 90 ms per prompt (measured Python start). The rules are fixed
-  strings in `src/main.rs` and are covered by `test_f8_lang_guard.py`.
+  strings in `src/main.rs` and are covered by `test_f8_lang_guard.py`. Measured after the change
+  (2026-12-10, median of 15 runs, `--prompt`): a prompt that gets two hints 5.7 ms, a prompt over 30
+  characters (no hint) 6.6 ms; after tightening the rules on calibration, 6.1 ms and 5.7 ms. Judgement:
+  the differences are run-to-run noise; the cost is process start, not the matching.
+  Calibration on 1280 real prompts since 2026-12-01: the first rule set hinted 77.8% of prompts (58%
+  from a short-message fallback), so the fallback was dropped and the rules tightened (17.5% after).
 - **f8-review-record.py.** 78 ms (measured) on a cold path; its rules change often and are easier to
   review in Python.
 - **f8-resource-sample.sh.** 22 ms (measured); a port would save a few seconds a day. Fold it into a
