@@ -10,6 +10,7 @@ import os
 import shutil
 import subprocess
 import sys
+import time
 
 ZERO = "0" * 40
 PROTECTED = ("main", "master")
@@ -18,6 +19,12 @@ FORBIDDEN_DIRS = {".claude", ".github", ".codex", ".gemini", "skills", "hooks"}
 INSTRUCTION_FILES = {"claude.md", "agents.md", "gemini.md", "soul.md", "skill.md"}
 EVIDENCE_EXT = {".md", ".txt", ".json", ".jsonl", ".tsv", ".csv", ".log", ".png", ".jpg", ".jpeg", ".zst", ".gz", ".xz"}
 GOOD_CHECK = {"SUCCESS", "NEUTRAL", "SKIPPED"}
+# The head commit's checks with isRequired: an auto-merge is only queued when GitHub itself waits for every
+# check that has not passed yet.
+CHECKS_QUERY = """query($owner: String!, $repo: String!, $n: Int!) { repository(owner: $owner, name: $repo) {
+  pullRequest(number: $n) { commits(last: 1) { nodes { commit { oid statusCheckRollup { contexts(first: 100) {
+    nodes { __typename ... on CheckRun { name status conclusion isRequired(pullRequestNumber: $n) }
+                       ... on StatusContext { context state isRequired(pullRequestNumber: $n) } } } } } } } } } }"""
 
 
 class Exit(Exception):
@@ -202,18 +209,56 @@ def do_pr(args):
 
 
 # ---- merge ----
+def check_state(c):
+    """'pass', 'run' or 'fail' for one rollup entry (CheckRun or StatusContext)."""
+    if c.get("__typename") == "StatusContext" or "state" in c and "status" not in c:
+        state = c.get("state")
+        return "pass" if state == "SUCCESS" else "run" if state in ("PENDING", "EXPECTED") else "fail"
+    if c.get("status") != "COMPLETED":
+        return "run"
+    return "pass" if c.get("conclusion") in GOOD_CHECK else "fail"
+
+
 def check_rollup(rollup, allow_none):
     if not rollup and not allow_none:  # right after `f8-ship pr` CI may not have registered its checks yet
         raise Exit(6, "f8-ship: not mergeable: no checks reported yet (a repo without CI sets "
                       "\"allow_no_checks\": true in .f8-ship.json on its base branch)")
     for c in rollup:
-        name = c.get("name") or c.get("context") or "?"
-        if c.get("__typename") == "StatusContext" or "state" in c and "status" not in c:
-            good = c.get("state") == "SUCCESS"
-        else:
-            good = c.get("status") == "COMPLETED" and c.get("conclusion") in GOOD_CHECK
-        if not good:
+        if check_state(c) != "pass":
+            raise Exit(6, f"f8-ship: not mergeable: check {c.get('name') or c.get('context') or '?'} is not successful")
+
+
+def required_checks(gh, top, number, sha, allow_none):
+    """For --auto: True when every check passed (merge now), False when the rest are required checks still
+    running (GitHub holds the merge for them). Waits up to F8_SHIP_REGISTER_WAIT seconds for checks to appear."""
+    deadline = time.monotonic() + float(os.environ.get("F8_SHIP_REGISTER_WAIT", "60"))
+    while True:
+        p = run([gh, "api", "graphql", "-F", "owner={owner}", "-F", "repo={repo}", "-F", f"n={number}",
+                 "-f", f"query={CHECKS_QUERY}"], cwd=top)
+        if p.returncode:
+            raise Exit(p.returncode, "f8-ship: reading the checks failed: " + p.stderr.strip())
+        commit = json.loads(p.stdout)["data"]["repository"]["pullRequest"]["commits"]["nodes"][0]["commit"]
+        if commit["oid"] != sha:
+            raise Exit(6, "f8-ship: not mergeable: head moved")
+        checks = ((commit.get("statusCheckRollup") or {}).get("contexts") or {}).get("nodes") or []
+        if checks or allow_none or time.monotonic() >= deadline:
+            break
+        time.sleep(5)
+    if not checks:
+        if allow_none:
+            return True
+        raise Exit(6, "f8-ship: not mergeable: no checks reported yet")
+    green = True
+    for c in checks:
+        name, state = c.get("name") or c.get("context") or "?", check_state(c)
+        if state == "fail":
             raise Exit(6, f"f8-ship: not mergeable: check {name} is not successful")
+        if state == "run":
+            if not c.get("isRequired"):
+                raise Exit(6, f"f8-ship: not mergeable: check {name} is still running and GitHub would not wait "
+                              "for it (require it in the base branch protection, or merge once it passes)")
+            green = False
+    return green
 
 
 def base_config(top, base_sha):
@@ -239,20 +284,22 @@ def open_ledger():
 
 def do_merge(args):
     top = toplevel()
-    method, delete, number = "merge", False, None
+    method, delete, auto, number = "merge", False, False, None
     for a in args:
         if a in ("--merge", "--squash", "--rebase"):
             method = a[2:]
         elif a == "--delete-branch":
             delete = True
+        elif a == "--auto":
+            auto = True
         elif a.startswith("-"):
             refuse(f"unsupported option {a}")
         elif number is None and a.isdigit():
             number = a
         else:
-            raise Exit(2, "usage: f8-ship merge <number> [--merge|--squash|--rebase] [--delete-branch]")
+            raise Exit(2, "usage: f8-ship merge <number> [--merge|--squash|--rebase] [--delete-branch] [--auto]")
     if number is None:
-        raise Exit(2, "usage: f8-ship merge <number> [--merge|--squash|--rebase] [--delete-branch]")
+        raise Exit(2, "usage: f8-ship merge <number> [--merge|--squash|--rebase] [--delete-branch] [--auto]")
     gh = os.environ.get("F8_SHIP_GH", "gh")
     view = run([gh, "pr", "view", number, "--json",
                 "number,url,state,isDraft,headRefOid,baseRefName,statusCheckRollup"], cwd=top)
@@ -264,7 +311,11 @@ def do_merge(args):
     base, sha = pr["baseRefName"], pr["headRefOid"]
     git("fetch", "origin", base, cwd=top)
     base_sha = git("rev-parse", "FETCH_HEAD", cwd=top)
-    check_rollup(pr.get("statusCheckRollup") or [], base_config(top, base_sha).get("allow_no_checks") is True)
+    allow_none = base_config(top, base_sha).get("allow_no_checks") is True
+    if auto:  # everything passed already: merge now instead of queueing
+        auto = not required_checks(gh, top, number, sha, allow_none)
+    else:
+        check_rollup(pr.get("statusCheckRollup") or [], allow_none)
     git("fetch", "origin", f"refs/pull/{number}/head", cwd=top)
     if git("rev-parse", "FETCH_HEAD", cwd=top) != sha:
         raise Exit(6, "f8-ship: not mergeable: head moved")
@@ -273,18 +324,21 @@ def do_merge(args):
     paths = [p for p in git("diff", "--name-only", "--no-renames", "-z", mb, sha, cwd=top).split("\0") if p]
     review, hits = classify(paths)
     ledger_fh = open_ledger() if review else None  # an unwritable ledger stops the merge, not the record
-    cmd = [gh, "pr", "merge", number, "--" + method, "--match-head-commit", sha] + (["--delete-branch"] if delete else [])
+    cmd = ([gh, "pr", "merge", number, "--" + method, "--match-head-commit", sha] + (["--delete-branch"] if delete else [])
+           + (["--auto"] if auto else []))
     rc = run(cmd, cwd=top, capture=False).returncode
     if rc:
         if ledger_fh:
             ledger_fh.close()
         return rc
+    if auto:
+        print(f"f8-ship: auto-merge enabled: GitHub merges {sha} once the required checks pass")
     if not review:
         print("f8-ship: review exempt (docs/evidence data only)")
         return 0
     entry = {"ts": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
              "remote_url": git("remote", "get-url", "origin", cwd=top), "pr": pr["number"], "url": pr["url"],
-             "head_sha": sha, "base": base, "method": method, "reasons": hits[:10], "status": "pending"}
+             "head_sha": sha, "base": base, "method": method, "auto": auto, "reasons": hits[:10], "status": "pending"}
     with ledger_fh:
         ledger_fh.write(json.dumps(entry) + "\n")
     print(f"f8-ship: review required: dispatch f8-reviewer in the background on {pr['url']} at {sha}")

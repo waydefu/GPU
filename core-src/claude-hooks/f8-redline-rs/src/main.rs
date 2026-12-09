@@ -247,7 +247,10 @@ const R_ENV: &str = "this agent keeps shell variables across commands and its ho
 const R_CODE: &str = "code tools (JS/Python REPLs) must not start processes: the guard cannot read those commands. Run shell commands through the shell tool instead.";
 const R_CLIENT: &str = "unknown --client; expected codex, hermes or agy. The guard is not running: fix the hook config.";
 const R_LIVE: &str = "this may modify live proot-fast8/auto-shard/f8desk artifacts; needs explicit authorization.";
-const R_SHIP: &str = "publish through f8-ship (f8-ship push | pr | merge): it scans for leaks, refuses force pushes and the default branch, and records merges that need review. Direct git push, gh pr merge and gh api writes are blocked.";
+const R_SHIP: &str = "publish through f8-ship (f8-ship push | pr | merge): it scans for leaks, refuses force pushes and the default branch, and records merges that need review. Direct git push, gh pr merge, gh repo create --push and the gh api calls that land code (merge, refs, contents, auto-merge) are blocked; other gh api writes (settings, protection, labels, issues) are allowed.";
+// gh api writes that land code on a branch (Python: PUBLISH_GQL); everything else is governance
+const PUBLISH_GQL: &[&str] = &["mergepullrequest", "enablepullrequestautomerge", "enqueuepullrequest", "createcommitonbranch",
+    "createref", "updateref", "deleteref", "mergebranch", "updatepullrequestbranch"];
 
 const RO: &[&str] = &[
     "grep", "rg", "egrep", "fgrep", "echo", "printf", "cat", "zcat", "zstdcat", "xzcat", "bzcat", "less", "more", "head",
@@ -765,6 +768,7 @@ struct Judge {
     vars: HashMap<String, String>,
     procvars: HashSet<String>,
     cwd0: String, // the session's cwd from the hook input; commands without a `cd` run there
+    seg_end: String, // separator after the current segment: a word cut by a backtick continues with unknown output
     client: String, // set for Codex/Hermes/AGY input (see to_claude)
 }
 
@@ -813,6 +817,7 @@ impl Judge {
         for t in toks {
             if (!t.is_empty() && all_punct(&t) && !(t.contains('<') || t.contains('>'))) || t == "<(" || t == ">(" {
                 ctx.piped_in = piped;
+                self.seg_end = t.clone();
                 self.command(&seg, &mut ctx, on_device, depth)?;
                 seg.clear();
                 let core = t.replace('\n', "");
@@ -945,6 +950,7 @@ impl Judge {
         if toks.is_empty() {
             return Ok(());
         }
+        let cut = self.seg_end.contains('`'); // read before the substitutions below evaluate (and reset it)
         for t in toks {
             // $(...) / `...` inside quoted tokens still run
             for inner in substs(t) {
@@ -1111,7 +1117,7 @@ impl Judge {
         }
         let alltok: Vec<String> = std::iter::once(arg0.clone()).chain(rest.iter().cloned()).collect();
         // rule 7: publishing goes through f8-ship (Claude only; other clients are out of scope)
-        if self.client.is_empty() && (w == "git" || w == "gh") && publishes(&w, &rest) {
+        if self.client.is_empty() && (w == "git" || w == "gh") && publishes(&w, &rest, cut) {
             return deny(R_SHIP);
         }
         let mut ro = is_ro(&w, &rest);
@@ -1344,7 +1350,7 @@ fn dest(rest: &[String]) -> String {
 }
 
 /// git push (not --dry-run/-n/--help), gh pr merge, or a gh api call that writes. Mirrors Judge.publishes.
-fn publishes(w: &str, rest: &[String]) -> bool {
+fn publishes(w: &str, rest: &[String], opaque: bool) -> bool {
     let valued = if w == "git" { GIT_VALUED } else { GH_VALUED };
     let mut pos: Vec<&str> = Vec::new();
     let mut k = 0;
@@ -1376,7 +1382,10 @@ fn publishes(w: &str, rest: &[String]) -> bool {
         return !rest.iter().any(|a| dry(a));
     }
     if pos.len() >= 2 && pos[0] == "pr" && pos[1] == "merge" {
-        return true;
+        return !rest.iter().any(|a| a == "--disable-auto");
+    }
+    if pos.len() >= 2 && pos[0] == "repo" && pos[1] == "create" {
+        return rest.iter().any(|a| a == "--push");
     }
     if pos.first() != Some(&"api") {
         return false;
@@ -1415,15 +1424,113 @@ fn publishes(w: &str, rest: &[String]) -> bool {
             }
         }
     }
-    if let Some(m) = method {
-        let m = m.to_uppercase();
-        return m != "GET" && m != "HEAD";
+    let endpoint = pos.get(1).copied().unwrap_or("");
+    let e = alower(endpoint);
+    let e = e.split('?').next().unwrap_or("").trim_end_matches('/');
+    let gql = e == "graphql" || e.ends_with("/graphql");
+    let writes = match method {
+        Some(m) => {
+            let m = m.to_uppercase();
+            m != "GET" && m != "HEAD"
+        }
+        None if gql => raw_input || graphql_writes(&fields),
+        None => raw_input || !fields.is_empty(),
+    };
+    if !writes {
+        return false;
     }
-    if pos.len() > 1 && pos[1] == "graphql" {
-        return raw_input
-            || graphql_writes(&fields);
+    if opaque {
+        return true;
     }
-    raw_input || !fields.is_empty()
+    if gql {
+        return raw_input || graphql_publishes(&fields);
+    }
+    if endpoint.is_empty() || endpoint.chars().any(|c| "$`%\\".contains(c)) {
+        return true; // not knowable before the shell runs
+    }
+    let mut norm = String::new();
+    for c in alower(endpoint).chars() {
+        if !(c == '/' && norm.ends_with('/')) {
+            norm.push(c);
+        }
+    }
+    publish_rest(&norm)
+}
+
+/// ASCII-only lowercase (Python: alower).
+fn alower(t: &str) -> String {
+    t.chars().map(|c| c.to_ascii_lowercase()).collect()
+}
+
+/// Python PUBLISH_REST.search: (?:^|/)repos/[^/]+/[^/]+/(?:pulls/[^/]+/merge|merges|merge-upstream|git/refs?|contents)(?:[/?#]|$)
+fn publish_rest(s: &str) -> bool {
+    fn seg(r: &str) -> Option<&str> {
+        // [^/]+/ : a non-empty segment and its slash; returns what follows
+        let n = r.find('/')?;
+        if n == 0 { None } else { Some(&r[n + 1..]) }
+    }
+    fn term(r: &str, word: &str) -> bool {
+        r.strip_prefix(word).is_some_and(|t| t.is_empty() || t.starts_with(['/', '?', '#']))
+    }
+    for (i, _) in s.match_indices("repos/") {
+        if i > 0 && !s[..i].ends_with('/') {
+            continue;
+        }
+        let Some(r) = seg(&s[i + 6..]).and_then(seg) else { continue };
+        let pr = r.strip_prefix("pulls/").and_then(seg).is_some_and(|t| term(t, "merge"));
+        if pr || ["merges", "merge-upstream", "git/refs", "git/ref", "contents"].iter().any(|w| term(r, w)) {
+            return true;
+        }
+    }
+    false
+}
+
+/// Mirrors Judge.graphql_publishes: a GraphQL write lands code when its document names a merge/ref/commit mutation
+/// or cannot be read before the shell runs (@file, a backtick, or a $ not followed by a declared variable name).
+fn graphql_publishes(fields: &[String]) -> bool {
+    let docs: Vec<&str> = fields.iter().filter_map(|f| f.strip_prefix("query=")).collect();
+    if docs.is_empty() {
+        return true;
+    }
+    for d in docs {
+        if d.starts_with('@') || d.contains('`') {
+            return true;
+        }
+        let cs: Vec<char> = d.chars().collect();
+        for (k, &c) in cs.iter().enumerate() {
+            if c != '$' {
+                continue;
+            }
+            let start = k + 1;
+            if !cs.get(start).is_some_and(|c| c.is_ascii_alphabetic() || *c == '_') {
+                return true;
+            }
+            let mut end = start;
+            while cs.get(end).is_some_and(|c| c.is_ascii_alphanumeric() || *c == '_') {
+                end += 1;
+            }
+            let name = &cs[start..end];
+            // re.search(r'\$' + name + r'\s*:', d)
+            let declared = (0..cs.len()).any(|j| {
+                if cs[j] != '$' || cs.len() < j + 1 + name.len() || cs[j + 1..j + 1 + name.len()] != *name {
+                    return false;
+                }
+                let mut q = j + 1 + name.len();
+                while q < cs.len() && is_space(cs[q]) {
+                    q += 1;
+                }
+                cs.get(q) == Some(&':')
+            });
+            if !declared {
+                return true;
+            }
+        }
+        let low = alower(d);
+        if PUBLISH_GQL.iter().any(|x| low.contains(x)) {
+            return true;
+        }
+    }
+    false
 }
 
 /// Mirrors Judge.graphql_writes: the query document must open with `query` or `{` after whitespace, commas, BOMs
@@ -1560,7 +1667,7 @@ fn decide(d: &[(String, J)], client: &str) -> Verdict {
     let J::Dict(ti) = ti else { return Verdict::Allow };
     let truthy = |k: &str| dict_get(ti, k).filter(|v| v.truthy());
     let cwd0 = str_or_empty(dict_get(d, "cwd"));
-    let mut j = Judge { ask: None, vars: HashMap::new(), procvars: HashSet::new(), cwd0, client: client.to_string() };
+    let mut j = Judge { ask: None, vars: HashMap::new(), procvars: HashSet::new(), cwd0, seg_end: String::new(), client: client.to_string() };
     let res: R = match tool {
         "Agent" | "Task" | "Workflow" => {
             let path = std::env::var_os("F8_MEMINFO").unwrap_or_else(|| "/proc/meminfo".into());

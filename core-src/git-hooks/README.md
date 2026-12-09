@@ -14,10 +14,11 @@ git `pre-push` 掃描器：推送前檢查「這次會新增到遠端的物件�
 
 代理 git 發佈的唯一確定性出口（Phase 1：不含背景審查、SubagentStop、ledger 阻擋）。只用 Python 3 標準庫，掃描重用同目錄的 `f8-prepush-scan`；尚未安裝到任何現役路徑。
 
-- 子命令：`push [-u] [--tags] [--delete] [<remote> [<refspec>...]]`、`pr [gh pr create 參數...]`（先 push 目前分支再原樣交給 `gh pr create`）、`merge <number> [--merge|--squash|--rebase] [--delete-branch]`、`classify [A..B]`。
+- 子命令：`push [-u] [--tags] [--delete] [<remote> [<refspec>...]]`、`pr [gh pr create 參數...]`（先 push 目前分支再原樣交給 `gh pr create`）、`merge <number> [--merge|--squash|--rebase] [--delete-branch] [--auto]`、`classify [A..B]`。
 - 退出碼：0 成功；2 用法／環境（非 git repo、`.f8-ship.json` 格式錯、找不到掃描器）；3 政策拒絕（`f8-ship: refused: `）；4 repo 檢查失敗；5 外洩掃描擋下（掃描器任何非零都擋）；6 PR 不可合併（`f8-ship: not mergeable: `）；其餘為 git／gh 退出碼原樣傳回。
 - push 拒絕：`-f`／`--force`／`--force-with-lease`／`--force-if-includes`／`--mirror`／`--all`／`--prune`／`--no-verify`、`+` 開頭 refspec、未列出的選項；refspec 不自己解析：先跑 `git push --dry-run --porcelain`，由 git 展開成完整的目的 ref（`:`、`@`、`heads/main` 等寫法都涵蓋），再逐筆判斷。目的為 `main`、`master`、`refs/remotes/<remote>/HEAD` 或 `git ls-remote --symref <remote> HEAD` 指向的分支，一律拒絕（含已是最新與 `--delete`）；預演顯示強制更新（`+`）也拒絕，會被拒的（`!`）直接停。順序：政策 → `<toplevel>/.f8-ship.json` 的 `check`（`bash -c`，非零→4）→ 外洩掃描（pre-push 模式，每筆更新都掃，tag 也算）→ 以掃過的 sha 寫明 `<sha>:<ref>` 推送，掃描後分支再移動也推不出沒掃過的 commit。`-u` 在推送成功後設定目前分支的 upstream。
-- merge：要求 PR 為 OPEN、非 draft、所有 check 已完成且成功；check 清單為空時拒絕（CI 可能還沒登記），沒有 CI 的 repo 要在**基底分支**的 `.f8-ship.json` 設 `"allow_no_checks": true`（PR 自己帶的設定不算）；抓 `refs/pull/<n>/head` 必須等於 `headRefOid`（否則 head moved）；掃 `merge-base..head`；拒絕 `--auto`／`--admin`；`gh pr merge` 帶 `--match-head-commit`。
+- merge：要求 PR 為 OPEN、非 draft、所有 check 已完成且成功；check 清單為空時拒絕（CI 可能還沒登記），沒有 CI 的 repo 要在**基底分支**的 `.f8-ship.json` 設 `"allow_no_checks": true`（PR 自己帶的設定不算）；抓 `refs/pull/<n>/head` 必須等於 `headRefOid`（否則 head moved）；掃 `merge-base..head`；拒絕 `--admin`；`gh pr merge` 帶 `--match-head-commit`。
+- merge `--auto`：改用 GraphQL 讀 head commit 的 check 與 `isRequired`（head 不符→head moved）。已有失敗的 check→拒絕；全部通過→直接合併（不排隊）；其餘未完成的 check 必須全是基底分支規定必過的，GitHub 才會等它們，這時帶 `--auto` 交給 GitHub 自動合併（掃描、分類、ledger 照舊，ledger 記 `"auto": true`）；有未完成但非必過的 check→拒絕（GitHub 不會等）。剛開 PR 時 check 可能還沒登記，最多等 `F8_SHIP_REGISTER_WAIT` 秒（預設 60）。repo 要開 Allow auto-merge 並在分支保護規定 check。
 - 審查分類：路徑為 `.md`（非 CLAUDE／AGENTS／GEMINI／SOUL／SKILL.md），或在 `evidence` 目錄下且副檔名屬資料類（md txt json jsonl tsv csv log png jpg jpeg zst gz xz），且路徑任一層都不是 `.claude`／`.github`／`.codex`／`.gemini`／`skills`／`hooks`，才免審；其他路徑都要審。需審時先開好 ledger（開不了→2，不合併），合併成功後追加一行 `status: "pending"` 並提示派 `f8-reviewer`；免審不寫 ledger。
-- 環境變數：`F8_SHIP_SCAN`（預設同目錄 `f8-prepush-scan`，否則 PATH）、`F8_SHIP_GH`（預設 `gh`）、`F8_SHIP_LEDGER`（預設 `~/.local/state/f8-ship/ledger.jsonl`，父目錄 0700）。
+- 環境變數：`F8_SHIP_SCAN`（預設同目錄 `f8-prepush-scan`，否則 PATH）、`F8_SHIP_GH`（預設 `gh`）、`F8_SHIP_REGISTER_WAIT`（`--auto` 等 check 登記的秒數，預設 60）、`F8_SHIP_LEDGER`（預設 `~/.local/state/f8-ship/ledger.jsonl`，父目錄 0700）。
 - 測試：`python3 -B test_f8_ship.py`（假 gh、本機 bare remote、假金鑰於執行時組合）。

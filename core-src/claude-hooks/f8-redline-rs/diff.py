@@ -53,7 +53,12 @@ ATOMS = [';', '|', '||', '&&', '&', '|&', '(', ')', '$(', '`', '>', '>>', '2>&1'
          'pushd /usr/local/bin && popd; ', 'D=/x/evidence/session/gate-a-a1; ', 'export P=/usr/local/bin/f8desk; ',
          'local X=proot-fast/out8 ', 'declare Y=/usr/bin; ', 'A=1 B=gate-a-a1/x; ', 'Q=/usr/local/bin/; ', 'A=x; ' + 'A=${A}$A; ' * 15 + 'kill ${A:-0}', '\ud800', '\udcff', "''", '""', '$', '{', '}', '*', '?', '[', ']',
          'git push ', 'git -c a=b push ', '--dry-run ', '-nv ', 'gh pr merge ', 'gh api ', '-X POST ', '-XGET ', '--method=HEAD ',
-         '-f ', '-Fq=@x ', '--raw-field=a=b ', '--input ', 'graphql ', 'query=mutation{x} ', '-R a/b ', 'f8-ship merge 1 ', '-h ', '-iX', '-X=', '-ifq=', 'query=\x1c mutation ', '../r.git ', 'file:///r ', '--attr-source ', 'query=# c\n{ x } ', 'query=\ufeff,query ', '-f operationName=B ', 'query="$(cat <<E\nmutation\nE\n)" ']
+         '-f ', '-Fq=@x ', '--raw-field=a=b ', '--input ', 'graphql ', 'query=mutation{x} ', '-R a/b ', 'f8-ship merge 1 ', '-h ', '-iX', '-X=', '-ifq=', 'query=\x1c mutation ', '../r.git ', 'file:///r ', '--attr-source ', 'query=# c\n{ x } ', 'query=\ufeff,query ', '-f operationName=B ', 'query="$(cat <<E\nmutation\nE\n)" ',
+         'repos/a/b/pulls/5/merge ', '/repos/{owner}/{repo}/MERGES?x ', 'https://api.github.com/repos/a/b//git/refs/heads/x ',
+         'repos/a/b/contents#x ', 'repos/a/b/git/ref ', 'repos/a/b/merge-upstream/ ', 'repos//b/pulls/1/merge ', 'merg%65 ',
+         '/graphql ', 'https://h/graphql/ ', 'query=mutation($id: ID!) { a(x: $id) } ', 'query=mutation { $X } ',
+         'query=mutation($X :ID){ mergePullRequest } ', 'query=$1 ', 'query=@f ', 'query=`x` ', '`echo merge` ', '--disable-auto ',
+         'repo create a/b ', '--push ', 'createCommitOnBranch ', 'ENQUEUEPULLREQUEST ', '\u212aelvin ', 'repos/a/b/pulls/\u0130/merge ']
 
 def mutate(v):
     for _ in range(rnd.randint(1, 4)):

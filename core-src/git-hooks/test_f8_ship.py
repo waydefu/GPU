@@ -25,6 +25,12 @@ with open(os.environ["GH_LOG"], "a") as f:
     f.write(" ".join(sys.argv[1:]) + "\\n")
 if sys.argv[1:3] == ["pr", "view"]:
     sys.stdout.write(open(os.environ["GH_VIEW"]).read())
+elif sys.argv[1:3] == ["api", "graphql"]:
+    import json
+    view = json.load(open(os.environ["GH_VIEW"]))
+    rollup = {"contexts": {"nodes": view["statusCheckRollup"]}} if view["statusCheckRollup"] else None
+    commit = {"oid": view.get("graphqlOid", view["headRefOid"]), "statusCheckRollup": rollup}
+    json.dump({"data": {"repository": {"pullRequest": {"commits": {"nodes": [{"commit": commit}]}}}}}, sys.stdout)
 elif sys.argv[1:3] == ["pr", "merge"]:
     sys.exit(int(os.environ.get("GH_MERGE_RC", "0")))
 """
@@ -56,7 +62,7 @@ class Ship(unittest.TestCase):
             fh.write(GH_SCRIPT)
         os.chmod(gh, 0o755)
         self.env = dict(ENV, F8_SHIP_SCAN=SCAN, F8_SHIP_GH=gh, F8_SHIP_LEDGER=self.ledger, GH_LOG=self.log,
-                        GH_VIEW=self.view)
+                        GH_VIEW=self.view, F8_SHIP_REGISTER_WAIT="0")
         subprocess.run(["git", "init", "-q", "--bare", self.remote], check=True, env=ENV)
         subprocess.run(["git", "init", "-q", "-b", "main", self.repo], check=True, env=ENV)
         self.git("remote", "add", "origin", self.remote)
@@ -195,10 +201,75 @@ class Ship(unittest.TestCase):
         self.assertEqual(code, 6)
         self.assertIn("head moved", err)
 
-    def test_merge_refuses_auto(self):
+    def test_merge_refuses_admin(self):
         self.pr_setup({"x.py": "1\n"})
-        for opt in ("--auto", "--admin"):
-            self.assertEqual(self.ship("merge", "7", opt)[0], 3)
+        self.assertEqual(self.ship("merge", "7", "--admin")[0], 3)
+
+    def merge_calls(self):
+        return [c for c in self.gh_calls() if "pr merge" in c]
+
+    RUNNING = {"__typename": "CheckRun", "name": "ci", "status": "IN_PROGRESS", "conclusion": "", "isRequired": True}
+
+    def test_merge_auto_queues_for_required_checks(self):
+        head = self.pr_setup({"x.py": "1\n"})
+        pending = {"__typename": "StatusContext", "context": "s", "state": "PENDING", "isRequired": True}
+        for checks in ([self.RUNNING], [dict(OK_CHECKS[0]), pending]):
+            self.write_view(head, checks)
+            code, out, err = self.ship("merge", "7", "--auto")
+            self.assertEqual(code, 0, err)
+            self.assertIn(f"--match-head-commit {head}", self.merge_calls()[-1])
+            self.assertTrue(self.merge_calls()[-1].endswith("--auto"))
+            self.assertIn("f8-ship: auto-merge enabled", out)
+            self.assertTrue(json.loads(self.ledger_lines()[-1])["auto"])
+
+    def test_merge_auto_refuses_unrequired_running_check(self):
+        head = self.pr_setup({"x.py": "1\n"})
+        self.write_view(head, [dict(self.RUNNING, isRequired=False)])
+        code, _, err = self.ship("merge", "7", "--auto")
+        self.assertEqual(code, 6)
+        self.assertIn("GitHub would not wait", err)
+        self.assertEqual(self.merge_calls(), [])
+
+    def test_merge_auto_no_checks(self):
+        head = self.pr_setup({"x.py": "1\n"})
+        self.write_view(head, [])
+        code, _, err = self.ship("merge", "7", "--auto")
+        self.assertEqual((code, "no checks reported yet" in err), (6, True))
+        self.assertEqual(self.merge_calls(), [])
+
+    def test_merge_auto_refuses_failed_check(self):
+        head = self.pr_setup({"x.py": "1\n"})
+        for bad in (dict(OK_CHECKS[0], conclusion="FAILURE", isRequired=True),
+                    {"__typename": "StatusContext", "context": "s", "state": "ERROR", "isRequired": True}):
+            self.write_view(head, [self.RUNNING, bad])
+            code, _, err = self.ship("merge", "7", "--auto")
+            self.assertEqual(code, 6)
+            self.assertIn("is not successful", err)
+        self.assertEqual(self.merge_calls(), [])
+
+    def test_merge_auto_head_moved(self):
+        head = self.pr_setup({"x.py": "1\n"})
+        with open(self.view) as fh:
+            view = json.load(fh)
+        view.update(statusCheckRollup=[self.RUNNING], graphqlOid="2" * 40)
+        with open(self.view, "w") as fh:
+            json.dump(view, fh)
+        code, _, err = self.ship("merge", "7", "--auto")
+        self.assertEqual((code, "head moved" in err), (6, True))
+        self.assertEqual(self.merge_calls(), [])
+
+    def test_merge_auto_all_green_merges_now(self):
+        self.pr_setup({"x.py": "1\n"})
+        code, out, err = self.ship("merge", "7", "--auto")
+        self.assertEqual(code, 0, err)
+        self.assertNotIn("--auto", self.merge_calls()[-1])
+        self.assertNotIn("auto-merge enabled", out)
+
+    def test_merge_auto_still_scans(self):
+        head = self.pr_setup({"t.txt": FAKE_GH})
+        self.write_view(head, [self.RUNNING])
+        self.assertEqual(self.ship("merge", "7", "--auto")[0], 5)
+        self.assertEqual(self.merge_calls(), [])
 
     def test_merge_leak(self):
         self.pr_setup({"t.txt": FAKE_GH})

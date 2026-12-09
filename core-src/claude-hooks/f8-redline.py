@@ -24,6 +24,10 @@ P5037 = re.compile(r'(^|[^0-9])5037($|[^0-9])')
 GLOB = re.compile(r'\{[^}]*\}|[*?\[\]]')
 
 
+def alower(t):  # ASCII only, so the Rust port lowers exactly the same characters
+    return re.sub(r'[A-Z]', lambda m: m.group(0).lower(), t)
+
+
 def fz(t):  # frozen path, also through globs/braces (gate-a-a1{,.bak}, gate-a-*/x)
     return bool(FROZEN.search(GLOB.sub('', t)) or re.search(r'evidence/session/[^/\s]*[*?\[{]', t))
 
@@ -46,7 +50,12 @@ R_ENV = "this agent keeps shell variables across commands and its hook cannot se
 R_CLIENT = "unknown --client; expected codex, hermes or agy. The guard is not running: fix the hook config."
 R_CODE = "code tools (JS/Python REPLs) must not start processes: the guard cannot read those commands. Run shell commands through the shell tool instead."
 R_LIVE = "this may modify live proot-fast8/auto-shard/f8desk artifacts; needs explicit authorization."
-R_SHIP = "publish through f8-ship (f8-ship push | pr | merge): it scans for leaks, refuses force pushes and the default branch, and records merges that need review. Direct git push, gh pr merge and gh api writes are blocked."
+R_SHIP = "publish through f8-ship (f8-ship push | pr | merge): it scans for leaks, refuses force pushes and the default branch, and records merges that need review. Direct git push, gh pr merge, gh repo create --push and the gh api calls that land code (merge, refs, contents, auto-merge) are blocked; other gh api writes (settings, protection, labels, issues) are allowed."
+
+# gh api writes that land code on a branch: everything else (settings, protection, rulesets, labels, issues) is governance
+PUBLISH_REST = re.compile(r'(?:^|/)repos/[^/]+/[^/]+/(?:pulls/[^/]+/merge|merges|merge-upstream|git/refs?|contents)(?:[/?#]|$)')
+PUBLISH_GQL = ("mergepullrequest", "enablepullrequestautomerge", "enqueuepullrequest", "createcommitonbranch",
+               "createref", "updateref", "deleteref", "mergebranch", "updatepullrequestbranch")
 
 RO = set("""grep rg egrep fgrep echo printf cat zcat zstdcat xzcat bzcat less more head tail wc ls stat file
 sha256sum sha1sum md5sum b3sum diff cmp man which type pgrep ps pidof cd pwd tree true false test [ [[ strings
@@ -87,6 +96,7 @@ class Judge:
         self.ask = None
         self.vars = {}
         self.procvars = set()
+        self.seg_end = ""
         self.cwd0 = ""  # the session's cwd from the hook input; commands without a `cd` run there
         self.client = ""  # set for Codex/Hermes/AGY input (see to_claude)
 
@@ -229,6 +239,7 @@ class Judge:
         for t in toks + [';']:
             if t and all(c in PUNCT for c in t) and not ('<' in t or '>' in t) or t in ('<(', '>('):
                 ctx["piped_in"] = piped  # this segment's stdin comes from a pipe
+                self.seg_end = t  # a word cut by a backtick continues with output not known before the shell runs
                 self.command(seg, ctx, on_device, depth)
                 seg = []
                 core = t.replace('\n', '')
@@ -296,6 +307,7 @@ class Judge:
     def command(self, toks, ctx, on_device, depth):
         if not toks:
             return
+        cut = '`' in self.seg_end  # read before the substitutions below evaluate (and reset it)
         for t in toks:  # $(...) / `...` inside quoted tokens still run
             for inner in self.substs(t):
                 self.evaluate(inner, on_device, depth + 1)
@@ -405,7 +417,7 @@ class Judge:
             rest = kept
         alltok = [args[0]] + rest
         # rule 7: publishing goes through f8-ship (Claude only; other clients are out of scope)
-        if not self.client and w in ("git", "gh") and self.publishes(w, rest):
+        if not self.client and w in ("git", "gh") and self.publishes(w, rest, cut):
             self.deny(R_SHIP)
         ro = self.is_ro(w, rest)
         if w == "tee":  # tee is read-only except for the files it writes
@@ -556,7 +568,7 @@ class Judge:
         return pos[-1] if pos else ''
 
     @staticmethod
-    def publishes(w, rest):
+    def publishes(w, rest, opaque=False):
         """git push (not --dry-run/-n/--help), gh pr merge, or a gh api call that writes."""
         pos, k = [], 0  # positional words, skipping the values of options that take one
         valued = GIT_VALUED if w == "git" else GH_VALUED
@@ -576,7 +588,9 @@ class Judge:
                 return False
             return not any(a == "--dry-run" or re.fullmatch(r'-[A-Za-z]*n[A-Za-z]*', a) for a in rest)
         if pos[:2] == ["pr", "merge"]:
-            return True
+            return "--disable-auto" not in rest
+        if pos[:2] == ["repo", "create"]:
+            return "--push" in rest
         if not pos or pos[0] != "api":
             return False
         method, fields, raw_input = None, [], False
@@ -597,11 +611,24 @@ class Judge:
                         break
                     if c in "RHqtpA":  # other short options that take a value
                         break
+        endpoint = pos[1] if len(pos) > 1 else ""
+        e = alower(endpoint).split('?')[0].rstrip('/')
+        gql = e == "graphql" or e.endswith("/graphql")  # also /graphql and https://api.github.com/graphql
         if method is not None:
-            return method.upper() not in ("GET", "HEAD")
-        if len(pos) > 1 and pos[1] == "graphql":
-            return raw_input or Judge.graphql_writes(fields)
-        return raw_input or bool(fields)
+            writes = method.upper() not in ("GET", "HEAD")
+        elif gql:
+            writes = raw_input or Judge.graphql_writes(fields)
+        else:
+            writes = raw_input or bool(fields)
+        if not writes:
+            return False
+        if opaque:
+            return True
+        if gql:
+            return raw_input or Judge.graphql_publishes(fields)
+        if not endpoint or any(c in endpoint for c in "$`%\\"):  # not knowable before the shell runs
+            return True
+        return bool(PUBLISH_REST.search(re.sub(r'/+', '/', alower(endpoint))))
 
     @staticmethod
     def graphql_writes(fields):
@@ -623,6 +650,26 @@ class Judge:
                 else:
                     break
             if not d[k:].startswith(("query", "{")) or (named and any(x in d for x in ("mutation", "$", "`"))):
+                return True
+        return False
+
+    @staticmethod
+    def graphql_publishes(fields):
+        """A GraphQL write lands code when its document names a merge/ref/commit mutation, or cannot be read before
+        the shell runs: no inline document (@file, --input), a backtick or $(...)/${...}, or a $name that is not a
+        declared variable (`$name:` in the operation), where an unquoted shell variable could put a field name."""
+        docs = [f.split('=', 1)[1] for f in fields if f.startswith("query=")]
+        if not docs:
+            return True
+        for d in docs:
+            if d.startswith('@') or '`' in d:
+                return True
+            for m in re.finditer(r'\$', d):
+                name = re.match(r'[A-Za-z_][A-Za-z0-9_]*', d[m.end():])
+                if not name or not re.search(r'\$' + name.group(0) + r'\s*:', d):
+                    return True
+            low = alower(d)
+            if any(x in low for x in PUBLISH_GQL):
                 return True
         return False
 
