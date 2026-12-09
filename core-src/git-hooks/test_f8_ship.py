@@ -6,6 +6,7 @@ import json
 import os
 import subprocess
 import sys
+import signal
 import tempfile
 import time
 import unittest
@@ -664,9 +665,9 @@ exit ${FAKE_RC:-0}
                 self.assertEqual(got, code, err)
                 self.assertEqual(len(self.ledger_lines()), lines)
         self.assertEqual(self.ship("owed")[0], 7)
-        self.assertLess(time.monotonic() - start, 18)
+        self.assertLess(time.monotonic() - start, 18)  # the detached 20 s sleeper did not hold f8-ship
         reviews = os.path.join(os.path.dirname(self.ledger), "reviews")
-        self.assertEqual([f for f in os.listdir(reviews) if f.endswith((".out", ".err"))], [])  # no leftovers  # the detached 20 s sleeper did not hold f8-ship
+        self.assertEqual([f for f in os.listdir(reviews) if f.endswith((".out", ".err"))], [])  # no leftovers
 
     def test_review_never_overwrites_a_recorded_verdict(self):
         """Red control (review MAJOR): a BLOCK recorded while the reviewer ran stays; the late APPROVE is refused."""
@@ -708,6 +709,17 @@ exit ${FAKE_RC:-0}
         self.assertEqual(self.ship("owed")[0], 7)
         self.env.update(F8_SHIP_REVIEW_TIMEOUT="soon")
         self.assertEqual(self.ship("review")[0], 2)  # not a number: refused before the reviewer starts
+        self.env.pop("F8_SHIP_REVIEW_TIMEOUT")
+        # nohup: an ignored SIGHUP stays ignored, the review runs to its verdict
+        p = subprocess.Popen([sys.executable, SHIP, "review"], cwd=self.repo, env=self.env, stdout=subprocess.PIPE,
+                             stderr=subprocess.PIPE, text=True,
+                             preexec_fn=lambda: signal.signal(signal.SIGHUP, signal.SIG_IGN))
+        time.sleep(2)
+        p.send_signal(signal.SIGHUP)
+        out, err = p.communicate(timeout=20)
+        self.assertEqual(p.returncode, 0, err)
+        self.assertIn("review APPROVE recorded", out)
+        self.assertTrue(os.path.exists(mark))
 
     def test_one_review_at_a_time(self):
         head = self.reviewed_setup("F8-REVIEW: APPROVE %s")
