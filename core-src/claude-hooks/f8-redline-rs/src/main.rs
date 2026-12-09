@@ -251,7 +251,7 @@ const R_SHIP: &str = "publish through f8-ship (f8-ship push | pr | merge): it sc
 // gh api writes are allowed only on these governance endpoints and mutations (Python: GOV_REPO, GOV_ROOT, GOV_GQL)
 const GOV_REPO: &[&str] = &["topics", "labels", "labels/*", "milestones", "milestones/*", "issues", "issues/*", "issues/*/comments", "issues/*/labels", "issues/*/labels/*", "issues/*/assignees", "issues/*/lock", "issues/*/reactions", "issues/comments/*", "issues/comments/*/reactions", "pulls", "pulls/*", "pulls/*/comments", "pulls/*/comments/*/replies", "pulls/*/reviews", "pulls/*/reviews/**", "pulls/*/requested_reviewers", "pulls/comments/*", "pulls/comments/*/reactions", "branches/*/protection", "branches/*/protection/**", "rulesets", "rulesets/*", "actions/**", "environments/**", "hooks", "hooks/**", "vulnerability-alerts", "automated-security-fixes", "private-vulnerability-reporting", "autolinks", "autolinks/*", "pages", "pages/**", "collaborators/*", "invitations/*", "properties/values", "subscription", "dependabot/**", "code-scanning/default-setup", "interaction-limits", "notifications", "forks", "generate"];
 const GOV_ROOT: &[&str] = &["user/repos", "orgs/*/repos", "notifications", "notifications/threads/*"];
-const GOV_GQL: &[&str] = &["deleteRef", "updateRepository", "createRepository", "cloneTemplateRepository", "archiveRepository", "unarchiveRepository", "updateTopics", "createBranchProtectionRule", "updateBranchProtectionRule", "deleteBranchProtectionRule", "createRepositoryRuleset", "updateRepositoryRuleset", "deleteRepositoryRuleset", "addComment", "updateIssueComment", "deleteIssueComment", "minimizeComment", "unminimizeComment", "createIssue", "updateIssue", "closeIssue", "reopenIssue", "deleteIssue", "pinIssue", "unpinIssue", "transferIssue", "addLabelsToLabelable", "removeLabelsFromLabelable", "clearLabelsFromLabelable", "createLabel", "updateLabel", "deleteLabel", "addAssigneesToAssignable", "removeAssigneesFromAssignable", "updatePullRequest", "closePullRequest", "reopenPullRequest", "markPullRequestReadyForReview", "convertPullRequestToDraft", "requestReviews", "addPullRequestReview", "addPullRequestReviewComment", "addPullRequestReviewThread", "addPullRequestReviewThreadReply", "submitPullRequestReview", "updatePullRequestReview", "deletePullRequestReview", "dismissPullRequestReview", "updatePullRequestReviewComment", "deletePullRequestReviewComment", "resolveReviewThread", "unresolveReviewThread", "disablePullRequestAutoMerge", "dequeuePullRequest", "addReaction", "removeReaction", "lockLockable", "unlockLockable", "addProjectV2ItemById", "updateProjectV2ItemFieldValue", "deleteProjectV2Item", "archiveProjectV2Item", "createDiscussion", "updateDiscussion", "addDiscussionComment", "updateDiscussionComment", "markDiscussionCommentAsAnswer", "addStar", "removeStar", "updateSubscription"];
+const GOV_GQL: &[&str] = &["updateRepository", "createRepository", "cloneTemplateRepository", "archiveRepository", "unarchiveRepository", "updateTopics", "createBranchProtectionRule", "updateBranchProtectionRule", "deleteBranchProtectionRule", "createRepositoryRuleset", "updateRepositoryRuleset", "deleteRepositoryRuleset", "addComment", "updateIssueComment", "deleteIssueComment", "minimizeComment", "unminimizeComment", "createIssue", "updateIssue", "closeIssue", "reopenIssue", "deleteIssue", "pinIssue", "unpinIssue", "transferIssue", "addLabelsToLabelable", "removeLabelsFromLabelable", "clearLabelsFromLabelable", "createLabel", "updateLabel", "deleteLabel", "addAssigneesToAssignable", "removeAssigneesFromAssignable", "updatePullRequest", "closePullRequest", "reopenPullRequest", "markPullRequestReadyForReview", "convertPullRequestToDraft", "requestReviews", "addPullRequestReview", "addPullRequestReviewComment", "addPullRequestReviewThread", "addPullRequestReviewThreadReply", "submitPullRequestReview", "updatePullRequestReview", "deletePullRequestReview", "dismissPullRequestReview", "updatePullRequestReviewComment", "deletePullRequestReviewComment", "resolveReviewThread", "unresolveReviewThread", "disablePullRequestAutoMerge", "dequeuePullRequest", "addReaction", "removeReaction", "lockLockable", "unlockLockable", "addProjectV2ItemById", "updateProjectV2ItemFieldValue", "deleteProjectV2Item", "archiveProjectV2Item", "createDiscussion", "updateDiscussion", "addDiscussionComment", "updateDiscussionComment", "markDiscussionCommentAsAnswer", "addStar", "removeStar", "updateSubscription"];
 
 const RO: &[&str] = &[
     "grep", "rg", "egrep", "fgrep", "echo", "printf", "cat", "zcat", "zstdcat", "xzcat", "bzcat", "less", "more", "head",
@@ -1466,6 +1466,12 @@ fn publishes(w: &str, rest: &[String], opaque: bool) -> bool {
     if method.is_none() && fields.is_empty() && !raw_input {
         return false; // without -X, gh POSTs only when it has fields or --input
     }
+    if pos.len() > 2 {
+        return true; // gh api takes one endpoint: another positional is a word the shell split off
+    }
+    if rest.iter().any(|a| a.to_ascii_lowercase().contains("method-override")) {
+        return true; // X-HTTP-Method-Override would change the method judged below
+    }
     if opaque || (raw_input && gql) || rest.iter().any(|a| brace_expansion(&a.chars().collect::<Vec<char>>())) {
         return true;
     }
@@ -1530,7 +1536,7 @@ fn rest_governance(endpoint: &str, method: &str, raw_input: bool, keys: &[String
     }
     if segs.len() >= 3 && segs[0] == "repos" {
         if matches("git/refs/heads/**", &segs[3..]) {
-            return method == "DELETE" && !raw_input && keys.is_empty();
+            return method == "DELETE" && !raw_input && keys.is_empty() && segs[6..] != ["main"] && segs[6..] != ["master"];
         }
         return GOV_REPO.iter().any(|p| matches(p, &segs[3..]));
     }

@@ -442,7 +442,7 @@ deny	Bash	gh api -X DELETE repos/a/b/git/refs/heads/x -f sha=abc
 deny	Bash	gh api -X PATCH repos/a/b/git/refs/heads/x -F force=true
 deny	Bash	gh api -X DELETE repos/a/b/git/refs/tags/v1
 allow	Bash	gh api -X DELETE repos/{owner}/{repo}/git/refs/heads/feat/x
-allow	Bash	gh api graphql -f query='mutation($r: ID!) { deleteRef(input:{refId: $r}) { clientMutationId } }' -f r=REF_1
+deny	Bash	gh api graphql -f query='mutation($r: ID!) { deleteRef(input:{refId: $r}) { clientMutationId } }' -f r=REF_1
 allow	Bash	gh api graphql -f query='query { viewer { login } }' -f operationName=A
 allow	Bash	gh api graphql -f query='query($o: String!) { repository(owner: $o, name: "b") { id } }' -F o=a
 deny	Bash	gh api graphql -f query='query { repository(owner: "$O", name: "b") { id } }'
@@ -453,3 +453,13 @@ allow	Bash	gh api repos/a/b/pulls/5/comments
 allow	Bash	gh api graphql -F owner='{owner}' -F repo='{repo}' -f query='query($owner: String!, $repo: String!) { repository(owner: $owner, name: $repo) { id } }'
 deny	Bash	gh api graphql -f query='fragment F on Mutation { ) [] [-2(:'
 deny	Bash	gh api graphql -f query='subscription { a'
+deny	Bash	gh api -X PATCH repos/a/b -f description=x {"-fdefault_branch=feat","-HX: y"}
+deny	Bash	gh api graphql -f 'query=query{viewer{login}}' {"-fquery=mutation{mergePullRequest(input:{}){a}}","-HX: y"}
+deny	Bash	gh api graphql -f 'query=query A { viewer { login } } mutation B { mergePullRequest(input:{}) { a } }' {"-foperationName=B","-HX: y"}
+deny	Bash	gh api -X DELETE repos/a/b/git/refs/heads/feat {"-fsha=abc","-HX: y"}
+deny	Bash	gh api -X DELETE repos/a/b/git/refs/heads/feat extra
+deny	Bash	gh api -X DELETE repos/a/b/git/refs/heads/main
+deny	Bash	gh api -X DELETE repos/a/b/git/refs/heads/master
+deny	Bash	gh api -X DELETE repos/a/b/labels/x -H 'X-HTTP-Method-Override: PATCH'
+allow	Bash	gh api -X DELETE repos/a/b/git/refs/heads/main-old
+allow	Bash	gh api --paginate -X PATCH repos/a/b -F allow_auto_merge=true -H 'Accept: application/vnd.github+json'

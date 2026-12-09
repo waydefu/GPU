@@ -64,7 +64,7 @@ GOV_REPO = ("topics", "labels", "labels/*", "milestones", "milestones/*", "issue
 BRACE = re.compile(r'\{[^{}\s]*(?:,|\.\.)[^{}\s]*\}')  # a bash brace expansion left unquoted
 FIELD_KEY = re.compile(r'[A-Za-z_][A-Za-z0-9_\[\]]*')
 GOV_ROOT = ("user/repos", "orgs/*/repos", "notifications", "notifications/threads/*")
-GOV_GQL = frozenset("""deleteRef updateRepository createRepository cloneTemplateRepository archiveRepository unarchiveRepository
+GOV_GQL = frozenset("""updateRepository createRepository cloneTemplateRepository archiveRepository unarchiveRepository
 updateTopics createBranchProtectionRule updateBranchProtectionRule deleteBranchProtectionRule createRepositoryRuleset
 updateRepositoryRuleset deleteRepositoryRuleset addComment updateIssueComment deleteIssueComment minimizeComment
 unminimizeComment createIssue updateIssue closeIssue reopenIssue deleteIssue pinIssue unpinIssue transferIssue
@@ -659,6 +659,10 @@ class Judge:
             return False
         if method is None and not fields and not raw_input:
             return False  # without -X, gh POSTs only when it has fields or --input
+        if len(pos) > 2:  # gh api takes one endpoint: another positional is a word the shell split off
+            return True
+        if any("method-override" in ''.join(c.lower() if 'A' <= c <= 'Z' else c for c in a) for a in rest):
+            return True  # X-HTTP-Method-Override would change the method judged below
         if opaque or raw_input and gql or any(BRACE.search(a) for a in rest):
             return True
         if any(not FIELD_KEY.fullmatch(f.split('=', 1)[0]) for f in fields):  # a key shaped by the shell
@@ -687,7 +691,7 @@ class Judge:
             return method == "PATCH" and not raw_input and "default_branch" not in keys
         if len(segs) >= 3 and segs[0] == "repos":
             if match("git/refs/heads/**", segs[3:]):
-                return method == "DELETE" and not raw_input and not keys
+                return method == "DELETE" and not raw_input and not keys and segs[6:] not in (["main"], ["master"])
             return any(match(p, segs[3:]) for p in GOV_REPO)
         return any(match(p, segs) for p in GOV_ROOT)
 
