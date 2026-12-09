@@ -496,3 +496,5 @@ deny	Bash	gh api -X PATCH repos/a/b/pulls/`echo 5` -f title=x
 deny	Bash	echo -fx=1 | xargs gh api repos/a/b/labels
 deny	Bash	echo create a/b --push | xargs gh repo
 allow	Bash	echo a/b | xargs gh repo view
+allow	Bash	git config get alias.x
+deny	Bash	git config set alias.x push

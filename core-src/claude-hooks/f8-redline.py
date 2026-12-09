@@ -619,7 +619,7 @@ class Judge:
             # an alias can stand for push: -c alias.x=push, --config-env=alias.x=V, git config alias.x push
             inline = any(a.startswith(("-calias.", "--config-env=alias.")) or a in ("-c", "--config-env")
                          and k + 1 < len(low) and low[k + 1].startswith("alias.") for k, a in enumerate(low))
-            reading = any(a.startswith("--get") or a in ("--list", "-l") for a in low)
+            reading = pos[1:2] in (["get"], ["list"]) or any(a.startswith("--get") or a in ("--list", "-l") for a in low)
             if inline or pos[:1] == ["config"] and not reading and any(a.startswith("alias.") for a in low):
                 return True
             if not pos or pos[0] != "push":

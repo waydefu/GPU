@@ -1405,7 +1405,8 @@ fn publishes(w: &str, rest: &[String], opaque: bool, xargs: bool) -> bool {
                 || a.starts_with("--config-env=alias.")
                 || ((a == "-c" || a == "--config-env") && low.get(k + 1).is_some_and(|n| n.starts_with("alias.")))
         });
-        let reading = low.iter().any(|a| a.starts_with("--get") || a == "--list" || a == "-l");
+        let reading = matches!(pos.get(1), Some(&"get") | Some(&"list"))
+            || low.iter().any(|a| a.starts_with("--get") || a == "--list" || a == "-l");
         if inline || (pos.first() == Some(&"config") && !reading && low.iter().any(|a| a.starts_with("alias."))) {
             return true;
         }
