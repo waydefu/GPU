@@ -539,6 +539,7 @@ class Ship(unittest.TestCase):
         code, out, err = self.ship("merge", "9")
         self.assertEqual(code, 0, err)
         self.assertIn("review required", out)
+        self.assertEqual(json.loads(self.ledger_lines()[-1])["reasons"], ["inexact revert of https://example.invalid/pr/7"])
         self.assertEqual(self.ship("owed")[0], 7)
 
     def test_inexact_revert_waits_for_other_reviews(self):

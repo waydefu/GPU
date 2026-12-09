@@ -444,7 +444,8 @@ def do_merge(args):
         print(f"f8-ship: revert of {reverting[0]['url']} merged" + (" (queued)" if auto else ""))
     if review:
         records.append({"ts": now(), "remote_url": remote_url, "pr": pr["number"], "url": pr["url"], "head_sha": sha,
-                        "base": base, "method": method, "auto": auto, "reasons": hits[:10], "status": "pending"})
+                        "base": base, "method": method, "auto": auto, "reasons": hits[:10] or [f"inexact revert of {reverting[0]['url']}"],
+                        "status": "pending"})
     if ledger_fh:
         with ledger_fh:
             ledger_fh.write("".join(json.dumps(r) + "\n" for r in records))
