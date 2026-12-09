@@ -399,6 +399,9 @@ def do_merge(args):
     reverting = [e for e in debts if e.get("revert_pr") == pr["number"]]
     if debts and not reverting:  # a registered revert is judged below, once its exactness is known
         raise Exit(7, f"f8-ship: review owed ({len(debts)}): " + owed_message(debts[0]))
+    if reverting and auto:  # the ledger would clear the BLOCK while the revert might still never land on the base
+        refuse(f"a revert PR is not queued with --auto: wait until its checks pass, then run f8-ship merge {number} "
+               "again (the BLOCK clears only once the revert is merged)")
     if pr["state"] != "OPEN" or pr["isDraft"]:
         raise Exit(6, "f8-ship: not mergeable: PR is not open or is a draft")
     base, sha = pr["baseRefName"], pr["headRefOid"]
@@ -438,10 +441,10 @@ def do_merge(args):
     if auto:
         print(f"f8-ship: auto-merge enabled: GitHub merges {sha} once the required checks pass")
     records = []
-    if reverting:
-        records.append({"ts": now(), "head_sha": reverting[0]["head_sha"], "status": "reverted",
-                        "revert_pr": pr["number"], "exact": exact, "auto": auto})
-        print(f"f8-ship: revert of {reverting[0]['url']} merged" + (" (queued)" if auto else ""))
+    for e in reverting:  # one revert PR may be registered (--by) for several blocks: it resolves each of them
+        records.append({"ts": now(), "head_sha": e["head_sha"], "status": "reverted", "revert_pr": pr["number"],
+                        "exact": exact})
+        print(f"f8-ship: revert of {e['url']} merged")
     if review:
         records.append({"ts": now(), "remote_url": remote_url, "pr": pr["number"], "url": pr["url"], "head_sha": sha,
                         "base": base, "method": method, "auto": auto, "reasons": hits[:10] or [f"inexact revert of {reverting[0]['url']}"],

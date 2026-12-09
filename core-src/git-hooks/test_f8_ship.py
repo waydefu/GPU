@@ -523,6 +523,41 @@ class Ship(unittest.TestCase):
         self.write_view(fix, number=9, state="CLOSED")
         self.assertEqual(self.ship("revert", "7", "--by", "9")[0], 3)  # resolved: nothing left to register
 
+    def test_revert_is_never_queued(self):
+        """Red control: --auto on a revert PR would clear the BLOCK before the revert is on the base branch."""
+        self.blocked_merge()
+        self.assertEqual(self.ship("revert", "7")[0], 0)
+        self.revert_pr()
+        code, _, err = self.ship("merge", "8", "--auto")
+        self.assertEqual(code, 3, err)
+        self.assertIn("not queued with --auto", err)
+        self.assertEqual(self.ship("owed")[0], 7)
+        self.assertEqual(self.ship("merge", "8")[0], 0)
+        self.assertEqual(self.ship("owed")[0], 0)
+
+    def test_one_revert_pr_for_two_blocks(self):
+        """A revert PR registered (--by) for two blocks resolves both when it merges."""
+        self.blocked_merge()
+        other = "a" * 40
+        with open(self.ledger, "a") as fh:
+            fh.write(json.dumps({"remote_url": self.git("remote", "get-url", "origin"), "pr": 5, "head_sha": other,
+                                 "url": "https://example.invalid/pr/5", "status": "pending"}) + "\n")
+        self.verdict(other, "block")
+        self.git("checkout", "-q", "-b", "undo")
+        fix = self.commit({"x.py": "0\n"})
+        self.git("push", "-q", "origin", f"{fix}:refs/pull/9/head")
+        self.git("checkout", "-q", "main")
+        self.write_view(fix, number=9)
+        for blocked in ("7", "5"):
+            self.assertEqual(self.ship("revert", blocked, "--by", "9")[0], 0)
+        code, out, err = self.ship("merge", "9")
+        self.assertEqual(code, 0, err)
+        self.assertIn("revert of https://example.invalid/pr/7 merged", out)
+        self.assertIn("revert of https://example.invalid/pr/5 merged", out)
+        self.verdict(fix)
+        code, out, _ = self.ship("owed")
+        self.assertEqual(code, 0, out)
+
     def test_partial_revert_of_docs_is_reviewed(self):
         """Red control: a registered 'revert' that only undoes review-exempt paths still gets a review."""
         head = self.pr_setup({"x.py": "evil()\n", "notes.md": "b\n"})

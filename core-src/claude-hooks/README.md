@@ -205,3 +205,4 @@ Limits:
 - A Stop hook acts after the reply is shown, so the English reply stays visible and the Chinese rewrite follows it. The prevention layer is what stops the reply from being English in the first place.
 - Codex, AGY and Hermes get only the rule text for now. No transcript data has been collected for them, so no hook was added.
 - Simplified Chinese is not detected. The baseline did not measure it.
+- An English reply the user asked for (an English letter, JSON for a script) is blocked once too. The message then says to send it again unchanged; the second stop passes through `stop_hook_active`.
