@@ -5,11 +5,15 @@ import importlib.util
 import io
 import os
 import subprocess
+import re
 import sys
 import tempfile
+import time
 import unittest
 
-SCAN = os.path.join(os.path.dirname(os.path.abspath(__file__)), "f8-prepush-scan")
+# F8_PREPUSH_SCAN_UNDER_TEST points the suite at another copy (red control against an older scanner).
+SCAN = os.environ.get("F8_PREPUSH_SCAN_UNDER_TEST") or os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                                                     "f8-prepush-scan")
 _loader = importlib.machinery.SourceFileLoader("f8_prepush_scan", SCAN)
 S = importlib.util.module_from_spec(importlib.util.spec_from_loader("f8_prepush_scan", _loader))
 _loader.exec_module(S)
@@ -25,6 +29,25 @@ FAKE_SK = "s" + "k-" + "FAKE0TEST0" * 5
 FAKE_GOOGLE = "AI" + "za" + "FAKE0TEST0" * 3 + "FAKE0"
 FAKE_SLACK = "xo" + "xb-" + "FAKE0TEST0FAKE"
 FAKE_SLACK_E = "xo" + "xe-" + "FAKE0TEST0FAKE"
+F10 = "FAKE0TEST0"
+# name: (shortest real-format fake, near misses that must pass: too short, wrong prefix)
+NEW_FAKES = {
+    "gocspx": ("GOC" + "SPX-" + F10 * 2 + "FAKE0TES", ["GOC" + "SPX-" + F10 * 2 + "FAKE0TE",
+                                                       "GOC" + "SPY-" + F10 * 2 + "FAKE0TES"]),
+    "ya29": ("ya" + "29." + F10 * 5, ["ya" + "29." + F10 * 4 + "FAKE0TEST", "ya" + "28." + F10 * 5]),
+    "refresh": ("1/" + "/0" + F10 * 4, ["1/" + "/0" + F10 * 3 + "FAKE0TEST", "1/" + "/1" + F10 * 4]),
+    "jwt": ("ey" + "J" + F10 + ".ey" + "J" + F10 + "." + F10 * 2,
+            ["ey" + "J" + F10 + ".ey" + "J" + F10 + "." + F10 + "FAKE0TEST",
+             "ey" + "J" + F10 + ".ab" + "J" + F10 + "." + F10 * 2]),
+    "hf": ("h" + "f_" + F10 * 3 + "FAKE", ["h" + "f_" + F10 * 3 + "FAK", "h" + "g_" + F10 * 3 + "FAKE"]),
+    "npm": ("np" + "m_" + F10 * 3 + "FAKE0T", ["np" + "m_" + F10 * 3 + "FAKE0", "np" + "x_" + F10 * 3 + "FAKE0T"]),
+    "stripe_sk": ("s" + "k_live_" + F10 * 2 + "FAKE", ["s" + "k_live_" + F10 * 2 + "FAK",
+                                                        "s" + "k_test_" + F10 * 2 + "FAKE"]),
+    "stripe_rk": ("r" + "k_live_" + F10 * 2 + "FAKE", ["r" + "k_live_" + F10 * 2 + "FAK",
+                                                        "r" + "k_life_" + F10 * 2 + "FAKE"]),
+    "putty": ("PuTTY-User-Key-" + "File-3: ssh-" + "ed25519", ["PuTTY-User-Key-" + "File: ssh-" + "ed25519",
+                                                              "PuTTY-User-Key-" + "File-3: none"]),
+}
 ENV = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
 ENV.update(GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@example.invalid", GIT_COMMITTER_NAME="t",
            GIT_COMMITTER_EMAIL="t@example.invalid", GIT_CONFIG_NOSYSTEM="1", HOME=tempfile.gettempdir())
@@ -117,6 +140,27 @@ class PrePush(unittest.TestCase):
             self.assertIn(f"SECRET {head[:10]} {name!r} line 2", err)
         self.assertNotIn("FAKE0TEST0", err)
 
+    def test_each_new_secret_rule_blocks(self):
+        head = self.commit({f"{name}.txt": f"x\nkey = {fake}\n" for name, (fake, _) in NEW_FAKES.items()})
+        code, err = self.push(head, self.base)
+        self.assertEqual(code, 1)
+        for name in NEW_FAKES:
+            self.assertIn(f"SECRET {head[:10]} '{name}.txt' line 2", err)
+        self.assertNotIn("FAKE0TEST0", err)
+
+    def test_new_secret_rule_near_misses_pass(self):
+        for name, (fake, misses) in NEW_FAKES.items():
+            self.assertTrue(S.SECRET.search(f"key = {fake};"), name)
+            for miss in misses:
+                self.assertIsNone(S.SECRET.search(f"key = {miss};"), (name, miss))
+        files = {f"{name}{i}.txt": f"key = {miss}\n" for name, (_, misses) in NEW_FAKES.items()
+                 for i, miss in enumerate(misses)}
+        self.assertEqual(self.push(self.commit(files), self.base), (0, ""))
+
+    def test_no_large_bounded_repeat(self):
+        for low, high in re.findall(r"\{(\d+),?(\d*)\}", S.SECRET.pattern):
+            self.assertLessEqual(int(high or low), 200)
+
     def test_line_numbers_only_count_newlines(self):
         head = self.commit({"ff.txt": "a\fb c\r\n" + FAKE_GH + "\n"})
         code, err = self.push(head, self.base)
@@ -177,6 +221,56 @@ class PrePush(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("'c.txt'", err)
         self.assertNotIn("'k.txt'", err)
+
+    def scan_new_topic_after_public_secret(self):
+        """main (with a secret) is already on origin; returns (secret commit, clean topic head, stdin)."""
+        old = self.commit({"k.txt": FAKE_GH + "\n"})
+        self.git("push", "-q", "origin", "main")
+        self.git("checkout", "-q", "-b", "topic")
+        head = self.commit({"b.txt": "fine\n"})
+        return old, f"refs/heads/topic {head} refs/heads/topic {ZERO}\n"
+
+    def test_new_branch_unreachable_destination_scans_everything(self):
+        old, stdin = self.scan_new_topic_after_public_secret()
+        code, err = self.run_scan(stdin, "origin", os.path.join(self.tmp.name, "missing.git"))
+        self.assertEqual(code, 1)
+        self.assertIn(f"SECRET {old[:10]} 'k.txt'", err)
+        self.assertIn("cannot list", err)
+
+    def test_new_branch_hanging_destination_times_out_and_scans_everything(self):
+        old, stdin = self.scan_new_topic_after_public_secret()
+        helper = os.path.join(self.tmp.name, "bin", "git-remote-hang")
+        os.makedirs(os.path.dirname(helper))
+        with open(helper, "w") as handle:
+            handle.write("#!/bin/sh\nsleep 60\n")
+        os.chmod(helper, 0o755)
+        env = dict(ENV, PATH=os.path.dirname(helper) + os.pathsep + ENV["PATH"], F8_PREPUSH_LSREMOTE_TIMEOUT="1")
+        start = time.monotonic()
+        proc = subprocess.run([sys.executable, SCAN, "origin", "hang::x"], cwd=self.repo, env=env, input=stdin,
+                              capture_output=True, text=True, timeout=50)
+        self.assertLess(time.monotonic() - start, 30)
+        self.assertEqual(proc.returncode, 1)
+        self.assertIn(f"SECRET {old[:10]} 'k.txt'", proc.stderr)
+
+    def test_new_branch_ignores_advertised_sha_missing_locally(self):
+        other = os.path.join(self.tmp.name, "other")
+        subprocess.run(["git", "clone", "-q", "-b", "main", self.remote, other], check=True, env=ENV)
+        with open(os.path.join(other, "o.txt"), "w") as handle:
+            handle.write("other\n")
+        for args in (("add", "o.txt"), ("commit", "-q", "-m", "o"), ("push", "-q", "origin", "HEAD:refs/heads/other")):
+            subprocess.run(["git", *args], cwd=other, check=True, env=ENV)
+        self.git("checkout", "-q", "-b", "topic")
+        bad = self.commit({"c.txt": FAKE_AWS + "\n"})
+        code, err = self.push(bad, ZERO, "refs/heads/topic")
+        self.assertEqual(code, 1)
+        self.assertIn("'c.txt'", err)
+        self.assertNotIn("ERROR", err)
+
+    def test_bad_lsremote_timeout_exit_2(self):
+        _old, stdin = self.scan_new_topic_after_public_secret()
+        proc = subprocess.run([sys.executable, SCAN, "origin", self.remote], cwd=self.repo, input=stdin,
+                              env=dict(ENV, F8_PREPUSH_LSREMOTE_TIMEOUT="soon"), capture_output=True, text=True)
+        self.assertEqual(proc.returncode, 2)
 
     def test_new_branch_ignores_refs_of_other_remote_with_prefix_name(self):
         self.git("checkout", "-q", "-b", "topic")
@@ -313,6 +407,98 @@ class PrePush(unittest.TestCase):
         for spec in ("main", "..main", "main..", "main...main", "nosuch..main"):
             self.assertEqual(self.scan_range(spec)[0], 2, spec)
         self.assertEqual(self.run_scan("", "--scan-range")[0], 2)
+
+
+class RealPush(unittest.TestCase):
+    """Real `git push` through a pre-push hook that runs the scanner; destinations are local bare repositories."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.hooks = self.path("hooks")
+        os.makedirs(self.hooks)
+        hook = os.path.join(self.hooks, "pre-push")
+        with open(hook, "w") as handle:
+            handle.write(f'#!/bin/sh\nexec "{sys.executable}" -B "{SCAN}" "$@"\n')
+        os.chmod(hook, 0o755)
+        self.priv, self.pub = self.path("priv.git"), self.path("pub.git")
+        for bare in (self.priv, self.pub):
+            self.run_git(None, "init", "-q", "--bare", "-b", "main", bare)
+        seed = self.path("seed")
+        self.run_git(None, "init", "-q", "-b", "main", seed)
+        self.secret_commit = self.commit_in(seed, {"leak.txt": FAKE_GH + "\n"})
+        self.commit_in(seed, {"leak.txt": "gone\n"})
+        self.run_git(seed, "push", "-q", self.priv, "main")
+        self.secret_blob = self.run_git(seed, "rev-parse", f"{self.secret_commit}:leak.txt")
+        self.pu = self.path("pu")
+        self.run_git(None, "clone", "-q", self.priv, self.pu)
+        self.run_git(self.pu, "config", "core.hooksPath", self.hooks)
+
+    def path(self, name):
+        return os.path.join(self.tmp.name, name)
+
+    def run_git(self, cwd, *args, check=True):
+        proc = subprocess.run(["git", *args], cwd=cwd, env=ENV, capture_output=True, text=True)
+        if check and proc.returncode:
+            raise AssertionError(f"git {args} failed: {proc.stderr}")
+        return proc.stdout.strip() if check else proc
+
+    def commit_in(self, repo, files):
+        for name, data in files.items():
+            with open(os.path.join(repo, name), "w") as handle:
+                handle.write(data)
+            self.run_git(repo, "add", name)
+        self.run_git(repo, "commit", "-q", "-m", "c")
+        return self.run_git(repo, "rev-parse", "HEAD")
+
+    def push(self, *args):
+        return self.run_git(self.pu, "push", *args, check=False)
+
+    def assert_blocked_and_nothing_landed(self, proc):
+        self.assertNotEqual(proc.returncode, 0, proc.stderr)
+        self.assertIn("f8-prepush-scan: SECRET " + self.secret_commit[:10], proc.stderr)
+        self.assertEqual(self.run_git(None, "ls-remote", self.pub), "")
+        self.assertNotEqual(self.run_git(self.pub, "cat-file", "-e", self.secret_blob, check=False).returncode, 0)
+
+    def test_separate_push_url_does_not_count_as_public(self):
+        self.run_git(self.pu, "remote", "set-url", "--push", "origin", self.pub)
+        self.assert_blocked_and_nothing_landed(self.push("origin", "main"))
+
+    def test_replaced_remote_url_does_not_count_as_public(self):
+        self.run_git(self.pu, "remote", "set-url", "origin", self.pub)
+        self.assert_blocked_and_nothing_landed(self.push("origin", "main"))
+
+    def test_push_to_bare_path_does_not_count_as_public(self):
+        self.assert_blocked_and_nothing_landed(self.push(self.pub, "main"))
+
+    def test_destination_that_has_base_scans_only_new_commits(self):
+        mirror = self.path("mirror.git")
+        self.run_git(None, "clone", "-q", "--bare", self.priv, mirror)
+        self.run_git(self.pu, "remote", "set-url", "--push", "origin", mirror)
+        self.run_git(self.pu, "update-ref", "-d", "refs/remotes/origin/main")  # only the destination decides
+        self.run_git(self.pu, "checkout", "-q", "-b", "topic")
+        clean = self.commit_in(self.pu, {"b.txt": "fine\n"})
+        proc = self.push("origin", "topic")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertNotIn("f8-prepush-scan", proc.stderr)
+        self.run_git(self.pu, "checkout", "-q", "-b", "topic2")
+        bad = self.commit_in(self.pu, {"c.txt": FAKE_AWS + "\n"})
+        proc = self.push("origin", "topic2")
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertIn("SECRET " + bad[:10] + " 'c.txt'", proc.stderr)
+        self.assertNotIn(self.secret_commit[:10], proc.stderr)
+        self.assertEqual(self.run_git(None, "ls-remote", mirror, "refs/heads/topic").split()[0], clean)
+        self.assertEqual(self.run_git(None, "ls-remote", mirror, "refs/heads/topic2"), "")
+
+    def test_clean_new_branch_to_empty_destination_passes(self):
+        clean = self.path("clean")
+        self.run_git(None, "init", "-q", "-b", "main", clean)
+        first = self.commit_in(clean, {"a.txt": "fine\n"})
+        self.commit_in(clean, {"b.txt": "also fine\n"})
+        self.run_git(clean, "config", "core.hooksPath", self.hooks)
+        proc = self.run_git(clean, "push", self.pub, "main", check=False)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertIn(first, self.run_git(self.pub, "rev-list", "main"))
 
 
 class FakeProc:
