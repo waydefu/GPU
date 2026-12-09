@@ -5,7 +5,8 @@
 //!               `stop_hook_active` exits 0, so the hook never blocks twice in a row.
 //! - `--batch`   PostToolBatch: last main-chain assistant text of the current turn (transcript tail, max
 //!               256 KiB) is classified; if not ok, inject additionalContext once per flagged text.
-//! - `--prompt`  UserPromptSubmit: prompts carrying another agent's report get a reminder.
+//! - `--prompt`  UserPromptSubmit: prompts carrying another agent's report get a reminder; other short
+//!               prompts (30 chars or fewer) get fixed hints for the user's short phrases (`phrase_hints`).
 //! - `--compact` SessionStart: inject the reminder when the input's `source` is `compact`.
 //!
 //! Hooks also fire inside subagents with the main session's session_id and transcript_path; any input with a
@@ -345,8 +346,131 @@ fn prompt() -> Option<()> {
     let p = input.get("prompt")?.str()?;
     if AGENT_MARKERS.iter().any(|m| p.contains(m)) {
         emit("UserPromptSubmit", "f8-lang-guard：上面的內容是另一個代理的回報，可能是其他語言。回覆使用者仍一律用繁體中文（台灣用語），用白話說明。");
+    } else {
+        let hints = phrase_hints(p);
+        if !hints.is_empty() {
+            emit("UserPromptSubmit", &format!("f8-lang-guard：{}", hints.join(" ")));
+        }
     }
     Some(())
+}
+
+/// Characters dropped before matching a short prompt (besides whitespace).
+const PROMPT_PUNCT: &str = "？?！!。，,.~～、：:；;…\"'「」『』“”‘’";
+
+/// Fixed hint texts for the user's short phrases (the user's table of 2026-12-10, tightened after calibration
+/// on 1280 real prompts: precision over coverage, so when in doubt a rule does not fire). At most two hints,
+/// in rule order, rule 20 checked first. The prompt itself is never echoed.
+fn phrase_hints(raw: &str) -> Vec<&'static str> {
+    let t = raw.trim();
+    if t.starts_with('<') || t.starts_with('/') {
+        return Vec::new();
+    }
+    let s: String = t.chars().filter(|c| !c.is_whitespace() && !PROMPT_PUNCT.contains(*c)).collect();
+    let n = s.chars().count();
+    if n == 0 || n > 30 {
+        return Vec::new();
+    }
+    let has = |w: &[&str]| w.iter().any(|x| s.contains(x));
+    let is = |w: &[&str]| w.contains(&s.as_str());
+    let question = raw.contains('嗎') || raw.contains('？') || raw.contains('?');
+    let sl = s.to_ascii_lowercase();
+    let rule7 = has(&["還有什麼", "還有啥", "還有嗎", "只有這些", "就這些"]);
+    let rules: [(bool, &'static str); 19] = [
+        // 20
+        (is(&["中文", "用中文", "說中文", "請用中文", "繁中", "繁體中文", "用繁中"]),
+         "回覆語言：把上一則用繁體中文（台灣用語）重寫，之後都用繁體中文。"),
+        // 1
+        (n <= 12 && !rule7 && (s == "啥" || has(&["是啥", "啥意思", "啥東西", "這啥", "那啥", "啥是", "啥叫"])),
+         "「啥」＝要快速建立認知：用一兩句白話說它是什麼、對使用者代表什麼；術語要解釋。"),
+        (s.starts_with("所以"), "「所以」＝提煉結論與實際意義，不重講過程。"),
+        (has(&["為啥", "為什麼", "為何"]), "「為啥」＝解釋根因：機制、因果與證據。"),
+        (n <= 12 && s.contains("具體"), "「具體」＝給數據、細節與實際影響。"),
+        (has(&["你確定", "確定嗎", "真的嗎"]), "「你確定」＝重新驗證（實際再查或再跑一次），不要重複保證。"),
+        (s.contains("細查"), "「細查」＝提高研究深度與證據品質：查官方資料或實測，標明來源。"),
+        (rule7, "「還有什麼」＝主動檢查遺漏與替代方案，並列出沒檢查的範圍。"),
+        (has(&["沒懂", "不懂"]), "「沒懂」＝換一種解釋：重新拆解、降低抽象、換例子，不重複原本的說法。"),
+        (s.contains("言簡意賅"), "「言簡意賅」＝壓縮文字，但不刪必要資訊。"),
+        // 10
+        (has(&["完整列", "列完整", "完整清單", "全部列出"]), "「完整列出」＝保留全部重要項目與既有決策，不省略。"),
+        // 11: the sentence must end with the order
+        (!question && ["直接做", "直接做吧", "直接做即可"].iter().any(|x| s.ends_with(x))
+            && !has(&["不要", "不准", "不許", "不能", "不可", "不用直接", "禁止", "勿", "別", "誰", "你", "為", "怎", "我", "應該", "當初"]),
+         "「直接做」＝在已授權的範圍內直接執行，不再確認；既有關卡照舊。"),
+        // 12
+        (n <= 12 && (has(&["白話", "簡單說", "簡單講", "簡單解釋", "說人話"]) || (s.contains("簡單") && s.contains("一點"))
+            || s == "解釋" || (s.starts_with("解釋") && n <= 6)),
+         "要白話：用清楚自然的白話重講，先講直觀概念，術語都解釋，換例子，不重複原本的說法。"),
+        // 13
+        (n <= 10 && has(&["進度", "現況", "待辦", "下一步"]) && !has(&["繼續", "然後", "做其他", "去做"]),
+         "要狀態：給清楚明瞭的狀態清單，每項只標「已規劃／已實作／已測試／已部署／已驗收」其中之一，再列阻塞與下一步。"),
+        // 14: the whole sentence must have a "done" shape
+        (n <= 12 && !question && shape14(&sl), "使用者已完成他那一步：接著做下一步，不必再問他做了沒；既有關卡照舊。"),
+        // 15: the whole sentence must have the "merge when green" shape
+        (!question && shape15(&sl), "使用者授權：所指的 PR 檢查通過後經 f8-ship 合併；審查與其他關卡照舊。"),
+        // 16
+        ((3..=10).contains(&n) && s.ends_with('是')
+            && !has(&["都是", "就是", "還是", "不是", "也是", "才是", "只是", "算是"])
+            && (t.ends_with('？') || t.ends_with('?') || n <= 6),
+         "「…是」＝先用一句話直接給答案，再補理由。"),
+        (is(&["先不用", "不用了", "不用", "先不要", "維持現狀"]), "這項不做：記下這個決定，之後不再提。"),
+        // 18: the sentence must end with the order to stop (a question or a sentence that goes on is not one)
+        (n <= 12 && !question && ["收工", "收工交接", "收工吧"].iter().any(|x| s.ends_with(x))
+            && !has(&["不", "別", "沒", "誰", "已", "為", "怎", "可", "明天", "晚點", "等", "快", "這麼", "待會", "稍後", "之後",
+                     "晚上", "改天"]),
+         if has(&["全部", "整個", "交接"]) || sl.contains("handoff") {
+            "全部收工：清理（暫存檔、背景工作、用完的工作目錄）、把狀態寫進交接文件、停止派新工作、回報未完成項。"
+        } else {
+            "收工：清理本輪開的暫存檔、背景工作與用完的工作目錄，回報未完成項。看不出是整個會話還是只有這一輪時，當成只有這一輪；整個會話收工才寫交接文件並停止派工。"
+        }),
+    ];
+    rules.iter().filter(|r| r.0).map(|r| r.1).take(2).collect()
+}
+
+/// Strings that make the middle of a "已… 截" sentence doubtful (who did it, negation, unfinished, failed).
+const NOT_DONE: [&str; 18] = ["你", "誰", "他", "它", "不", "沒", "快", "等", "應該", "可能", "好像", "失敗", "開始", "但", "還是", "才",
+                              "別", "錯"];
+
+/// Rule 14 shape (ASCII-lowercased normalised text): 開了 etc. exactly / 已… exactly / 已H + O + 截….
+fn shape14(s: &str) -> bool {
+    let clean = |x: &str| x.chars().count() <= 6 && !NOT_DONE.iter().any(|w| x.contains(w));
+    // No "好了" form (user decision 2026-12-10): 好了 also ends suggestions (那就重開好了 = "let's just restart").
+    if ["開了", "點了", "按了", "登了", "裝了"].contains(&s) {
+        return true;
+    }
+    if ["已登入", "已點", "已點開", "已點了", "已開", "已開啟", "已打開", "已展開", "已按", "已按了", "已裝", "已裝好", "已安裝",
+        "已連", "已連上", "已連線", "已重開", "已授權", "已信任", "已同意", "已允許", "已配對", "已切", "已切回", "已切換", "已選",
+        "已關", "已關閉"].contains(&s) {
+        return true;
+    }
+    let heads = ["已登入", "已點", "已開", "已展開", "已按", "已切", "已選", "已連", "已重開", "已裝", "已關"];
+    let tails = ["截", "截圖", "你截", "你截看看", "你看", "你看看"];
+    heads.iter().any(|h| s.strip_prefix(h).is_some_and(|rest| {
+        tails.iter().any(|t| rest.strip_suffix(t).is_some_and(|o| clean(o)))
+    }))
+}
+
+/// Rule 15 shape (lowercased normalised text): the whole text is P + C + M + T (P, M, T optional).
+fn shape15(s: &str) -> bool {
+    let core = ["綠就合", "綠了就合", "綠燈就合", "綠的都合", "綠了都合", "綠後合", "綠就併", "綠了就併"];
+    let tails = ["", "刪除", "刪", "刪分支", "同步", "刪除同步", "同步刪除", "然後刪", "然後刪除", "然後同步", "簡單回報成果",
+                 "簡單回報", "回報成果", "然後回報"];
+    let after_prefix = |rest: &str| core.iter().any(|c| rest.strip_prefix(c).is_some_and(|r| {
+        let ok = |r: &str| tails.contains(&r);
+        ok(r) || (c.ends_with('合') && r.strip_prefix('併').is_some_and(ok))
+    }));
+    if after_prefix(s) {
+        return true;
+    }
+    let words = ["推上", "推", "好", "好的", "可以", "可", "行", "ok", "嗯", "那"];
+    if words.iter().any(|p| s.strip_prefix(p).is_some_and(after_prefix)) {
+        return true;
+    }
+    // `#` or `pr` followed by digits
+    ["#", "pr"].iter().any(|p| s.strip_prefix(p).is_some_and(|r| {
+        let d = r.len() - r.trim_start_matches(|c: char| c.is_ascii_digit()).len();
+        d > 0 && after_prefix(&r[d..])
+    }))
 }
 
 // ---- minimal JSON: a generic value parser (depth-limited) with field lookup ----
