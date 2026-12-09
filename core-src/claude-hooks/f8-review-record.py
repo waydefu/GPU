@@ -7,6 +7,17 @@ This hook reads that line from the reviewer's final report and appends {"status"
 which releases (or keeps holding) f8-ship merge and deployment. Only an f8-reviewer counts, only for a pending sha
 its own task prompt named. A reviewer dispatched for a pending sha that stops without the line is sent back once
 (exit 2) to add it. Anything unexpected leaves the ledger alone: the merge gate then simply stays closed.
+
+The main agent is the party under review and writes the reviewer's prompt, so a verdict must prove something:
+- only the verdict block at the end of the report counts (the last non-empty line and the verdict lines directly
+  above it, each a whole plain line); a verdict quoted anywhere else is ignored, and two different verdicts for one
+  sha in the block reject it;
+- an APPROVE needs an Opus or Fable reviewer (model from the agent's .meta.json, else from its transcript) and a
+  transcript that looked at the change: a Bash command naming the sha or its diff_base (first 7 characters), or
+  `gh pr diff|view <pr>`, plus at least 3 tool calls besides the hand-back. A BLOCK needs no proof.
+A rejected verdict leaves the ledger alone (the sha stays pending) and is appended to review-rejects.jsonl next to
+the ledger; the reviewer is sent back once (exit 2) to do the missing part, except for a wrong model, which only a
+new reviewer can fix.
 """
 import datetime
 import json
@@ -14,9 +25,12 @@ import os
 import re
 import sys
 
-VERDICT = re.compile(r"^[ \t>*`]*F8-REVIEW: (APPROVE|BLOCK) ([0-9a-f]{40})[ \t*`]*$", re.M)
+VERDICT_LINE = re.compile(r"F8-REVIEW: (APPROVE|BLOCK) ([0-9a-f]{40})[ \t\r]*")  # fullmatch: the whole line
+QUOTED = re.compile(r"F8-REVIEW: (APPROVE|BLOCK) ([0-9a-f]{40})")  # anywhere: only to explain a rejection
 SHA = re.compile(r"(?<![0-9a-f])[0-9a-f]{40}(?![0-9a-f])")
 REVIEWER = "f8-reviewer"
+HANDBACK = "SubagentHandback"
+MIN_TOOL_CALLS = 3
 
 
 def ledger_path():
@@ -24,7 +38,7 @@ def ledger_path():
 
 
 def pending():
-    """head_sha values whose latest status is pending (same merge rule as f8-ship's ledger_state)."""
+    """{head_sha: merged record} whose latest status is pending (same merge rule as f8-ship's ledger_state)."""
     state = {}
     try:
         with open(ledger_path(), encoding="utf-8") as fh:
@@ -38,8 +52,8 @@ def pending():
                 elif "url" in rec:
                     state[sha] = dict(rec)
     except FileNotFoundError:
-        return set()
-    return {sha for sha, e in state.items() if e.get("status") == "pending"}
+        return {}
+    return {sha: e for sha, e in state.items() if e.get("status") == "pending"}
 
 
 def texts(content):
@@ -49,14 +63,19 @@ def texts(content):
 
 
 def read_transcript(path):
-    """(task prompts, final report): every user text (a resumed reviewer gets its new sha in a later message, e.g.
-    SendMessage; tool results are not text blocks), and the last SubagentHandback message or assistant text."""
-    prompts, handback, last = [], None, None
-    with open(path, encoding="utf-8") as fh:
-        for line in fh:
+    """(task prompts, hand-back, last assistant text, tool calls, models).
+
+    Task prompts: every user text (a resumed reviewer gets its new sha in a later message, e.g. SendMessage; tool
+    results are not text blocks). Hand-back: the last SubagentHandback message, None if there is none. Tool calls:
+    (name, input) of every tool_use but the hand-back, once per tool_use id (a message can span several records).
+    Models: the assistant entries' message.model in order of appearance. A line that does not decode as UTF-8 or
+    is not JSON is skipped."""
+    prompts, handback, last, calls, models, seen = [], None, None, [], [], set()
+    with open(path, "rb") as fh:
+        for raw in fh:
             try:
-                rec = json.loads(line)
-            except ValueError:
+                rec = json.loads(raw.decode("utf-8"))
+            except (UnicodeDecodeError, ValueError):
                 continue
             msg = rec.get("message") if isinstance(rec, dict) else None
             if not isinstance(msg, dict):
@@ -64,53 +83,160 @@ def read_transcript(path):
             if rec.get("type") == "user":
                 prompts.extend(texts(msg.get("content")))
             elif rec.get("type") == "assistant":
+                model = msg.get("model")
+                if isinstance(model, str) and model and model != "<synthetic>" and model not in models:
+                    models.append(model)
                 content = msg.get("content")
                 for b in content if isinstance(content, list) else []:
-                    if isinstance(b, dict) and b.get("type") == "tool_use" and b.get("name") == "SubagentHandback":
-                        m = (b.get("input") or {}).get("message")
-                        if isinstance(m, str):
-                            handback = m
+                    if not (isinstance(b, dict) and b.get("type") == "tool_use"):
+                        continue
+                    if isinstance(b.get("id"), str):
+                        if b["id"] in seen:
+                            continue
+                        seen.add(b["id"])
+                    inp = b.get("input") if isinstance(b.get("input"), dict) else {}
+                    if b.get("name") == HANDBACK:
+                        if isinstance(inp.get("message"), str):
+                            handback = inp["message"]
+                    else:
+                        calls.append((b.get("name"), inp))
                 t = "\n".join(texts(content))
                 if t.strip():
                     last = t
-    return "\n".join(prompts), handback or last or ""
+    return "\n".join(prompts), handback, last, calls, models
 
 
-def agent_type(d):
-    if d.get("agent_type"):
-        return d["agent_type"]
-    path = d.get("agent_transcript_path") or ""
-    try:  # older payloads: the meta file next to the transcript names the type
+def read_meta(path):
+    """The meta file next to the transcript (agent-<id>.meta.json): agentType, model, effort."""
+    try:
         with open(re.sub(r"\.jsonl$", ".meta.json", path), encoding="utf-8") as fh:
-            return json.load(fh).get("agentType")
-    except (OSError, ValueError, AttributeError):
-        return None
+            data = json.load(fh)
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError, TypeError):
+        return {}
+
+
+def end_block(report):
+    """[(VERDICT, sha)] of the verdict lines ending the report: the last non-empty line and the verdict lines
+    directly above it. Empty when the last non-empty line is not a verdict line."""
+    lines = report.split("\n")
+    while lines and not lines[-1].strip():
+        lines.pop()
+    block = []
+    while lines:
+        m = VERDICT_LINE.fullmatch(lines[-1])
+        if not m:
+            break
+        block.append((m.group(1), m.group(2)))
+        lines.pop()
+    return block[::-1]
+
+
+def opus_or_fable(models):
+    return bool(models) and all(re.search(r"opus|fable", m, re.I) for m in models)
+
+
+def looked_at(sha, entry, calls):
+    """A Bash command naming the sha or the recorded diff_base (first 7 characters), or gh pr diff|view of the PR."""
+    marks = [x[:7] for x in (sha, entry.get("diff_base")) if isinstance(x, str) and len(x) >= 7]
+    pr = entry.get("pr")
+    gh = None
+    if isinstance(pr, int) and not isinstance(pr, bool):
+        gh = re.compile(r"\bgh\s+pr\s+(?:diff|view)\b[^;&|\n]*?(?:\s#?|/pull/)" + str(pr) + r"(?!\w)")
+    for name, inp in calls:
+        cmd = inp.get("command")
+        if name == "Bash" and isinstance(cmd, str) and (any(m in cmd for m in marks) or (gh and gh.search(cmd))):
+            return True
+    return False
+
+
+WHY = {"not-last-line": "a verdict counts only in the plain 'F8-REVIEW: APPROVE|BLOCK <sha>' line(s) ending the report",
+       "conflicting": "APPROVE and BLOCK for the same sha in the final verdict block",
+       "no-evidence": "an APPROVE needs the review in the transcript: a Bash command on the change (its sha or diff "
+                      "base, e.g. git diff <base>..<sha>, or gh pr diff <pr>) and at least "
+                      f"{MIN_TOOL_CALLS} tool calls besides the hand-back"}
 
 
 def main():
     try:
         d = json.load(sys.stdin)
-        if not isinstance(d, dict) or agent_type(d) != REVIEWER or not d.get("agent_transcript_path"):
+        if not isinstance(d, dict) or not d.get("agent_transcript_path"):
+            return 0
+        tp = d["agent_transcript_path"]
+        meta = read_meta(tp)  # older payloads have no agent_type: the meta file names it
+        if (d.get("agent_type") or meta.get("agentType")) != REVIEWER:
             return 0
         owed = pending()
-        prompt, report = read_transcript(d["agent_transcript_path"])
-        asked = owed & set(SHA.findall(prompt))
+        prompt, handback, last, calls, models = read_transcript(tp)
+        named = set(SHA.findall(prompt))
+        asked = {sha: e for sha, e in owed.items() if sha in named}
         if not asked:
             return 0  # not dispatched for an f8-ship merge review
-        found = VERDICT.findall(report) or VERDICT.findall(str(d.get("last_assistant_message") or ""))
-        verdicts = [(v, sha) for v, sha in found if sha in asked]
-        if not verdicts:
-            if d.get("stop_hook_active"):
-                return 0
+        # the handed-back report is the report; the closing chatter counts only when nothing was handed back
+        if handback is not None:
+            reports = [handback]
+        else:
+            reports = [r for r in (last, d.get("last_assistant_message")) if isinstance(r, str) and r.strip()]
+        report = next((r for r in reports if end_block(r)), "")
+        if isinstance(meta.get("model"), str) and meta["model"] and meta["model"] != "inherit":
+            models = [meta["model"]]
+        model = ",".join(models) or None
+        effort = meta.get("effort")
+        ts = datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")
+        accepted, rejects = [], []
+
+        def reject(sha, verdict, reason):
+            rejects.append({"ts": ts, "head_sha": sha, "verdict": verdict, "reason": reason, "model": model,
+                            "effort": effort, "tool_calls": len(calls), "agent_id": d.get("agent_id"),
+                            "transcript": tp})
+
+        block = {}
+        for v, sha in end_block(report):
+            if sha in asked:
+                block.setdefault(sha, set()).add(v.lower())
+        for sha in sorted(asked):
+            verdicts = block.get(sha)
+            if not verdicts:
+                elsewhere = [v for r in reports for v, s in QUOTED.findall(r) if s == sha]
+                if elsewhere:
+                    reject(sha, elsewhere[-1].lower(), "not-last-line")
+            elif len(verdicts) > 1:
+                reject(sha, "approve|block", "conflicting")
+            elif verdicts == {"block"}:
+                accepted.append(("block", sha))  # blocking needs no proof
+            elif not opus_or_fable(models):
+                reject(sha, "approve", "model")
+            elif len(calls) < MIN_TOOL_CALLS or not looked_at(sha, asked[sha], calls):
+                reject(sha, "approve", "no-evidence")
+            else:
+                accepted.append(("approve", sha))
+
+        if accepted:
+            with open(ledger_path(), "a", encoding="utf-8") as fh:
+                fh.write("".join(json.dumps({
+                    "ts": ts, "head_sha": sha, "status": v, "agent_id": d.get("agent_id"), "transcript": tp,
+                    "source": "SubagentStop", "model": model, "effort": effort, "tool_calls": len(calls)}) + "\n"
+                    for v, sha in accepted))
+        if rejects:
+            with open(os.path.join(os.path.dirname(os.path.abspath(ledger_path())), "review-rejects.jsonl"), "a",
+                      encoding="utf-8") as fh:
+                fh.write("".join(json.dumps(r) + "\n" for r in rejects))
+        if d.get("stop_hook_active"):
+            return 0  # sent back once already: no loop
+        fixable = [r for r in rejects if r["reason"] != "model"]
+        if not accepted and not rejects:
             print("End your report with one line per reviewed sha: 'F8-REVIEW: APPROVE <sha>' or "
                   f"'F8-REVIEW: BLOCK <sha>' (pending: {', '.join(sorted(asked))}). f8-ship records it.",
                   file=sys.stderr)
             return 2
-        ts = datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")
-        with open(ledger_path(), "a", encoding="utf-8") as fh:
-            for v, sha in dict((sha, (v, sha)) for v, sha in verdicts).values():  # the last line per sha wins
-                fh.write(json.dumps({"ts": ts, "head_sha": sha, "status": v.lower(), "agent_id": d.get("agent_id"),
-                                     "transcript": d["agent_transcript_path"], "source": "SubagentStop"}) + "\n")
+        if fixable:
+            print("f8-review-record: not recorded: " + "; ".join(
+                f"{r['head_sha']} {r['reason']}: {WHY[r['reason']]}" for r in fixable) +
+                ". Do the missing part, then end the report with the verdict line(s).", file=sys.stderr)
+            return 2
+        if rejects:
+            print(f"f8-review-record: APPROVE not recorded (model): reviewer model {model or 'unknown'} is not Opus "
+                  "or Fable; this review must be redone by an Opus reviewer.", file=sys.stderr)
     except Exception as error:  # never break the session; an unrecorded verdict keeps the merge gate closed
         print(f"f8-review-record: {type(error).__name__}: {error}", file=sys.stderr)
     return 0
