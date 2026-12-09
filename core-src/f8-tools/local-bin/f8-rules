@@ -28,8 +28,7 @@ CLAUDE, CODEX, AGY = "/root/.claude/CLAUDE.md", "/root/.codex/AGENTS.md", "/root
 AGY_OLD, HERMES = "/root/.gemini/config/GEMINI.md", "/root/.hermes/SOUL.md"
 ROSTER = "/root/.serena/memories/global/dispatch-roster.md"
 CLIENT_RULES = [CLAUDE, CODEX, AGY, AGY_OLD, HERMES]
-BLOCKS = {"language": CLIENT_RULES, "ship": [CODEX, AGY, AGY_OLD, HERMES],  # Claude Code: its own CLAUDE.md line
-           "completion-gate": CLIENT_RULES, "dispatch-limits": CLIENT_RULES + [ROSTER], "skills-source": CLIENT_RULES}
+BLOCKS = {"language": CLIENT_RULES, "completion-gate": CLIENT_RULES, "dispatch-limits": CLIENT_RULES + [ROSTER], "skills-source": CLIENT_RULES}
 # One pinned agent-skills export; ~/.agents/skills serves Codex and AGY, the other two serve Claude and Hermes.
 PIN = "/root/.local/share/agent-skills"
 ROUTER_DIRS = ["/root/.claude/skills", "/root/.agents/skills", "/root/.hermes/skills"]
