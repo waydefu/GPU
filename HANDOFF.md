@@ -12,7 +12,7 @@
 | **Gate A 2D GPU 加速 (EXA/AHB)** | **RESEARCH COMPLETE / PAUSED** | R6–R10 技術驗證完成；`XFCE-NOTEL-01` 證實關掉 `GATEA_TELEMETRY` 後日常 2D GPU 與 CPU 打平（89% pixmap ≤64×64 留 CPU），留作技術資產、不再擴充。 |
 | **主線 #3 (GL/VK 上屏)** | **FEASIBILITY COMPLETE / PAUSED** | `GL-PRESENT-03` + `X3-DIRECT-FEAS` 完成：Android EGL/GLES 不收 dma-buf 無法零複製；系統 Vulkan GPU copy 每幀僅省 0.03–0.11 核卻倒貼 ~1.2 ms GPU，不開原型。「EGL 不上屏」列為條件式待辦。 |
 | **上游查驗與回饋** | **PR #430 CLOSED / WITHDRAWN** | ① `termux/termux-x11` `loriePresentFlip` 尺寸 bug（`InitOutput.c:947`）上游已修，無需提 PR；② `termux/proot` `stat`/`fstat`/`statx` enter-time（`STAT_SYSCALL` 分層重構）曾送出 [PR #430](https://github.com/termux/proot/pull/430) 後依指示撤回（`CLOSED / WITHDRAWN`），`waydefu/proot` `stat-at-enter`（`edc3319`，對 `0e42875` 實測微基準 **-36.4%～-45.4%**、總牆鐘 **-27.2%**、回歸 0 差異）與匯出 patch 保留於本地待後續再送，紀錄見 [`PROOT-STAT-AT-ENTER-UPSTREAM-PR-DRAFT-20261126.md`](evidence/session/proot/PROOT-STAT-AT-ENTER-UPSTREAM-PR-DRAFT-20261126.md)。 |
-| **發布安全 `f8-ship`（[#99](https://github.com/waydefu/GPU/issues/99)）** | **LIVE（2026-12-09，[PR #141](https://github.com/waydefu/GPU/pull/141)）** | 推送與合併只走 `f8-ship`（redline 規則 7 擋直接 `git push`／`gh pr merge`）；全機 pre-push 掃描（全域 `core.hooksPath`）；合併後背景審查，SubagentStop 寫入帳本 `~/.local/state/f8-ship/ledger.jsonl`，欠審時同 repo 不能合併、現役工具不能部署，BLOCK 用 `f8-ship revert`。驗收 1–5 全過，行為測試見 [RESULT](evidence/session/agent-config/f8-ship-behavior-20261209/RESULT.md)。說明 `core-src/git-hooks/README.md`。 |
+| **發布安全 `f8-ship`（[#99](https://github.com/waydefu/GPU/issues/99)）** | **LIVE（2026-12-09，[PR #141](https://github.com/waydefu/GPU/pull/141)）** | 推送與合併只走 `f8-ship`（redline 規則 7 擋直接 `git push`／`gh pr merge`）；全機 pre-push 掃描（全域 `core.hooksPath`）；合併後背景審查，SubagentStop 寫入帳本 `~/.local/state/f8-ship/ledger.jsonl`，欠審時同 repo 不能合併、現役工具不能部署，BLOCK 用 `f8-ship revert`。驗收 1–5 全過，行為測試見 [RESULT](evidence/session/agent-config/f8-ship-behavior-20261209/RESULT.md)。說明 `core-src/git-hooks/README.md`；設定備份 `~/.claude/settings.json.pre-f8-ship-20261209`，舊 `no-pgrep-wait`／`no-regex-bomb` 已併成規則 8、9（檔案在 `~/.claude/hooks/retired/`）；真 GitHub 的 `--auto` 未驗證。同日上線**回覆語言一律繁中**（使用者決定）：`language` 設定＋`Compact instructions`、`f8-rules` 共用段 `language`、Stop hook `f8-lang-guard`；基準一般 5.8%／壓縮後 23.5% 英文，用 `core-src/claude-hooks/lang-scan.py --since 2026-12-09` 追蹤。 |
 | **F6 複製與空間整理** | **CLOSED** | POCO F6 Pro 複製驗收通過並已結案；F8 `evidence/` raw log 經 zstd 無損壓縮釋放 ~9.8G（現 6.9G，`/data` 可用 67G）；14 個凍結 worktree 已清理（`src/` 1.6G → 612M）。 |
 
 ## 現役 `fast9+09c` 關鍵事實
@@ -81,12 +81,6 @@
 - **Hybrid 2.0：GO 保留隔離候選／NO-GO 發行。** 本機獨立工作樹 `feat/hybrid2-standalone-pilot`，程式 `a4ab55b`，只有兩個唯讀工具、字面搜尋、無 `git_ro`、保留 F14/F15 路徑防護及拒絕 PRoot 本地回退。Android 原生與 PRoot→原生 MCP 有隔離證據；跨平台、AI 自動選用及公開授權仍未過關。詳細結果、矩陣與下一道閘門見[工程報告](docs/HYBRID2-STANDALONE-ENGINEERING-20261129.md)。不覆蓋四路日用或 fast9+09c；草稿只在本機、未推送。
 - **全原始碼研究與 Stage 7.7 路線圖**（docs-only，非實機驗收）：[`F8-FULL-SOURCE-RESEARCH-20261129.md`](docs/F8-FULL-SOURCE-RESEARCH-20261129.md)（[PR #57](https://github.com/waydefu/GPU/pull/57)，2026-11-30 合併 `b11de43`）。
 
-## 2026-12-09｜f8-ship 上線、回覆語言
-
-- **`f8-ship` 第一、二階段上線**（[PR #141](https://github.com/waydefu/GPU/pull/141)，三輪 opus 終審後合併）：現役 `~/.local/bin/f8-ship`、`~/.local/share/f8-git-hooks/`（全域 `core.hooksPath`）、`/root/.claude/hooks/f8-review-record.py`（SubagentStop，matcher `f8-reviewer`）、redline 規則 7–9（8、9 是原本的 `no-pgrep-wait`／`no-regex-bomb`，舊檔移到 `~/.claude/hooks/retired/`）。設定備份 `~/.claude/settings.json.pre-f8-ship-20261209`。
-- **驗收**：#99 驗收 3（背景審查觸發 SubagentStop 寫帳本）實測通過；驗收 4 行為測試綠色與紅色對照都 PASS，並修掉 `f8-ship pr --help` 會直接發布的缺陷，見 [RESULT](evidence/session/agent-config/f8-ship-behavior-20261209/RESULT.md)。尚未驗證：真 GitHub 上 `--auto` 與必要 check 的行為。
-- **回覆語言**：使用者 12-09 決定一律用繁體中文回覆。三層：`settings.json` 的 `language`＋`CLAUDE.md` 的 `## Compact instructions`、`f8-rules` 共用段 `language`（五個客戶端）、Rust Stop hook `f8-lang-guard`（`core-src/claude-hooks/f8-lang-guard-rs/`）。基準：一般回覆 5.8%、壓縮後第一則 23.5% 是英文；之後用 `core-src/claude-hooks/lang-scan.py --since 2026-12-09` 看效果。
-
 ## 2026-12-05 晚｜願景訂為最高準則、任務帳本盤點
 
 - **最高準則**：[`VISION.md`](VISION.md)（使用者訂定）。範圍是整套代理工作方式，優先只為這支手機；四大目標、全動態調度、七條原則，品質底線先於省。之後的工作（含 #99、#95）都以它為前提重新檢視。
@@ -106,8 +100,7 @@
 - **結論（第一性原則）**：不讓模型判斷風險，改走單一發布出口 `f8-ship`：
   - 確定性檢查與外洩掃描；
   - 紅線加一條無狀態硬規則；
-  - 合併後背景審查，加欠審帳本。
-  - 設計與驗收見 [#99](https://github.com/waydefu/GPU/issues/99)；**12-09 上線**，見上方 2026-12-09 段。
+  - 合併後背景審查，加欠審帳本（[#99](https://github.com/waydefu/GPU/issues/99)，12-09 上線）。
   - 平台事實：背景子代理的結論 PostToolUse 讀不到，要用 SubagentStop。
   - 12-08 補充（[#99 留言](https://github.com/waydefu/GPU/issues/99#issuecomment-7492855674)）：近 14 天 9 個會話合併 25 個 PR 都沒派審查，依路徑規則 11 個免審、14 個該審（含 clinic #704 安全 hook、nyxel #4–#6），使用者決定不補審；並寫下依使用者習慣的建議做法（全域一份、依路徑判審、背景審＋欠審帳本、BLOCK 開 revert PR、分兩階段），12-09 照此實作上線。
 - **待使用者授權**：agent-skills #19 三行定義 PR、#95 薄層（12-08 降級暫不做，見 [決策](https://github.com/waydefu/GPU/issues/95#issuecomment-7502349818)）、agent-skills #28（rebase 或關閉）、R1 #17。
