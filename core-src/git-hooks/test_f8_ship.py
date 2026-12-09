@@ -6,6 +6,7 @@ import json
 import os
 import subprocess
 import sys
+import signal
 import tempfile
 import time
 import unittest
@@ -664,9 +665,9 @@ exit ${FAKE_RC:-0}
                 self.assertEqual(got, code, err)
                 self.assertEqual(len(self.ledger_lines()), lines)
         self.assertEqual(self.ship("owed")[0], 7)
-        self.assertLess(time.monotonic() - start, 18)
+        self.assertLess(time.monotonic() - start, 18)  # the detached 20 s sleeper did not hold f8-ship
         reviews = os.path.join(os.path.dirname(self.ledger), "reviews")
-        self.assertEqual([f for f in os.listdir(reviews) if f.endswith((".out", ".err"))], [])  # no leftovers  # the detached 20 s sleeper did not hold f8-ship
+        self.assertEqual([f for f in os.listdir(reviews) if f.endswith((".out", ".err"))], [])  # no leftovers
 
     def test_review_never_overwrites_a_recorded_verdict(self):
         """Red control (review MAJOR): a BLOCK recorded while the reviewer ran stays; the late APPROVE is refused."""
@@ -708,6 +709,67 @@ exit ${FAKE_RC:-0}
         self.assertEqual(self.ship("owed")[0], 7)
         self.env.update(F8_SHIP_REVIEW_TIMEOUT="soon")
         self.assertEqual(self.ship("review")[0], 2)  # not a number: refused before the reviewer starts
+        self.env.pop("F8_SHIP_REVIEW_TIMEOUT")
+        # nohup: an ignored SIGHUP stays ignored, the review runs to its verdict
+        p = subprocess.Popen([sys.executable, SHIP, "review"], cwd=self.repo, env=self.env, stdout=subprocess.PIPE,
+                             stderr=subprocess.PIPE, text=True,
+                             preexec_fn=lambda: signal.signal(signal.SIGHUP, signal.SIG_IGN))
+        time.sleep(2)
+        p.send_signal(signal.SIGHUP)
+        out, err = p.communicate(timeout=20)
+        self.assertEqual(p.returncode, 0, err)
+        self.assertIn("review APPROVE recorded", out)
+        self.assertTrue(os.path.exists(mark))
+
+    PROBE = r"""
+import os, runpy, signal, sys
+ship, mark = sys.argv[1], sys.argv[2]
+main = runpy.run_path(ship)["main"]
+line = next(n for n, t in enumerate(open(ship).read().splitlines(), 1) if "started.append(proc.pid)" in t)
+pid = []
+def old(*_):
+    pass
+signal.signal(signal.SIGTERM, old)
+def trace(frame, event, _arg):  # SIGTERM after the reviewer was forked, before its pid is recorded
+    if event == "line" and frame.f_code.co_filename == ship and frame.f_lineno == line:
+        sys.settrace(None)
+        pid.append(frame.f_locals["proc"].pid)
+        os.kill(os.getpid(), signal.SIGTERM)
+    return trace
+sys.settrace(trace)
+try:
+    rc = main(["review"])
+except SystemExit as e:
+    rc = e.code
+sys.settrace(None)
+print(rc, signal.getsignal(signal.SIGTERM) is old, pid[0] if pid else None)
+"""
+
+    def test_signal_while_the_reviewer_starts(self):
+        """Red control (Hermes review BLOCK on #147): SIGTERM between fork and the recorded pid orphaned the
+        reviewer; a reviewer that cannot start left the caller's handlers replaced."""
+        self.reviewed_setup("F8-REVIEW: APPROVE %s")
+        mark = os.path.join(self.tmp.name, "reviewer-finished")
+        rv = self.env["F8_SHIP_REVIEW_CMD"].split()[0]
+        with open(rv) as fh:
+            body = fh.read().replace("exit ${FAKE_RC:-0}", f"touch {mark}\nexit ${{FAKE_RC:-0}}")
+        with open(rv, "w") as fh:
+            fh.write(body)
+        probe = os.path.join(self.tmp.name, "probe.py")
+        with open(probe, "w") as fh:
+            fh.write(self.PROBE)
+        self.env.update(FAKE_SLEEP="3")
+        p = subprocess.run([sys.executable, probe, SHIP, mark], cwd=self.repo, env=self.env, capture_output=True,
+                           text=True, timeout=30)
+        rc, restored, _pid = p.stdout.splitlines()[-1].split()
+        self.assertEqual((rc, restored), ("143", "True"), p.stderr)
+        time.sleep(4)
+        self.assertFalse(os.path.exists(mark))  # killed with its group, not orphaned
+        self.assertEqual(self.ship("owed")[0], 7)
+        self.env.update(F8_SHIP_REVIEW_CMD="/nonexistent/reviewer {prompt}")
+        p = subprocess.run([sys.executable, probe, SHIP, mark], cwd=self.repo, env=self.env, capture_output=True,
+                           text=True, timeout=30)
+        self.assertEqual(p.stdout.splitlines()[-1].split()[:2], ["2", "True"], p.stderr)  # handlers restored on a failed start
 
     def test_one_review_at_a_time(self):
         head = self.reviewed_setup("F8-REVIEW: APPROVE %s")
