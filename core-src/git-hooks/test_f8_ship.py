@@ -459,7 +459,7 @@ class Ship(unittest.TestCase):
         code, out, err = self.ship("merge", "8")
         self.assertEqual(code, 0, err)
         self.assertIn(f"review required", out)
-        self.assertIn("It replaces the blocked https://example.invalid/pr/7", out)
+        self.assertIn("It replaces the blocked https://example.invalid/pr/7:", out)
         code, out, _ = self.ship("owed")
         self.assertEqual(code, 7)
         self.assertEqual(out.count("\n"), 1)  # the block is resolved; PR 8's own review is owed
@@ -572,6 +572,7 @@ class Ship(unittest.TestCase):
         code, out, err = self.ship("merge", "8")
         self.assertEqual(code, 0, err)
         self.assertIn("review required", out)
+        self.assertIn("It replaces the blocked https://example.invalid/pr/7, https://example.invalid/pr/5", out)
         code, out, _ = self.ship("owed")
         self.assertEqual(code, 7)
         self.assertIn(f"review of https://example.invalid/pr/8 at {rev}", out)
