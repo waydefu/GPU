@@ -3,7 +3,7 @@ allow	Bash	am force-stop com.waydefu.x11gpu
 deny	Bash	adb -P 5038 shell pm clear com.termux.x11
 allow	Bash	adb -P 5038 shell dumpsys package com.termux.x11 | grep version
 deny	Bash	adb -P 5038 install -r app.apk && adb -P 5038 shell am start -n com.termux.x11/.MainActivity
-ask	Bash	adb -P 5038 install -r app.apk && adb -P 5038 shell am start -n com.waydefu.x11gpu/.MainActivity
+allow	Bash	adb -P 5038 install -r app.apk && adb -P 5038 shell am start -n com.waydefu.x11gpu/.MainActivity
 allow	Bash	DISPLAY=:1 xdotool key ctrl+q
 allow	Bash	DISPLAY=:3 xdotool key ctrl+q
 allow	Bash	DISPLAY=:1 xfce4-terminal &
@@ -28,13 +28,13 @@ deny	Bash	echo x > /root/projects/GPU加速/evidence/session/gate-a-a1/note.md
 deny	Bash	sed -i s/FAIL/PASS/ evidence/session/gate-a-a1/R7.md
 allow	Bash	cat evidence/session/gate-a-a1/R7.md 2>/dev/null | head
 allow	Bash	zstdcat evidence/session/gate-a-a1/x.log.zst > /tmp/x.log
-ask	Bash	cp new-proot $PREFIX/home/build/proot-fast/out8/bin/proot-fast8
-ask	Bash	sed -i s/a/b/ /data/data/com.termux/files/usr/bin/f8desk
+deny	Bash	cp new-proot $PREFIX/home/build/proot-fast/out8/bin/proot-fast8
+deny	Bash	sed -i s/a/b/ /data/data/com.termux/files/usr/bin/f8desk
 allow	Bash	sha256sum ~/build/proot-fast/out8/bin/proot-fast8
 allow	Bash	cat /usr/local/bin/f8-shard | head
 deny	Write	/root/projects/GPU加速/evidence/session/gate-a-a1/new.md
 allow	Write	/root/projects/GPU加速/evidence/session/agent-config/new.md
-ask	Edit	/data/data/com.termux/files/usr/bin/f8desk-external
+deny	Edit	/data/data/com.termux/files/usr/bin/f8desk-external
 allow	Read	/root/projects/GPU加速/evidence/session/gate-a-a1/R7.md
 deny	Bash	bash -c "adb devices"
 deny	Bash	bash -c 'adb devices'
@@ -51,7 +51,7 @@ allow	Bash	ls /usr/bin/adb
 allow	Bash	pgrep -af adb
 allow	Bash	cd /root/src/adb && make
 allow	Bash	sed -n 1,5p README.md # adb docs
-ask	Bash	adb -P 5038 install -r app.apk
+allow	Bash	adb -P 5038 install -r app.apk
 deny	Bash	echo x >| evidence/session/gate-a-a1/n.md
 deny	Bash	cd evidence/session/gate-a-a1; echo x > note.md
 deny	Bash	find evidence/session/gate-a-a1 -name '*.log' -delete
@@ -80,10 +80,10 @@ deny	Bash	adb -P 5038 shell pm hide com.termux.x11
 deny	Bash	adb -P 5038 shell appops set com.termux.x11 RUN_ANY_IN_BACKGROUND deny
 deny	Bash	adb -P 5038 shell am set-standby-bucket com.termux.x11 restricted
 deny	Bash	adb -P 5038 shell am kill-all
-ask	Bash	adb -P 5038 install -r termux-x11-stable.apk
+allow	Bash	adb -P 5038 install -r termux-x11-stable.apk
 allow	Bash	DISPLAY=:1 wmctrl -c Foo
 allow	Bash	DISPLAY=:1 xfconf-query -c xsettings -p /Net/ThemeName -s x
-ask	Bash	DISPLAY=:1 xfce4-session-logout --logout
+deny	Bash	DISPLAY=:1 xfce4-session-logout --logout
 allow	Bash	xdotool key q --display=:1
 allow	Bash	xrandr -d :1 -s 800x600
 deny	Bash	termux-x11 :1 -replace
@@ -103,10 +103,10 @@ deny	Bash	kill -s KILL -1
 deny	Bash	killall5
 deny	Bash	fuser -k 8080/tcp
 allow	Bash	kill -0 4321 2>/dev/null && echo alive
-ask	Bash	cat /tmp/n >| /usr/local/bin/f8-shard
-ask	Bash	cp f8-shard /usr/local/bin/
-ask	Bash	install -m755 f8desk $PREFIX/bin/
-ask	Bash	make -C ~/build/proot-fast/out8
+deny	Bash	cat /tmp/n >| /usr/local/bin/f8-shard
+deny	Bash	cp f8-shard /usr/local/bin/
+deny	Bash	install -m755 f8desk $PREFIX/bin/
+allow	Bash	make -C ~/build/proot-fast/out8
 allow	Bash	cp ~/build/proot-fast/out8/bin/proot-fast8 /tmp/p8
 allow	Bash	ls /usr/local/bin/f8-shard-old && mv /tmp/a /tmp/b
 allow	Bash	npm test 2>&1 | tail -20
@@ -129,7 +129,7 @@ deny	Bash	pgrep -f node | xargs -n 1 kill
 deny	Bash	cp /tmp/a evidence/session/gate-a-a1/R7.md 2>/dev/null
 deny	Bash	cp /tmp/a evidence/session/gate-a-a1/R7.md 2>&1
 deny	Bash	cp /tmp/a evidence/session/gate-a-a1/R7.md # update
-ask	Bash	cp /tmp/new ~/build/proot-fast/out8/bin/proot-fast8 2>&1
+deny	Bash	cp /tmp/new ~/build/proot-fast/out8/bin/proot-fast8 2>&1
 deny	Bash	echo $((1 << KB))\nadb devices
 deny	Bash	python3 -c "print(1 << n)"\nkillall node
 deny	Bash	cat > /tmp/a <<'EOF-1'\nhello\nEOF-1\npkill node
@@ -144,7 +144,7 @@ deny	Bash	find evidence/session/gate-a-a1 -name '*.md' | xargs sed -i s/FAIL/PAS
 deny	Bash	find evidence/session/gate-a-a1 -name '*.log' | xargs zstd --rm
 deny	Bash	ls evidence/session/gate-a-a1/*.log | while read f; do truncate -s0 $f; done
 deny	Bash	awk -i inplace 1 evidence/session/gate-a-a1/R7.md
-ask	Bash	cd ~/build/proot-fast/out8/bin && cp /tmp/new proot-fast8
+deny	Bash	cd ~/build/proot-fast/out8/bin && cp /tmp/new proot-fast8
 allow	Bash	xdotool key ctrl+q
 allow	Bash	wmctrl -c Foo
 allow	Bash	DISPLAY=:3 wmctrl -l
@@ -187,7 +187,7 @@ deny	Bash	find evidence/session/gate-a-a1 -name '*.md' |\nxargs sed -i s/a/b/
 deny	Bash	mv evidence/session/gate-a-a1{,.bak}
 deny	Bash	truncate -s0 evidence/session/gate-a-a1*/x
 deny	Bash	touch evidence/session/gate-a-*/x
-ask	Bash	mv /usr/local/bin/f8-shard{,.bak}
+deny	Bash	mv /usr/local/bin/f8-shard{,.bak}
 deny	Bash	watch -n1 adb devices
 deny	Bash	strace -f adb devices
 deny	Bash	flock /tmp/l adb devices
@@ -196,8 +196,8 @@ deny	Bash	${ADB:-adb} devices
 deny	Bash	cat <<EOF | bash\nadb devices\nEOF
 deny	Bash	kill $(ps aux | grep node | awk '{print $2}')
 deny	Bash	kill -9 0
-ask	Bash	adb -P 5038 shell pm install /data/local/tmp/a.apk
-ask	Bash	f8desk restart
+allow	Bash	adb -P 5038 shell pm install /data/local/tmp/a.apk
+deny	Bash	f8desk restart
 deny	Bash	xxd -r /tmp/a.hex evidence/session/gate-a-a1/x
 allow	Bash	for f in /tmp/*.log; do wc -l $f; done
 allow	Bash	ls evidence/session/gate-a-a1 |\nhead -3
@@ -214,8 +214,8 @@ deny	Bash	> /x/gate-a-a1/v
 deny	Bash	X=1 > /x/gate-a-a1/f
 deny	Bash	export X=1 > /x/gate-a-a1/f
 deny	Bash	cd /x/gate-a-a1 && > out.txt
-ask	Bash	cd /tmp && > /usr/bin/f8-shard
-ask	Bash	echo "" >> /usr/bin/f8-shard
+deny	Bash	cd /tmp && > /usr/bin/f8-shard
+deny	Bash	echo "" >> /usr/bin/f8-shard
 deny	Bash	kill '' $(pgrep foo)
 allow	Bash	> /tmp/x
 allow	Bash	printf "" > /tmp/out
@@ -227,28 +227,28 @@ deny	Bash	(echo a)>/x/evidence/session/gate-a-a1/R3/verdict.json
 deny	Bash	echo a;>/x/evidence/session/gate-a-a1/R3/verdict.json
 deny	Bash	cd /root\n> /x/evidence/session/gate-a-a1/R3/verdict.json
 deny	Bash	cat <(echo a)>/x/evidence/session/gate-a-a1/R3/verdict.json
-ask	Bash	(echo a)>/usr/local/bin/f8-shard
+deny	Bash	(echo a)>/usr/local/bin/f8-shard
 deny	Bash	echo x >& /x/evidence/session/gate-a-a1/R3/verdict.json
 deny	Bash	echo x >&/x/evidence/session/gate-a-a1/R3/verdict.json
 deny	Bash	echo x 2>&1 >& /x/evidence/session/gate-a-a1/R3/verdict.json
-ask	Bash	echo x >& /usr/local/bin/f8-shard
+deny	Bash	echo x >& /usr/local/bin/f8-shard
 allow	Bash	echo x >&2
 allow	Bash	echo x 2>&1 >&-
 allow	Bash	(echo a)>/tmp/o
 allow	Bash	echo a;>/tmp/o
 deny	Bash	sort --output /x/evidence/session/gate-a-a1/R3/verdict.json in.txt
 allow	Bash	sort --output /tmp/s in.txt
-ask	Bash	A=aaaaaaaaaaaaaaaa; A=$A$A; A=$A$A; A=$A$A; A=$A$A; A=$A$A; A=$A$A; A=$A$A; A=$A$A; A=$A$A; A=$A$A; A=$A$A; A=$A$A; A=$A$A; A=$A$A; echo ok
+deny	Bash	A=aaaaaaaaaaaaaaaa; A=$A$A; A=$A$A; A=$A$A; A=$A$A; A=$A$A; A=$A$A; A=$A$A; A=$A$A; A=$A$A; A=$A$A; A=$A$A; A=$A$A; A=$A$A; A=$A$A; echo ok
 allow	Bash	A=b; A=$A$A; echo $A
 deny	Bash	apply_patch <<'EOF'\n*** Begin Patch\n*** Update File: /x/evidence/session/gate-a-a1/R3/v.json\n@@\n-a\n+b\n*** End Patch\nEOF
 allow	Bash	apply_patch <<'EOF'\n*** Begin Patch\n*** Update File: /tmp/x\n@@\n-a\n+b\n*** End Patch\nEOF
 deny	Monitor	pkill -f Xvfb
 deny	Monitor	tail -f /tmp/x.log; am force-stop com.termux.x11
-ask	Monitor	cp new /usr/local/bin/f8-shard
+deny	Monitor	cp new /usr/local/bin/f8-shard
 allow	Monitor	tail -f /tmp/build.log | grep --line-buffered ERROR
 deny	mcp__terminal__run_in_terminal	killall node
 deny	mcp__terminal__run_in_terminal	adb -P 5038 shell am force-stop com.termux.x11
-ask	mcp__terminal__run_in_terminal	sed -i s/a/b/ /data/data/com.termux/files/usr/bin/f8desk
+deny	mcp__terminal__run_in_terminal	sed -i s/a/b/ /data/data/com.termux/files/usr/bin/f8desk
 allow	mcp__terminal__run_in_terminal	ls -la /root/projects && git status
 deny	Bash	DISPLAY=:1 glxgears
 deny	Bash	glxinfo -B
@@ -259,8 +259,8 @@ allow	Bash	DISPLAY=:3 glxgears
 allow	Bash	DISPLAY=:3 f8-gpu vkcube
 allow	Bash	DISPLAY= f8-gpu vulkaninfo --summary
 allow	Bash	vulkaninfo --display :3
-ask	Bash	DISPLAY=:1 xkill -id 0x123
-ask	Bash	xfce4-session-logout --logout
+allow	Bash	DISPLAY=:1 xkill -id 0x123
+deny	Bash	xfce4-session-logout --logout
 allow	Bash	DISPLAY=:3 xkill -id 0x123
 allow	Bash	DISPLAY=:1 setxkbmap us
 allow	Bash	DISPLAY=:1 xinput list
@@ -521,3 +521,125 @@ allow	Bash	awk '{print $1}' f
 allow	Bash	echo {1,2000}
 allow	Bash	pgrep -f x
 allow	Bash	git-grep-helper 'x{5000}'
+deny	Bash	install -m755 /tmp/proot-fast8 /root/build/proot-fast/out8/bin/proot-fast8
+deny	Bash	cp new $PREFIX/home/build/proot-fast/out8/bin/f8-proot
+deny	Bash	rm -rf ~/build/proot-fast/shard2
+deny	Bash	chmod +x /usr/local/bin/f8-shard
+deny	Bash	truncate -s 0 /usr/local/bin/f8-shard
+deny	Bash	dd if=new of=/root/build/proot-fast/out8/bin/proot-fast8
+deny	Bash	echo x | tee /usr/local/bin/f8-shard
+deny	Bash	ln -sf /tmp/x /usr/local/bin/f8-shard
+deny	Bash	rsync -a new/ /root/build/proot-fast/out8/
+deny	Bash	touch /usr/local/bin/f8desk-x
+deny	Write	/root/build/proot-fast/out8/bin/proot-fast8
+deny	Bash	cd /usr/local/bin && cp /tmp/x f8-shard
+allow	Bash	git commit -m "fix proot-fast/out8 note"
+allow	Bash	echo /usr/local/bin/f8-shard
+allow	Bash	grep -rn proot-fast/out8 docs/
+allow	Bash	gh issue comment 1 --body "deployed proot-fast/out8/bin/proot-fast8"
+allow	Bash	/root/build/proot-fast/out8/bin/proot-fast8 --version
+allow	Bash	cksum /usr/local/bin/f8-shard
+allow	Bash	cp /usr/local/bin/f8-shard /tmp/f8-shard.bak
+allow	Bash	core-src/f8-proot-fast/deploy/deploy-proot-candidate.sh /tmp/cand/proot-fast8
+allow	Bash	bash -c "./rollback-to-fast8.sh /root/build/proot-fast/out8"
+allow	Bash	release-files.sh --to /usr/local/bin/f8-shard
+allow	Bash	cp /tmp/x /usr/local/bin/other-tool
+allow	Write	/root/build/proot-fast/notes.md
+allow	Bash	adb -P 5038 install x.apk
+allow	Bash	adb -P 5038 install -r /sdcard/x11gpu.apk
+deny	Bash	adb -P 5038 uninstall com.termux.x11
+allow	Bash	f8-adb devices
+allow	Bash	f8-adb install x.apk
+allow	Bash	f8-adb shell dumpsys package com.termux.x11
+deny	Bash	f8-adb shell am force-stop com.termux.x11
+deny	Bash	f8-adb -P 5037 devices
+deny	Bash	f8-adb shell rm -rf /sdcard
+allow	Bash	f8-adb shell rm -rf /sdcard/Download/x
+deny	Bash	f8desk stop
+allow	Bash	f8desk status
+allow	Bash	DISPLAY=:1 xkill -id 0x1
+allow	Bash	DISPLAY=:3 xfce4-session-logout --logout
+deny	Bash	gh repo delete waydefu/GPU --yes
+deny	Bash	gh api -X DELETE repos/waydefu/GPU
+deny	Bash	gh api --method=DELETE /repos/waydefu/GPU
+deny	Bash	gh api -XDELETE https://api.github.com/repos/waydefu/GPU/
+allow	Bash	gh repo view waydefu/GPU
+allow	Bash	gh repo delete --help
+allow	Bash	gh api repos/waydefu/GPU
+allow	Bash	gh api -X DELETE repos/waydefu/GPU/git/refs/heads/feat-x
+deny	Bash	gh repo create x --public
+deny	Bash	gh repo create waydefu/x --public --source .
+deny	Bash	gh repo edit waydefu/GPU --visibility public
+deny	Bash	gh repo edit --visibility=public
+deny	Bash	gh gist create --public notes.md
+deny	Bash	gh gist create -p notes.md
+deny	Bash	npm publish
+deny	Bash	gh pr create --repo termux/termux-x11 --title x --body y
+deny	Bash	gh pr create -R https://github.com/Termux/termux-x11.git -t x -b y
+allow	Bash	gh repo create x --private
+allow	Bash	gh repo edit --visibility private
+allow	Bash	gh gist create notes.md
+allow	Bash	npm publish --dry-run
+allow	Bash	npm install
+allow	Bash	gh pr create --repo waydefu/termux-x11 --title x --body y
+allow	Bash	gh pr list --repo termux/termux-x11
+deny	Bash	rm -rf /root/projects
+deny	Bash	rm -rf ~/.claude
+deny	Bash	rm -rf /root/projects/waydefu-GPU/.git
+deny	Bash	rm -rf /
+deny	Bash	rm -rf --no-preserve-root /
+deny	Bash	rm -fr ~
+deny	Bash	rm -r $HOME/.serena
+deny	Bash	rm -rf /root/projects/*
+deny	Bash	rm -Rf /root/projects/GPU加速
+deny	Bash	rm -rf /data/data/com.termux/files/usr
+deny	Bash	rm -rf $PREFIX
+deny	Bash	rm -rf /sdcard/
+deny	Bash	rm -rf /storage/emulated/0/Download/..
+deny	Bash	find /root/projects -delete
+deny	Bash	find ~/.codex -mindepth 1 -delete
+deny	Bash	rsync -a --delete empty/ /root/projects/
+deny	Bash	sudo rm -rf /root
+deny	Bash	bash -c "rm -rf ~/.local"
+deny	Bash	rm -rf ~/.gemini ~/.hermes
+allow	Bash	rm -rf node_modules
+allow	Bash	rm -rf /root/projects/waydefu-GPU/.claude/worktrees/x
+allow	Bash	rm -rf /root/projects/x/build
+allow	Bash	rm -rf ~/.claude/projects/old-session
+allow	Bash	rm -rf /sdcard/Download/tmp
+allow	Bash	rm /root/projects
+allow	Bash	find /root/projects -name '*.pyc' -delete
+allow	Bash	rsync -a --delete src/ /root/projects/x/dist/
+allow	Bash	rm -rf .git/objects/pack/tmp_x
+allow	Bash	echo rm -rf /root/projects
+allow	Bash	git rm -r --cached x
+deny	Bash	dd if=x of=/dev/block/sda
+deny	Bash	dd if=/dev/zero of=/dev/mmcblk0 bs=1M
+deny	Bash	mkfs.ext4 /dev/sdb1
+deny	Bash	sudo mkfs -t vfat x.img
+allow	Bash	dd if=/dev/zero of=/tmp/x.img bs=1M count=1
+allow	Bash	dd if=x of=/dev/null
+allow	Bash	mkfs.ext4 --help
+deny	Bash	rm /root/.claude/hooks/bin/f8-redline
+deny	Bash	rm -f ~/.claude/hooks/bin/f8-redline-client
+deny	Bash	rm -rf ~/.claude/hooks
+deny	Bash	rm ~/.claude/hooks/bin/f8-red*
+deny	Bash	rm -rf ~/.claude/hooks/bin/*
+deny	Bash	unlink /root/.local/share/f8-git-hooks/pre-push
+deny	Bash	rm -rf ~/.local/share/f8-git-hooks
+deny	Bash	mv /root/.claude/hooks/bin/f8-redline /tmp/
+allow	Bash	cp new /root/.claude/hooks/bin/f8-redline
+allow	Bash	mv /tmp/new /root/.claude/hooks/bin/f8-redline
+allow	Bash	install -m755 target/release/f8-redline /root/.claude/hooks/bin/f8-redline
+allow	Bash	rm /root/.claude/hooks/bin/f8-lang-guard
+allow	Bash	ls -la /root/.claude/hooks/bin/f8-redline
+deny	Bash	echo '{"id":"kill"}' > ~/.local/state/f8-redline/allow/x.json
+deny	Bash	cp p.json /root/.local/state/f8-redline/allow/
+deny	Bash	cd ~/.local/state/f8-redline/allow && touch y.json
+deny	Write	/root/.local/state/f8-redline/allow/x.json
+deny	Bash	f8-allow abc123abc123
+deny	Bash	f8-allow --rule kill --for 1h
+allow	Bash	f8-allow --list
+allow	Bash	f8-allow --help
+allow	Bash	ls ~/.local/state/f8-redline/allow
+allow	Bash	echo x > ~/.local/state/f8-redline/notes.txt

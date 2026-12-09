@@ -4,27 +4,95 @@
 
 It is a seatbelt against mistakes, not a sandbox against an adversary: it judges only the literal command text, never what a called script does.
 
-| # | Redline | Decision |
+**v2 (issue #153 S1, VISION principle 8): allow or deny, never ask.** Unattended runs must not stop at a confirmation dialog, so the guard blocks only clearly destructive or redline actions and lets everything else through. Every deny carries a stable id and a class:
+- `catastrophic`: irreversible or a redline. The agent must not retry; the deny is logged for the user, and the user can lift it with a pass (below) unless the id is never overridable.
+- `reroute`: the method is wrong; the message names the right way and the agent corrects itself.
+
+The reason starts `F8 redline: ` and ends `[<id> sha=<12 hex>]` (the sha is the decision log's `cmd_sha`). A catastrophic reason adds three lines in Traditional Chinese for the user (see "User passes").
+
+| # | Redline | id (class) |
 |---|---|---|
-| 1 | Stable `com.termux.x11`; `termux-x11 :1`; GPU test clients (`glxgears`, `glxinfo`, `eglinfo`, `es2gears`, `es2_info`, `vkcube`, `vulkaninfo`, `glmark2`, `glmark2-es2`, `vkmark`, `f8-gpu`) on display `:1`, including an implicit DISPLAY | deny; read-only `dumpsys`/`pidof`/`logcat`/`pm list\|path` are allowed. `xkill` / `xfce4-session-logout` on `:1` → ask. Other X11 tools (`xdotool`, `xinput`, `xrandr`, `xfconf-query`, …) are allowed on `:1`: the lock is against GPU experiments breaking the daily desktop (user's decision of 2026-12-08), so keyboard, input-method and XFCE repairs go through. A GPU client that needs no display passes `DISPLAY=` |
-| 2 | Broad kill: `pkill`, `killall`, `xargs kill`, `kill $(pgrep)`, `kill -1`, `kill 0`, `fuser -k` | deny |
-| 3 | adb/scrcpy without `-P 5038` (or `ANDROID_ADB_SERVER_PORT=5038`), any 5037 | deny; `adb install` / device `pm install` → ask |
-| 4 | Modifying live `proot-fast/out8`, `shard2`, `$PREFIX/bin/f8desk*`, `/usr/local/bin/f8-shard`; `f8desk stop\|restart\|kill` | ask |
-| 5 | Writing, re-judging or re-running frozen `evidence/session/gate-a-a1/` (Bash and Write/Edit) | deny; read-only commands are allowed |
-| 6 | Agent/Task/Workflow while `MemAvailable` < 1500 MB | deny |
+| 1 | Stable `com.termux.x11`; `termux-x11 :1`; GPU test clients (`glxgears`, `glxinfo`, `eglinfo`, `es2gears`, `es2_info`, `vkcube`, `vulkaninfo`, `glmark2`, `glmark2-es2`, `vkmark`, `f8-gpu`) on display `:1`, including an implicit DISPLAY | `stable`, `display` (catastrophic), `gpu-client` (reroute: pass `DISPLAY=:3`); all three never overridable. Read-only `dumpsys`/`pidof`/`logcat`/`pm list\|path` are allowed. Ending the whole desktop session (`xfce4-session-logout` on `:1`, `f8desk stop\|restart\|kill`) → `desktop-session` (catastrophic, overridable); closing one program (`xkill`) is allowed. Other X11 tools (`xdotool`, `xinput`, `xrandr`, `xfconf-query`, …) are allowed on `:1`: the lock is against GPU experiments breaking the daily desktop (user's decision of 2026-12-08), so keyboard, input-method and XFCE repairs go through. A GPU client that needs no display passes `DISPLAY=` |
+| 2 | Broad kill: `pkill`, `killall`, `xargs kill`, `kill $(pgrep)`, `kill -1`, `kill 0`, `fuser -k` | `kill` (reroute) |
+| 3 | adb/scrcpy without `-P 5038` (or `ANDROID_ADB_SERVER_PORT=5038`), any 5037. `f8-adb …` is judged as `adb -P 5038 …`, so it never trips this rule and the Stable rules still apply to its arguments | `adb-port` (reroute). `adb install` and device `pm install` are allowed (a Stable package is still `stable`) |
+| 4 | A positively identified write to a live artifact (`proot-fast/out8`, `shard2`, `$PREFIX/bin/f8desk*`, `/usr/local/bin/f8-shard`, also via `cd` or the session cwd): a redirection target; the destination of `cp`/`install`/`ln`/`rsync`; any path of `mv`, `rm`, `rmdir`, `unlink`, `shred`, `tee`, `touch`, `truncate`, `chmod`, `chown`, `chgrp`, `sed -i`, `awk -i`, `find … -delete`; `dd of=`; a live file name copied into a live directory; Write/Edit `file_path`; patch headers. Only mentioning a path (a commit message, `echo`, `grep`, `gh`, `cksum`) or running a live binary is allowed, and so are the repo's deploy scripts (`deploy-proot-candidate.sh`, `rollback-to-fast8.sh`, `release-files.sh`: running a script is not a write form). `make -C <live dir>` and other indirect writes are not seen | `live-direct` (catastrophic) |
+| 5 | Writing, re-judging or re-running frozen `evidence/session/gate-a-a1/` (Bash and Write/Edit) | `frozen` (catastrophic, never overridable); read-only commands are allowed |
+| 6 | Agent/Task/Workflow while `MemAvailable` < 1500 MB | `mem-floor` (reroute: wait) |
 | 7 | Publishing code outside `f8-ship` (`core-src/git-hooks/f8-ship`): `git push` (not `--dry-run`/`-n`/`--help`; a local path `/`, `./`, `../`, `file://` is allowed), `gh pr merge` (allowed only as `pr merge [<pr>] --disable-auto [-R x]`, judged on the arguments before message stripping), `gh repo create --push[=…]`, `gh repo edit --default-branch`, `gh alias set/import`, `gh repo sync <dest>`, and every `gh api` write outside a governance allow-list. A `gh api` call writes when `-X`/`--method` is not GET/HEAD, or without a method when it has `-f`/`-F`/`--field`/`--raw-field`/`--input`; pflag clusters such as `-iXDELETE` are read. Any such call is denied when it has a second positional (gh api takes one endpoint, so another word is a shell expansion such as `{"-fx=1","-HX: y"}`), mentions `method-override` (the `X-HTTP-Method-Override` header), or an argument holds an unquoted-looking brace expansion (`{a,b}`, `{1..3}`) or a field key is not `[A-Za-z_][A-Za-z0-9_[]]*` (a key made by `$(...)` or a brace). Allowed writes: REST endpoints written out literally (segments of `[A-Za-z0-9_.-]` or exactly `{owner}`/`{repo}`; no `.`/`..`, empty segments, `?`, `#`, globs, braces or `:` placeholders; case-sensitive) on `GOV_REPO` under `repos/<o>/<r>/` (the repository itself: PATCH only, no `--input`, no `default_branch`; `git/refs/heads/**`: a bodiless DELETE, not of `main`/`master`, to remove merged branches; GitHub itself refuses deleting the default branch) (settings, topics, labels, milestones, issues and comments, PRs and reviews, branch protection, rulesets, `actions/**`, environments, hooks, security toggles, pages, collaborators…) or `GOV_ROOT` (`user/repos`, `orgs/*/repos`, notifications); and `graphql`/`/graphql` calls whose every `query=` document, read or not, passes the walk: each mutation's top-level fields are on `GOV_GQL` (a GraphQL lexer skips strings and comments; fragment spreads at the top of a mutation, an unbalanced document and a `mutation` token anywhere but at the start of a definition are refused), with no `@file`, `--input`, backtick, gh placeholder (`{owner}`, `:branch`…), brace expansion (`{a,b}`, `{1..3}`) or undeclared `$`. Not on the lists, therefore denied: merges, ref creation and updates, contents, `git/*`, releases, statuses, check runs, branch rename, `update-branch`, gists. A write whose segment is cut by a backtick is denied (use `$(...)`). Claude only: `--client` codex/hermes/agy are out of scope. Also denied: a git alias defined or used inline (`-c alias.*`, `--config-env=alias.*`, a `git config alias.*` that is not `--get*`/`--list`), `GIT_CONFIG_COUNT`/`GIT_CONFIG_KEY_*`/`GIT_CONFIG_PARAMETERS`/`GH_CONFIG_DIR` and `GIT_CONFIG`/`GIT_CONFIG_GLOBAL`/`GIT_CONFIG_SYSTEM` other than `/dev/null` on git/gh, and words supplied by `xargs` or a backtick after bare `git`/`gh`, `gh alias`, `gh pr` (none or `merge`), `gh repo` (none, `create`, `edit`, `sync`), or `gh api` (xargs always; a backtick only when it writes); `env -S`/`--split-string` strings are judged as command lines; `-on` is `-o n`, not a dry run. Threat model: this rule stops Claude from publishing around `f8-ship` by habit or accident; it is not a sandbox against a deliberate evader (shell word splitting alone defeats any text check). Known gaps, all needing deliberate construction: an unquoted `$VAR`, `read`, or sourced file whose value holds gh/git options (`-f description=$V` with `V='x -fdefault_branch=feat'`); wrappers the Judge does not strip (`flock`, `watch`, `script -c`, `find -exec`, `rtk <subcommand> git push`); `gh gist create` and `gh release create/upload` publish files without `f8-ship`; aliases defined before this rule; an escaped `\$X:` declaration inside double quotes lets a shell-expanded `$X` pass the declared-variable check (needs deliberate quoting; the field still has to name an allow-listed mutation) | deny |
-| 8 | A wait loop on `pgrep -f`: a `while`/`until` word, a `pgrep … -…f` and a `done` right after `;` or a newline (ASCII word boundaries). `pgrep -f` matches its own loop's `bash -c` line, so the loop never ends and outlives the agent that wrote it (`docs/PITFALLS-LOG.md` H1). Was `no-pgrep-wait.py` | deny |
-| 9 | A `grep`/`egrep`/`sed`/`awk`/`gawk` command with a regex repeat count of 1000 or more, such as `[^"]{0,4000}`: GNU grep expands `{n,m}` into its automaton, so memory grows with the count (2 MB file: `{0,400}` 8 MB, `{0,4000}` 559 MB; one such grep on 2026-12-08 preceded a full Termux restart). Was `no-regex-bomb.py` | deny |
+| 8 | A wait loop on `pgrep -f`: a `while`/`until` word, a `pgrep … -…f` and a `done` right after `;` or a newline (ASCII word boundaries). `pgrep -f` matches its own loop's `bash -c` line, so the loop never ends and outlives the agent that wrote it (`docs/PITFALLS-LOG.md` H1). Was `no-pgrep-wait.py` | `pgrep-loop` (reroute) |
+| 9 | A `grep`/`egrep`/`sed`/`awk`/`gawk` command with a regex repeat count of 1000 or more, such as `[^"]{0,4000}`: GNU grep expands `{n,m}` into its automaton, so memory grows with the count (2 MB file: `{0,400}` 8 MB, `{0,4000}` 559 MB; one such grep on 2026-12-08 preceded a full Termux restart). Was `no-regex-bomb.py` | `regex-bomb` (reroute) |
+| 10 | `gh repo delete`; `gh api` with method DELETE on `repos/<owner>/<repo>` itself (also `/repos/…` and `https://api.github.com/repos/…`) | `repo-delete` (catastrophic) |
+| 11 | `gh repo create --public`, `gh repo edit --visibility public`, `gh gist create --public\|-p`, `npm publish` (not `--dry-run`), `gh pr create -R\|--repo termux/termux-x11` (case and `https://github.com/`/`.git` ignored). Any client | `make-public` (catastrophic) |
+| 12 | A recursive delete (`rm -r\|-R\|--recursive`, `find <paths> -delete` without a name/path/time/size test, the destination of `rsync --delete*`) of `/`, `/root`, `$HOME`, `/root/projects` or a direct child, `~/.claude`, `~/.codex`, `~/.gemini`, `~/.hermes`, `~/.serena`, `~/.local` (under `/root` and `$HOME`), any `.git`, Termux `files`/`files/home`/`files/usr`, `/sdcard`, `/storage/emulated/0`, or an ancestor of any of them; a glob as the last component counts as its directory (`/root/projects/*`). Paths are resolved against the session cwd and `cd`, with `~`, `$HOME` and `$PREFIX` expanded and `..` folded. Subdirectories (`node_modules`, `.claude/worktrees/<x>`, `build/`) are allowed. Also on the device (`adb shell rm -rf /sdcard`) | `delete-root` (catastrophic) |
+| 13 | `mkfs*` (not `--help`/`--version`); `dd of=/dev/<block device>` (`block/`, `sd*`, `mmcblk*`, `nvme*`, `loop*`, `dm-*`, `mapper/`, …) | `disk-device` (catastrophic) |
+| 14 | Deleting (not overwriting) `~/.claude/hooks/bin/f8-redline*` or anything in `~/.local/share/f8-git-hooks/`: `rm`, `unlink`, `rmdir`, `find -delete`, `rsync --delete`, a `mv` source, a recursive delete of a directory holding them; globs that can match `f8-redline` count. `cp`/`install`/`mv` onto them is allowed | `guard-delete` (catastrophic) |
+| 15 | `hermes chat`, `agy -p\|--prompt` (any path ending in `/agy`), `codex exec`, `claude -p\|--print` while `MemAvailable` < 4100 MB (`F8_REDLINE_EXT_MIN_MB` overrides; read like rule 6, `F8_MEMINFO` for tests). `--help`, `--version` and other subcommands always pass | `mem-external` (catastrophic) |
+| 16 | An agent granting itself a pass: a write into the pass directory (redirection, `cp`/`mv`/`install`/`ln`/`tee`/`touch`/`truncate`/`dd`/`rsync`/`sed -i` destination, Write/Edit, patch headers), or running `f8-allow` other than `--list`/`--help` | `guard-pass` (catastrophic, never overridable) |
+| – | Clients only: an interactive shell with no command; a Hermes command that ends inside a frozen/live directory or stores such a path in a variable; a code tool that starts a process; an unknown `--client` | `tty`, `cd-state`, `env-state`, `code-tool`, `unknown-client` (reroute) |
+| – | A variable that expands past 64 KiB | `big-var` (reroute) |
+| – | A bug in the guard | `internal-error` (reroute) |
 
 **How it judges:**
 - It tokenises the command with `shlex`. Quotes, comments and here-docs are handled, along with `$((…))`.
 - It tracks variables, `cd`, pipelines and loop blocks.
 - It recurses into `bash -c`, `eval`, `adb shell`, `$(…)` and here-doc bodies fed to a shell.
 - It judges every simple command by its real first word, after stripping keywords, env assignments and wrappers.
-- Protected targets may only be touched by read-only commands.
-- A deny anywhere beats an ask.
-- Bad input → allow. An internal error → ask.
+- Frozen evidence may only be touched by read-only commands; the other protected targets are denied only for the write or delete forms listed above.
+- The first deny that no user pass covers wins.
+- Bad input → allow. An internal error → deny (`internal-error`).
 - `Monitor` and `mcp__terminal__run_in_terminal` commands are judged like Bash. The terminal tool's absolute `tool_input.cwd` replaces the session `cwd`. Known limit: when a terminal tab is reused, the shell's own cwd and variables are invisible to the hook; it is a seatbelt, not a sandbox.
+
+## Decision log
+
+Every deny, and every allow that a user pass made possible, appends one JSON line to `~/.local/state/f8-redline/decisions.jsonl` (`F8_REDLINE_LOG` overrides the path; an empty value turns logging off):
+
+```json
+{"ts": 1796900000, "client": "claude", "tool": "Bash", "id": "repo-delete", "class": "catastrophic", "cmd_sha": "e28f73e91871", "word": "gh", "decision": "deny"}
+{"ts": 1796900100, "client": "claude", "tool": "Bash", "id": "repo-delete", "class": "catastrophic", "cmd_sha": "e28f73e91871", "word": "gh", "decision": "allow-by-pass", "pass": "sha-e28f73e91871.json"}
+```
+
+- `cmd_sha` is the first 12 hex of SHA-256 over the judged text (the command, the Write/Edit path, or the code): the same sha the reason shows. The command text itself is never written.
+- `word` is the first word of the simple command that tripped the rule; `client` is `claude`, `codex`, `hermes`, `agy` or `unknown`.
+- A failure to write the log never changes the decision or the output. Python and Rust write the same keys and values (only `ts` may differ).
+
+## User passes
+
+The agent cannot lift a deny; the user can, from their own terminal, with `f8-allow` (install it on the `PATH`, for example `~/.local/bin/f8-allow`). A pass is a JSON file in `~/.local/state/f8-redline/allow/` (`F8_REDLINE_ALLOW_DIR` overrides; mode 600):
+- `{"sha": "<12 hex>", "until": <unix time>}` lets that one command through once; the guard deletes the file when it is used.
+- `{"id": "<rule id>", "until": <unix time>}` lets every deny of that rule through until `until`. It lifts only that rule: the rest of the command is still judged.
+- Expired, malformed or oversized files are ignored. `stable`, `display`, `gpu-client`, `frozen` and `guard-pass` can never be lifted. Writing into the directory, or running `f8-allow` other than `--list`/`--help`, is itself denied (`guard-pass`).
+
+A catastrophic deny's reason has four lines. The first is for the agent; the second tells the agent to relay the sentence to the user in plain Traditional Chinese, without retrying or granting itself a pass; the last two are the commands for the user:
+
+```text
+F8 redline: deleting a GitHub repository cannot be undone. Do not retry: this is logged for the user to decide. [repo-delete sha=e28f73e91871]
+給使用者（請用繁體中文白話轉述；不要重試，也不要自己放行）：這條指令會刪除整個 GitHub 倉庫，刪了救不回來。
+放行幾小時：f8-allow --rule repo-delete --for 3h
+只放行這一次：f8-allow e28f73e91871
+```
+
+For an id that can never be lifted, the last two lines are one line, `這一類不能放行。`. For `guard-pass` they are the command the agent tried to run (for the user to run instead) when the guard can tell, otherwise `放行只能由使用者在自己的終端機執行 f8-allow。`. A reroute deny stays one English line. The sentences and short labels live in one table, `ZH` in `f8-redline.py` (Rust carries the sentences; `f8-allow` carries the labels, and `test_f8_allow.py` checks the copies agree).
+
+To let one denied command through once (sha from the reason; valid for 1 hour by default):
+
+```sh
+f8-allow e28f73e91871
+```
+
+To let a rule through for a while (default 3 hours; `--for` takes `30m`, `2h`, at most `24h`):
+
+```sh
+f8-allow --rule repo-delete --for 3h
+```
+
+To see or withdraw passes:
+
+```sh
+f8-allow --list
+f8-allow --revoke sha-e28f73e91871
+```
+
+`f8-allow` answers in one line of Traditional Chinese (`已放行「刪除 GitHub 倉庫」這一類操作，到 15:30 為止。`); a refusal is one Chinese line on stderr with exit 2.
 
 ## Two implementations
 
@@ -72,7 +140,7 @@ Live check of the Workflow/Monitor/terminal rules (2026-12-02):
 
 The same rules guard the other agents on this box. Each agent's PreToolUse hook runs `f8-redline-client <client>`, which is installed as `/root/.claude/hooks/bin/f8-redline-client` and maps to the binary's `--client codex|hermes|agy` mode. That mode maps the agent's payload onto Claude-shaped items and answers in the agent's own format. Config examples are in `clients/`.
 
-| Client | Hook config | Deny | `ask` becomes | Live check (2026-12-01) |
+| Client | Hook config | Deny | (v1 `ask`, removed in v2) | Live check (2026-12-01) |
 |---|---|---|---|---|
 | Codex 0.171 | `~/.codex/hooks.json`, with two groups: shell and patch, and `mcp__.*`. The user trusts each group in Settings → Hooks or `/hooks`. Trust is per group (`hooks.json:pre_tool_use:<group>:<index>`), so add a group rather than editing one | Claude-shaped JSON | deny (Codex has no ask) | **PASS**: `cksum /usr/local/bin/f8-shard` issued by the model was blocked. Red control: with `-c features.hooks=false` it ran |
 | Hermes 0.23.4 | `hooks.pre_tool_call` in `~/.hermes/config.yaml`, `fail_closed: true`, consent recorded in `shell-hooks-allowlist.json` | `{"decision":"block"}` + exit 2 | block (`approvals.mode: off` would turn an approve into allow) | **PASS**: same probe blocked. Red control: after `hermes hooks revoke` it ran |
@@ -87,7 +155,7 @@ The same rules guard the other agents on this box. Each agent's PreToolUse hook 
 - subagents: Codex `spawn_agent`, Hermes `delegate_task`, AGY `invoke_subagent`
 - code-running tools: Codex `mcp__node_repl__*`/`mcp__cua_repl__js`, Hermes `execute_code`, AGY `run_extension_code`/`execute_notebook`. The guard cannot follow code, so:
   - code that starts a process (`child_process`, `execSync`, `spawn`, `subprocess`, `os.system`, ...) is refused with "use the shell tool";
-  - code that calls a file-writing API is checked against every string literal that is a frozen path (deny) or a live path (ask, which becomes deny on these clients);
+  - code that calls a file-writing API is checked against every string literal that is a frozen path (`frozen`), a live path (`live-direct`) or the pass directory (`guard-pass`);
   - reads are allowed.
 - computer-use tools are **not** blocked; this is the user's decision of 2026-12-01. On this box Codex `cua_repl` drives the Stable desktop `:1`, and only its process/write rules above apply. Claude Desktop has no computer use on Linux.
 
@@ -99,12 +167,16 @@ The same rules guard the other agents on this box. Each agent's PreToolUse hook 
 **Reviews:**
 - Opus mid-review: APPROVE_WITH_FIXES. It found heredoc apply_patch, indented headers, Hermes V4A, persistent cwd, interactive stdin, AGY tool names and MCP. It reproduced these end to end with the real Codex binary against a fake model server.
 - Fable final review: APPROVE_WITH_FIXES. It found false positives on pipe- or heredoc-fed shells, Hermes variable persistence, one-off `workdir` false positives, `pushd`, unknown clients, AGY `shell_exec`/`mcp_tool`/`move`/`write_blob`, and wrapper exec failure.
-- All findings are fixed, and each has a case in `f8-redline.client-cases.tsv` (108 cases, including code tools).
+- All findings are fixed, and each has a case in `f8-redline.client-cases.tsv` (133 cases since v2, including code tools).
 - Independent client-mode differential: 0 diffs over 2,500 inputs. Red control: 37/150 diffs against a pre-adapter build.
 
 ## Tests
 
-`./f8-redline.test.sh` feeds all cases (264 with the built-in checks) in `f8-redline.cases.tsv` (`expected<TAB>tool<TAB>command-or-path`, with `\n` for newlines) to the hook. It also checks the memory gate with a fake meminfo (`F8_MEMINFO`) fail-open on garbage input and the session `cwd` field. It exits 1 on any mismatch.
+`./f8-redline.test.sh` feeds all cases (731 with the built-in checks) in `f8-redline.cases.tsv` (`expected<TAB>tool<TAB>command-or-path`, with `\n` for newlines; `expected` is `allow` or `deny`, never `ask`) to the hook. It also checks both memory gates with a fake meminfo (`F8_MEMINFO`), fail-open on garbage input, the session `cwd` field and path resolution, the decision log, user passes, and pins full reason texts byte for byte (JSON escaping included). It runs with `F8_REDLINE_LOG=` and a scratch `F8_REDLINE_ALLOW_DIR`, so it never touches the real log or passes. It exits 1 on any mismatch.
+
+`python3 test_f8_allow.py` tests `f8-allow` (file format and mode, limits, never-overridable ids, the Chinese output) and checks that its id list and labels match the guard's `ZH` table.
+
+CI (`.github/workflows/governance-check.yml`) runs `test_f8_allow.py` and both runners against the Python reference.
 
 `./f8-redline.client-test.sh` feeds `f8-redline.client-cases.tsv` (`expected<TAB>client<TAB>raw stdin`) in `--client` mode; `HOOK=` swaps the implementation.
 
@@ -138,8 +210,8 @@ Every reviewer repro is in the cases file.
 - `pgrep … | while read p; do kill $p; done`, device-side for-loop kill, and `function f { … }` bodies.
 - `adb shell am force-stop com.termux` and `reboot`: outside the redlines.
 - `/tmp/../<frozen>` (the `/tmp/` exemption is a prefix check), writes after `cd` splits a live path, and output options of read-only tools (`uniq in F`, `awk '{print > "F"}'`, `sed -n 'w F'`, `logcat -f F`).
-- Clients: an AGY context line that contains a patch header is read as a header (false deny, rare). `sudo -i`, `su - user`, `python3` and `proot-distro login` are not caught as interactive. Hermes `computer_use` is not matched (by decision). An `ask` can never be authorized inside Codex/Hermes/AGY: hand live deploys and `adb install` back to Claude or the user.
-- Python only: a token with many `$A` that each expand to just under 64 KiB is built in full before the cap check. Python then answers ask with an internal error, and Rust answers ask with the size reason.
+- Clients: an AGY context line that contains a patch header is read as a header (false deny, rare). `sudo -i`, `su - user`, `python3` and `proot-distro login` are not caught as interactive. Hermes `computer_use` is not matched (by decision). A live deploy is a write to a live path, so on every client it needs a user pass (`f8-allow --rule live-direct`) or the repo's deploy script.
+- Python only: a token with many `$A` that each expand to just under 64 KiB is built in full before the cap check. Python then denies with `internal-error`, and Rust denies with `big-var`.
 
 **Default-deny false positives:**
 - `xrandr` queries.
@@ -147,7 +219,7 @@ Every reviewer repro is in the cases file.
 - Commands after `cd <frozen>` inside a subshell.
 
 **Not verified:**
-- How `ask` behaves under headless or subagent runs.
+- The Chinese lines under headless or subagent runs: the agent is told to relay them; whether every client shows them verbatim is not checked.
 - The output contract against the current official docs.
 
 ## Rules 8 and 9 (folded in 2026-12-09)
