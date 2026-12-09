@@ -251,6 +251,8 @@ const R_PUBLIC: &str = "this makes code public (a public repo, gist or npm packa
 const R_DEL_ROOT: &str = "recursive delete of a root directory (/, home, /root/projects or a project in it, an agent config directory, a .git, Termux files/home/usr, shared storage). Delete the subdirectory you mean instead.";
 const R_DISK: &str = "this writes a filesystem or raw data onto a block device.";
 const R_GUARD: &str = "this deletes the redline guard or the f8 git hooks. Replacing them (cp/install/mv onto them) is allowed; removing them is not.";
+const R_GUARD_STATE: &str = "this deletes the directory that holds the redline guard's state (its decision log and the user's passes). Delete the subdirectory you mean instead.";
+const ZH_GUARD_STATE: &str = "這條指令會刪掉守門程式的紀錄和你設的放行。";
 const R_PASS: &str = "only the user grants passes. Tell the user the sha of the denied command (from its [id sha=...] tag); they can run f8-allow <sha> in their own terminal. If you were only editing or reading a file whose text mentions f8-allow or the pass directory, do it with the Edit or Write tool (or a script file) instead of inline interpreter code; no pass is needed for that.";
 const EXT_MIN_MB: u64 = 4100; // an external agent CLI takes about 2.6 GB at cold start; F8_REDLINE_EXT_MIN_MB overrides
 const CATASTROPHIC: &[&str] = &["stable", "display", "desktop-session", "frozen", "live-direct", "repo-delete", "make-public", "delete-root", "disk-device", "guard-delete", "mem-external", "guard-pass"];
@@ -638,20 +640,173 @@ fn state_word(t: &str, cwd: &str) -> bool {
     false
 }
 /// The pass directory's distinctive tails, matched in a word whatever precedes them (Python: pass_tails): (text,
-/// the state directory as a whole). The state directory's last two components with the pass directory name, those
-/// two alone, and the last two components of F8_REDLINE_ALLOW_DIR when it is set.
-fn pass_tails() -> Vec<(String, bool)> {
+/// the state directory as a whole, the component lists a path written right before the tail may end with). The
+/// state directory's last two components with the pass directory name, those two alone, and the last two
+/// components of F8_REDLINE_ALLOW_DIR when it is set.
+fn pass_tails() -> Vec<(String, bool, Vec<Vec<String>>)> {
     let c: Vec<&str> = STATE_REL.split('/').collect();
     let st = c[c.len().saturating_sub(2)..].join("/");
-    let mut out = vec![(format!("{st}/{PASS_NAME}"), false), (st, true)];
+    let pre: Vec<Vec<String>> = [home(), "/root".to_string()]
+        .iter()
+        .map(|h| {
+            let n = norm(&format!("{h}{STATE_REL}"));
+            let c: Vec<String> = n.split('/').filter(|x| !x.is_empty()).map(String::from).collect();
+            c[..c.len().saturating_sub(2)].to_vec()
+        })
+        .collect();
+    let mut out = vec![(format!("{st}/{PASS_NAME}"), false, pre.clone()), (st, true, pre)];
     if let Some(d) = env_str("F8_REDLINE_ALLOW_DIR").filter(|d| d.starts_with('/')) {
         let n = norm(&d);
         let c: Vec<&str> = n.split('/').filter(|x| !x.is_empty()).collect();
         if c.len() >= 2 {
-            out.push((c[c.len() - 2..].join("/"), false));
+            let pre = vec![c[..c.len() - 2].iter().map(|x| x.to_string()).collect()];
+            out.push((c[c.len() - 2..].join("/"), false, pre));
         }
     }
     out
+}
+/// A run of path characters and slashes, normalised lexically (Python: norm_run): posixpath.normpath, but a
+/// leading `//` is `/` and a trailing `/` stays.
+fn norm_run(s: &str) -> String {
+    let lead = s.starts_with('/');
+    let mut out: Vec<&str> = Vec::new();
+    for c in s.split('/') {
+        if c.is_empty() || c == "." {
+            continue;
+        }
+        if c == ".." && out.last().is_some_and(|l| *l != "..") {
+            out.pop();
+        } else if c != ".." || !lead {
+            out.push(c);
+        }
+    }
+    let mut r = format!("{}{}", if lead { "/" } else { "" }, out.join("/"));
+    if !out.is_empty() && s.ends_with('/') {
+        r.push('/');
+    }
+    if r.is_empty() {
+        ".".into()
+    } else {
+        r
+    }
+}
+/// Every run of path characters and slashes that holds a slash, normalised (Python: norm_text, a re.sub over
+/// `[A-Za-z0-9_.\-/]*/[A-Za-z0-9_.\-/]*`, which takes each such run whole).
+fn norm_text(t: &str) -> String {
+    let b = t.as_bytes();
+    let run = |x: u8| x.is_ascii_alphanumeric() || matches!(x, b'_' | b'.' | b'-' | b'/');
+    let (mut out, mut i) = (String::with_capacity(t.len()), 0);
+    while i < b.len() {
+        if !run(b[i]) {
+            let j = (i + 1..b.len()).find(|&j| run(b[j])).unwrap_or(b.len());
+            out.push_str(&t[i..j]);
+            i = j;
+            continue;
+        }
+        let j = (i..b.len()).find(|&j| !run(b[j])).unwrap_or(b.len());
+        let r = &t[i..j];
+        if r.contains('/') {
+            out.push_str(&norm_run(r));
+        } else {
+            out.push_str(r);
+        }
+        i = j;
+    }
+    out
+}
+/// The path text p = t[k..] before a tail starts in a fresh temporary directory (Python: tmp_prefix): `$d/…` or
+/// `${d}/…` with d assigned `$(mktemp …)` in this command (tmp), or `$(mktemp …)/…`.
+fn tmp_prefix(t: &str, k: usize, p: &str, tmp: &HashSet<String>) -> bool {
+    let b = t.as_bytes();
+    if k > 0 && b[k - 1] == b'$' {
+        return tmp.contains(p.split('/').next().unwrap_or(""));
+    }
+    if p.starts_with('/') && t[..k].ends_with('}') {
+        return t[..k].rfind("${").is_some_and(|j| j + 2 <= k - 1 && tmp.contains(&t[j + 2..k - 1]));
+    }
+    if p.starts_with('/') && t[..k].ends_with(')') {
+        let Some(j) = t[..k].rfind("$(") else { return false };
+        if j + 2 > k - 1 {
+            return false;
+        }
+        let body = &t[j + 2..k - 1];
+        if body.contains(['(', ')']) {
+            return false;
+        }
+        let r = body.trim_start_matches(is_space);
+        return r.strip_prefix("mktemp").is_some_and(|x| x.chars().next().is_none_or(|c| !is_word(c)));
+    }
+    false
+}
+/// A tail found at t[i..] (normalised text) can be the real directory (Python: tail_here): the path written right
+/// before it is empty, or its components, after a leading `$VAR`, a glued option (`-o/…`) and leading `..`, are the
+/// last components of one of `pre`. A fresh mktemp directory never is.
+fn tail_here(t: &str, i: usize, pre: &[Vec<String>], tmp: &HashSet<String>) -> bool {
+    let b = t.as_bytes();
+    let mut k = i;
+    while k > 0 && (b[k - 1].is_ascii_alphanumeric() || matches!(b[k - 1], b'_' | b'.' | b'-' | b'/')) {
+        k -= 1;
+    }
+    let p = &t[k..i];
+    if p.is_empty() {
+        return true;
+    }
+    if tmp_prefix(t, k, p, tmp) {
+        return false;
+    }
+    let mut c: Vec<&str> = p.split('/').collect();
+    if k > 0 && b[k - 1] == b'$' || c[0].starts_with('-') {
+        c.remove(0);
+    }
+    let mut c: Vec<&str> = c.into_iter().filter(|x| !x.is_empty()).collect();
+    while c.first() == Some(&"..") {
+        c.remove(0);
+    }
+    pre.iter().any(|r| c.len() <= r.len() && r[r.len() - c.len()..].iter().zip(&c).all(|(a, b)| a == b))
+}
+/// The pass directory, absolute and normalised (Python: pass_dirs).
+fn pass_dirs() -> Vec<String> {
+    let h = home();
+    [allow_dir(), format!("{h}{STATE_REL}/{PASS_NAME}"), format!("/root{STATE_REL}/{PASS_NAME}")]
+        .iter()
+        .filter(|d| d.starts_with('/'))
+        .map(|d| norm(d))
+        .collect()
+}
+/// A tree placed in directory d under the name b, or its contents (b None), can hold or be the pass directory
+/// (Python: pass_tree).
+fn pass_tree(d: &str, b: Option<&str>) -> bool {
+    for p in pass_dirs() {
+        if !d.starts_with('/') || !under(&p, d) {
+            continue;
+        }
+        let Some(b) = b else { return true };
+        if p == d {
+            return true;
+        }
+        let c = p[d.trim_end_matches('/').len() + 1..].split('/').next().unwrap_or("");
+        if b == c || (b.contains(['*', '?', '[']) && glob_match(b, c)) {
+            return true;
+        }
+    }
+    false
+}
+/// Above the guard's state directory, or a glob there that can match the next component on the way (Python:
+/// state_target).
+fn state_target(p: &str) -> bool {
+    for s in [norm(&(home() + STATE_REL)), norm(&format!("/root{STATE_REL}"))] {
+        if under(&s, p) && p != s {
+            return true;
+        }
+        let (d, b) = psplit(p);
+        if b.contains(['*', '?', '[']) && under(&s, &d) && s != d {
+            let c = s[d.trim_end_matches('/').len() + 1..].split('/').next().unwrap_or("");
+            if glob_match(b, c) {
+                return true;
+            }
+        }
+    }
+    false
 }
 /// The text at t[j..] ends a pass-directory literal (Python: lit_end): no more path characters; for the state
 /// directory as a whole a `/` must be followed by nothing, a non-path character or a glob component that can match
@@ -678,7 +833,7 @@ fn lit_end(t: &str, j: usize, whole: bool) -> bool {
 /// (`<state>`, `<state>/`, `<state>/a*`), as a path or written out inside a longer word, also by its tail only
 /// (see pass_tails). Other files in the state directory (the decision log) are only guarded against a positive
 /// write (see state_writes).
-fn pass_word(t: &str, cwd: &str) -> bool {
+fn pass_word(t: &str, cwd: &str, tmp: &HashSet<String>) -> bool {
     if t.is_empty() {
         return false;
     }
@@ -696,24 +851,64 @@ fn pass_word(t: &str, cwd: &str) -> bool {
             return true;
         }
     }
-    let mut lits: Vec<(String, bool, bool)> = pd.iter().map(|d| (d.clone(), false, false)).collect();
-    lits.extend(STATE_LIT.iter().map(|x| (format!("{x}/{PASS_NAME}"), false, false)));
-    lits.extend(st.iter().map(|d| (d.clone(), true, false)));
-    lits.extend(STATE_LIT.iter().map(|x| (x.to_string(), true, false)));
-    lits.extend(pass_tails().into_iter().map(|(x, w)| (x, w, true)));
-    for (s, whole, tail) in &lits {
+    // inside a longer word: a full spelling not glued to a longer path, or a tail (Python: the same loop)
+    let mut lits: Vec<(String, bool, Option<Vec<Vec<String>>>)> = pd.iter().map(|d| (d.clone(), false, None)).collect();
+    lits.extend(STATE_LIT.iter().map(|x| (format!("{x}/{PASS_NAME}"), false, None)));
+    lits.extend(st.iter().map(|d| (d.clone(), true, None)));
+    lits.extend(STATE_LIT.iter().map(|x| (x.to_string(), true, None)));
+    lits.extend(pass_tails().into_iter().map(|(x, w, pre)| (x, w, Some(pre))));
+    let t = norm_text(t);
+    let t = t.as_str();
+    for (s, whole, pre) in &lits {
         let Some(c0) = s.chars().next() else { continue };
         let mut from = 0;
         while let Some(k) = t[from..].find(s.as_str()) {
             let i = from + k;
-            let glued = *tail && t[..i].chars().next_back().is_some_and(path_char);
-            if !glued && lit_end(t, i + s.len(), *whole) {
+            let glued = t[..i].chars().next_back().is_some_and(|a| {
+                if pre.is_some() {
+                    path_char(a)
+                } else {
+                    s.starts_with('/') && (path_char(a) || a == '/')
+                }
+            });
+            if !glued && lit_end(t, i + s.len(), *whole) && pre.as_ref().is_none_or(|pre| tail_here(t, i, pre, tmp)) {
                 return true;
             }
             from = i + c0.len_utf8(); // Python: t.find(s, i + 1), one character on
         }
     }
     false
+}
+const SCRIPT_WRITE: &[&str] = &[
+    "write", "Write", "touch", "link", "move", "copy", "Copy", "replace", "create", "mkstemp", "mkdtemp", "TemporaryFile",
+    "extract", "O_CREAT", "O_WRONLY", "O_RDWR", "O_TRUNC", "O_APPEND", "mknod", "mkfifo", "system", "exec", "eval", "popen",
+    "proc_open", "passthru", "spawn", "fork", "Command", "Deno.run", "FileUtils", "put_contents", "sysopen", "output",
+    "utime", "__import__", "getattr", "importlib", "`", "qx", "%x", "\">", "'>", "\"+", "'+", "\"|", "'|",
+];
+/// Interpreter script text that may write a file or start a process (Python: script_writes): CODE_WRITE,
+/// CODE_SPAWN, a word of SCRIPT_WRITE, or a quoted open mode with `w` or `+` (re `(['"])[rbt]*[w+][rbtw+]*\1`; the
+/// classes are disjoint from each other's next step, so one greedy pass per quote decides).
+fn script_writes(t: &str) -> bool {
+    if code_write(t) || code_spawn(t) || SCRIPT_WRITE.iter().any(|w| t.contains(w)) {
+        return true;
+    }
+    let b = t.as_bytes();
+    (0..b.len()).any(|i| {
+        if b[i] != b'\'' && b[i] != b'"' {
+            return false;
+        }
+        let mut j = i + 1;
+        while matches!(b.get(j), Some(b'r' | b'b' | b't')) {
+            j += 1;
+        }
+        if !matches!(b.get(j), Some(b'w' | b'+')) {
+            return false;
+        }
+        while matches!(b.get(j), Some(b'r' | b'b' | b't' | b'w' | b'+')) {
+            j += 1;
+        }
+        b.get(j) == Some(&b[i])
+    })
 }
 /// `f8-allow` as a whole word inside script text (python -c, perl -e, node -e).
 fn allow_word(t: &str) -> bool {
@@ -1446,9 +1641,10 @@ fn scan_allowvars(main: &str, out: &mut HashSet<String>) {
     }
 }
 
-/// Names from re.finditer(r'([A-Za-z_]\w*)=["\']?(\$\(|`)\s*(pgrep|pidof|ps)\b', main).
-/// Every start inside one word run shares the same tail, so a failing run is skipped whole.
-fn scan_procvars(main: &str, out: &mut HashSet<String>) {
+/// Names from re.finditer(r'([A-Za-z_]\w*)=["\']?(\$\(|`)\s*(pgrep|pidof|ps)\b', main) (cmds: the
+/// alternatives; `mktemp` for tmpvars). Every start inside one word run shares the same tail, so a failing run is
+/// skipped whole.
+fn scan_procvars(main: &str, out: &mut HashSet<String>, cmds: &[&str]) {
     let c: Vec<char> = main.chars().collect();
     let n = c.len();
     let tail = |r: usize| -> Option<usize> {
@@ -1470,7 +1666,7 @@ fn scan_procvars(main: &str, out: &mut HashSet<String>) {
         while j < n && is_space(c[j]) {
             j += 1;
         }
-        ["pgrep", "pidof", "ps"].iter().find_map(|w| {
+        cmds.iter().find_map(|w| {
             let e = j + w.len();
             (starts_at(&c, j, w) && (e == n || !is_word(c[e]))).then_some(e)
         })
@@ -1563,6 +1759,7 @@ struct Judge<'a> {
     word: String,       // real first word of the simple command being judged (for the decision log)
     vars: HashMap<String, String>,
     procvars: HashSet<String>,
+    tmpvars: HashSet<String>, // variables assigned a fresh `$(mktemp …)` directory (see tail_here)
     allowvars: HashSet<String>, // variables filled from a substitution that names f8-allow (rule 16)
     head: Option<String>,       // command word of the last simple command once wrappers are stripped ("" when none)
     cwd0: String, // the session's cwd from the hook input; commands without a `cd` run there
@@ -1592,7 +1789,8 @@ impl Judge<'_> {
         let (main, bodies) = heredocs(&text);
         let main = strip_comments(&main);
         // variables filled from a process listing, for `pids=$(pgrep x); kill $pids`
-        scan_procvars(&main, &mut self.procvars);
+        scan_procvars(&main, &mut self.procvars, &["pgrep", "pidof", "ps"]);
+        scan_procvars(&main, &mut self.tmpvars, &["mktemp"]);
         // variables filled from a substitution that names f8-allow, for `X=$(which f8-allow); "$X" --rule r`
         scan_allowvars(&main, &mut self.allowvars);
         let mut toks = lex(&main);
@@ -1684,7 +1882,9 @@ impl Judge<'_> {
             let ptoks = lex(&hline);
             let words: Vec<&str> = ptoks.iter().map(|w| basename(w)).collect();
             // a body fed to python/perl/node/ruby is script text, judged like `python3 -c` text (rule 16)
-            if words.iter().any(|w| interp(w)) && (allow_word(&body) || pass_word(&body, &ctx.cwd)) {
+            if words.iter().any(|w| interp(w))
+                && (allow_word(&body) || script_writes(&body) && pass_word(&body, &ctx.cwd, &self.tmpvars))
+            {
                 self.deny("guard-pass", R_PASS)?;
             }
             if words.iter().any(|w| has(SHELLS, w) || *w == "su" || *w == "eval") {
@@ -2236,6 +2436,30 @@ impl Judge<'_> {
         if tg.iter().any(|t| pass_target(&resolve(t, &ctx.cwd))) {
             self.deny("guard-pass", R_PASS)?;
         }
+        // a tree copied, moved or linked to where it can become the pass directory, or an archive extracted at or
+        // above it: its contents are not known
+        if matches!(w.as_str(), "cp" | "mv" | "rsync" | "ln") {
+            let dt = dest(&rest);
+            let d = resolve(&dt, &ctx.cwd);
+            for a in &rest {
+                if a.starts_with('-') || *a == dt {
+                    continue;
+                }
+                let b = if w == "rsync" && a.ends_with('/') { None } else { Some(basename(a.trim_end_matches('/'))) };
+                if pass_tree(&d, b.filter(|b| !matches!(*b, "" | "." | ".."))) {
+                    self.deny("guard-pass", R_PASS)?;
+                }
+            }
+        }
+        if w == "tar" && tar_extracts(&rest) || w == "unzip" {
+            let mut xd = if w == "tar" { opt_values(&rest, "-C", Some("--directory")) } else { opt_values(&rest, "-d", None) };
+            if xd.is_empty() && w == "tar" {
+                xd.push(ctx.cwd.clone());
+            }
+            if xd.iter().any(|x| pass_tree(&resolve(x, &ctx.cwd), None)) {
+                self.deny("guard-pass", R_PASS)?;
+            }
+        }
         // rule 16: only the user runs f8-allow (except --list/--help/-h). A run is f8-allow as the command word, a
         // $(…)/`…` there or a variable that names it, the script of an interpreter or launcher, or a path-like
         // f8-allow inside python -c/perl -e/node -e text. Naming it as an argument (which, grep, git add) is no run.
@@ -2265,21 +2489,26 @@ impl Judge<'_> {
             self.deny_zh("guard-pass", R_PASS.into(), String::new(), allow_hint(&run))?;
         }
         // a here-string fed to an interpreter is script text, like `python3 -c` text
-        if interp(&w) && herestr.iter().any(|s| allow_word(s) || pass_word(s, &ctx.cwd)) {
+        if interp(&w) && herestr.iter().any(|s| allow_word(s) || script_writes(s) && pass_word(s, &ctx.cwd, &self.tmpvars)) {
             self.deny("guard-pass", R_PASS)?;
         }
         // and so is what echo/printf pipes into an interpreter that reads its stdin (no script operand, or `-`)
         let pt = if ctx.piped_in { ctx.pipe_text.as_deref() } else { None };
-        if interp(&w) && k.is_none() && text.is_none() && pt.is_some_and(|p| allow_word(p) || pass_word(p, &ctx.cwd)) {
+        if interp(&w)
+            && k.is_none()
+            && text.is_none()
+            && pt.is_some_and(|p| allow_word(p) || script_writes(p) && pass_word(p, &ctx.cwd, &self.tmpvars))
+        {
             self.deny("guard-pass", R_PASS)?;
         }
         // and only f8-allow writes passes: a command that is not read-only must not name the pass directory or the
         // state directory as a whole; the other files there (the decision log) only take no positive write. A plain
         // sed `s|…|…|` script is pattern text, not a file operand.
-        let pats = if w == "sed" { sed_scripts(&rest) } else { Vec::new() };
+        let mut pats = if w == "sed" { sed_scripts(&rest) } else { Vec::new() };
+        pats.extend(read_script(&w, &rest, text.as_deref()));
         let ro_state = has(STATE_RO, &w) && (!matches!(w.as_str(), "find" | "xxd") || is_ro(&w, &rest));
-        if writes.iter().any(|t| pass_word(t, &ctx.cwd))
-            || (!ro_state && alltok.iter().any(|t| !pats.contains(t) && pass_word(t, &ctx.cwd)))
+        if writes.iter().any(|t| pass_word(t, &ctx.cwd, &self.tmpvars))
+            || (!ro_state && alltok.iter().any(|t| !pats.contains(t) && pass_word(t, &ctx.cwd, &self.tmpvars)))
         {
             self.deny("guard-pass", R_PASS)?;
         }
@@ -2407,12 +2636,18 @@ impl Judge<'_> {
             if guard_target(&p, *rec) {
                 self.deny("guard-delete", R_GUARD)?;
             }
+            if *rec && state_target(&p) {
+                self.deny_zh("guard-delete", R_GUARD_STATE.into(), ZH_GUARD_STATE.into(), String::new())?;
+            }
         }
         if w == "mv" {
             let d = dest(rest);
             for a in rest {
                 if !a.starts_with('-') && *a != d && guard_target(&resolve(a, &cwd), true) {
                     self.deny("guard-delete", R_GUARD)?;
+                }
+                if !a.starts_with('-') && *a != d && state_target(&resolve(a, &cwd)) {
+                    self.deny_zh("guard-delete", R_GUARD_STATE.into(), ZH_GUARD_STATE.into(), String::new())?;
                 }
             }
         }
@@ -2659,6 +2894,41 @@ fn opt_values(rest: &[String], short: &str, long: Option<&str>) -> Vec<String> {
         }
     }
     out
+}
+
+/// tar -x, --extract, --get, a short cluster with x (`-xzf`) or an old-style first word with x (`xf`) (Python:
+/// Judge.tar_extracts).
+fn tar_extracts(rest: &[String]) -> bool {
+    let letters_x = |r: &str| r.chars().all(|c| c.is_ascii_alphabetic()) && r.contains('x');
+    rest.iter().enumerate().any(|(k, a)| {
+        matches!(a.as_str(), "-x" | "--extract" | "--get")
+            || a.strip_prefix('-').is_some_and(letters_x)
+            || (k == 0 && letters_x(a))
+    })
+}
+
+/// The words from an interpreter's inline script text on (the text and its arguments) when the text only reads
+/// (Python: Judge.read_script; not `python -m`, not `perl`/`ruby -i`): not judged for the pass directory.
+fn read_script(w: &str, rest: &[String], text: Option<&str>) -> Vec<String> {
+    let Some(text) = text.filter(|t| !t.is_empty()) else { return Vec::new() };
+    if !interp(w) || script_writes(text) || (matches!(w, "perl" | "ruby") && rest.iter().any(|a| in_place(a))) {
+        return Vec::new();
+    }
+    if w == "deno" {
+        return rest.get(1..).map_or(Vec::new(), |r| r.to_vec());
+    }
+    let python = w.strip_prefix("python").is_some_and(|r| r.chars().all(|c| c.is_ascii_digit() || c == '.'));
+    for (k, a) in rest.iter().enumerate() {
+        let o = if a == text && k > 0 {
+            rest[k - 1].as_str()
+        } else if a.starts_with('-') && a.len() > text.len() && a.ends_with(text) {
+            &a[..a.len() - text.len()]
+        } else {
+            continue;
+        };
+        return if python && !o.starts_with("--") && o.ends_with('m') { Vec::new() } else { rest[k..].to_vec() };
+    }
+    Vec::new()
 }
 
 /// Files a command positively writes or removes, for the decision log (wider than write_targets).
@@ -3492,6 +3762,7 @@ fn decide(d: &[(String, J)], client: &str, ps: &mut Passes) -> Option<Denied> {
         word: String::new(),
         vars: HashMap::new(),
         procvars: HashSet::new(),
+        tmpvars: HashSet::new(),
         allowvars: HashSet::new(),
         head: None,
         cwd0,
