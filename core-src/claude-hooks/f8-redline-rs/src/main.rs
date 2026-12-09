@@ -248,6 +248,9 @@ const R_CODE: &str = "code tools (JS/Python REPLs) must not start processes: the
 const R_CLIENT: &str = "unknown --client; expected codex, hermes or agy. The guard is not running: fix the hook config.";
 const R_LIVE: &str = "this may modify live proot-fast8/auto-shard/f8desk artifacts; needs explicit authorization.";
 const R_SHIP: &str = "publish through f8-ship (f8-ship push | pr | merge): it scans for leaks, refuses force pushes and the default branch, and records merges that need review. Direct git push, gh pr merge, gh repo create --push gh alias set and gh api writes outside the governance allow-list (repo settings, branch protection, rulesets, labels, issues, PR reviews and comments, Actions config) are blocked.";
+// rule 8 (was no-pgrep-wait.py) and rule 9 (was no-regex-bomb.py); Python: R_PGREP, R_REGEX
+const R_PGREP: &str = "a while/until loop around `pgrep -f` matches its own command line and never exits. Run the command in the foreground with a timeout (f8-heavy ... with Bash timeout up to 600000), or run_in_background and wait for the completion notification, or Monitor the output file. Stop any background task you started before reporting.";
+const R_REGEX: &str = "a regex repeat count of 1000 or more (like `{0,4000}`) makes grep/sed/awk use gigabytes of memory, and low memory gets all of Termux killed. Parse the file in Python instead (for JSONL: json.loads per line), or drop the upper bound (`*` instead of `{0,N}`).";
 // gh api writes are allowed only on these governance endpoints and mutations (Python: GOV_REPO, GOV_ROOT, GOV_GQL)
 const GOV_REPO: &[&str] = &["topics", "labels", "labels/*", "milestones", "milestones/*", "issues", "issues/*", "issues/*/comments", "issues/*/labels", "issues/*/labels/*", "issues/*/assignees", "issues/*/lock", "issues/*/reactions", "issues/comments/*", "issues/comments/*/reactions", "pulls", "pulls/*", "pulls/*/comments", "pulls/*/comments/*/replies", "pulls/*/reviews", "pulls/*/reviews/**", "pulls/*/requested_reviewers", "pulls/comments/*", "pulls/comments/*/reactions", "branches/*/protection", "branches/*/protection/**", "rulesets", "rulesets/*", "actions/**", "environments/**", "hooks", "hooks/**", "vulnerability-alerts", "automated-security-fixes", "private-vulnerability-reporting", "autolinks", "autolinks/*", "pages", "pages/**", "collaborators/*", "invitations/*", "properties/values", "subscription", "dependabot/**", "code-scanning/default-setup", "interaction-limits", "notifications", "forks", "generate"];
 const GOV_ROOT: &[&str] = &["user/repos", "orgs/*/repos", "notifications", "notifications/threads/*"];
@@ -1565,6 +1568,109 @@ fn brace_expansion(cs: &[char]) -> bool {
     false
 }
 
+fn ascii_word(c: char) -> bool {
+    c == '_' || c.is_ascii_alphanumeric()
+}
+
+/// Python pgrep_wait: PGREP_LOOP, PGREP_F and LOOP_DONE all match (ASCII word boundaries).
+fn pgrep_wait(cmd: &str) -> bool {
+    let cs: Vec<char> = cmd.chars().collect();
+    let at = |i: usize, w: &str| {
+        let wc: Vec<char> = w.chars().collect();
+        cs.len() >= i + wc.len() && cs[i..i + wc.len()] == wc[..]
+    };
+    let bounded = |i: usize, n: usize| (i == 0 || !ascii_word(cs[i - 1])) && !cs.get(i + n).is_some_and(|&c| ascii_word(c));
+    let lp = (0..cs.len()).any(|i| ["while", "until"].iter().any(|w| at(i, w) && bounded(i, 5)));
+    // pgrep(?:\s+-[A-Za-z]+)*\s+-[A-Za-z]*f
+    let pf = (0..cs.len()).any(|i| {
+        if !(at(i, "pgrep") && bounded(i, 5)) {
+            return false;
+        }
+        let mut k = i + 5;
+        loop {
+            let mut j = k;
+            while j < cs.len() && is_space(cs[j]) {
+                j += 1;
+            }
+            if j == k || cs.get(j) != Some(&'-') {
+                return false;
+            }
+            j += 1;
+            let start = j;
+            while j < cs.len() && cs[j].is_ascii_alphabetic() {
+                j += 1;
+            }
+            if cs[start..j].contains(&'f') {
+                return true;
+            }
+            if j == start {
+                return false;
+            }
+            k = j;
+        }
+    });
+    // [;\n]\s*done(?!\w)
+    let dn = (0..cs.len()).any(|i| {
+        if cs[i] != ';' && cs[i] != '\n' {
+            return false;
+        }
+        let mut j = i + 1;
+        while j < cs.len() && is_space(cs[j]) {
+            j += 1;
+        }
+        at(j, "done") && !cs.get(j + 4).is_some_and(|&c| ascii_word(c))
+    });
+    lp && pf && dn
+}
+
+/// Python regex_bomb: a grep/sed/awk word and a {n,m} repeat with a count of 1000 or more.
+fn regex_bomb(cmd: &str) -> bool {
+    let cs: Vec<char> = cmd.chars().collect();
+    let edge = |c: char| ascii_word(c) || c == '-';
+    let tool = (0..cs.len()).any(|i| {
+        (i == 0 || !edge(cs[i - 1]))
+            && ["egrep", "grep", "sed", "awk", "gawk"].iter().any(|w| {
+                let wc: Vec<char> = w.chars().collect();
+                cs.len() >= i + wc.len() && cs[i..i + wc.len()] == wc[..] && !cs.get(i + wc.len()).is_some_and(|&c| edge(c))
+            })
+    });
+    if !tool {
+        return false;
+    }
+    let big = |d: &[char]| {
+        let n = d.iter().skip_while(|&&c| c == '0').count();
+        n >= 4
+    };
+    let mut i = 0;
+    while i < cs.len() {
+        if cs[i] == '{' {
+            let mut j = i + 1;
+            let a0 = j;
+            while j < cs.len() && cs[j].is_ascii_digit() {
+                j += 1;
+            }
+            let a = &cs[a0..j];
+            if cs.get(j) == Some(&',') {
+                j += 1;
+            }
+            let b0 = j;
+            while j < cs.len() && cs[j].is_ascii_digit() {
+                j += 1;
+            }
+            let b = &cs[b0..j];
+            if cs.get(j) == Some(&'}') {
+                if big(a) || big(b) {
+                    return true;
+                }
+                i = j + 1;
+                continue;
+            }
+        }
+        i += 1;
+    }
+    false
+}
+
 /// Mirrors Judge.rest_governance: the endpoint, written out literally, is on GOV_REPO / GOV_ROOT.
 fn rest_governance(endpoint: &str, method: &str, raw_input: bool, keys: &[String]) -> bool {
     let segs: Vec<&str> = endpoint.strip_prefix('/').unwrap_or(endpoint).split('/').collect();
@@ -1963,7 +2069,14 @@ fn decide(d: &[(String, J)], client: &str) -> Verdict {
                     j.cwd0 = c.clone();
                 }
             }
-            j.evaluate(&truthy("command").map(J::py_str).unwrap_or_default(), false, 0)
+            let cmd = truthy("command").map(J::py_str).unwrap_or_default();
+            if pgrep_wait(&cmd) {
+                deny(R_PGREP)
+            } else if regex_bomb(&cmd) {
+                deny(R_REGEX)
+            } else {
+                j.evaluate(&cmd, false, 0)
+            }
         }
         "F8Code" => code_check(&mut j, &truthy("code").map(J::py_str).unwrap_or_default()),
         _ => Ok(()),

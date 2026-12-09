@@ -48,6 +48,33 @@ R_CODE = "code tools (JS/Python REPLs) must not start processes: the guard canno
 R_LIVE = "this may modify live proot-fast8/auto-shard/f8desk artifacts; needs explicit authorization."
 R_SHIP = "publish through f8-ship (f8-ship push | pr | merge): it scans for leaks, refuses force pushes and the default branch, and records merges that need review. Direct git push, gh pr merge, gh repo create --push gh alias set and gh api writes outside the governance allow-list (repo settings, branch protection, rulesets, labels, issues, PR reviews and comments, Actions config) are blocked."
 
+# rule 8 (was no-pgrep-wait.py): `while pgrep -f X; do sleep; done` matches its own command line and never ends
+R_PGREP = ("a while/until loop around `pgrep -f` matches its own command line and never exits. Run the command in "
+           "the foreground with a timeout (f8-heavy ... with Bash timeout up to 600000), or run_in_background and wait "
+           "for the completion notification, or Monitor the output file. Stop any background task you started before "
+           "reporting.")
+# rule 9 (was no-regex-bomb.py): GNU grep expands {n,m} into its automaton; {0,4000} took 559 MB on a 2 MB file
+REGEX_LIMIT = 1000
+R_REGEX = (f"a regex repeat count of {REGEX_LIMIT} or more (like `{{0,4000}}`) makes grep/sed/awk use gigabytes of "
+           "memory, and low memory gets all of Termux killed. Parse the file in Python instead (for JSONL: json.loads "
+           "per line), or drop the upper bound (`*` instead of `{0,N}`).")
+W = r'[A-Za-z0-9_]'  # ASCII word characters, so the Rust port draws the same boundaries
+PGREP_LOOP = re.compile(r'(?<!' + W + r')(?:while|until)(?!' + W + r')')
+PGREP_F = re.compile(r'(?<!' + W + r')pgrep(?!' + W + r')(?:\s+-[A-Za-z]+)*\s+-[A-Za-z]*f')
+LOOP_DONE = re.compile(r'[;\n]\s*done(?!' + W + r')')  # a real loop body, not prose that only mentions one
+REGEX_TOOL = re.compile(r'(?<![A-Za-z0-9_-])(?:e?grep|sed|awk|gawk)(?![A-Za-z0-9_-])')
+REPEAT = re.compile(r'\{([0-9]*),?([0-9]*)\}')
+
+
+def pgrep_wait(cmd):
+    return bool(PGREP_LOOP.search(cmd) and PGREP_F.search(cmd) and LOOP_DONE.search(cmd))
+
+
+def regex_bomb(cmd):
+    return bool(REGEX_TOOL.search(cmd)) and any(int(n) >= REGEX_LIMIT for m in REPEAT.finditer(cmd)
+                                                 for n in m.groups() if n)
+
+
 # gh api writes are allowed only on these governance endpoints (settings, protection, rulesets, labels, issues,
 # reviews, Actions config); every other write, and any endpoint not written out literally, goes through f8-ship.
 # `*` is one path segment, `**` one or more; paths are case-sensitive, after an optional leading `/`. The repository
@@ -895,7 +922,12 @@ def decide(d, client=""):
             tcwd = ti.get("cwd")  # the terminal tool opens its new tab here
             if tool == "mcp__terminal__run_in_terminal" and isinstance(tcwd, str) and tcwd.startswith('/'):
                 j.cwd0 = tcwd
-            j.evaluate(str(ti.get("command") or ""))
+            cmd = str(ti.get("command") or "")
+            if pgrep_wait(cmd):
+                j.deny(R_PGREP)
+            if regex_bomb(cmd):
+                j.deny(R_REGEX)
+            j.evaluate(cmd)
         elif tool == "F8Code":
             code = str(ti.get("code") or "")
             if CODE_SPAWN.search(code):

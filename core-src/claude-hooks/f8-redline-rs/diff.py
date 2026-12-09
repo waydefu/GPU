@@ -62,7 +62,9 @@ ATOMS = [';', '|', '||', '&&', '&', '|&', '(', ')', '$(', '`', '>', '>>', '2>&1'
          'query=mutation { addComment(input:{}) { a } } ', 'query=mutation M($i: ID) { resolveReviewThread(input:{threadId:$i}) { a } } ',
          '{branch} ', ':owner ', '{P,} ', '{1..3} ', '... on Mutation ', 'fragment F on Mutation { mergePullRequest } ', '"""x""" ',
          '"str\\"} " ', 'repos/{owner}/{repo}/labels ', 'repos/a/b/branches/main/protection/x ', 'user/repos ', 'orgs/o/repos ',
-         '-f default_branch=x ', '--push=1 ', 'alias set ', 'repo sync a/b ', '--disable-auto -R a/b ', '-A ', '/graphql ', '@include(if:true) ']
+         '-f default_branch=x ', '--push=1 ', 'alias set ', 'repo sync a/b ', '--disable-auto -R a/b ', '-A ', '/graphql ', '@include(if:true) ',
+         'while ', 'until ', 'pgrep -f x', 'pgrep -x -af y ', 'pgrep -o f ', '; done', '\n  done ', 'doner ', '{0,4000}',
+         '{1000}', '{0999}', '{,1500}', '{00001000}', 'grep -E ', 'egrep ', 'gawk ', 'sed -E ', 'git-grep ', 'awk-x ']
 
 def mutate(v):
     for _ in range(rnd.randint(1, 4)):

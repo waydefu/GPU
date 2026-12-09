@@ -498,3 +498,26 @@ deny	Bash	echo create a/b --push | xargs gh repo
 allow	Bash	echo a/b | xargs gh repo view
 allow	Bash	git config get alias.x
 deny	Bash	git config set alias.x push
+deny	Bash	while pgrep -f "gradlew assemble" >/dev/null; do sleep 10; done
+deny	Bash	until ! pgrep -af java; do sleep 1; done
+deny	Bash	while true; do pgrep -f x || break; sleep 2; done
+deny	Bash	while pgrep -x -f x; do sleep 1; done
+allow	Bash	pgrep -f gradle
+allow	Bash	while read l; do echo $l; done < f
+allow	Bash	while pgrep java; do sleep 1; done
+allow	Bash	gh pr create --body "agents waited with while pgrep -f loops"
+allow	Bash	while pgrep -o -x java; do sleep 1; done
+deny	Bash	cat a.jsonl | grep -oE '"command":"[^"]{0,4000}'
+deny	Bash	grep -E 'x{1000}' f
+deny	Bash	egrep 'a{2000,}' f
+deny	Bash	sed -E 's/.{0,5000}$//' f
+deny	Bash	rtk bypass grep -oE '.{1,1500}' f
+deny	Bash	grep -E 'x{0001000}' f
+allow	Bash	grep -oE '[0-9a-f]{40}' f
+allow	Bash	grep -E '.{0,400}' f
+allow	Bash	grep -E 'x{0999}' f
+allow	Bash	grep -c foo f
+allow	Bash	awk '{print $1}' f
+allow	Bash	echo {1,2000}
+allow	Bash	pgrep -f x
+allow	Bash	git-grep-helper 'x{5000}'
