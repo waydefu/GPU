@@ -388,7 +388,8 @@ class Ship(unittest.TestCase):
         code, out, err = self.ship("owed", "--all")
         self.assertEqual((code, err), (7, ""))
         self.assertEqual(out.splitlines(), ["review of u at " + "a" * 40 + " is still pending: dispatch f8-reviewer "
-                                            "(its report ends with 'F8-REVIEW: APPROVE|BLOCK " + "a" * 40 + "') and wait for it"])
+                                            "(its report ends with 'F8-REVIEW: APPROVE|BLOCK " + "a" * 40 + "') and wait for it; "
+                                            "outside Claude Code run f8-ship review " + "a" * 40])
         self.assertEqual(self.ship("merge", "7")[0], 0)  # another repository's debt does not hold this one
 
     def test_malformed_ledger_stops(self):
@@ -588,6 +589,81 @@ class Ship(unittest.TestCase):
         self.assertIn(f"review of https://example.invalid/pr/8 at {rev}", out)
         self.verdict(rev)
         self.assertEqual(self.ship("owed")[0], 0)
+
+    # f8-ship review: outside Claude Code f8-ship runs the reviewer itself and records its verdict line
+    REVIEWER = """#!/bin/sh
+# fake reviewer: shows the prompt it got, then prints $FAKE_VERDICT (a format with %s for the sha in the prompt)
+cat "$1" >> "$FAKE_SEEN"
+sha=$(grep -o 'F8-REVIEW: APPROVE [0-9a-f]*' "$1" | head -1 | cut -d' ' -f3)
+printf 'review report\\n'
+[ -n "$FAKE_VERDICT" ] && printf "$FAKE_VERDICT\\n" "$sha"
+exit ${FAKE_RC:-0}
+"""
+
+    def reviewed_setup(self, verdict, rc=0):
+        rv = os.path.join(self.tmp.name, "reviewer")
+        with open(rv, "w") as fh:
+            fh.write(self.REVIEWER)
+        os.chmod(rv, 0o755)
+        self.seen = os.path.join(self.tmp.name, "seen")
+        self.env.update(F8_SHIP_REVIEW_CMD=f"{rv} {{prompt}}", F8_SHIP_REVIEW_MIN_MB="0", FAKE_SEEN=self.seen,
+                        FAKE_VERDICT=verdict, FAKE_RC=str(rc))
+        head = self.pr_setup({"x.py": "1\n"})
+        code, out, err = self.ship("merge", "7")
+        self.assertEqual(code, 0, err)
+        self.assertIn(f"run f8-ship review {head} instead", out)
+        return head
+
+    def test_review_records_approve(self):
+        head = self.reviewed_setup("F8-REVIEW: APPROVE %s")
+        self.assertEqual(self.ship("owed")[0], 7)
+        code, out, err = self.ship("review")
+        self.assertEqual(code, 0, err)
+        self.assertIn("review APPROVE recorded", out)
+        rec = json.loads(self.ledger_lines()[-1])
+        self.assertEqual((rec["head_sha"], rec["status"], rec["source"]), (head, "approve", "f8-ship review"))
+        self.assertTrue(os.path.exists(rec["report"]))
+        seen = open(self.seen).read()
+        self.assertIn(f"https://example.invalid/pr/7 at {head}", seen)
+        self.assertRegex(seen, f"git diff [0-9a-f]{{40}}\\.\\.{head}")
+        self.assertEqual(self.ship("owed")[0], 0)
+        self.assertEqual(self.ship("review")[0], 3)  # nothing pending any more
+
+    def test_review_block_owes_a_revert(self):
+        head = self.reviewed_setup("**F8-REVIEW: BLOCK %s**")
+        code, out, _ = self.ship("review", head)
+        self.assertEqual(code, 7)
+        self.assertIn("run f8-ship revert 7", out)
+        self.assertEqual(json.loads(self.ledger_lines()[-1])["status"], "block")
+
+    def test_review_without_verdict_records_nothing(self):
+        """Red controls: no verdict line, a verdict for another sha, a failed or missing reviewer, too little memory."""
+        head = self.reviewed_setup("")
+        lines = len(self.ledger_lines())
+        for env, code in (({}, 8), ({"FAKE_VERDICT": "F8-REVIEW: APPROVE " + "b" * 40}, 8),
+                          ({"FAKE_VERDICT": "F8-REVIEW: APPROVE %s", "FAKE_RC": "3"}, 3),
+                          ({"F8_SHIP_REVIEW_CMD": "/nonexistent/reviewer {prompt}"}, 2),
+                          ({"F8_SHIP_REVIEW_MIN_MB": "99999999"}, 75)):
+            with self.subTest(env=env):
+                saved = dict(self.env)
+                self.env.update(env)
+                got, _, err = self.ship("review")
+                self.env.clear()
+                self.env.update(saved)
+                self.assertEqual(got, code, err)
+                self.assertEqual(len(self.ledger_lines()), lines)
+        self.assertEqual(self.ship("owed")[0], 7)
+
+    def test_review_needs_one_named_pending_merge(self):
+        self.assertEqual(self.ship("review")[0], 3)  # nothing pending
+        self.assertEqual(self.ship("review", "nothex")[0], 2)
+        head = self.reviewed_setup("F8-REVIEW: APPROVE %s")
+        with open(self.ledger, "a") as fh:  # a second pending merge, recorded before diff_base existed
+            fh.write(json.dumps({"remote_url": self.git("remote", "get-url", "origin"), "pr": 5, "head_sha": "c" * 40,
+                                 "url": "https://example.invalid/pr/5", "status": "pending"}) + "\n")
+        self.assertEqual(self.ship("review")[0], 2)  # which one?
+        self.assertEqual(self.ship("review", "c" * 40)[0], 3)  # no diff_base: review it from Claude Code
+        self.assertEqual(self.ship("review", head)[0], 0)
 
     def test_partial_revert_of_docs_is_reviewed(self):
         """Red control: a registered 'revert' that only undoes review-exempt paths still gets a review."""

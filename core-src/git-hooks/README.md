@@ -33,6 +33,11 @@ git `pre-push` 掃描器：推送前檢查「這次會新增到遠端的物件�
     - revert PR 不接受 `--auto`（退出 3）：排隊不等於合併，CI 失敗或排隊被取消時，BLOCK 卻已經解除。等 check 通過再執行一次 `f8-ship merge`。
     - 同一個 PR 登記給多個 BLOCK 時，一律當成不精確（要審），合併後每一個 BLOCK 都記為已撤回。
   - `owed [--all]`：列出還欠的項目，有就退出 7。部署腳本（`install-global-hooks.sh`、`f8-redline-rs/install.sh`）先跑它，本 repo 有欠審就不部署。
+  - `review [<sha>]`：給 Claude Code 以外的代理（Codex／Hermes／AGY）用。它們沒有背景 f8-reviewer 和 SubagentStop，所以由 f8-ship 自己啟動一個獨立的審查程序（Hermes `gpt-6.2-sol`、`--reasoning high`），從報告讀出 `F8-REVIEW: APPROVE|BLOCK <sha>` 寫進帳本（`source: f8-ship review`，報告存在 `~/.local/state/f8-ship/reviews/`）。呼叫它的代理不寫結論。
+    - 同步執行，需要幾分鐘。`MemAvailable` 低於 4100 MB 時不啟動（退出 75），因為外部 CLI 冷啟動約要 2.6 GB。
+    - 報告沒有對應 sha 的結論行、審查程序失敗或逾時：什麼都不寫（退出 8 或審查程序的代碼），欠審維持，重跑即可。
+    - 只處理有 `diff_base` 的待審項目（2026-12-09 之後的合併）；更早的項目從 Claude Code 審。
+    - Codex 的 `codex exec` 不能用：它的唯讀沙盒依賴 `bwrap`，在 PRoot 裡建立不了命名空間；關掉沙盒等同 `--yolo`，違反全域規則。`F8_SHIP_REVIEW_CMD` 可換審查程序（`{prompt}`、`{dir}` 會被代換），測試用它接假的審查者。
   - 預設值（#99 的未決項，可改）：BLOCK 開 revert PR，不直接推 main；欠審不擋 push／pr，只擋 merge 與部署；不設欠審時限。
   - 限制：帳本是本機檔案，代理可以直接改寫來解除阻擋（刻意規避不在威脅模型內）；`--by` 登記錯 PR 時，要靠那個 PR 自己的審查發現；審查者沒有派出去，merge 就一直擋著，這是設計，不是故障。
 - 環境變數：`F8_SHIP_SCAN`（預設同目錄 `f8-prepush-scan`，否則 PATH）、`F8_SHIP_GH`（預設 `gh`）、`F8_SHIP_REGISTER_WAIT`（`--auto` 等 check 登記的秒數，預設 60）、`F8_SHIP_LEDGER`（預設 `~/.local/state/f8-ship/ledger.jsonl`，父目錄 0700）。

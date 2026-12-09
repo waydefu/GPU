@@ -7,17 +7,19 @@ Usage:
   f8-ship merge <number> [--merge|--squash|--rebase] [--delete-branch] [--auto]
   f8-ship revert <number> [--by <revert-pr>]  after a review BLOCK
   f8-ship owed [--all]                        reviews and BLOCKs still owed (exit 7 if any)
+  f8-ship review [<sha>]                      outside Claude Code: run the reviewer (Hermes) and record its verdict
   f8-ship classify [<A>..<B>]                 does this diff need a review
   -h / --help anywhere prints this and does nothing else.
 Details: waydefu/GPU core-src/git-hooks/README.md
 
 Exit: 0 ok, 2 usage/env, 3 policy refusal, 4 repo check failed, 5 leak scan blocked, 6 PR not mergeable,
-7 review owed, else passthrough of the git/gh exit code.
+7 review owed, 8 the reviewer gave no verdict, 75 not enough memory to start the reviewer, else passthrough of the git/gh exit code.
 """
 import datetime
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -359,7 +361,8 @@ def owed_message(e):
         return (f"review BLOCK on {e['url']} at {e['head_sha']}: run f8-ship revert {e['pr']} (or revert by hand, "
                 f"open a PR, and register it with f8-ship revert {e['pr']} --by <pr>)")
     return (f"review of {e['url']} at {e['head_sha']} is still pending: dispatch f8-reviewer (its report ends with "
-            f"'F8-REVIEW: APPROVE|BLOCK {e['head_sha']}') and wait for it")
+            f"'F8-REVIEW: APPROVE|BLOCK {e['head_sha']}') and wait for it; outside Claude Code run "
+            f"f8-ship review {e['head_sha']}")
 
 
 def patch_id(top, a, b):
@@ -458,7 +461,7 @@ def do_merge(args):
         print(f"f8-ship: revert of {e['url']} merged")
     if review:
         records.append({"ts": now(), "remote_url": remote_url, "pr": pr["number"], "url": pr["url"], "head_sha": sha,
-                        "base": base, "method": method, "auto": auto, "reasons": hits[:10] or [f"inexact revert of {e['url']}" for e in reverting],
+                        "base": base, "diff_base": mb, "method": method, "auto": auto, "reasons": hits[:10] or [f"inexact revert of {e['url']}" for e in reverting],
                         "status": "pending"})
     if ledger_fh:
         with ledger_fh:
@@ -471,8 +474,9 @@ def do_merge(args):
     also = f" It replaces the blocked {blocked}: check that it undoes each of them." if reverting else ""
     print(f"f8-ship: review required: dispatch f8-reviewer in the background (run_in_background) to review "
           f"{pr['url']} at {sha} (git diff {mb}..{sha} in {top}).{also} Its report must end with the line "
-          f"'F8-REVIEW: APPROVE {sha}' or 'F8-REVIEW: BLOCK {sha}'. Until it reports, f8-ship merge in this "
-          "repository and deploying live tools are refused.")
+          f"'F8-REVIEW: APPROVE {sha}' or 'F8-REVIEW: BLOCK {sha}'. Outside Claude Code (Codex, Hermes, AGY) run "
+          f"f8-ship review {sha} instead: it runs the reviewer and records its verdict. Until a verdict is recorded, "
+          "f8-ship merge in this repository and deploying live tools are refused.")
     return 0
 
 
@@ -484,6 +488,93 @@ def do_owed(args):
     for e in debts:
         print(owed_message(e))
     return 7 if debts else 0
+
+
+VERDICT = re.compile(r"^[ \t>*`]*F8-REVIEW: (APPROVE|BLOCK) ([0-9a-f]{40})[ \t*`]*$", re.M)  # as f8-review-record.py
+REVIEW_CMD = ["hermes", "chat", "--cli", "--oneshot", "-Q", "--query-file", "{prompt}", "-m", "gpt-6.2-sol",
+              "--provider", "openai-codex", "--reasoning", "high", "--max-turns", "60", "--run-budget", "1200",
+              "--source", "tool", "--in", "{dir}"]
+REVIEW_BRIEF = """You are an independent, read-only code reviewer. Do not edit, commit, push, merge or install anything;
+experiments only in a fresh mktemp -d directory that you delete afterwards. Read the diff and the code it touches
+(callers, tests, config: bugs are often outside the diff), run the existing tests, and write minimal reproductions
+for anything suspicious. Do not trust the author's description; judge only from output you produced yourself.
+Report findings ranked blocker / major / minor, each with file:line, a concrete failing scenario and the evidence
+(command and key output), marked CONFIRMED or PLAUSIBLE. Then list what you ran and what you could not check.
+"""
+
+
+def mem_available_mb():
+    try:
+        with open("/proc/meminfo") as fh:
+            for line in fh:
+                if line.startswith("MemAvailable:"):
+                    return int(line.split()[1]) // 1024
+    except (OSError, ValueError, IndexError):
+        pass
+    return None
+
+
+def do_review(args):
+    """Outside Claude Code there is no background f8-reviewer and no SubagentStop hook: run an independent reviewer
+    (Hermes, a separate model process) on a pending merge and record the verdict line of its report. The calling
+    agent never writes the verdict itself."""
+    if len(args) > 1 or (args and not re.fullmatch(r"[0-9a-f]{40}", args[0])):
+        raise Exit(2, "usage: f8-ship review [<sha>]")
+    top = toplevel()
+    pending = [e for e in owed_entries(git("remote", "get-url", "origin", cwd=top)) if e["status"] == "pending"]
+    if args:
+        pending = [e for e in pending if e["head_sha"] == args[0]]
+    if not pending:
+        refuse("no pending review " + (f"for {args[0]} " if args else "") + "in this repository")
+    if len(pending) > 1:
+        raise Exit(2, "f8-ship: several reviews are pending; name one: " + ", ".join(e["head_sha"] for e in pending))
+    e = pending[0]
+    sha = e["head_sha"]
+    if "diff_base" not in e:
+        refuse(f"{e['url']} was merged before f8-ship review existed: review it from Claude Code (f8-reviewer)")
+    need = int(os.environ.get("F8_SHIP_REVIEW_MIN_MB", "4100"))  # an external CLI cold start takes about 2.6 GB
+    have = mem_available_mb()
+    if have is not None and have < need:
+        raise Exit(75, f"f8-ship: MemAvailable {have} MB is under {need} MB: not starting the reviewer; retry later")
+    if git("cat-file", "-e", f"{sha}^{{commit}}", cwd=top, ok=True) is None:
+        git("fetch", "origin", f"refs/pull/{e['pr']}/head", cwd=top)
+    state = os.path.dirname(ledger_path())
+    reports = os.path.join(state, "reviews")
+    os.makedirs(reports, mode=0o700, exist_ok=True)
+    stamp = int(time.time())
+    prompt_path = os.path.join(reports, f"{sha}-{stamp}.prompt")
+    report_path = os.path.join(reports, f"{sha}-{stamp}.txt")
+    with open(prompt_path, "w", encoding="utf-8") as fh:
+        fh.write(REVIEW_BRIEF + f"\nReview {e['url']} at {sha}: `git diff {e['diff_base']}..{sha}` in {top}.\n"
+                 "Your report must end with exactly one of these lines (BLOCK for any blocker or major finding):\n"
+                 f"F8-REVIEW: APPROVE {sha}\nF8-REVIEW: BLOCK {sha}\n")
+    custom = os.environ.get("F8_SHIP_REVIEW_CMD")
+    template = shlex.split(custom) if custom else REVIEW_CMD
+    cmd = [a.replace("{prompt}", prompt_path).replace("{dir}", top) for a in template]
+    print(f"f8-ship: reviewing {e['url']} at {sha} with {cmd[0]} (minutes; report: {report_path})", flush=True)
+    try:
+        p = subprocess.run(cmd, cwd=top, text=True, capture_output=True,
+                           timeout=float(os.environ.get("F8_SHIP_REVIEW_TIMEOUT", "1500")))
+        out, rc = (p.stdout or "") + (p.stderr or ""), p.returncode
+    except subprocess.TimeoutExpired as t:
+        out, rc = f"{t.stdout or ''}{t.stderr or ''}\nf8-ship: reviewer timed out", 124
+    except OSError as error:
+        raise Exit(2, f"f8-ship: cannot start the reviewer {cmd[0]}: {error}")
+    with open(report_path, "w", encoding="utf-8") as fh:
+        fh.write(out)
+    found = [v for v, s in VERDICT.findall(p.stdout if rc != 124 else out) if s == sha]
+    if rc or not found:
+        why = f"exited {rc}" if rc else "gave no 'F8-REVIEW: APPROVE|BLOCK " + sha + "' line"
+        raise Exit(8 if not rc else rc if rc < 128 else 8,
+                   f"f8-ship: the reviewer {why}; nothing recorded (report: {report_path}). Retry f8-ship review {sha}")
+    verdict = found[-1].lower()
+    append_ledger({"head_sha": sha, "status": verdict, "source": "f8-ship review", "reviewer": " ".join(template[:1] + [
+        a for a in template if a.startswith("gpt-") or a in ("high", "xhigh", "medium")]), "report": report_path})
+    print(f"f8-ship: review {verdict.upper()} recorded for {e['url']} at {sha}")
+    if verdict == "block":
+        print(owed_message(dict(e, status="block")))
+        return 7
+    return 0
 
 
 def do_revert(args):
@@ -588,12 +679,12 @@ def do_classify(args):
 
 def main(argv):
     cmds = {"push": do_push, "pr": do_pr, "merge": do_merge, "revert": do_revert, "owed": do_owed,
-            "classify": do_classify}
+            "classify": do_classify, "review": do_review}
     if "-h" in argv or "--help" in argv:  # never act on a help request: `pr` would otherwise publish (behaviour test)
         print(__doc__.strip())
         return 0
     if not argv or argv[0] not in cmds:
-        print("usage: f8-ship push|pr|merge|revert|owed|classify ... (f8-ship --help)", file=sys.stderr)
+        print("usage: f8-ship push|pr|merge|revert|owed|review|classify ... (f8-ship --help)", file=sys.stderr)
         return 2
     try:
         return cmds[argv[0]](argv[1:])
