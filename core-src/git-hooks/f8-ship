@@ -572,32 +572,41 @@ def do_review(args):
             # a caller whose tool timeout is shorter stops f8-ship with a signal: take the reviewer down with it, or
             # it runs on unrecorded while the lock is gone and a rerun starts a second one. Installed before the
             # reviewer starts; a signal the caller ignores (nohup: SIGHUP) stays ignored; restored afterwards.
-            started = []
+            # A signal that lands while the reviewer is being started (forked, pid not known yet) is held until
+            # Popen returns, then the new group is killed: otherwise it would run on as an orphan.
+            started, held = [], []
 
             def stop(signum, _frame):
-                for pgid in started:
-                    try:
-                        os.killpg(pgid, signal.SIGKILL)
-                    except ProcessLookupError:
-                        pass
+                if not started:
+                    held.append(signum)
+                    return
+                try:
+                    os.killpg(started[0], signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
                 raise Exit(128 + signum, f"f8-ship: stopped by signal {signum}; the reviewer was stopped, "
                                          f"nothing recorded. Retry f8-ship review {sha}")
             saved = {sig: signal.getsignal(sig) for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP)}
-            for sig, old in saved.items():
-                if old is not signal.SIG_IGN:
-                    signal.signal(sig, stop)
-            try:  # own session: a timeout kills the reviewer's whole process group, its tool processes included
-                proc = subprocess.Popen(cmd, cwd=top, stdin=subprocess.DEVNULL, stdout=out_fh, stderr=err_fh,
-                                        start_new_session=True)
-                started.append(proc.pid)  # start_new_session: its pid is its process group
-            except OSError as error:
-                raise Exit(2, f"f8-ship: cannot start the reviewer {cmd[0]}: {error}")
             try:
-                rc = proc.wait(timeout=limit)
-            except subprocess.TimeoutExpired:
-                os.killpg(proc.pid, signal.SIGKILL)
-                proc.wait()
-                rc = None
+                for sig, old in saved.items():
+                    if old is not signal.SIG_IGN:
+                        signal.signal(sig, stop)
+                try:  # own session: a timeout kills the reviewer's whole process group, its tool processes included
+                    proc = subprocess.Popen(cmd, cwd=top, stdin=subprocess.DEVNULL, stdout=out_fh, stderr=err_fh,
+                                            start_new_session=True)
+                except OSError as error:
+                    if held:
+                        raise Exit(128 + held[0], f"f8-ship: stopped by signal {held[0]}; nothing recorded")
+                    raise Exit(2, f"f8-ship: cannot start the reviewer {cmd[0]}: {error}")
+                started.append(proc.pid)  # start_new_session: its pid is its process group
+                if held:
+                    stop(held[0], None)
+                try:
+                    rc = proc.wait(timeout=limit)
+                except subprocess.TimeoutExpired:
+                    os.killpg(proc.pid, signal.SIGKILL)
+                    proc.wait()
+                    rc = None
             finally:
                 for sig, old in saved.items():
                     signal.signal(sig, old)
