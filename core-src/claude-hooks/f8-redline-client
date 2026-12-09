@@ -1,9 +1,25 @@
 #!/bin/sh
 # PreToolUse entry for Codex / Hermes / AGY: f8-redline-client codex|hermes|agy  (stdin = that client's hook JSON)
-# A binary that exists but cannot run (126/127: half-installed, wrong arch) has not read stdin: fall back to Python.
+# Fails closed on its own, because Codex and AGY let a call through when a hook fails:
+#   1. the Rust binary judges; exit 0 or 2 is a verdict and is passed on as is;
+#   2. anything else (missing, cannot run, crashed, killed) hands the same input to the Python reference;
+#   3. if that fails too, the call is denied in the client's own format.
+# The input is read once and replayed, so a binary that consumed stdin before dying does not leave Python empty-handed.
 b=/root/.claude/hooks/bin/f8-redline
+py=/root/.claude/hooks/f8-redline.py
+in=$(cat)
+verdict() { # $1 = exit code of the judge, $2 = its stdout
+  case $1 in 0|2) [ -n "$2" ] && printf '%s\n' "$2"; exit "$1" ;; esac
+}
 if [ -x "$b" ]; then
-  "$b" --client "$1"; rc=$?
-  [ $rc -ne 126 ] && [ $rc -ne 127 ] && exit $rc
+  out=$(printf '%s' "$in" | "$b" --client "$1"); verdict $? "$out"
 fi
-exec python3 -I /root/.claude/hooks/f8-redline.py --client "$1"
+out=$(printf '%s' "$in" | python3 -I "$py" --client "$1"); verdict $? "$out"
+r='F8 redline: the guard itself failed (binary and Python fallback), so this call is refused [internal-error]. 給使用者（請用繁體中文白話轉述）：守門程式本身壞了，為了安全先擋下這個動作；請檢查 /root/.claude/hooks 的 f8-redline。'
+echo "$r" >&2
+case $1 in
+  agy) printf '{"decision":"deny","reason":"%s"}\n' "$r" ;;
+  hermes) printf '{"decision":"block","reason":"%s"}\n' "$r"; exit 2 ;;
+  *) printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"%s"}}\n' "$r" ;;
+esac
+exit 0

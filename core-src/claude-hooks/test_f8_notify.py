@@ -1,0 +1,82 @@
+#!/usr/bin/env python3
+"""Offline tests for f8-notify.py. Run: python3 -B core-src/claude-hooks/test_f8_notify.py"""
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+
+HOOK = os.path.join(os.path.dirname(os.path.abspath(__file__)), "f8-notify.py")
+
+
+class NotifyTest(unittest.TestCase):
+    def setUp(self):
+        self.t = tempfile.mkdtemp()
+        self.out = os.path.join(self.t, "argv.json")
+        self.fake = os.path.join(self.t, "notify")
+        with open(self.fake, "w") as fh:  # records its argv as JSON
+            fh.write(f"#!{sys.executable}\nimport json,sys\njson.dump(sys.argv[1:],open({self.out!r},'w'))\n")
+        os.chmod(self.fake, 0o755)
+        self.addCleanup(shutil.rmtree, self.t, True)
+
+    def run_hook(self, payload, **env):
+        e = dict(os.environ, F8_NOTIFY_CMD=self.fake)
+        e.pop("F8_NOTIFY_SKIP", None)
+        e.update(env)
+        raw = payload if isinstance(payload, str) else json.dumps(payload)
+        if os.path.exists(self.out):
+            os.unlink(self.out)
+        p = subprocess.run([sys.executable, "-I", HOOK], input=raw, capture_output=True, text=True, env=e, timeout=10)
+        self.assertEqual((p.returncode, p.stdout, p.stderr), (0, "", ""))
+        for _ in range(30):  # the notifier is detached
+            if os.path.exists(self.out):
+                time.sleep(0.05)
+                with open(self.out) as fh:
+                    return json.load(fh)
+            time.sleep(0.05)
+        return None
+
+    def test_forwards_permission_prompt(self):
+        a = self.run_hook({"session_id": "abc-123-def", "cwd": "/root/projects/waydefu-GPU",
+                           "hook_event_name": "Notification", "notification_type": "permission_prompt",
+                           "message": "Claude needs your permission to use Bash"})
+        self.assertEqual(a, ["--id", "f8-claude-abc123def", "--group", "f8-claude", "--title",
+                             "Claude Code · waydefu-GPU", "--content", "Claude needs your permission to use Bash"])
+
+    def test_untrusted_message_is_one_argv_element(self):
+        a = self.run_hook({"notification_type": "idle_prompt", "message": "a; rm -rf ~ $(x) `y`\n\nz"})
+        self.assertEqual(a[a.index("--content") + 1], "a; rm -rf ~ $(x) `y` z")
+        self.assertEqual(a[a.index("--title") + 1], "Claude Code")
+
+    def test_long_message_truncated(self):
+        a = self.run_hook({"notification_type": "agent_completed", "message": "x" * 1000})
+        self.assertEqual(len(a[a.index("--content") + 1]), 300)
+
+    def test_empty_message_gets_placeholder(self):
+        a = self.run_hook({"notification_type": "idle_prompt", "message": ""})
+        self.assertEqual(a[a.index("--content") + 1], "(no message)")
+
+    def test_skipped_types(self):
+        for kind in ("auth_success", "computer_use_enter", "quota_auto_switch"):
+            self.assertIsNone(self.run_hook({"notification_type": kind, "message": "m"}), kind)
+
+    def test_skip_override(self):
+        self.assertIsNone(self.run_hook({"notification_type": "idle_prompt", "message": "m"}, F8_NOTIFY_SKIP="idle_prompt"))
+        self.assertIsNotNone(self.run_hook({"notification_type": "auth_success", "message": "m"}, F8_NOTIFY_SKIP=""))
+
+    def test_bad_input_and_missing_notifier_are_silent(self):
+        for raw in ("not json", "[1,2]", "", '{"message": 5}'):
+            self.run_hook(raw)
+        self.assertIsNone(self.run_hook({"notification_type": "idle_prompt", "message": "m"},
+                                        F8_NOTIFY_CMD=os.path.join(self.t, "missing")))
+
+    def test_red_control_notifier_actually_runs(self):
+        # the harness must be able to see a call, or every "not called" assertion above is meaningless
+        self.assertIsNotNone(self.run_hook({"notification_type": "idle_prompt", "message": "m"}))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,158 @@
+{
+  "PreToolUse": [
+    {
+      "matcher": "Bash",
+      "hooks": [
+        {
+          "type": "command",
+          "command": "rtk hook claude",
+          "timeout": 10
+        }
+      ]
+    },
+    {
+      "matcher": "Bash|Write|Edit|MultiEdit|NotebookEdit|Agent|Task|Workflow|Monitor|mcp__terminal__run_in_terminal",
+      "hooks": [
+        {
+          "type": "command",
+          "command": "b=/root/.claude/hooks/bin/f8-redline; if [ -x \"$b\" ]; then \"$b\"; rc=$?; [ $rc -ne 126 ] && [ $rc -ne 127 ] && exit $rc; fi; exec python3 -I /root/.claude/hooks/f8-redline.py",
+          "timeout": 5,
+          "onFailure": "block"
+        }
+      ]
+    }
+  ],
+  "UserPromptSubmit": [
+    {
+      "hooks": [
+        {
+          "type": "command",
+          "command": "/root/.claude/hooks/f8-resource-sample.sh",
+          "timeout": 3
+        }
+      ]
+    },
+    {
+      "hooks": [
+        {
+          "type": "command",
+          "command": "/root/.claude/hooks/bin/f8-lang-guard --prompt",
+          "timeout": 5
+        }
+      ]
+    }
+  ],
+  "Stop": [
+    {
+      "hooks": [
+        {
+          "type": "command",
+          "command": "/root/.claude/hooks/f8-resource-sample.sh",
+          "timeout": 3
+        }
+      ]
+    },
+    {
+      "hooks": [
+        {
+          "type": "command",
+          "command": "/root/.claude/hooks/bin/f8-lang-guard",
+          "timeout": 5
+        }
+      ]
+    }
+  ],
+  "SubagentStop": [
+    {
+      "matcher": "f8-reviewer",
+      "hooks": [
+        {
+          "type": "command",
+          "command": "python3 -I /root/.claude/hooks/f8-review-record.py",
+          "timeout": 10
+        }
+      ]
+    },
+    {
+      "hooks": [
+        {
+          "type": "command",
+          "command": "/root/.claude/hooks/f8-resource-sample.sh",
+          "timeout": 3
+        }
+      ]
+    }
+  ],
+  "PostToolBatch": [
+    {
+      "hooks": [
+        {
+          "type": "command",
+          "command": "/root/.claude/hooks/bin/f8-lang-guard --batch",
+          "timeout": 5
+        }
+      ]
+    }
+  ],
+  "SessionStart": [
+    {
+      "matcher": "compact",
+      "hooks": [
+        {
+          "type": "command",
+          "command": "/root/.claude/hooks/bin/f8-lang-guard --compact",
+          "timeout": 5
+        }
+      ]
+    }
+  ],
+  "SubagentStart": [
+    {
+      "hooks": [
+        {
+          "type": "command",
+          "command": "/root/.claude/hooks/f8-resource-sample.sh",
+          "timeout": 3
+        }
+      ]
+    }
+  ],
+  "StopFailure": [
+    {
+      "hooks": [
+        {
+          "type": "command",
+          "command": "/root/.claude/hooks/f8-resource-sample.sh",
+          "timeout": 3
+        }
+      ]
+    }
+  ],
+  "PermissionDenied": [
+    {
+      "hooks": [
+        {
+          "type": "command",
+          "command": "/root/.claude/hooks/f8-resource-sample.sh",
+          "timeout": 3
+        }
+      ]
+    }
+  ],
+  "Notification": [
+    {
+      "hooks": [
+        {
+          "type": "command",
+          "command": "/root/.claude/hooks/f8-resource-sample.sh",
+          "timeout": 3
+        },
+        {
+          "type": "command",
+          "command": "python3 -I /root/.claude/hooks/f8-notify.py",
+          "timeout": 5
+        }
+      ]
+    }
+  ]
+}

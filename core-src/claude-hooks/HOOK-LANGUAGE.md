@@ -42,6 +42,8 @@ one run.
 | f8-lang-guard `--compact` | `source: compact` | 3.4 ms |
 | f8-review-record.py | not a reviewer (`agent_type: f8-scout`): returns before reading any ledger | 43.7 ms |
 | f8-resource-sample.sh | Stop event; the sampling itself runs detached after the hook returns | 11.0 ms |
+| f8-resource-sample.sh (S2, second session) | SubagentStart event, same method, notifier and battery paths missing | 22.4 ms (`true` 3.1 ms, `python3 -I -c pass` 27.1 ms in that run) |
+| f8-notify.py | Notification `permission_prompt`, `F8_NOTIFY_CMD` missing (the notifier itself runs detached) | 57.7 ms (same run) |
 | `rtk hook claude` | not measured with this method (third-party) | - |
 
 ## Entries
@@ -51,7 +53,9 @@ one run.
 | f8-redline | PreToolUse for the tools its matcher lists: Bash, Write, Edit, MultiEdit, NotebookEdit, Agent, Task, Workflow, Monitor, mcp__terminal__run_in_terminal | yes (tool input JSON) | Rust; the Python reference is the specification and the fallback | keep |
 | f8-lang-guard | every prompt (`--prompt`), tool batch (`--batch`), turn end (Stop) and SessionStart after a compaction (`--compact`) | yes (hook JSON, transcript tail, prompt) | Rust | keep |
 | f8-review-record.py | SubagentStop of f8-reviewer only (tens per day) | yes (transcript) | Python | keep |
-| f8-resource-sample.sh | every prompt and turn end | no parsing logic | shell | keep for now |
+| f8-resource-sample.sh | every prompt and turn end; since S2 also SubagentStart/SubagentStop, StopFailure, PermissionDenied, Notification | copies identifier-shaped values only (`[A-Za-z0-9_.:-]`, 1–128 chars) | shell | keep for now |
+| f8-notify.py | Notification only (a few to a few dozen times a day) | yes (message text) | Python | new 2026-12-10 |
+| f8-redline-client | PreToolUse of Codex, Hermes, AGY | passes stdin on unread | POSIX sh | keep (no parsing) |
 | hybrid2-prompt-hint.py | (was every prompt) | - | Python | unregistered 2026-12-09 by the user's decision |
 
 Notes (judgement unless marked measured):
@@ -76,3 +80,12 @@ Notes (judgement unless marked measured):
 - **f8-resource-sample.sh.** 11.0 ms (measured) on two events per turn; a port would save little. Fold it
   into a compiled hook when it is next rewritten.
 - **rtk hook.** Third-party, runs on every Bash call; not ours to rewrite and not measured here.
+- **f8-resource-sample.sh, S2 events (2026-12-10).** The new events fire per subagent and on rare failures; the
+  added work is a fixed `case` and anchored regexes over identifier characters, so it stays shell. Free text
+  (prompts, reasons, messages) is never copied. The 22.4 ms vs 11.0 ms difference is between two runs on
+  different days, not the new code alone (`python3 -I -c pass` also moved, 24.1 → 27.1 ms).
+- **f8-notify.py (2026-12-10).** Rare event, parses untrusted text and builds an argv for another program:
+  Python's `json` and `subprocess` list form avoid hand-written escaping; Rust would save about 50 ms a few
+  dozen times a day. Shell rejected (JSON string unescaping by regex). It never waits for the notifier.
+- **f8-redline-client (2026-12-10).** Wraps another judge and does no parsing; `sh` keeps it free of an
+  interpreter start on the common path (the binary's verdict).

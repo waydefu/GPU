@@ -112,9 +112,67 @@ To change a rule:
 
 Run every harness under `ulimit -v`. An exponential `A=$A$A` input against a build without the 64 KiB expansion cap ran the phone out of memory once (2026-12-01).
 
-## Install
+## Wiring: `install-wiring.py` (2026-12-10, #153 S2)
 
-Add this entry to `~/.claude/settings.json` → `hooks.PreToolUse`, alongside the existing `rtk` entry. If the binary is missing, not executable or cannot run (exit 126/127), the hook falls back to Python:
+All of Claude Code's hooks live in one file, `claude-settings-hooks.json`: it is the exact value of the `hooks` key
+of `~/.claude/settings.json`. Change the wiring there, never by hand in settings.json.
+
+`python3 -I install-wiring.py [--dry-run]` copies the hook scripts this directory owns (`f8-resource-sample.sh`,
+`f8-notify.py`, `f8-redline-client`) and the manifest (as `~/.claude/hooks/settings-hooks.json`) into place, writes
+`~/.claude/hooks/DEPLOYED.sha256`, backs up settings.json (`settings.json.pre-wiring-<time>`) and replaces only its
+`hooks` key. It stops before touching settings.json when a file the manifest runs is missing. The binaries and
+`f8-review-record.py` keep their own installers. New sessions pick up the change; rollback is copying the backup back.
+
+`f8-rules check` then verifies (and turns red when any of this drifts):
+
+| Check | Fails when |
+|---|---|
+| `claude hooks match deployed manifest` | a hook was added, removed or edited in settings.json, or the manifest is not installed |
+| `claude redline wired and fails closed` | the redline hook is missing, doubled, or lost `onFailure: "block"` |
+| `claude hook files present` | a `/root/...` file a hook command runs is missing |
+| `claude hook files match DEPLOYED.sha256` | an installed script or the manifest changed after install |
+| `git global hooksPath`, `git global pre-push and scanner` | `core.hooksPath` is unset or elsewhere; `pre-push` or `f8-prepush-scan` is missing or not executable |
+
+`f8-rules selftest` includes the red cases (redline unplugged, redline set back to fail open).
+
+What the manifest wires (S2 changes marked):
+
+| Event | Hooks |
+|---|---|
+| PreToolUse | `rtk hook claude` (third party; **timeout 10 s added**, failure passes); f8-redline with **`onFailure: "block"`** |
+| UserPromptSubmit, Stop | resource sample; f8-lang-guard |
+| **SubagentStart** | resource sample (`agent_type`, `agent_id`) |
+| SubagentStop | f8-review-record.py (`f8-reviewer` only); **resource sample** |
+| **StopFailure** | resource sample (`detail` = the API error, e.g. `rate_limit`) |
+| **PermissionDenied** | resource sample (`detail` = tool name; the reason text is not stored) |
+| **Notification** | resource sample (`detail` = notification type); **`f8-notify.py`** |
+| PostToolBatch, SessionStart (compact) | f8-lang-guard |
+
+**`onFailure: "block"`** (Claude Code 2.1.337, read from its settings schema): set on a command hook entry, a hook
+that cannot start, times out, exits with a code other than 0 or 2, or prints invalid JSON counts as exit 2, so the
+tool call is blocked. It is ignored on Stop and SubagentStop. Only the redline hook has it: a broken language guard,
+sampler or notifier must not stop the session. The redline answers in JSON with exit 0, which stays a verdict.
+
+**`f8-notify.py`**: forwards a Notification to the Android shade through Termux's `termux-notification`, one
+notification per session (`--id`, replaced by the next one). Not forwarded: `auth_success`, `computer_use_enter`,
+`computer_use_exit`, `quota_auto*` (`F8_NOTIFY_SKIP` overrides). The message is passed as one argv element, cut to
+300 characters; the hook prints nothing and always exits 0.
+
+**Tools outside the redline matcher (review item B4, ruling 2026-12-10).** The redline judges shell commands and file
+writes; the write-capable tools below are left out on purpose:
+
+| Tool | Ruling | Why |
+|---|---|---|
+| `start_session`, Agent sessions | not matched | the new session runs under the same global hooks |
+| `EnterWorktree` | not matched | creates a worktree inside the repository; removable |
+| Google Drive / Calendar / Docs / Sheets / Slides writes | not matched | remote and recoverable (trash keeps 30 days, a share can be revoked); the redline cannot judge their arguments as text. Accepted limit: `share_file` can share a file with anyone |
+| artifact publish | not matched | artifacts start private; these tools cannot share them |
+| browser `javascript_tool` | not matched | runs inside the page, cannot reach local files |
+| delete tools (`delete_session`, `delete_artifact`) | not matched | the user confirms each delete in the app |
+
+## Install (redline entry, history)
+
+The entry below is now part of `claude-settings-hooks.json` (with `onFailure: "block"` added on 2026-12-10). If the binary is missing, not executable or cannot run (exit 126/127), the hook falls back to Python:
 
 ```json
 {"matcher": "Bash|Write|Edit|MultiEdit|NotebookEdit|Agent|Task|Workflow|Monitor|mcp__terminal__run_in_terminal",
@@ -141,7 +199,7 @@ Live check of the Workflow/Monitor/terminal rules (2026-12-02):
 
 ## Other agents: Codex, Hermes, AGY (`--client`)
 
-The same rules guard the other agents on this box. Each agent's PreToolUse hook runs `f8-redline-client <client>`, which is installed as `/root/.claude/hooks/bin/f8-redline-client` and maps to the binary's `--client codex|hermes|agy` mode. That mode maps the agent's payload onto Claude-shaped items and answers in the agent's own format. Config examples are in `clients/`.
+The same rules guard the other agents on this box. Each agent's PreToolUse hook runs `f8-redline-client <client>`, which is installed as `/root/.claude/hooks/bin/f8-redline-client` and maps to the binary's `--client codex|hermes|agy` mode. The wrapper fails closed on its own (2026-12-10, review item B3), because Codex and AGY let a call through when a hook fails: it reads the input once, passes on the binary's verdict when it exits 0 or 2, hands the same input to the Python reference on any other result (missing, crashed, killed), and denies in the client's format with `[internal-error]` when that fails too. `f8-redline-client.test.sh` covers this, with a red control showing the old wrapper returned a crash code. That mode maps the agent's payload onto Claude-shaped items and answers in the agent's own format. Config examples are in `clients/`.
 
 | Client | Hook config | Deny | (v1 `ask`, removed in v2) | Live check (2026-12-01) |
 |---|---|---|---|---|

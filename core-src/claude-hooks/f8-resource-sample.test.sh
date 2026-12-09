@@ -22,9 +22,18 @@ for i in 1 2 3 4 5 6 7 8 9 10; do grep -q '"bg"' "$d/l/resources.jsonl" && break
 ok "detached mode writes a sample too" 'grep -q "\"session\":\"bg\"" "$d/l/resources.jsonl"'
 bat() { echo '{"session_id":"bt"}' | F8_BATTERY_CMD=$1 F8_LEDGER_DIR=$d/b F8_THERMAL_DIR=$d/none "$h"; tail -1 "$d/b/resources.jsonl"; }
 printf '#!/bin/bash\necho "{"\necho "  \\"percentage\\": 92,"\necho "}"\n' > "$d/ok"; printf '#!/bin/bash\necho garbage\n' > "$d/junk"; printf '#!/bin/bash\nsleep 10\n' > "$d/hang"; chmod +x "$d/ok" "$d/junk" "$d/hang"
-ok "battery percentage parsed" 'bat "$d/ok" | grep -q "\"battery\":92}"'
-ok "missing battery command is null" 'bat "$d/missing" | grep -q "\"battery\":null}"'
-ok "garbage battery output is null" 'bat "$d/junk" | grep -q "\"battery\":null}"'
+ok "battery percentage parsed" 'bat "$d/ok" | grep -q "\"battery\":92,"'
+ok "missing battery command is null" 'bat "$d/missing" | grep -q "\"battery\":null,"'
+ok "garbage battery output is null" 'bat "$d/junk" | grep -q "\"battery\":null,"'
 t0=$SECONDS; r=$(bat "$d/hang"); el=$((SECONDS-t0))
-ok "hung battery command returns within ~3 s as null" '[ $el -le 4 ] && [[ $r == *"\"battery\":null}" ]]'
+ok "hung battery command returns within ~3 s as null" '[ $el -le 4 ] && [[ $r == *"\"battery\":null,"* ]]'
+ev() { echo "$1" | F8_LEDGER_DIR=$d/e F8_THERMAL_DIR=$d/none "$h"; tail -1 "$d/e/resources.jsonl"; }
+ok "subagent start: agent type and id" 'ev "{\"session_id\":\"s1\",\"hook_event_name\":\"SubagentStart\",\"agent_id\":\"a1b2\",\"agent_type\":\"f8-scout\"}" | grep -q "\"agent_type\":\"f8-scout\",\"agent_id\":\"a1b2\",\"detail\":null}"'
+ok "subagent stop: agent type and id" 'ev "{\"hook_event_name\":\"SubagentStop\",\"agent_id\":\"z9\",\"agent_type\":\"general-purpose\",\"last_assistant_message\":\"x\"}" | grep -q "\"event\":\"SubagentStop\",.*\"agent_type\":\"general-purpose\",\"agent_id\":\"z9\""'
+ok "stop failure: error as detail" 'ev "{\"hook_event_name\":\"StopFailure\",\"error\":\"rate_limit\"}" | grep -q "\"agent_type\":null,\"agent_id\":null,\"detail\":\"rate_limit\"}"'
+ok "permission denied: tool name, never the reason" 'ev "{\"hook_event_name\":\"PermissionDenied\",\"tool_name\":\"mcp__x__y\",\"reason\":\"secret words\"}" | grep -q "\"detail\":\"mcp__x__y\"}" && ! grep -q secret "$d/e/resources.jsonl"'
+ok "notification: type, never the message" 'ev "{\"hook_event_name\":\"Notification\",\"message\":\"hello there\",\"notification_type\":\"permission_prompt\"}" | grep -q "\"detail\":\"permission_prompt\"}" && ! grep -q "hello there" "$d/e/resources.jsonl"'
+ok "non-identifier value stays null" 'ev "{\"hook_event_name\":\"StopFailure\",\"error\":\"a b\\\"c\"}" | grep -q "\"detail\":null}"'
+ok "agent fields only on subagent events" 'ev "{\"hook_event_name\":\"Stop\",\"agent_type\":\"f8-scout\"}" | grep -q "\"agent_type\":null"'
+ok "every line still valid JSON" 'python3 -c "import json,sys;[json.loads(l) for l in open(sys.argv[1])]" "$d/e/resources.jsonl"'
 exit $fail

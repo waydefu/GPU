@@ -12,7 +12,9 @@ are checked for their key facts instead of copied.
 import hashlib
 import json
 import os
+import shlex
 import shutil
+import subprocess
 import sys
 import tempfile
 import tomllib
@@ -123,6 +125,74 @@ def check_hint_hook():
              "hybrid2-prompt-hint is still registered under hooks in ~/.claude/settings.json")]
 
 
+HOOK_MANIFEST = "/root/.claude/hooks/settings-hooks.json"  # installed by core-src/claude-hooks/install-wiring.py
+HOOK_DEPLOYED = "/root/.claude/hooks/DEPLOYED.sha256"
+GIT_HOOKS = "/root/.local/share/f8-git-hooks"  # core-src/git-hooks/install-global-hooks.sh
+
+
+def hook_files(hooks):
+    # the absolute /root/... words of every command hook (same rule as install-wiring.py)
+    out = set()
+    for groups in hooks.values():
+        for g in groups:
+            for h in g.get("hooks", []):
+                if h.get("type") == "command":
+                    try:
+                        words = shlex.split(h.get("command", ""))
+                    except ValueError:
+                        words = h.get("command", "").split()
+                    out.update(w.rstrip(";") for w in words if w.startswith("/root/"))
+    return sorted(out)
+
+
+def check_hook_wiring():
+    # The hooks in settings.json are exactly the deployed manifest, and the redline guard fails closed.
+    hooks = json.loads(read("/root/.claude/settings.json")).get("hooks", {})
+    try:
+        manifest = json.loads(read(HOOK_MANIFEST))
+    except (OSError, ValueError) as e:
+        manifest, why = None, f"no readable manifest {HOOK_MANIFEST} ({e.__class__.__name__}); run install-wiring.py"
+    else:
+        diff = sorted(ev for ev in set(hooks) | set(manifest) if hooks.get(ev) != manifest.get(ev))
+        why = f"settings.json hooks differ from {HOOK_MANIFEST} in {diff}"
+    out = [(manifest is not None and hooks == manifest, "claude hooks match deployed manifest", why)]
+    red = [h for g in hooks.get("PreToolUse", []) for h in g.get("hooks", []) if "f8-redline" in h.get("command", "")]
+    out.append((len(red) == 1 and red[0].get("onFailure") == "block", "claude redline wired and fails closed",
+                f"{len(red)} redline hook(s); onFailure={[h.get('onFailure') for h in red]}"))
+    return out
+
+
+def check_hook_files():
+    out = []
+    hooks = json.loads(read("/root/.claude/settings.json")).get("hooks", {})
+    missing = [f for f in hook_files(hooks) if not os.path.isfile(p(f))]
+    out.append((not missing, "claude hook files present", f"missing {missing}"))
+    bad = []
+    try:
+        lines = read(HOOK_DEPLOYED).splitlines()
+    except OSError:
+        lines, bad = [], [HOOK_DEPLOYED]
+    for line in lines:
+        digest, name = line.split(maxsplit=1)
+        try:
+            with open(p(name.strip()), "rb") as fh:
+                ok = hashlib.sha256(fh.read()).hexdigest() == digest
+        except OSError:
+            ok = False
+        if not ok:
+            bad.append(name.strip())
+    out.append((not bad, "claude hook files match DEPLOYED.sha256", f"changed or missing {bad}"))
+    try:
+        hp = subprocess.run(["git", "config", "--global", "--get", "core.hooksPath"], capture_output=True, text=True,
+                            timeout=10).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        hp = ""
+    out.append((hp == GIT_HOOKS, "git global hooksPath", f"core.hooksPath is {hp!r}, expected {GIT_HOOKS}"))
+    noexec = [f for f in ("pre-push", "f8-prepush-scan") if not os.access(p(f"{GIT_HOOKS}/{f}"), os.X_OK)]
+    out.append((not noexec, "git global pre-push and scanner", f"missing or not executable {noexec}"))
+    return out
+
+
 def check_runtime():
     out = []
     bad = []
@@ -185,12 +255,12 @@ def selftest():
     try:
         files = CLIENT_RULES + [ROSTER] + [f"{SHARED_DIR}/{n}.md" for n in BLOCKS] + ["/root/.config/Claude/claude_desktop_config.json",
                                 "/root/.claude.json", "/root/.codex/config.toml", "/root/.gemini/config/mcp_config.json",
-                                "/root/.hermes/config.yaml", "/root/.claude/settings.json"]
+                                "/root/.hermes/config.yaml", "/root/.claude/settings.json", HOOK_MANIFEST]
         for f in files:
             os.makedirs(os.path.dirname(tmp + f), exist_ok=True)
             shutil.copyfile(f, tmp + f)
         ROOT = tmp
-        groups = [check_blocks, check_facts, check_mcp, check_hint_hook]
+        groups = [check_blocks, check_facts, check_mcp, check_hint_hook, check_hook_wiring]
         assert run_checks(groups), "selftest: live copy should be green first"
 
         def mutate(f, old, new):
@@ -215,11 +285,30 @@ def selftest():
         with open(p("/root/.claude/settings.json"), "w", encoding="utf-8") as fh:
             json.dump(settings, fh)
         red = [n for g in groups for ok, n, _ in g() if not ok]
-        assert red == ["claude hybrid2 hint hook unregistered"], f"selftest: hint hook not detected, got {red}"
+        assert red == ["claude hybrid2 hint hook unregistered", "claude hooks match deployed manifest"], \
+            f"selftest: hint hook not detected, got {red}"
+        # the redline guard unplugged (or set back to fail open) turns the wiring checks red
+        settings = json.loads(read("/root/.claude/settings.json"))
+        settings["hooks"] = json.loads(read(HOOK_MANIFEST))
+        for g in settings["hooks"]["PreToolUse"]:
+            for h in g["hooks"]:
+                h.pop("onFailure", None)
+        with open(p("/root/.claude/settings.json"), "w", encoding="utf-8") as fh:
+            json.dump(settings, fh)
+        red = [n for g in groups for ok, n, _ in g() if not ok]
+        assert red == ["claude hooks match deployed manifest", "claude redline wired and fails closed"], \
+            f"selftest: fail-open redline not detected, got {red}"
+        settings["hooks"]["PreToolUse"] = [g for g in settings["hooks"]["PreToolUse"]
+                                           if "f8-redline" not in json.dumps(g)]
+        with open(p("/root/.claude/settings.json"), "w", encoding="utf-8") as fh:
+            json.dump(settings, fh)
+        red = [n for g in groups for ok, n, _ in g() if not ok]
+        assert red == ["claude hooks match deployed manifest", "claude redline wired and fails closed"], \
+            f"selftest: removed redline not detected, got {red}"
         mutate(CODEX, "3. 可執行的測試", "3. 測試")
         sync()
         assert all(ok for ok, _, _ in check_blocks()), "selftest: sync did not repair the block"
-        print("selftest OK: 5 red cases detected, sync repaired drift")
+        print("selftest OK: 7 red cases detected, sync repaired drift")
     finally:
         ROOT = ""
         shutil.rmtree(tmp)
@@ -234,4 +323,5 @@ if __name__ == "__main__":
         sync()
     elif cmd != "check":
         sys.exit(__doc__)
-    sys.exit(0 if run_checks([check_blocks, check_facts, check_mcp, check_hint_hook, check_runtime, check_skills]) else 1)
+    sys.exit(0 if run_checks([check_blocks, check_facts, check_mcp, check_hint_hook, check_hook_wiring, check_hook_files,
+                         check_runtime, check_skills]) else 1)

@@ -64,6 +64,8 @@ jobs:
           python3 -B scripts/test_f8_dispatch.py
           python3 -B scripts/test_f8_dispatch_analyze.py
           bash core-src/claude-hooks/f8-resource-sample.test.sh
+          python3 -B core-src/claude-hooks/test_f8_notify.py
+          python3 -B core-src/claude-hooks/test_install_wiring.py
           python3 -B core-src/f8-proot-fast/tests/test_autoshard_judge.py
           python3 -B core-src/f8-proot-fast/tests/test_deploy.py
 
@@ -73,6 +75,7 @@ jobs:
           python3 -B core-src/claude-hooks/test_f8_allow.py
           bash core-src/claude-hooks/f8-redline.test.sh
           bash core-src/claude-hooks/f8-redline.client-test.sh
+          bash core-src/claude-hooks/f8-redline-client.test.sh
 
       - name: Block sensitive content, broken links and unpinned actions
         run: python3 scripts/check-governance.py scan
