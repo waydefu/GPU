@@ -29,7 +29,7 @@ git `pre-push` 掃描器：推送前檢查「這次會新增到遠端的物件�
   - `revert <n> --by <pr>`：把一個開著的 PR（手動 revert，或取代原本的 revert PR）登記為該 BLOCK 的 revert。
   - 合併已登記的 revert PR 時，比對它的 diff 與原變更反向 diff 的 `git patch-id --stable`（以 `-U0` 計算，基底在旁邊改了不相干的行也不影響）：
     - 完全相同：免審，記為 `reverted`。
-    - 不同（手動 revert，或順手多改了東西）：BLOCK 照樣標為已撤回，但這個 PR 本身要審（`pending`）。審查提示會註明它取代被擋的 PR，請審查者確認它真的撤銷了原變更。
+    - 不同（手動 revert、只撤回一部分，或順手多改了東西）：BLOCK 照樣標為已撤回，但這個 PR 本身一定要審（`pending`），即使它只碰免審路徑；而且要等同 repo 其他欠審的項目審完才能合併。只有精確 revert 可以越過其他欠審。審查提示會註明它取代被擋的 PR，請審查者確認它真的撤銷了原變更。
     - 用 `--auto` 排隊時，排入當下就記 `reverted`：CI 失敗、GitHub 沒合併時，帳本仍會記成已撤回。
   - `owed [--all]`：列出還欠的項目，有就退出 7。部署腳本（`install-global-hooks.sh`、`f8-redline-rs/install.sh`）先跑它，本 repo 有欠審就不部署。
   - 預設值（#99 的未決項，可改）：BLOCK 開 revert PR，不直接推 main；欠審不擋 push／pr，只擋 merge 與部署；不設欠審時限。

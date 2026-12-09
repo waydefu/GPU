@@ -523,6 +523,45 @@ class Ship(unittest.TestCase):
         self.write_view(fix, number=9, state="CLOSED")
         self.assertEqual(self.ship("revert", "7", "--by", "9")[0], 3)  # resolved: nothing left to register
 
+    def test_partial_revert_of_docs_is_reviewed(self):
+        """Red control: a registered 'revert' that only undoes review-exempt paths still gets a review."""
+        head = self.pr_setup({"x.py": "evil()\n", "notes.md": "b\n"})
+        self.assertEqual(self.ship("merge", "7")[0], 0)
+        self.git("merge", "-q", "--no-ff", "-m", "merge", "feat")
+        self.git("push", "-q", "origin", "main")
+        self.verdict(head, "block")
+        self.git("checkout", "-q", "-b", "undo")
+        fix = self.commit({"notes.md": "a\n"})
+        self.git("push", "-q", "origin", f"{fix}:refs/pull/9/head")
+        self.git("checkout", "-q", "main")
+        self.write_view(fix, number=9)
+        self.assertEqual(self.ship("revert", "7", "--by", "9")[0], 0)
+        code, out, err = self.ship("merge", "9")
+        self.assertEqual(code, 0, err)
+        self.assertIn("review required", out)
+        self.assertEqual(self.ship("owed")[0], 7)
+
+    def test_inexact_revert_waits_for_other_reviews(self):
+        self.commit({"f.txt": "a\n"})
+        self.git("push", "-q", "origin", "main")
+        head = self.pr_setup({"f.txt": "b\n"})
+        self.assertEqual(self.ship("merge", "7")[0], 0)
+        self.verdict(head, "block")
+        with open(self.ledger, "a") as fh:  # another merge in this repository still waits for its review
+            fh.write(json.dumps({"head_sha": "c" * 40, "url": "u/6", "pr": 6, "status": "pending",
+                                 "remote_url": self.remote}) + "\n")
+        self.git("checkout", "-q", "-b", "undo")
+        fix = self.commit({"f.txt": "a\n", "g.py": "1\n"})
+        self.git("push", "-q", "origin", f"{fix}:refs/pull/9/head")
+        self.git("checkout", "-q", "main")
+        self.write_view(fix, number=9)
+        self.assertEqual(self.ship("revert", "7", "--by", "9")[0], 0)
+        code, _, err = self.ship("merge", "9")
+        self.assertEqual(code, 7)
+        self.assertIn("review of u/6", err)
+        self.verdict("c" * 40)
+        self.assertEqual(self.ship("merge", "9")[0], 0)
+
     def test_same_repo_spellings(self):
         for u in ("https://github.com/waydefu/GPU.git", "https://github.com/waydefu/GPU", "git@github.com:waydefu/GPU.git",
                   "ssh://git@github.com/waydefu/GPU.git", "https://GitHub.com/waydefu/GPU/", "ssh://git@github.com:22/waydefu/GPU"):
