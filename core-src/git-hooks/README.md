@@ -37,6 +37,7 @@ git `pre-push` 掃描器：推送前檢查「這次會新增到遠端的物件�
     - 同步執行，需要幾分鐘。`MemAvailable` 低於 4100 MB 時不啟動（退出 75），因為外部 CLI 冷啟動約要 2.6 GB。
     - 結論只認報告 stdout 的最後一個非空行，要是 `F8-REVIEW: APPROVE|BLOCK <sha>` 且 sha 等於待審項目；prompt 不寫出完整結論行，所以回顯 prompt 不算結論。
     - 沒有結論行、審查程序非 0 退出（包括撞到 `--max-turns`／`--run-budget`、被訊號殺掉）或逾時（整個程序群組一起殺掉）：什麼都不寫，退出 8，欠審維持，重跑即可。這是保守的取捨：報告完整但退出碼非 0 也不採用。
+    - f8-ship 被 SIGTERM／SIGINT／SIGHUP 終止時（例如呼叫端的工具逾時比審查短），審查程序整組一起殺掉，不留孤兒，退出 128+訊號。
     - 同一個 sha 同時只跑一個審查（`reviews/<sha>.lock`）；寫入前重讀帳本，期間已被記成別的狀態（例如 Claude 的 f8-reviewer 記了 BLOCK）就不寫，退出 3，不會用 APPROVE 蓋掉 BLOCK。
     - 限制：記憶體只看 `MemAvailable ≥ 4100`，沒有計入全域規則「Hermes＋AGY 合計 ≤ 2」（呼叫它的 Hermes 自己就算一個）；模型與 effort 固定為 `gpt-6.2-sol`／`high`，不走動態調度。
     - 只處理有 `diff_base` 的待審項目（2026-12-09 之後的合併）；更早的項目從 Claude Code 審。

@@ -534,7 +534,11 @@ def do_review(args):
     sha = e["head_sha"]
     if "diff_base" not in e:
         refuse(f"{e['url']} was merged before f8-ship review existed: review it from Claude Code (f8-reviewer)")
-    need = int(os.environ.get("F8_SHIP_REVIEW_MIN_MB", "4100"))  # an external CLI cold start takes about 2.6 GB
+    try:
+        need = int(os.environ.get("F8_SHIP_REVIEW_MIN_MB", "4100"))  # an external CLI cold start takes about 2.6 GB
+        limit = float(os.environ.get("F8_SHIP_REVIEW_TIMEOUT", "1500"))
+    except ValueError:
+        raise Exit(2, "f8-ship: F8_SHIP_REVIEW_MIN_MB and F8_SHIP_REVIEW_TIMEOUT must be numbers")
     have = mem_available_mb()
     if have is not None and have < need:
         raise Exit(75, f"f8-ship: MemAvailable {have} MB is under {need} MB: not starting the reviewer; retry later")
@@ -571,11 +575,22 @@ def do_review(args):
             except OSError as error:
                 raise Exit(2, f"f8-ship: cannot start the reviewer {cmd[0]}: {error}")
             try:
-                rc = proc.wait(timeout=float(os.environ.get("F8_SHIP_REVIEW_TIMEOUT", "1500")))
+                # a caller whose tool timeout is shorter stops f8-ship with a signal: take the reviewer down with it,
+                # or it runs on unrecorded while the lock is gone and a rerun starts a second one
+                def stop(signum, _frame):
+                    os.killpg(proc.pid, signal.SIGKILL)
+                    raise Exit(128 + signum, f"f8-ship: stopped by signal {signum}; the reviewer was stopped, "
+                                             f"nothing recorded. Retry f8-ship review {sha}")
+                for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+                    signal.signal(sig, stop)
+                rc = proc.wait(timeout=limit)
             except subprocess.TimeoutExpired:
                 os.killpg(proc.pid, signal.SIGKILL)
                 proc.wait()
                 rc = None
+            finally:
+                for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+                    signal.signal(sig, signal.SIG_DFL)
             out_fh.seek(0)
             err_fh.seek(0)
             stdout, stderr = out_fh.read(), err_fh.read() + ("\nf8-ship: reviewer timed out" if rc is None else "")

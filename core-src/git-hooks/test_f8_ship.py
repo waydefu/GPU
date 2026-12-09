@@ -687,6 +687,28 @@ exit ${FAKE_RC:-0}
         self.assertEqual(code, 8, err)
         self.assertEqual(self.ship("owed")[0], 7)
 
+    def test_stopped_review_takes_the_reviewer_down(self):
+        """Red control (review minor): a caller's tool timeout SIGTERMs f8-ship; the reviewer must not run on."""
+        self.reviewed_setup("F8-REVIEW: APPROVE %s")
+        mark = os.path.join(self.tmp.name, "reviewer-finished")
+        self.env.update(FAKE_SLEEP="6", FAKE_SEEN=self.seen)
+        rv = self.env["F8_SHIP_REVIEW_CMD"].split()[0]
+        with open(rv) as fh:
+            body = fh.read().replace("exit ${FAKE_RC:-0}", f"touch {mark}\nexit ${{FAKE_RC:-0}}")
+        with open(rv, "w") as fh:
+            fh.write(body)
+        p = subprocess.Popen([sys.executable, SHIP, "review"], cwd=self.repo, env=self.env,
+                             stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+        time.sleep(2)
+        p.terminate()
+        _, err = p.communicate(timeout=10)
+        self.assertEqual(p.returncode, 128 + 15, err)
+        time.sleep(6)
+        self.assertFalse(os.path.exists(mark))  # the reviewer was killed, not orphaned
+        self.assertEqual(self.ship("owed")[0], 7)
+        self.env.update(F8_SHIP_REVIEW_TIMEOUT="soon")
+        self.assertEqual(self.ship("review")[0], 2)  # not a number: refused before the reviewer starts
+
     def test_one_review_at_a_time(self):
         head = self.reviewed_setup("F8-REVIEW: APPROVE %s")
         os.makedirs(os.path.join(os.path.dirname(self.ledger), "reviews"), exist_ok=True)
