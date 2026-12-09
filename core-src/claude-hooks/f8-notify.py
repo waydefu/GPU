@@ -9,7 +9,7 @@ termux-notification talks to the Termux:API app and can take a second or more, s
 
 Environment (tests):
   F8_NOTIFY_CMD   notifier to run (default: Termux's termux-notification); missing or not executable: skip
-  F8_NOTIFY_SKIP  comma-separated notification types not to forward (default below); empty string: forward all
+  F8_NOTIFY_SKIP  comma-separated notification types not to forward, `x*` = prefix (default below); empty: forward all
 """
 import json
 import os
@@ -18,7 +18,7 @@ import sys
 
 CMD = "/data/data/com.termux/files/usr/bin/termux-notification"
 # Not about the user being needed: sign-in success and computer-use state changes.
-SKIP = "auth_success,computer_use_enter,computer_use_exit"
+SKIP = "auth_success,computer_use_enter,computer_use_exit,quota_auto*"  # "x*" = prefix
 MAX = 300
 
 
@@ -31,8 +31,9 @@ def main():
         return
     kind = d.get("notification_type") if isinstance(d.get("notification_type"), str) else ""
     skip = os.environ.get("F8_NOTIFY_SKIP", SKIP)
-    if kind and (kind in skip.split(",") or kind.startswith("quota_auto")):
-        return
+    for w in filter(None, skip.split(",")):
+        if kind and (kind == w or (w.endswith("*") and kind.startswith(w[:-1]))):
+            return
     cmd = os.environ.get("F8_NOTIFY_CMD", CMD)
     if not (os.path.isfile(cmd) and os.access(cmd, os.X_OK)):
         return

@@ -91,10 +91,12 @@ def main():
     with open(p(DEPLOYED) + ".new", "w", encoding="utf-8") as fh:
         fh.write("\n".join(lines) + "\n")
     os.replace(p(DEPLOYED) + ".new", p(DEPLOYED))
-    backup = p(SETTINGS) + time.strftime(".pre-wiring-%Y%m%d-%H%M%S")
+    backup, n = p(SETTINGS) + time.strftime(".pre-wiring-%Y%m%d-%H%M%S"), 1
+    while os.path.exists(backup):  # two runs in one second must not overwrite the first (original) backup
+        backup, n = backup.split("~")[0] + f"~{n}", n + 1
     shutil.copy2(p(SETTINGS), backup)
     settings["hooks"] = manifest  # same key position when it existed
-    with open(p(SETTINGS) + ".new", "w", encoding="utf-8") as fh:
+    with os.fdopen(os.open(p(SETTINGS) + ".new", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as fh:
         json.dump(settings, fh, ensure_ascii=False, indent=2)
         fh.write("\n")
     os.chmod(p(SETTINGS) + ".new", os.stat(p(SETTINGS)).st_mode & 0o777)

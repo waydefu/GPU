@@ -66,6 +66,8 @@ class NotifyTest(unittest.TestCase):
     def test_skip_override(self):
         self.assertIsNone(self.run_hook({"notification_type": "idle_prompt", "message": "m"}, F8_NOTIFY_SKIP="idle_prompt"))
         self.assertIsNotNone(self.run_hook({"notification_type": "auth_success", "message": "m"}, F8_NOTIFY_SKIP=""))
+        self.assertIsNotNone(self.run_hook({"notification_type": "quota_auto_switch", "message": "m"}, F8_NOTIFY_SKIP=""))
+        self.assertIsNone(self.run_hook({"notification_type": "agent_done_x", "message": "m"}, F8_NOTIFY_SKIP="agent_done*"))
 
     def test_bad_input_and_missing_notifier_are_silent(self):
         for raw in ("not json", "[1,2]", "", '{"message": 5}'):

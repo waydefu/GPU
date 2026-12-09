@@ -95,6 +95,17 @@ class InstallTest(unittest.TestCase):
                 self.assertEqual(hashlib.sha256(fh.read()).hexdigest(), digest)
         self.assertTrue(os.access(self.root + "/root/.claude/hooks/bin/f8-redline-client", os.X_OK))
 
+    def test_second_run_keeps_the_original_backup(self):
+        self.assertEqual(self.run_install().returncode, 0)
+        self.assertEqual(self.run_install().returncode, 0)
+        backups = sorted(n for n in os.listdir(self.root + "/root/.claude") if n.startswith("settings.json.pre-wiring-"))
+        self.assertEqual(len(backups), 2)
+        originals = []
+        for b in backups:
+            with open(self.root + "/root/.claude/" + b) as fh:
+                originals.append(json.load(fh) == self.settings)
+        self.assertEqual(originals.count(True), 1)
+
     def test_dry_run_changes_nothing(self):
         before = sorted(os.listdir(self.root + "/root/.claude/hooks"))
         r = self.run_install("--dry-run")

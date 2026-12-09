@@ -41,6 +41,12 @@ ok "both broken: reason names internal-error and goes to stderr" 'grep -q "\[int
 judge py-hang 124 ''; wrap "$t/missing" "$t/py-hang"; run codex "$IN"
 ok "Python killed/timed out (124) with no binary: deny" '[ "$(jq -r .hookSpecificOutput.permissionDecision <<<"$out")" = deny ]'
 
+printf '#!/bin/sh\ncat >/dev/null\nsleep 30\n' > "$t/rs-hang"; chmod +x "$t/rs-hang"; wrap "$t/rs-hang" "$t/py-crash"
+s0=$SECONDS; run codex "$IN"; el=$((SECONDS-s0))
+ok "hung binary: given up after 4 s, then deny (before the client's 10 s)" '[ $el -le 9 ] && [ "$(jq -r .hookSpecificOutput.permissionDecision <<<"$out")" = deny ]'
+wrap "$t/rs-hang" "$t/py-deny"; run agy "$IN"
+ok "hung binary: Python judges instead" '[ "$out" = "{\"decision\":\"deny\"}" ]'
+
 # red control: the pre-2026-12-10 wrapper let a crashed binary's exit code through (fail-open on Codex/AGY)
 cat > "$t/old" <<EOF
 #!/bin/sh

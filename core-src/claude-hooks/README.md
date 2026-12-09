@@ -155,7 +155,7 @@ sampler or notifier must not stop the session. The redline answers in JSON with 
 
 **`f8-notify.py`**: forwards a Notification to the Android shade through Termux's `termux-notification`, one
 notification per session (`--id`, replaced by the next one). Not forwarded: `auth_success`, `computer_use_enter`,
-`computer_use_exit`, `quota_auto*` (`F8_NOTIFY_SKIP` overrides). The message is passed as one argv element, cut to
+`computer_use_exit`, `quota_auto*` (`F8_NOTIFY_SKIP` replaces this list; an entry ending in `*` is a prefix). The message is passed as one argv element, cut to
 300 characters; the hook prints nothing and always exits 0.
 
 **Tools outside the redline matcher (review item B4, ruling 2026-12-10).** The redline judges shell commands and file
@@ -199,7 +199,7 @@ Live check of the Workflow/Monitor/terminal rules (2026-12-02):
 
 ## Other agents: Codex, Hermes, AGY (`--client`)
 
-The same rules guard the other agents on this box. Each agent's PreToolUse hook runs `f8-redline-client <client>`, which is installed as `/root/.claude/hooks/bin/f8-redline-client` and maps to the binary's `--client codex|hermes|agy` mode. The wrapper fails closed on its own (2026-12-10, review item B3), because Codex and AGY let a call through when a hook fails: it reads the input once, passes on the binary's verdict when it exits 0 or 2, hands the same input to the Python reference on any other result (missing, crashed, killed), and denies in the client's format with `[internal-error]` when that fails too. `f8-redline-client.test.sh` covers this, with a red control showing the old wrapper returned a crash code. That mode maps the agent's payload onto Claude-shaped items and answers in the agent's own format. Config examples are in `clients/`.
+The same rules guard the other agents on this box. Each agent's PreToolUse hook runs `f8-redline-client <client>`, which is installed as `/root/.claude/hooks/bin/f8-redline-client` and maps to the binary's `--client codex|hermes|agy` mode. The wrapper fails closed on its own (2026-12-10, review item B3), because Codex and AGY let a call through when a hook fails: it reads the input once, passes on the binary's verdict when it exits 0 or 2, hands the same input to the Python reference on any other result (missing, crashed, killed, or still running after 4 s; Python gets 4 s too, so the wrapper ends before the clients' 10 s timeout), and denies in the client's format with `[internal-error]` when that fails too. `f8-redline-client.test.sh` covers this, with a red control showing the old wrapper returned a crash code. That mode maps the agent's payload onto Claude-shaped items and answers in the agent's own format. Config examples are in `clients/`.
 
 | Client | Hook config | Deny | (v1 `ask`, removed in v2) | Live check (2026-12-01) |
 |---|---|---|---|---|
