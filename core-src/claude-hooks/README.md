@@ -12,6 +12,9 @@ It is a seatbelt against mistakes, not a sandbox against an adversary: it judges
 | 4 | Modifying live `proot-fast/out8`, `shard2`, `$PREFIX/bin/f8desk*`, `/usr/local/bin/f8-shard`; `f8desk stop\|restart\|kill` | ask |
 | 5 | Writing, re-judging or re-running frozen `evidence/session/gate-a-a1/` (Bash and Write/Edit) | deny; read-only commands are allowed |
 | 6 | Agent/Task/Workflow while `MemAvailable` < 1500 MB | deny |
+| 7 | Publishing code outside `f8-ship` (`core-src/git-hooks/f8-ship`): `git push` (not `--dry-run`/`-n`/`--help`; a local path `/`, `./`, `../`, `file://` is allowed), `gh pr merge` (allowed only as `pr merge [<pr>] --disable-auto [-R x]`, judged on the arguments before message stripping), `gh repo create --push[=…]`, `gh repo edit --default-branch`, `gh alias set/import`, `gh repo sync <dest>`, and every `gh api` write outside a governance allow-list. A `gh api` call writes when `-X`/`--method` is not GET/HEAD, or without a method when it has `-f`/`-F`/`--field`/`--raw-field`/`--input`; pflag clusters such as `-iXDELETE` are read. Any such call is denied when it has a second positional (gh api takes one endpoint, so another word is a shell expansion such as `{"-fx=1","-HX: y"}`), mentions `method-override` (the `X-HTTP-Method-Override` header), or an argument holds an unquoted-looking brace expansion (`{a,b}`, `{1..3}`) or a field key is not `[A-Za-z_][A-Za-z0-9_[]]*` (a key made by `$(...)` or a brace). Allowed writes: REST endpoints written out literally (segments of `[A-Za-z0-9_.-]` or exactly `{owner}`/`{repo}`; no `.`/`..`, empty segments, `?`, `#`, globs, braces or `:` placeholders; case-sensitive) on `GOV_REPO` under `repos/<o>/<r>/` (the repository itself: PATCH only, no `--input`, no `default_branch`; `git/refs/heads/**`: a bodiless DELETE, not of `main`/`master`, to remove merged branches; GitHub itself refuses deleting the default branch) (settings, topics, labels, milestones, issues and comments, PRs and reviews, branch protection, rulesets, `actions/**`, environments, hooks, security toggles, pages, collaborators…) or `GOV_ROOT` (`user/repos`, `orgs/*/repos`, notifications); and `graphql`/`/graphql` calls whose every `query=` document, read or not, passes the walk: each mutation's top-level fields are on `GOV_GQL` (a GraphQL lexer skips strings and comments; fragment spreads at the top of a mutation, an unbalanced document and a `mutation` token anywhere but at the start of a definition are refused), with no `@file`, `--input`, backtick, gh placeholder (`{owner}`, `:branch`…), brace expansion (`{a,b}`, `{1..3}`) or undeclared `$`. Not on the lists, therefore denied: merges, ref creation and updates, contents, `git/*`, releases, statuses, check runs, branch rename, `update-branch`, gists. A write whose segment is cut by a backtick is denied (use `$(...)`). Claude only: `--client` codex/hermes/agy are out of scope. Also denied: a git alias defined or used inline (`-c alias.*`, `--config-env=alias.*`, a `git config alias.*` that is not `--get*`/`--list`), `GIT_CONFIG_COUNT`/`GIT_CONFIG_KEY_*`/`GIT_CONFIG_PARAMETERS`/`GH_CONFIG_DIR` and `GIT_CONFIG`/`GIT_CONFIG_GLOBAL`/`GIT_CONFIG_SYSTEM` other than `/dev/null` on git/gh, and words supplied by `xargs` or a backtick after bare `git`/`gh`, `gh alias`, `gh pr` (none or `merge`), `gh repo` (none, `create`, `edit`, `sync`), or `gh api` (xargs always; a backtick only when it writes); `env -S`/`--split-string` strings are judged as command lines; `-on` is `-o n`, not a dry run. Threat model: this rule stops Claude from publishing around `f8-ship` by habit or accident; it is not a sandbox against a deliberate evader (shell word splitting alone defeats any text check). Known gaps, all needing deliberate construction: an unquoted `$VAR`, `read`, or sourced file whose value holds gh/git options (`-f description=$V` with `V='x -fdefault_branch=feat'`); wrappers the Judge does not strip (`flock`, `watch`, `script -c`, `find -exec`, `rtk <subcommand> git push`); `gh gist create` and `gh release create/upload` publish files without `f8-ship`; aliases defined before this rule; an escaped `\$X:` declaration inside double quotes lets a shell-expanded `$X` pass the declared-variable check (needs deliberate quoting; the field still has to name an allow-listed mutation) | deny |
+| 8 | A wait loop on `pgrep -f`: a `while`/`until` word, a `pgrep … -…f` and a `done` right after `;` or a newline (ASCII word boundaries). `pgrep -f` matches its own loop's `bash -c` line, so the loop never ends and outlives the agent that wrote it (`docs/PITFALLS-LOG.md` H1). Was `no-pgrep-wait.py` | deny |
+| 9 | A `grep`/`egrep`/`sed`/`awk`/`gawk` command with a regex repeat count of 1000 or more, such as `[^"]{0,4000}`: GNU grep expands `{n,m}` into its automaton, so memory grows with the count (2 MB file: `{0,400}` 8 MB, `{0,4000}` 559 MB; one such grep on 2026-12-08 preceded a full Termux restart). Was `no-regex-bomb.py` | deny |
 
 **How it judges:**
 - It tokenises the command with `shlex`. Quotes, comments and here-docs are handled, along with `$((…))`.
@@ -147,29 +150,59 @@ Every reviewer repro is in the cases file.
 - How `ask` behaves under headless or subagent runs.
 - The output contract against the current official docs.
 
-## no-pgrep-wait.py
+## Rules 8 and 9 (folded in 2026-12-09)
 
-A second, small `PreToolUse` hook. It denies a Bash command that has a `while`/`until` keyword, a `pgrep -f`, and a `done` right after `;` or a newline. `pgrep -f` matches full command lines, including the loop's own `bash -c` line, so such a wait loop never ends and outlives the subagent that wrote it (seen 2026-12-07 in several projects; see `docs/PITFALLS-LOG.md` H1). The deny reason tells the agent to run in the foreground with a timeout, or to background the command and wait for its completion notice.
+Rules 8 and 9 were the separate Python hooks `no-pgrep-wait.py` and `no-regex-bomb.py` (each about 45 ms a Bash call, measured 2026-12-09; the Rust hook takes about 4 ms for all rules). Folding them in also covers Codex, Hermes and AGY through `--client`. A random comparison over 200,000 commands built from their trigger words gave the same answer as the old hooks except one: the old `\b` treated `é` as a word character, so `épgrep -f` slipped through; the ASCII boundary now denies it.
 
-Known limits:
-- It judges text only. Prose that names all three parts with a semicolon before `done` (a shell here-doc writing docs about this hook) is also denied; write such text with the Edit tool.
-- Other polling styles (`ps | grep`) are not detected; the wait rule in `dispatch-limits` covers them.
+Known limits (unchanged):
+- Both judge text only. Prose or a here-doc that names all the trigger parts (a commit message about these rules) is also denied; write such text with the Edit or Write tool, or pass it through a file.
+- Other polling styles (`ps | grep`) are not detected; the wait rule in `dispatch-limits` covers them. `rg`, `perl` and Python regexes are not checked: they do not build the same automaton.
 
-Self-check: `python3 no-pgrep-wait.py --check`. Install: copy to `/root/.claude/hooks/` and add to `hooks.PreToolUse`:
+After deploying a build with rules 8 and 9, remove the two old entries from `hooks.PreToolUse` in `~/.claude/settings.json` and delete `/root/.claude/hooks/no-pgrep-wait.py` and `no-regex-bomb.py`.
+
+## f8-review-record.py (SubagentStop, #99 phase 2)
+
+Records an `f8-reviewer` verdict on an `f8-ship merge` in the review ledger (`~/.local/state/f8-ship/ledger.jsonl`, or `F8_SHIP_LEDGER`). `f8-ship merge` writes a `pending` entry and prints the dispatch prompt; the reviewer ends its report with `F8-REVIEW: APPROVE <sha>` or `F8-REVIEW: BLOCK <sha>`; this hook appends `approve` or `block` for that sha, which releases or keeps holding `f8-ship merge` and deployment in that repository.
+
+- Counts only `agent_type` `f8-reviewer` (or `agentType` in the `.meta.json` next to the transcript), only for a pending sha that the reviewer's own task prompt names, and only a verdict on a line of its own (markdown emphasis allowed).
+- The report is the last `SubagentHandback` message in `agent_transcript_path` (on recent Claude Code `last_assistant_message` then holds only closing text), else the last assistant text, else `last_assistant_message`. The last line per sha wins.
+- A reviewer dispatched for a pending sha that stops without a verdict line is sent back once (exit 2, the format on stderr); with `stop_hook_active` it is let go and the entry stays pending.
+- Any error (bad input, unreadable transcript, malformed ledger) is reported on stderr and exits 0: the ledger stays as it was, so the merge gate stays closed rather than open.
+- Not verified yet: whether SubagentStop fires for background subagents (the docs do not say); #99 acceptance 3 is a live run after deployment.
+
+Tests: `python3 test_f8_review_record.py` (10, with red controls; removing any check turns one red). Install (deployment, needs authorization): copy to `/root/.claude/hooks/` and add to `~/.claude/settings.json`:
 
 ```json
-{"matcher": "Bash|mcp__terminal__run_in_terminal",
- "hooks": [{"type": "command", "command": "/root/.claude/hooks/no-pgrep-wait.py", "timeout": 5}]}
+"SubagentStop": [{"matcher": "f8-reviewer",
+  "hooks": [{"type": "command", "command": "python3 -I /root/.claude/hooks/f8-review-record.py", "timeout": 10}]}]
 ```
 
-Live check (2026-12-07): a real loop was denied with the reason above.
 
-## no-regex-bomb.py
+## f8-lang-guard (Stop hook): replies to the user in Traditional Chinese
 
-A third small `PreToolUse` hook. It denies a Bash command that names `grep`/`egrep`/`sed`/`awk` and contains a regex repeat count of 1000 or more, such as `[^"]{0,4000}`. GNU grep expands `{n,m}` into its automaton, so memory grows with the count rather than the input: on a 2 MB file `{0,400}` peaks at 8 MB and `{0,4000}` at 559 MB in 1.6 s (measured 2026-12-08 under a 1.5 GB `RLIMIT_AS`). The same day one such grep over 47 MB of transcripts took `MemAvailable` from 4411 MB to 2456 MB in 42 s, and all of Termux restarted a minute later (no lmkd record was readable from PRoot, so the kill itself is inferred from timing). The deny reason tells the agent to parse in Python or drop the upper bound.
+The global rule (user decision 2026-12-09): answer the user in Traditional Chinese. Three layers:
 
-Known limits:
-- It judges text only. A command that names one of the tools and separately contains `{…,1000+}` (a commit message about this hook, a brace expansion next to a grep) is also denied; pass such text through a file.
-- `rg`, `perl` and Python regexes are not checked: they do not build the same automaton.
+1. **Prevent:** `"language": "traditional chinese"` in `~/.claude/settings.json` (official setting), and a `## Compact instructions` section in `~/.claude/CLAUDE.md` so compaction summaries are written in Chinese. For every client, the shared block `language` (`f8-rules`, canonical `/root/.serena/memories/global/shared-rules/language.md`) heads `CLAUDE.md`, Codex `AGENTS.md`, both AGY `GEMINI.md` and Hermes `SOUL.md`.
+2. **Verify:** `f8-lang-guard-rs/` is a Claude Code Stop hook. A reply with 15 or more plain English words and no Han character exits 2. Words inside code, `>` quotes and URLs do not count, and neither do paths or identifiers. Claude then rewrites the reply in Chinese. It lets the reply through when `stop_hook_active` is set, so it never blocks twice in a row. It also lets it through on unreadable input and on any bug. It runs in about 5 ms per reply (Python would take about 42 ms).
+3. **Measure:** `lang-scan.py` reports the English-reply rate from the transcripts. `--hook BIN` replays every reply through the binary and fails on any decision that differs from the script.
 
-Self-check: `python3 no-regex-bomb.py --check`. Install: copy to `/root/.claude/hooks/` and add it next to `no-pgrep-wait.py` in the same `hooks.PreToolUse` entry.
+The baseline before the hook covers main-session replies of 15 or more words, 2026-11-01 to 12-09:
+
+| Reply | English |
+|---|---|
+| Ordinary | 45/775 (5.8%) |
+| First after a compaction | 8/34 (23.5%) |
+
+Once a session drifted into English, it stayed there.
+
+Install: `f8-lang-guard-rs/install.sh`. It builds the binary, runs `test_f8_lang_guard.py` on the staged binary, then moves it to `/root/.claude/hooks/bin/f8-lang-guard`. Then add this entry to `hooks.Stop`:
+
+```json
+{"hooks": [{"type": "command", "command": "/root/.claude/hooks/bin/f8-lang-guard", "timeout": 5}]}
+```
+
+Limits:
+- A Stop hook acts after the reply is shown, so the English reply stays visible and the Chinese rewrite follows it. The prevention layer is what stops the reply from being English in the first place.
+- Codex, AGY and Hermes get only the rule text for now. No transcript data has been collected for them, so no hook was added.
+- Simplified Chinese is not detected. The baseline did not measure it.
+- An English reply the user asked for (an English letter, JSON for a script) is blocked once too. The message then says to send it again unchanged; the second stop passes through `stop_hook_active`.

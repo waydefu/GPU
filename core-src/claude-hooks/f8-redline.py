@@ -46,6 +46,65 @@ R_ENV = "this agent keeps shell variables across commands and its hook cannot se
 R_CLIENT = "unknown --client; expected codex, hermes or agy. The guard is not running: fix the hook config."
 R_CODE = "code tools (JS/Python REPLs) must not start processes: the guard cannot read those commands. Run shell commands through the shell tool instead."
 R_LIVE = "this may modify live proot-fast8/auto-shard/f8desk artifacts; needs explicit authorization."
+R_SHIP = "publish through f8-ship (f8-ship push | pr | merge): it scans for leaks, refuses force pushes and the default branch, and records merges that need review. Direct git push, gh pr merge, gh repo create --push gh alias set and gh api writes outside the governance allow-list (repo settings, branch protection, rulesets, labels, issues, PR reviews and comments, Actions config) are blocked."
+
+# rule 8 (was no-pgrep-wait.py): `while pgrep -f X; do sleep; done` matches its own command line and never ends
+R_PGREP = ("a while/until loop around `pgrep -f` matches its own command line and never exits. Run the command in "
+           "the foreground with a timeout (f8-heavy ... with Bash timeout up to 600000), or run_in_background and wait "
+           "for the completion notification, or Monitor the output file. Stop any background task you started before "
+           "reporting.")
+# rule 9 (was no-regex-bomb.py): GNU grep expands {n,m} into its automaton; {0,4000} took 559 MB on a 2 MB file
+REGEX_LIMIT = 1000
+R_REGEX = (f"a regex repeat count of {REGEX_LIMIT} or more (like `{{0,4000}}`) makes grep/sed/awk use gigabytes of "
+           "memory, and low memory gets all of Termux killed. Parse the file in Python instead (for JSONL: json.loads "
+           "per line), or drop the upper bound (`*` instead of `{0,N}`).")
+W = r'[A-Za-z0-9_]'  # ASCII word characters, so the Rust port draws the same boundaries
+PGREP_LOOP = re.compile(r'(?<!' + W + r')(?:while|until)(?!' + W + r')')
+PGREP_F = re.compile(r'(?<!' + W + r')pgrep(?!' + W + r')(?:\s+-[A-Za-z]+)*\s+-[A-Za-z]*f')
+LOOP_DONE = re.compile(r'[;\n]\s*done(?!' + W + r')')  # a real loop body, not prose that only mentions one
+REGEX_TOOL = re.compile(r'(?<![A-Za-z0-9_-])(?:e?grep|sed|awk|gawk)(?![A-Za-z0-9_-])')
+REPEAT = re.compile(r'\{([0-9]*),?([0-9]*)\}')
+
+
+def pgrep_wait(cmd):
+    return bool(PGREP_LOOP.search(cmd) and PGREP_F.search(cmd) and LOOP_DONE.search(cmd))
+
+
+def regex_bomb(cmd):
+    return bool(REGEX_TOOL.search(cmd)) and any(int(n) >= REGEX_LIMIT for m in REPEAT.finditer(cmd)
+                                                 for n in m.groups() if n)
+
+
+# gh api writes are allowed only on these governance endpoints (settings, protection, rulesets, labels, issues,
+# reviews, Actions config); every other write, and any endpoint not written out literally, goes through f8-ship.
+# `*` is one path segment, `**` one or more; paths are case-sensitive, after an optional leading `/`. The repository
+# itself takes only PATCH (no default_branch, no --input); `git/refs/heads/**` only a bodiless DELETE.
+GOV_REPO = ("topics", "labels", "labels/*", "milestones", "milestones/*", "issues", "issues/*", "issues/*/comments",
+            "issues/*/labels", "issues/*/labels/*", "issues/*/assignees", "issues/*/lock", "issues/*/reactions",
+            "issues/comments/*", "issues/comments/*/reactions", "pulls", "pulls/*", "pulls/*/comments",
+            "pulls/*/comments/*/replies", "pulls/*/reviews", "pulls/*/reviews/**", "pulls/*/requested_reviewers",
+            "pulls/comments/*", "pulls/comments/*/reactions", "branches/*/protection", "branches/*/protection/**",
+            "rulesets", "rulesets/*", "actions/**", "environments/**", "hooks", "hooks/**", "vulnerability-alerts",
+            "automated-security-fixes", "private-vulnerability-reporting", "autolinks", "autolinks/*", "pages",
+            "pages/**", "collaborators/*", "invitations/*", "properties/values", "subscription", "dependabot/**",
+            "code-scanning/default-setup", "interaction-limits", "notifications", "forks", "generate")
+BRACE = re.compile(r'\{[^{}\s]*(?:,|\.\.)[^{}\s]*\}')  # a bash brace expansion left unquoted
+FIELD_KEY = re.compile(r'[A-Za-z_][A-Za-z0-9_\[\]]*')
+GOV_ROOT = ("user/repos", "orgs/*/repos", "notifications", "notifications/threads/*")
+GOV_GQL = frozenset("""updateRepository createRepository cloneTemplateRepository archiveRepository unarchiveRepository
+updateTopics createBranchProtectionRule updateBranchProtectionRule deleteBranchProtectionRule createRepositoryRuleset
+updateRepositoryRuleset deleteRepositoryRuleset addComment updateIssueComment deleteIssueComment minimizeComment
+unminimizeComment createIssue updateIssue closeIssue reopenIssue deleteIssue pinIssue unpinIssue transferIssue
+addLabelsToLabelable removeLabelsFromLabelable clearLabelsFromLabelable createLabel updateLabel deleteLabel
+addAssigneesToAssignable removeAssigneesFromAssignable updatePullRequest closePullRequest reopenPullRequest
+markPullRequestReadyForReview convertPullRequestToDraft requestReviews addPullRequestReview
+addPullRequestReviewComment addPullRequestReviewThread addPullRequestReviewThreadReply submitPullRequestReview
+updatePullRequestReview deletePullRequestReview dismissPullRequestReview updatePullRequestReviewComment
+deletePullRequestReviewComment resolveReviewThread unresolveReviewThread disablePullRequestAutoMerge
+dequeuePullRequest addReaction removeReaction lockLockable unlockLockable addProjectV2ItemById
+updateProjectV2ItemFieldValue deleteProjectV2Item archiveProjectV2Item createDiscussion updateDiscussion
+addDiscussionComment updateDiscussionComment markDiscussionCommentAsAnswer addStar removeStar
+updateSubscription""".split())
 
 RO = set("""grep rg egrep fgrep echo printf cat zcat zstdcat xzcat bzcat less more head tail wc ls stat file
 sha256sum sha1sum md5sum b3sum diff cmp man which type pgrep ps pidof cd pwd tree true false test [ [[ strings
@@ -61,6 +120,8 @@ X11_GPU = {"glxgears", "glxinfo", "eglinfo", "es2gears", "es2_info", "vkcube", "
            "vkmark", "f8-gpu"}
 X11_SESSION = {"xkill", "xfce4-session-logout"}
 SHELLS = {"bash", "sh", "zsh", "dash", "ash"}
+GIT_VALUED = {"-C", "-c", "--attr-source", "--git-dir", "--work-tree", "--namespace", "--config-env", "-o", "--push-option", "--repo", "--receive-pack", "--exec"}
+GH_VALUED = {"-R", "--repo", "-X", "--method", "-f", "-F", "--field", "--raw-field", "-H", "--header", "--input", "-q", "--jq", "-t", "--template", "--cache", "-p", "--preview", "--hostname", "--match-head-commit", "-A", "--author-email", "--subject"}
 PATCHERS = {"apply_patch", "applypatch"}
 # Codex apply_patch and Hermes V4A headers, leniently (indent, spacing, `Move File: a -> b`)
 PATCH_HDR = re.compile(r'(?m)^\s*\*\*\*\s*(?:(?:Add|Update|Delete)\s+File|Move\s+(?:to|File))\s*:\s*(.+?)\s*$')
@@ -84,6 +145,7 @@ class Judge:
         self.ask = None
         self.vars = {}
         self.procvars = set()
+        self.seg_end = ""
         self.cwd0 = ""  # the session's cwd from the hook input; commands without a `cd` run there
         self.client = ""  # set for Codex/Hermes/AGY input (see to_claude)
 
@@ -226,6 +288,7 @@ class Judge:
         for t in toks + [';']:
             if t and all(c in PUNCT for c in t) and not ('<' in t or '>' in t) or t in ('<(', '>('):
                 ctx["piped_in"] = piped  # this segment's stdin comes from a pipe
+                self.seg_end = t  # a word cut by a backtick continues with output not known before the shell runs
                 self.command(seg, ctx, on_device, depth)
                 seg = []
                 core = t.replace('\n', '')
@@ -293,6 +356,7 @@ class Judge:
     def command(self, toks, ctx, on_device, depth):
         if not toks:
             return
+        cut = '`' in self.seg_end  # read before the substitutions below evaluate (and reset it)
         for t in toks:  # $(...) / `...` inside quoted tokens still run
             for inner in self.substs(t):
                 self.evaluate(inner, on_device, depth + 1)
@@ -358,7 +422,11 @@ class Judge:
             elif b in ("env", "sudo", "nice", "stdbuf", "setsid", "ionice", "chrt", "taskset"):
                 args = args[1:]
                 while args and args[0].startswith('-'):
-                    args = args[2:] if args[0] in ('-u', '-n', '-g', '-c', '-C', '-p') else args[1:]
+                    o = args[0]
+                    if b == "env" and (o in ("-S", "--split-string") or o.startswith(("--split-string=", "-S"))):
+                        head = o.split('=', 1)[1] if o.startswith("--split-string=") else o[2:] if o.startswith("-S") else ""
+                        return self.evaluate(' '.join(([head] if head else []) + args[1:]), on_device, depth + 1)
+                    args = args[2:] if o in ('-u', '-n', '-g', '-c', '-C', '-p') else args[1:]
             elif b == "timeout":
                 args = args[1:]
                 while args and args[0].startswith('-'):
@@ -387,6 +455,7 @@ class Judge:
                 and not any(a in ('--version', '--help') for a in rest):
             self.want_ask(R_TTY)
 
+        raw_rest = rest  # rule 7 reads options before the message stripping below (`gh pr merge -m` is a flag)
         # message arguments of git/gh are prose ($(...) inside them was evaluated above)
         if w in ("git", "gh"):
             kept, skip = [], False
@@ -401,6 +470,13 @@ class Judge:
                 kept.append(a)
             rest = kept
         alltok = [args[0]] + rest
+        # rule 7: publishing goes through f8-ship (Claude only; other clients are out of scope)
+        # git/gh config from the environment can define aliases (GIT_CONFIG_*, GH_CONFIG_DIR) the Judge cannot see
+        cfg_env = any(k in ("GIT_CONFIG_COUNT", "GIT_CONFIG_PARAMETERS", "GH_CONFIG_DIR") or k.startswith("GIT_CONFIG_KEY_")
+                      or k in ("GIT_CONFIG", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM") and v != "/dev/null"
+                      for k, v in env.items())
+        if not self.client and w in ("git", "gh") and (cfg_env or self.publishes(w, raw_rest, cut, in_xargs)):
+            self.deny(R_SHIP)
         ro = self.is_ro(w, rest)
         if w == "tee":  # tee is read-only except for the files it writes
             writes += [a for a in rest if not a.startswith('-')]; ro = True
@@ -550,6 +626,255 @@ class Judge:
         return pos[-1] if pos else ''
 
     @staticmethod
+    def publishes(w, rest, opaque=False, xargs=False):
+        """git push (not --dry-run/-n/--help), gh pr merge, or a gh api call that writes."""
+        pos, k = [], 0  # positional words, skipping the values of options that take one
+        valued = GIT_VALUED if w == "git" else GH_VALUED
+        while k < len(rest):
+            a = rest[k]
+            if a.startswith('-'):
+                k += 2 if a in valued else 1
+                continue
+            pos.append(a)
+            k += 1
+        if any(a in ("--help", "-h") for a in rest):
+            return False
+        if w == "git":
+            if (opaque or xargs) and not pos:  # xargs or a backtick supplies the subcommand
+                return True
+            low = [''.join(c.lower() if 'A' <= c <= 'Z' else c for c in a) for a in rest]
+            # an alias can stand for push: -c alias.x=push, --config-env=alias.x=V, git config alias.x push
+            inline = any(a.startswith(("-calias.", "--config-env=alias.")) or a in ("-c", "--config-env")
+                         and k + 1 < len(low) and low[k + 1].startswith("alias.") for k, a in enumerate(low))
+            reading = pos[1:2] in (["get"], ["list"]) or any(a.startswith("--get") or a in ("--list", "-l") for a in low)
+            if inline or pos[:1] == ["config"] and not reading and any(a.startswith("alias.") for a in low):
+                return True
+            if not pos or pos[0] != "push":
+                return False
+            if len(pos) > 1 and pos[1].startswith(("/", "./", "../", "file://")):  # a local path publishes nothing
+                return False
+            # -n in a short cluster, but not after -o, whose value the rest of the cluster is (-on is -o n)
+            return not any(a == "--dry-run" or re.fullmatch(r'-[A-Za-mp-z]*n[A-Za-z]*', a) for a in rest)
+        if (opaque or xargs) and (not pos or pos[0] == "alias" or pos[0] == "api" and xargs  # words added unseen
+                                  or pos[0] == "pr" and (len(pos) < 2 or pos[1] == "merge")
+                                  or pos[0] == "repo" and (len(pos) < 2 or pos[1] in ("create", "edit", "sync"))):
+            return True
+        if pos[:2] == ["pr", "merge"]:  # only `pr merge [<pr>] --disable-auto [-R x]` stops an auto-merge without merging
+            k, other = 0, []
+            while k < len(rest):
+                if rest[k] in ("-R", "--repo"):
+                    k += 2
+                    continue
+                if not rest[k].startswith("--repo="):
+                    other.append(rest[k])
+                k += 1
+            for t in ("pr", "merge", "--disable-auto"):
+                if t in other:
+                    other.remove(t)
+                else:
+                    return True
+            return not (len(other) <= 1 and not any(a.startswith('-') for a in other))
+        if pos[:2] == ["repo", "edit"]:
+            return any(a == "--default-branch" or a.startswith("--default-branch=") for a in rest)
+        if pos[:2] == ["repo", "create"]:
+            return any(a == "--push" or a.startswith("--push=") for a in rest)
+        if pos[:2] in (["alias", "set"], ["alias", "import"]):  # an alias can hide `pr merge`
+            return True
+        if pos[:2] == ["repo", "sync"]:  # with a destination it updates a remote branch
+            return len(pos) > 2
+        if not pos or pos[0] != "api":
+            return False
+        method, fields, raw_input = None, [], False
+        for k, a in enumerate(rest):
+            nxt = rest[k + 1] if k + 1 < len(rest) else ""
+            if a == "--method": method = nxt
+            elif a.startswith("--method="): method = a[9:]
+            elif a in ("--field", "--raw-field"): fields.append(nxt)
+            elif a.startswith(("--field=", "--raw-field=")): fields.append(a.split('=', 1)[1])
+            elif a == "--input" or a.startswith("--input="): raw_input = True
+            elif a.startswith('-') and not a.startswith('--'):
+                for i, c in enumerate(a[1:], 1):  # pflag short cluster: -X POST, -XPOST, -X=POST, -iXDELETE, -fq=x
+                    if c in "XfF":
+                        att = a[i + 1:]
+                        v = (att[1:] if att.startswith('=') else att) if att else nxt
+                        if c == "X": method = v
+                        else: fields.append(v)
+                        break
+                    if c in "RHqtpA":  # other short options that take a value
+                        break
+        endpoint = pos[1] if len(pos) > 1 else ""
+        gql = endpoint in ("graphql", "/graphql")
+        if method is not None and method.upper() in ("GET", "HEAD"):
+            return False
+        if method is None and not fields and not raw_input:
+            return False  # without -X, gh POSTs only when it has fields or --input
+        if len(pos) > 2:  # gh api takes one endpoint: another positional is a word the shell split off
+            return True
+        if any("method-override" in ''.join(c.lower() if 'A' <= c <= 'Z' else c for c in a) for a in rest):
+            return True  # X-HTTP-Method-Override would change the method judged below
+        if opaque or xargs or raw_input and gql or any(BRACE.search(a) for a in rest):
+            return True
+        if any(not FIELD_KEY.fullmatch(f.split('=', 1)[0]) for f in fields):  # a key shaped by the shell
+            return True
+        if gql:  # every document is walked, read or not: operationName and extra query fields cannot hide a mutation
+            return not Judge.graphql_governance(fields)
+        keys = {f.split('=', 1)[0] for f in fields}
+        return not Judge.rest_governance(endpoint, (method or "POST").upper(), raw_input, keys)
+
+    @staticmethod
+    def rest_governance(endpoint, method, raw_input, keys):
+        """True when the endpoint, written out literally, is on GOV_REPO / GOV_ROOT (with the method rules above)."""
+        segs = (endpoint[1:] if endpoint.startswith('/') else endpoint).split('/')
+        for t in segs:
+            if t in ("{owner}", "{repo}"):  # gh fills these with names, which have no '/'
+                continue
+            if t in ("", ".", "..") or not re.fullmatch(r'[A-Za-z0-9_.-]+', t):
+                return False
+
+        def match(pat, ss):
+            ps = pat.split('/') if pat else []
+            if ps and ps[-1] == "**":
+                return len(ss) >= len(ps) and all(p == "*" or p == x for p, x in zip(ps[:-1], ss))
+            return len(ss) == len(ps) and all(p == "*" or p == x for p, x in zip(ps, ss))
+        if len(segs) == 3 and segs[0] == "repos":
+            return method == "PATCH" and not raw_input and "default_branch" not in keys
+        if len(segs) >= 3 and segs[0] == "repos":
+            if match("git/refs/heads/**", segs[3:]):
+                return method == "DELETE" and not raw_input and not keys and segs[6:] not in (["main"], ["master"])
+            return any(match(p, segs[3:]) for p in GOV_REPO)
+        return any(match(p, segs) for p in GOV_ROOT)
+
+    @staticmethod
+    def graphql_governance(fields):
+        """True when every query document is plain text whose mutations select only GOV_GQL fields at the top level.
+        Not plain: @file, a backtick, gh placeholders ({owner}, :branch, ...), a brace expansion ({a,b}, {1..3}), or
+        a $ not followed by a declared variable. Fragment spreads at the top of a mutation are refused."""
+        docs = [f.split('=', 1)[1] for f in fields if f.startswith("query=")]
+        if not docs:
+            return False
+        for d in docs:
+            if d.startswith('@') or '`' in d or re.search(r'[{:](?:owner|repo|branch)(?![A-Za-z0-9_])', d) \
+                    or re.search(r'\{[^{}\s]*(?:,|\.\.)[^{}\s]*\}', d):
+                return False
+            for m in re.finditer(r'\$', d):
+                name = re.match(r'[A-Za-z_][A-Za-z0-9_]*', d[m.end():])
+                if not name or not re.search(r'\$' + name.group(0) + r'\s*:', d):
+                    return False
+            toks = Judge.gql_tokens(d)
+            if toks is None or not Judge.gql_mutations_ok(toks):
+                return False
+        return True
+
+    @staticmethod
+    def gql_tokens(d):
+        """GraphQL lexer: names, punctuators and '...' (strings, numbers, commas, comments dropped); None on bad input."""
+        out, k = [], 0
+        while k < len(d):
+            c = d[k]
+            if c in " \t\n\r,\ufeff":
+                k += 1
+            elif c == '#':
+                while k < len(d) and d[k] not in "\n\r":
+                    k += 1
+            elif d.startswith('"""', k):
+                k += 3
+                while not d.startswith('"""', k):
+                    if k >= len(d):
+                        return None
+                    k += 4 if d.startswith('\\"""', k) else 1
+                k += 3
+            elif c == '"':
+                k += 1
+                while k < len(d) and d[k] != '"':
+                    if d[k] in "\n\r":
+                        return None
+                    k += 2 if d[k] == '\\' else 1
+                if k >= len(d):
+                    return None
+                k += 1
+            elif d.startswith('...', k):
+                out.append('...'); k += 3
+            elif c in "{}()[]:=@!$|&":
+                out.append(c); k += 1
+            elif c == '_' or 'A' <= c <= 'Z' or 'a' <= c <= 'z':
+                j = k
+                while k < len(d) and (d[k] == '_' or 'A' <= d[k] <= 'Z' or 'a' <= d[k] <= 'z' or '0' <= d[k] <= '9'):
+                    k += 1
+                out.append(d[j:k])
+            elif c == '-' or '0' <= c <= '9':
+                k += 1
+                while k < len(d) and (d[k] in "+-.eE" or '0' <= d[k] <= '9'):
+                    k += 1
+            else:
+                return None
+        return out
+
+    @staticmethod
+    def gql_mutations_ok(toks):
+        """Walk the definitions; inside each mutation's top-level selection set every field must be in GOV_GQL."""
+        def skip(i, o, c):  # toks[i] == o: index after the matching c, or None
+            depth = 0
+            while i < len(toks):
+                depth += (toks[i] == o) - (toks[i] == c)
+                i += 1
+                if depth == 0:
+                    return i
+            return None
+
+        def name(t):
+            return t[:1] == '_' or t[:1].isascii() and t[:1].isalpha()
+        # `mutation` only ever opens a definition: anywhere else it is a document glued by a brace expansion
+        # ({{a},mutation{...}} becomes two query fields) and is refused
+        starts = [k for k, t in enumerate(toks) if t == "mutation"]
+        i = 0
+        while i < len(toks):
+            t = toks[i]
+            if t == "mutation" and starts and starts[0] == i:
+                starts.pop(0)
+            if t == '{':
+                i = skip(i, '{', '}')
+            elif t in ("query", "subscription", "fragment", "mutation"):
+                mut = t == "mutation"
+                while i is not None and i < len(toks) and toks[i] != '{':
+                    i = skip(i, '(', ')') if toks[i] == '(' else i + 1
+                if i is None or i >= len(toks):
+                    return False
+                if not mut:
+                    i = skip(i, '{', '}')
+                    if i is None:
+                        return False
+                    continue
+                i += 1
+                while i < len(toks) and toks[i] != '}':
+                    if not name(toks[i]):
+                        return False
+                    field = toks[i]; i += 1
+                    if i < len(toks) and toks[i] == ':':
+                        if i + 1 >= len(toks) or not name(toks[i + 1]):
+                            return False
+                        field = toks[i + 1]; i += 2
+                    if field not in GOV_GQL:
+                        return False
+                    if i < len(toks) and toks[i] == '(':
+                        i = skip(i, '(', ')')
+                    while i is not None and i < len(toks) and toks[i] == '@':
+                        i += 2
+                        if i < len(toks) and toks[i] == '(':
+                            i = skip(i, '(', ')')
+                    if i is not None and i < len(toks) and toks[i] == '{':
+                        i = skip(i, '{', '}')
+                    if i is None:
+                        return False
+                if i >= len(toks):
+                    return False
+                i += 1
+            else:
+                return False
+            if i is None:
+                return False
+        return not starts
+
+    @staticmethod
     def is_ro(w, rest):
         if w in RO:
             return True
@@ -597,7 +922,12 @@ def decide(d, client=""):
             tcwd = ti.get("cwd")  # the terminal tool opens its new tab here
             if tool == "mcp__terminal__run_in_terminal" and isinstance(tcwd, str) and tcwd.startswith('/'):
                 j.cwd0 = tcwd
-            j.evaluate(str(ti.get("command") or ""))
+            cmd = str(ti.get("command") or "")
+            if pgrep_wait(cmd):
+                j.deny(R_PGREP)
+            if regex_bomb(cmd):
+                j.deny(R_REGEX)
+            j.evaluate(cmd)
         elif tool == "F8Code":
             code = str(ti.get("code") or "")
             if CODE_SPAWN.search(code):

@@ -1,0 +1,594 @@
+#!/usr/bin/env python3
+"""f8-ship: deterministic single exit for agent git publishing (push / pr / merge / revert / owed / classify).
+
+Exit: 0 ok, 2 usage/env, 3 policy refusal, 4 repo check failed, 5 leak scan blocked, 6 PR not mergeable,
+7 review owed, else passthrough of the git/gh exit code.
+"""
+import datetime
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+
+ZERO = "0" * 40
+PROTECTED = ("main", "master")
+REFUSED_PUSH = ("-f", "--force", "--mirror", "--all", "--prune", "--no-verify", "--force-if-includes")
+FORBIDDEN_DIRS = {".claude", ".github", ".codex", ".gemini", "skills", "hooks"}
+INSTRUCTION_FILES = {"claude.md", "agents.md", "gemini.md", "soul.md", "skill.md"}
+EVIDENCE_EXT = {".md", ".txt", ".json", ".jsonl", ".tsv", ".csv", ".log", ".png", ".jpg", ".jpeg", ".zst", ".gz", ".xz"}
+GOOD_CHECK = {"SUCCESS", "NEUTRAL", "SKIPPED"}
+# Ledger statuses that still owe something: a review not reported yet, or a BLOCK not reverted yet.
+OWED = ("pending", "block")
+# The head commit's checks with isRequired: an auto-merge is only queued when GitHub itself waits for every
+# check that has not passed yet.
+CHECKS_QUERY = """query($owner: String!, $repo: String!, $n: Int!) { repository(owner: $owner, name: $repo) {
+  pullRequest(number: $n) { commits(last: 1) { nodes { commit { oid statusCheckRollup { contexts(first: 100) {
+    pageInfo { hasNextPage } nodes { __typename ... on CheckRun { name status conclusion isRequired(pullRequestNumber: $n) }
+                       ... on StatusContext { context state isRequired(pullRequestNumber: $n) } } } } } } } } } }"""
+
+
+class Exit(Exception):
+    def __init__(self, code, msg=None):
+        super().__init__(msg)
+        self.code, self.msg = code, msg
+
+
+def refuse(msg):
+    raise Exit(3, "f8-ship: refused: " + msg)
+
+
+def run(cmd, cwd=None, input=None, capture=True):
+    return subprocess.run(cmd, cwd=cwd, input=input, text=True, capture_output=capture)
+
+
+def git(*args, cwd=None, ok=False):
+    p = run(["git", *args], cwd=cwd)
+    if p.returncode and not ok:
+        raise Exit(p.returncode, f"f8-ship: git {args[0]} failed: {p.stderr.strip()}")
+    return p.stdout.strip() if not p.returncode else None
+
+
+def toplevel():
+    p = run(["git", "rev-parse", "--show-toplevel"])
+    if p.returncode:
+        raise Exit(2, "f8-ship: not a git repository")
+    return p.stdout.strip()
+
+
+def scanner():
+    path = os.environ.get("F8_SHIP_SCAN")
+    if not path:
+        near = os.path.join(os.path.dirname(os.path.realpath(__file__)), "f8-prepush-scan")
+        path = near if os.path.exists(near) else shutil.which("f8-prepush-scan")
+    if not path or not os.path.exists(path):
+        raise Exit(2, "f8-ship: leak scanner not found (set F8_SHIP_SCAN)")
+    return path
+
+
+def leak_scan(top, argv, stdin=""):
+    if run([scanner(), *argv], cwd=top, input=stdin, capture=False).returncode:
+        raise Exit(5, "f8-ship: leak scan blocked")
+
+
+def repo_check(top):
+    cfg = os.path.join(top, ".f8-ship.json")
+    if not os.path.exists(cfg):
+        return
+    try:
+        with open(cfg, encoding="utf-8") as fh:
+            data = json.load(fh)
+        if not isinstance(data, dict) or not isinstance(data.get("check", ""), str):
+            raise ValueError("expected an object with an optional string 'check'")
+    except (ValueError, OSError) as error:
+        raise Exit(2, f"f8-ship: malformed .f8-ship.json: {error}")
+    if data.get("check") and run(["bash", "-c", data["check"]], cwd=top, capture=False).returncode:
+        raise Exit(4, "f8-ship: repo check failed")
+
+
+# ---- classification (pure) ----
+def path_exempt(path):
+    parts = [p.lower() for p in path.split("/")]
+    if FORBIDDEN_DIRS & set(parts):
+        return False
+    ext = os.path.splitext(parts[-1])[1]
+    if ext == ".md" and parts[-1] not in INSTRUCTION_FILES:
+        return True
+    return "evidence" in parts[:-1] and ext in EVIDENCE_EXT
+
+
+def classify(paths):
+    """(review_required, triggering paths)."""
+    hits = [p for p in paths if not path_exempt(p)]
+    return bool(hits), hits
+
+
+# ---- push ----
+def parse_push(args):
+    opts = {"-u": False, "--tags": False, "--delete": False}
+    pos = []
+    for a in args:
+        if a == "--set-upstream":
+            a = "-u"
+        if a in opts:
+            opts[a] = True
+        elif a in REFUSED_PUSH or a.startswith("--force-with-lease") or a.startswith("+"):
+            refuse(f"{a} is not allowed")
+        elif a.startswith("-"):
+            refuse(f"unsupported option {a}")
+        else:
+            pos.append(a)
+    return opts, pos
+
+
+def protected(top, remote):
+    prot = set(PROTECTED)
+    head = git("symbolic-ref", "-q", f"refs/remotes/{remote}/HEAD", cwd=top, ok=True)
+    if head:
+        prot.add(head.removeprefix(f"refs/remotes/{remote}/"))
+    for line in (git("ls-remote", "--symref", remote, "HEAD", cwd=top, ok=True) or "").splitlines():
+        if line.startswith("ref: refs/heads/") and line.endswith("\tHEAD"):
+            prot.add(line[len("ref: refs/heads/"):-len("\tHEAD")])
+    return prot
+
+
+def planned_updates(top, remote, flags, refspecs):
+    """What git itself would update: (flag, src, dst, summary) from `git push --dry-run --porcelain`.
+
+    Letting git expand the refspecs covers every spelling (`:`, `@`, `heads/main`, DWIM short names)."""
+    p = run(["git", "push", "--dry-run", "--porcelain", "--no-verify", *flags, remote, *refspecs], cwd=top)
+    out = []
+    for line in p.stdout.splitlines():
+        parts = line.split("\t")
+        if len(parts) == 3 and len(parts[0]) == 1:
+            src, _, dst = parts[1].partition(":")
+            out.append((parts[0], src, dst, parts[2]))
+    if p.returncode and not out:
+        raise Exit(p.returncode, "f8-ship: git push --dry-run failed: " + p.stderr.strip())
+    return out
+
+
+def do_push(args):
+    top = toplevel()
+    opts, pos = parse_push(args)
+    branch = git("symbolic-ref", "--short", "-q", "HEAD", cwd=top, ok=True)
+    remote = pos[0] if pos else (branch and git("config", f"branch.{branch}.remote", cwd=top, ok=True)) or "origin"
+    refspecs = pos[1:]
+    if not refspecs:
+        if not branch or opts["--delete"]:
+            raise Exit(2, "f8-ship: need an explicit refspec (detached HEAD or --delete)")
+        refspecs, opts["-u"] = [branch], True
+    flags = [f for f in ("--tags", "--delete") if opts[f]]
+    prot = protected(top, remote)
+    # a brand-new repository has no branch yet: its first push creates the default branch (still checked and scanned)
+    ls = run(["git", "ls-remote", "--heads", remote], cwd=top)
+    bootstrap = ls.returncode == 0 and not ls.stdout.strip()
+    plan = []  # (sha or None for a deletion, full destination ref)
+    for flag, src, dst, summary in planned_updates(top, remote, flags, refspecs):
+        if dst.startswith("refs/heads/") and dst[len("refs/heads/"):] in prot and not (bootstrap and flag == "*"):
+            refuse(f"{dst[len('refs/heads/'):]} is a protected branch")
+        if flag == "=":
+            continue
+        if flag == "!":
+            raise Exit(1, f"f8-ship: push of {dst} would be rejected: {summary}")
+        if flag == "+":
+            refuse(f"forced update of {dst}")
+        if flag == "-":
+            plan.append((None, dst))
+            continue
+        sha = git("rev-parse", "--verify", "--quiet", src, cwd=top, ok=True)
+        if not sha:
+            raise Exit(2, f"f8-ship: cannot resolve {src}")
+        plan.append((sha, dst))
+    if not plan:
+        print("f8-ship: nothing to push")
+        return 0
+    repo_check(top)
+    lines = []
+    for sha, dst in plan:
+        if sha is None:
+            continue
+        tracked = None
+        if dst.startswith("refs/heads/"):
+            tracked = git("rev-parse", "--verify", "--quiet", f"refs/remotes/{remote}/{dst[len('refs/heads/'):]}",
+                          cwd=top, ok=True)
+            if tracked and run(["git", "merge-base", "--is-ancestor", tracked, sha], cwd=top).returncode:
+                tracked = None
+        lines.append(f"{dst} {sha} {dst} {tracked or ZERO}")
+    url = git("remote", "get-url", remote, cwd=top, ok=True) or remote
+    leak_scan(top, [remote, url], "".join(line + "\n" for line in lines))
+    # push exactly the scanned objects: a branch that moves after the scan cannot slip unscanned commits in
+    rc = run(["git", "push", remote, *[f"{sha or ''}:{dst}" for sha, dst in plan]], cwd=top, capture=False).returncode
+    if not rc and opts["-u"] and branch and (git("rev-parse", "--verify", "--quiet", "HEAD", cwd=top), f"refs/heads/{branch}") \
+            in [(sha, dst) for sha, dst in plan]:
+        git("branch", f"--set-upstream-to={remote}/{branch}", branch, cwd=top, ok=True)
+    return rc
+
+
+def do_pr(args):
+    rc = do_push([])
+    if rc:
+        return rc
+    return run([os.environ.get("F8_SHIP_GH", "gh"), "pr", "create", *args], cwd=toplevel(), capture=False).returncode
+
+
+# ---- merge ----
+def check_state(c):
+    """'pass', 'run' or 'fail' for one rollup entry (CheckRun or StatusContext)."""
+    if c.get("__typename") == "StatusContext" or "state" in c and "status" not in c:
+        state = c.get("state")
+        return "pass" if state == "SUCCESS" else "run" if state in ("PENDING", "EXPECTED") else "fail"
+    if c.get("status") != "COMPLETED":
+        return "run"
+    return "pass" if c.get("conclusion") in GOOD_CHECK else "fail"
+
+
+def check_rollup(rollup, allow_none):
+    if not rollup and not allow_none:  # right after `f8-ship pr` CI may not have registered its checks yet
+        raise Exit(6, "f8-ship: not mergeable: no checks reported yet (a repo without CI sets "
+                      "\"allow_no_checks\": true in .f8-ship.json on its base branch)")
+    for c in rollup:
+        if check_state(c) != "pass":
+            raise Exit(6, f"f8-ship: not mergeable: check {c.get('name') or c.get('context') or '?'} is not successful")
+
+
+def required_checks(gh, top, number, sha, allow_none):
+    """For --auto: True when every check passed (merge now), False when the rest are required checks still
+    running (GitHub holds the merge for them). Waits up to F8_SHIP_REGISTER_WAIT seconds for checks to appear."""
+    deadline = time.monotonic() + float(os.environ.get("F8_SHIP_REGISTER_WAIT", "60"))
+    while True:
+        p = run([gh, "api", "graphql", "-F", "owner={owner}", "-F", "repo={repo}", "-F", f"n={number}",
+                 "-f", f"query={CHECKS_QUERY}"], cwd=top)
+        if p.returncode:
+            raise Exit(p.returncode, "f8-ship: reading the checks failed: " + p.stderr.strip())
+        try:
+            commit = json.loads(p.stdout)["data"]["repository"]["pullRequest"]["commits"]["nodes"][0]["commit"]
+        except (ValueError, KeyError, IndexError, TypeError):
+            raise Exit(2, "f8-ship: reading the checks failed: unexpected GraphQL response: " + p.stdout.strip()[:300])
+        if commit["oid"] != sha:
+            raise Exit(6, "f8-ship: not mergeable: head moved")
+        contexts = (commit.get("statusCheckRollup") or {}).get("contexts") or {}
+        if (contexts.get("pageInfo") or {}).get("hasNextPage"):
+            raise Exit(6, "f8-ship: not mergeable: more than 100 checks; merge without --auto once they pass")
+        checks = contexts.get("nodes") or []
+        if checks or allow_none or time.monotonic() >= deadline:
+            break
+        time.sleep(float(os.environ.get("F8_SHIP_REGISTER_POLL", "5")))
+    if not checks:
+        if allow_none:
+            return True
+        raise Exit(6, "f8-ship: not mergeable: no checks reported yet")
+    green = True
+    for c in checks:
+        name, state = c.get("name") or c.get("context") or "?", check_state(c)
+        if state == "fail":
+            raise Exit(6, f"f8-ship: not mergeable: check {name} is not successful")
+        if state == "run":
+            if not c.get("isRequired"):
+                raise Exit(6, f"f8-ship: not mergeable: check {name} is still running and GitHub would not wait "
+                              "for it (require it in the base branch protection, or merge once it passes)")
+            green = False
+    return green
+
+
+def base_config(top, base_sha):
+    """.f8-ship.json as committed on the base branch, so a PR cannot loosen the rules for itself."""
+    p = run(["git", "show", f"{base_sha}:.f8-ship.json"], cwd=top)
+    if p.returncode:
+        return {}
+    try:
+        data = json.loads(p.stdout)
+    except ValueError as error:
+        raise Exit(2, f"f8-ship: malformed .f8-ship.json on the base branch: {error}")
+    return data if isinstance(data, dict) else {}
+
+
+def ledger_path():
+    return os.environ.get("F8_SHIP_LEDGER") or os.path.expanduser("~/.local/state/f8-ship/ledger.jsonl")
+
+
+def ledger_state():
+    """{head_sha: merged record}: a merge entry, then later records for the same sha (verdicts by the SubagentStop
+    hook f8-review-record.py, revert and cancel records by f8-ship) update it. A malformed line stops everything."""
+    state = {}
+    try:
+        fh = open(ledger_path(), encoding="utf-8")
+    except FileNotFoundError:
+        return state
+    except OSError as error:
+        raise Exit(2, f"f8-ship: cannot read the review ledger: {error}")
+    with fh:
+        for n, line in enumerate(fh, 1):
+            if not line.strip():
+                continue
+            try:
+                rec = json.loads(line)
+                sha = rec["head_sha"]
+            except (ValueError, KeyError, TypeError):
+                raise Exit(2, f"f8-ship: malformed review ledger line {n} in {ledger_path()}")
+            if sha in state:
+                state[sha].update(rec)
+            elif "url" in rec:  # a verdict for a merge this ledger never recorded is ignored
+                state[sha] = dict(rec)
+    return state
+
+
+def same_repo(url):
+    """One spelling per repository: https://host/o/r(.git), ssh://user@host/o/r and user@host:o/r all become host/o/r;
+    a local path only loses a trailing .git or /."""
+    u = (url or "").strip().rstrip("/")
+    u = u[:-4] if u.endswith(".git") else u
+    m = re.match(r"^[A-Za-z][A-Za-z0-9+.-]*://(?:[^@/]*@)?([^/:]+)(?::[0-9]+)?/(.*)$", u) or \
+        re.match(r"^(?:[^@/:]+@)?([^/:]+):(?!/)(.*)$", u)
+    return f"{m.group(1).lower()}/{m.group(2)}" if m else u
+
+
+def owed_entries(remote_url=None):
+    want = same_repo(remote_url) if remote_url is not None else None
+    return [e for e in ledger_state().values()
+            if e.get("status") in OWED and (want is None or same_repo(e.get("remote_url")) == want)]
+
+
+def append_ledger(rec):
+    with open_ledger() as fh:
+        fh.write(json.dumps(dict(ts=now(), **rec)) + "\n")
+
+
+def now():
+    return datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")
+
+
+def owed_message(e):
+    if e["status"] == "block" and e.get("revert_pr"):
+        return (f"review BLOCK on {e['url']} at {e['head_sha']}: merge its revert PR with f8-ship merge "
+                f"{e['revert_pr']} (or register another with f8-ship revert {e['pr']} --by <pr>)")
+    if e["status"] == "block":
+        return (f"review BLOCK on {e['url']} at {e['head_sha']}: run f8-ship revert {e['pr']} (or revert by hand, "
+                f"open a PR, and register it with f8-ship revert {e['pr']} --by <pr>)")
+    return (f"review of {e['url']} at {e['head_sha']} is still pending: dispatch f8-reviewer (its report ends with "
+            f"'F8-REVIEW: APPROVE|BLOCK {e['head_sha']}') and wait for it")
+
+
+def patch_id(top, a, b):
+    """Content of a change without context lines: unrelated edits next to it on the base do not change it."""
+    diff = run(["git", "diff", "-U0", "--no-renames", a, b], cwd=top)
+    if diff.returncode:
+        return None
+    p = run(["git", "patch-id", "--stable"], cwd=top, input=diff.stdout)
+    return p.stdout.split()[0] if p.stdout.strip() else ""
+
+
+def open_ledger():
+    ledger = ledger_path()
+    try:
+        os.makedirs(os.path.dirname(ledger), mode=0o700, exist_ok=True)
+        return open(ledger, "a", encoding="utf-8")
+    except OSError as error:
+        raise Exit(2, f"f8-ship: cannot open the review ledger {ledger}: {error}")
+
+
+def do_merge(args):
+    top = toplevel()
+    method, delete, auto, number = "merge", False, False, None
+    for a in args:
+        if a in ("--merge", "--squash", "--rebase"):
+            method = a[2:]
+        elif a == "--delete-branch":
+            delete = True
+        elif a == "--auto":
+            auto = True
+        elif a.startswith("-"):
+            refuse(f"unsupported option {a}")
+        elif number is None and a.isdigit():
+            number = a
+        else:
+            raise Exit(2, "usage: f8-ship merge <number> [--merge|--squash|--rebase] [--delete-branch] [--auto]")
+    if number is None:
+        raise Exit(2, "usage: f8-ship merge <number> [--merge|--squash|--rebase] [--delete-branch] [--auto]")
+    gh = os.environ.get("F8_SHIP_GH", "gh")
+    view = run([gh, "pr", "view", number, "--json",
+                "number,url,state,isDraft,headRefOid,baseRefName,statusCheckRollup"], cwd=top)
+    if view.returncode:
+        raise Exit(view.returncode, "f8-ship: gh pr view failed: " + view.stderr.strip())
+    pr = json.loads(view.stdout)
+    remote_url = git("remote", "get-url", "origin", cwd=top)
+    debts = owed_entries(remote_url)
+    reverting = [e for e in debts if e.get("revert_pr") == pr["number"]]
+    if debts and not reverting:  # a registered revert is judged below, once its exactness is known
+        raise Exit(7, f"f8-ship: review owed ({len(debts)}): " + owed_message(debts[0]))
+    if reverting and auto:  # the ledger would clear the BLOCK while the revert might still never land on the base
+        refuse(f"a revert PR is not queued with --auto: wait until its checks pass, then run f8-ship merge {number} "
+               "again (the BLOCK clears only once the revert is merged)")
+    if pr["state"] != "OPEN" or pr["isDraft"]:
+        raise Exit(6, "f8-ship: not mergeable: PR is not open or is a draft")
+    base, sha = pr["baseRefName"], pr["headRefOid"]
+    git("fetch", "origin", base, cwd=top)
+    base_sha = git("rev-parse", "FETCH_HEAD", cwd=top)
+    # a base branch with no workflow has no CI to wait for (a new repository): nothing to check, not a refusal
+    no_ci = not git("ls-tree", "--name-only", base_sha, ".github/workflows/", cwd=top, ok=True)
+    allow_none = no_ci or base_config(top, base_sha).get("allow_no_checks") is True
+    if auto:  # everything passed already: merge now instead of queueing
+        auto = not required_checks(gh, top, number, sha, allow_none)
+    else:
+        check_rollup(pr.get("statusCheckRollup") or [], allow_none)
+    git("fetch", "origin", f"refs/pull/{number}/head", cwd=top)
+    if git("rev-parse", "FETCH_HEAD", cwd=top) != sha:
+        raise Exit(6, "f8-ship: not mergeable: head moved")
+    mb = git("merge-base", base_sha, sha, cwd=top)
+    leak_scan(top, ["--scan-range", f"{mb}..{sha}"])
+    paths = [p for p in git("diff", "--name-only", "--no-renames", "-z", mb, sha, cwd=top).split("\0") if p]
+    review, hits = classify(paths)
+    # exact only as the revert of one block: a PR registered (--by) for several blocks cannot be all their exact reverts
+    exact = len(reverting) == 1 and "revert_base" in reverting[0] and \
+        patch_id(top, mb, sha) == patch_id(top, reverting[0]["revert_tip"], reverting[0]["revert_base"])
+    if reverting:
+        # an exact revert needs no review of its own and is never held back; anything else is reviewed (whatever
+        # its paths) and waits for the other reviews this repository owes, like any merge
+        review = not exact
+        others = [d for d in debts if d not in reverting]
+        if others and not exact:
+            raise Exit(7, f"f8-ship: review owed ({len(others)}): " + owed_message(others[0]))
+    ledger_fh = open_ledger() if review or reverting else None  # an unwritable ledger stops the merge
+    cmd = ([gh, "pr", "merge", number, "--" + method, "--match-head-commit", sha] + (["--delete-branch"] if delete else [])
+           + (["--auto"] if auto else []))
+    rc = run(cmd, cwd=top, capture=False).returncode
+    if rc:
+        if ledger_fh:
+            ledger_fh.close()
+        return rc
+    if auto:
+        print(f"f8-ship: auto-merge enabled: GitHub merges {sha} once the required checks pass")
+    records = []
+    for e in reverting:  # one revert PR may be registered (--by) for several blocks: it resolves each of them
+        records.append({"ts": now(), "head_sha": e["head_sha"], "status": "reverted", "revert_pr": pr["number"],
+                        "exact": exact})
+        print(f"f8-ship: revert of {e['url']} merged")
+    if review:
+        records.append({"ts": now(), "remote_url": remote_url, "pr": pr["number"], "url": pr["url"], "head_sha": sha,
+                        "base": base, "method": method, "auto": auto, "reasons": hits[:10] or [f"inexact revert of {e['url']}" for e in reverting],
+                        "status": "pending"})
+    if ledger_fh:
+        with ledger_fh:
+            ledger_fh.write("".join(json.dumps(r) + "\n" for r in records))
+    if not review:
+        if not reverting:
+            print("f8-ship: review exempt (docs/evidence data only)")
+        return 0
+    blocked = ", ".join(e["url"] for e in reverting)
+    also = f" It replaces the blocked {blocked}: check that it undoes each of them." if reverting else ""
+    print(f"f8-ship: review required: dispatch f8-reviewer in the background (run_in_background) to review "
+          f"{pr['url']} at {sha} (git diff {mb}..{sha} in {top}).{also} Its report must end with the line "
+          f"'F8-REVIEW: APPROVE {sha}' or 'F8-REVIEW: BLOCK {sha}'. Until it reports, f8-ship merge in this "
+          "repository and deploying live tools are refused.")
+    return 0
+
+
+def do_owed(args):
+    """List what the ledger still owes (this repository's origin, or --all); exit 7 when anything is owed."""
+    if args not in ([], ["--all"]):
+        raise Exit(2, "usage: f8-ship owed [--all]")
+    debts = owed_entries(None if args else git("remote", "get-url", "origin", cwd=toplevel()))
+    for e in debts:
+        print(owed_message(e))
+    return 7 if debts else 0
+
+
+def do_revert(args):
+    """Undo a merge whose review said BLOCK: a revert PR from the base branch (merged with f8-ship merge, which
+    lets an exact revert through without a review of its own), or cancel a queued auto-merge."""
+    usage = "usage: f8-ship revert <number> [--by <revert-pr>]"
+    if len(args) not in (1, 3) or not all(a.isdigit() for a in args[::2]) or args[1:2] not in ([], ["--by"]):
+        raise Exit(2, usage)
+    number, top, gh = int(args[0]), toplevel(), os.environ.get("F8_SHIP_GH", "gh")
+    remote_url = git("remote", "get-url", "origin", cwd=top)
+    e = next((e for e in owed_entries(remote_url) if e.get("pr") == number and e["status"] == "block"), None)
+    if not e:
+        refuse(f"PR {number} has no unresolved review BLOCK in the ledger")
+    if len(args) == 3:  # a revert made by hand (or a replacement): merging it resolves the block, reviewed as usual
+        view = run([gh, "pr", "view", args[2], "--json", "number,url,state"], cwd=top)
+        if view.returncode:
+            raise Exit(view.returncode, "f8-ship: gh pr view failed: " + view.stderr.strip())
+        rv = json.loads(view.stdout)
+        if rv["state"] != "OPEN":
+            refuse(f"PR {args[2]} is not open")
+        append_ledger({"head_sha": e["head_sha"], "status": "block", "revert_pr": rv["number"],
+                       "revert_url": rv["url"]})
+        print(f"f8-ship: PR {rv['number']} registered as the revert of {e['url']}; merge it with f8-ship merge "
+              f"{rv['number']} (it is reviewed unless it is an exact revert)")
+        return 0
+    if e.get("revert_pr"):
+        refuse(f"PR {number} already has revert PR {e['revert_pr']}: merge it with f8-ship merge {e['revert_pr']}, "
+               f"or register another with f8-ship revert {number} --by <pr>")
+    view = run([gh, "pr", "view", str(number), "--json", "state,mergeCommit,commits,baseRefName"], cwd=top)
+    if view.returncode:
+        raise Exit(view.returncode, "f8-ship: gh pr view failed: " + view.stderr.strip())
+    pr = json.loads(view.stdout)
+    if pr["state"] != "MERGED":
+        if pr["state"] == "OPEN":  # queued by --auto and not merged yet
+            rc = run([gh, "pr", "merge", str(number), "--disable-auto"], cwd=top, capture=False).returncode
+            if rc:
+                return rc
+        append_ledger({"head_sha": e["head_sha"], "status": "cancelled"})
+        print(f"f8-ship: PR {number} was not merged; auto-merge cancelled. Fix it there: a new head is reviewed again")
+        return 0
+    tip, base = pr["mergeCommit"]["oid"], pr["baseRefName"]
+    git("fetch", "origin", base, cwd=top)
+    start = git("rev-parse", "FETCH_HEAD", cwd=top)
+    if e.get("method") == "rebase":
+        first = f"{tip}~{len(pr['commits'])}"
+        revert_args, revert_base = [f"{first}..{tip}"], git("rev-parse", first, cwd=top)
+    else:
+        revert_args = (["-m", "1"] if e.get("method", "merge") == "merge" else []) + [tip]
+        revert_base = git("rev-parse", f"{tip}^1", cwd=top)
+    branch = f"f8-revert-{number}-{int(time.time())}"  # unique: a failed attempt never blocks the next one
+    wt = tempfile.mkdtemp(prefix="f8-revert-")
+    url = None
+    try:
+        git("worktree", "add", "-q", "-b", branch, wt, start, cwd=top)
+        r = run(["git", "revert", "--no-edit", *revert_args], cwd=wt)
+        if r.returncode:
+            run(["git", "revert", "--abort"], cwd=wt)
+            raise Exit(6, f"f8-ship: revert of PR {number} conflicts with later changes on {base}: revert by hand "
+                          f"on a branch of your own, open a PR, then run f8-ship revert {number} --by <pr>")
+        rc = run([sys.executable, os.path.realpath(__file__), "push", "origin", branch], cwd=wt,
+                 capture=False).returncode
+        if rc:
+            return rc
+        title = f"Revert #{number}: review BLOCK"
+        body = f"Reverts {e['url']} ({e['head_sha']}): the background f8-reviewer reported BLOCK."
+        p = run([gh, "pr", "create", "--base", base, "--head", branch, "--title", title, "--body", body], cwd=wt)
+        if p.returncode:
+            raise Exit(p.returncode, "f8-ship: gh pr create failed: " + p.stderr.strip())
+        url = p.stdout.strip().splitlines()[-1]
+        revert_pr = int(url.rstrip("/").rsplit("/", 1)[-1])
+    finally:
+        run(["git", "worktree", "remove", "--force", wt], cwd=top)
+        shutil.rmtree(wt, ignore_errors=True)
+        if url is None:
+            run(["git", "branch", "-D", branch], cwd=top)
+    append_ledger({"head_sha": e["head_sha"], "status": "block", "revert_pr": revert_pr, "revert_url": url,
+                   "revert_base": revert_base, "revert_tip": tip})
+    print(f"f8-ship: revert PR opened: {url}; merge it with f8-ship merge {revert_pr} once its checks pass")
+    return 0
+
+
+def do_classify(args):
+    top = toplevel()
+    if args:
+        rng = args[0]
+    else:
+        ref = next((r for r in ("refs/remotes/origin/HEAD", "refs/remotes/origin/main")
+                    if git("rev-parse", "--verify", "--quiet", r, cwd=top, ok=True)), None)
+        if not ref:
+            raise Exit(2, "f8-ship: no origin/HEAD or origin/main to compare against")
+        rng = f"{git('merge-base', ref, 'HEAD', cwd=top)}..HEAD"
+    if ".." not in rng:
+        raise Exit(2, "usage: f8-ship classify [<A>..<B>]")
+    a, _, b = rng.partition("..")
+    paths = [p for p in git("diff", "--name-only", "--no-renames", "-z", a, b, cwd=top).split("\0") if p]
+    review, hits = classify(paths)
+    print("review" if review else "exempt")
+    for p in hits:
+        print(p)
+    return 0
+
+
+def main(argv):
+    cmds = {"push": do_push, "pr": do_pr, "merge": do_merge, "revert": do_revert, "owed": do_owed,
+            "classify": do_classify}
+    if not argv or argv[0] not in cmds:
+        print("usage: f8-ship push|pr|merge|revert|owed|classify ...", file=sys.stderr)
+        return 2
+    try:
+        return cmds[argv[0]](argv[1:])
+    except Exit as e:
+        if e.msg:
+            print(e.msg, file=sys.stderr)
+        return e.code
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

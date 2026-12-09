@@ -268,3 +268,256 @@ allow	Bash	DISPLAY=:1 xprop -root
 allow	Bash	DISPLAY=:1 fcitx5 -d --replace
 deny	Bash	DISPLAY=:1 xdotool key q; am force-stop com.termux.x11
 deny	Bash	termux-x11 :1
+deny	Bash	git push origin feat
+deny	Bash	git push
+deny	Bash	git -C /tmp/x push origin HEAD
+deny	Bash	git -c push.default=current push
+deny	Bash	cd /tmp/x && git push -u origin feat
+deny	Bash	bash -c 'git push origin feat'
+deny	Bash	rtk git push
+deny	Bash	git commit -m "wip" && git push
+allow	Bash	git push --dry-run origin feat
+allow	Bash	git push -n origin main
+allow	Bash	git push -nv origin main
+allow	Bash	git push --help
+allow	Bash	git -c push.default=current status
+allow	Bash	git commit -m "git push later"
+allow	Bash	echo git push
+allow	Bash	git log --grep push
+deny	Bash	gh pr merge 5 --merge
+deny	Bash	env GH_TOKEN=x gh pr merge 3
+deny	Bash	gh pr merge -R a/b 5
+allow	Bash	gh pr merge --help
+allow	Bash	gh pr view 5
+allow	Bash	gh pr create --title "gh pr merge" --body x
+allow	Bash	f8-ship merge 5
+allow	Bash	f8-ship push
+allow	Bash	f8-ship pr --title x --body y
+deny	Bash	f8-ship merge 5 && gh pr merge 5
+allow	Bash	gh api -X POST repos/a/b/issues -f title=x
+allow	Bash	gh api repos/a/b/issues/1/comments -f body=hi
+allow	Bash	gh api --method=PATCH repos/a/b
+allow	Bash	gh api -XDELETE repos/a/b/git/refs/heads/x
+allow	Bash	gh api repos/a/b/pulls --input body.json
+allow	Bash	gh api repos/a/b/pulls
+allow	Bash	gh api -X GET search/issues -f q=x
+allow	Bash	gh api --paginate repos/a/b/pulls/1/comments
+allow	Bash	gh api graphql -f query='query { viewer { login } }'
+allow	Bash	gh api graphql -f query='mutation { resolveReviewThread(input:{threadId:"x"}) { thread { id } } }'
+deny	Bash	gh api graphql -f query='  mutation M { x }'
+allow	Bash	gh api graphql -f query='query { search(query: "mutation testing", type: REPOSITORY, first: 1) { repositoryCount } }'
+allow	Bash	gh api -iXDELETE repos/a/b/git/refs/heads/x
+deny	Bash	gh api -X=PUT repos/a/b
+allow	Bash	gh api -X=GET repos/a/b
+allow	Bash	gh api -ifbody=hi repos/a/b/issues/1/comments
+deny	Bash	git --attr-source HEAD push
+allow	Bash	git push ../scratch.git main
+allow	Bash	git push /tmp/x/r.git HEAD:main
+allow	Bash	git push file:///tmp/r.git main
+deny	Bash	git push origin ../x
+deny	Bash	gh api graphql -F query=@q.graphql
+deny	Bash	gh api graphql -f query="$(cat <<'EOF'\nmutation { mergePullRequest(input:{pullRequestId:"x"}) { clientMutationId } }\nEOF\n)"
+deny	Bash	gh api graphql -f query='# merge it\nmutation { mergePullRequest(input:{pullRequestId:"x"}) { clientMutationId } }'
+deny	Bash	gh api graphql -f query='fragment F on Repository { id }\nmutation { a }'
+deny	Bash	gh api graphql -f query=',mutation{a}'
+deny	Bash	gh api graphql -f query='﻿mutation{a}'
+allow	Bash	gh api graphql -f query='subscription { a }'
+deny	Bash	gh api graphql -f query='query A { a } mutation B { b }' -f operationName=B
+deny	Bash	gh api graphql -f query="query$(cat rest.graphql)" -f operationName=B
+allow	Bash	gh api graphql -f query='query A { a }' -f operationName=A
+allow	Bash	gh api graphql -f query='query($c: String) { viewer { login } }' -F c=x
+allow	Bash	gh api graphql -f query='# viewer\n  { viewer { login } }'
+allow	Bash	gh api graphql -f query='query($n: Int!) { viewer { login } }' -F n=3
+allow	Bash	gh api graphql -f owner=mutation -f query='query { viewer { login } }'
+allow	Bash	gh api -X PUT repos/a/b/branches/main/protection --input prot.json
+allow	Bash	gh api -X PATCH repos/{owner}/{repo} -F allow_auto_merge=true
+allow	Bash	gh api repos/a/b/rulesets --input rules.json
+allow	Bash	gh api repos/a/b/labels -f name=bug -f color=f00
+allow	Bash	gh api -X DELETE repos/a/b/labels/bug
+allow	Bash	gh api graphql -f query='mutation($id: ID!) { updateRepository(input:{repositoryId: $id, hasWikiEnabled: false}) { clientMutationId } }' -f id=R_1
+allow	Bash	gh pr merge 5 --disable-auto
+allow	Bash	gh repo create a/b --private
+deny	Bash	gh repo create a/b --private --source . --push
+deny	Bash	gh api -X PUT repos/a/b/pulls/5/merge
+deny	Bash	gh api repos/a/b/pulls/5/merge -f merge_method=squash
+deny	Bash	gh api -X PUT /repos/a/b/pulls/5/merge
+deny	Bash	gh api -X PUT https://api.github.com/repos/a/b/pulls/5/merge
+deny	Bash	gh api -X PUT repos/a/b//pulls/5/MERGE
+deny	Bash	gh api repos/a/b/merges -f base=main -f head=feat
+deny	Bash	gh api repos/{owner}/{repo}/merge-upstream -f branch=main
+deny	Bash	gh api repos/a/b/git/refs -f ref=refs/heads/x -f sha=abc
+deny	Bash	gh api -X PATCH repos/a/b/git/refs/heads/main -f sha=abc -F force=true
+deny	Bash	gh api -X PUT repos/a/b/contents/x.py -f message=m -f content=YQ==
+deny	Bash	gh api -X PUT "repos/a/b/contents/x.py?ref=main" -f message=m
+deny	Bash	gh api -X PUT repos/a/b/pulls/5/merg%65
+deny	Bash	gh api -X PUT "$EP"
+deny	Bash	gh api -X PUT repos/a/b/pulls/5/`echo merge`
+deny	Bash	gh api /graphql -f query='mutation { mergePullRequest(input:{pullRequestId:"x"}) { clientMutationId } }'
+deny	Bash	gh api https://api.github.com/graphql -f query='mutation { enablePullRequestAutoMerge(input:{pullRequestId:"x"}) { clientMutationId } }'
+deny	Bash	gh api graphql -f query='mutation { createCommitOnBranch(input:{}) { clientMutationId } }'
+deny	Bash	gh api graphql -f query='mutation { updateRefs(input:{}) { clientMutationId } }'
+deny	Bash	gh api graphql -f query='mutation { a: MERGEPULLREQUEST(input:{}) { clientMutationId } }'
+deny	Bash	gh api graphql -f query="mutation { $X(input:{}) { clientMutationId } }"
+deny	Bash	gh api graphql -f query="mutation(\$id: ID!) { $X }" -f id=1
+deny	Bash	gh api graphql -f query=$'mutation { merge\x50ullRequest(input:{}) { a } }'
+deny	Bash	gh api graphql --input q.json
+deny	Bash	gh api graphql -f operationName=A
+deny	Bash	gh api graphql -f query=`cat q.graphql`
+deny	Bash	gh api repos/a/b/labels -f name=`date +%s`
+allow	Bash	gh api repos/a/b/labels -f name=$(date +%s)
+deny	Monitor	git push origin feat
+deny	mcp__terminal__run_in_terminal	gh pr merge 7
+deny	Bash	gh api -f "x=$(true)" -X PUT repos/a/b/pulls/5/`echo merge`
+
+deny	Bash	gh pr merge 5 -A --disable-auto
+deny	Bash	gh pr merge 5 --disable-auto --auto
+deny	Bash	gh pr merge 5 --body-file --disable-auto --auto
+allow	Bash	gh pr merge 5 -R a/b --disable-auto
+allow	Bash	gh pr merge --repo=a/b 5 --disable-auto
+deny	Bash	gh api -X PUT 'repos/a/b/{branch}'
+deny	Bash	gh api -X PUT repos/a/b/:branch
+deny	Bash	gh api -X PUT repos/a/b/pulls/5/merg?
+deny	Bash	gh api -X PUT repos/a/b/pulls/5/m*
+deny	Bash	gh api -X PUT repos/a/b/pulls/5/mer[g]e
+deny	Bash	gh api -X PUT {repos/a/b/pulls/5/merge,--silent}
+deny	Bash	gh api -X PUT repositories/123/pulls/5/merge
+deny	Bash	gh api -X PUT repos/a/b/./pulls/5/merge
+deny	Bash	gh api -X PUT repos/a/b/issues/../pulls/5/merge
+deny	Bash	gh api 'graphql#x' -f query='mutation{mergePullRequest(input:{}){clientMutationId}}'
+deny	Bash	gh api graphql -F 'query=mutation { {branch}(input:{}) { a } }'
+deny	Bash	gh api graphql -F 'query=mutation { x::branch(input:{}) { a } }'
+deny	Bash	gh api graphql -f query="mutation(\$X: ID!) { $X(input:{pullRequestId: \$X}) { a } }"
+deny	Bash	gh api graphql '-fquery=mutation{merge'{P,}'ullRequest(input:{}){a}}'
+deny	Bash	gh api graphql -f query='mutation { ...F } fragment F on Mutation { mergePullRequest(input:{}) { a } }'
+deny	Bash	gh api graphql -f query='mutation { ... on Mutation { mergePullRequest(input:{}) { a } } }'
+deny	Bash	gh api graphql -f query='mutation { addComment(input:{}) { a } mergePullRequest(input:{}) { a } }'
+deny	Bash	gh api graphql -f query='mutation { createLinkedBranch(input:{}) { a } }'
+deny	Bash	gh api graphql -f query='mutation { addComment(input:{body:"x"}) { a } } mutation B { mergePullRequest(input:{}) { a } }'
+allow	Bash	gh api graphql -f query='mutation { addComment(input:{subjectId:"x", body:"} mergePullRequest(input:{}) {"}) { clientMutationId } }'
+allow	Bash	gh api graphql -f query='mutation A($id: ID!) { m: resolveReviewThread(input:{threadId: $id}) @include(if: true) { thread { id } } }' -f id=T
+allow	Bash	gh api graphql -f query='mutation { createBranchProtectionRule(input:{repositoryId:"R", pattern:"main", requiredStatusCheckContexts:["governance"]}) { clientMutationId } }'
+deny	Bash	gh api -X POST repos/a/b/git/blobs -f content=x
+deny	Bash	gh api -X POST repos/a/b/git/trees -f base_tree=x
+deny	Bash	gh api -X POST repos/a/b/git/commits -f message=m
+deny	Bash	gh api -X POST repos/a/b/releases -f tag_name=v1
+deny	Bash	gh api -X POST repos/a/b/branches/main/rename -f new_name=x
+deny	Bash	gh api -X PUT repos/a/b/pulls/5/update-branch
+deny	Bash	gh api -X PATCH repos/a/b -f default_branch=feat
+deny	Bash	gh api -X POST repos/a/b/statuses/abc -f state=success
+deny	Bash	gh api -X POST repos/a/b/check-runs -f name=ci
+deny	Bash	gh api -X POST gists -f files=x
+deny	Bash	gh repo create a/b --source . --push=true
+deny	Bash	gh repo create a/b --source . --push=1
+deny	Bash	gh alias set mm 'pr merge'
+allow	Bash	gh alias list
+deny	Bash	gh repo sync a/b --force
+allow	Bash	gh repo sync
+allow	Bash	gh api -X PATCH repos/{owner}/{repo} -f description=x
+allow	Bash	gh api -X PUT /repos/a/b/branches/main/protection/required_status_checks/contexts --input c.json
+allow	Bash	gh api -X POST repos/a/b/pulls/5/reviews/9/events -f event=COMMENT
+allow	Bash	gh api -X PUT repos/a/b/actions/permissions -F enabled=true
+allow	Bash	gh api -X POST user/repos -f name=x -F private=true
+allow	Bash	gh api -X POST repos/a/b/pulls -f head=feat -f base=main -f title=t
+deny	Bash	gh api -X PUT repos/a/b/branches/main/protection/
+deny	Bash	gh api -X PUT Repos/a/b/labels
+deny	Bash	gh api graphql -f{"query=mutation{mergePullRequest(input:{pullRequestId:\"x\"}){clientMutationId}}",x=1}
+deny	Bash	gh api graphql -f query='query A { viewer { login } } mutation B { mergePullRequest(input:{}) { a } }' -f{operationName=B,x=1}
+deny	Bash	gh api graphql -f query='query A { viewer { login } } mutation B { mergePullRequest(input:{}) { a } }' -f "$(echo operationName=B)"
+deny	Bash	gh api graphql -f query='query A { viewer { login } } mutation B { mergePullRequest(input:{}) { a } }' -f operationName=A
+deny	Bash	gh api graphql -fquery={{a},mutation{mergePullRequest}}
+deny	Bash	gh pr merge 5 -m -A --disable-auto
+deny	Bash	gh pr merge 5 -t --disable-auto --auto
+deny	Bash	gh pr merge 5 --body-file --disable-auto
+deny	Bash	gh pr merge 5 6 --disable-auto
+allow	Bash	gh -R a/b pr merge https://github.com/a/b/pull/5 --disable-auto
+deny	Bash	gh api -X PATCH repos/a/b --input body.json
+deny	Bash	gh api -X PATCH repos/a/b -f{default_branch=feat,x=1}
+deny	Bash	gh api -X PATCH repos/a/b -f "$(echo default_branch=feat)"
+deny	Bash	gh api -X PATCH repos/a/b -F default_branch=feat
+deny	Bash	gh repo edit --default-branch feat
+deny	Bash	gh repo edit a/b --default-branch=feat
+allow	Bash	gh repo edit --enable-auto-merge --delete-branch-on-merge
+deny	Bash	gh api -X DELETE repos/a/b
+deny	Bash	gh api -X DELETE repos/a/b/git/refs/heads/x -f sha=abc
+deny	Bash	gh api -X PATCH repos/a/b/git/refs/heads/x -F force=true
+deny	Bash	gh api -X DELETE repos/a/b/git/refs/tags/v1
+allow	Bash	gh api -X DELETE repos/{owner}/{repo}/git/refs/heads/feat/x
+deny	Bash	gh api graphql -f query='mutation($r: ID!) { deleteRef(input:{refId: $r}) { clientMutationId } }' -f r=REF_1
+allow	Bash	gh api graphql -f query='query { viewer { login } }' -f operationName=A
+allow	Bash	gh api graphql -f query='query($o: String!) { repository(owner: $o, name: "b") { id } }' -F o=a
+deny	Bash	gh api graphql -f query='query { repository(owner: "$O", name: "b") { id } }'
+allow	Bash	gh api -X PUT repos/a/b/branches/main/protection -F 'required_status_checks[strict]=false' -f 'required_status_checks[contexts][]=governance' -F enforce_admins=false -F required_pull_request_reviews=null -F restrictions=null
+allow	Bash	gh api repos/a/b/issues -f title=x -f body=y -f 'labels[]=bug'
+deny	Bash	gh api repos/a/b/issues -f title=x {-XDELETE,}
+allow	Bash	gh api repos/a/b/pulls/5/comments
+allow	Bash	gh api graphql -F owner='{owner}' -F repo='{repo}' -f query='query($owner: String!, $repo: String!) { repository(owner: $owner, name: $repo) { id } }'
+deny	Bash	gh api graphql -f query='fragment F on Mutation { ) [] [-2(:'
+deny	Bash	gh api graphql -f query='subscription { a'
+deny	Bash	gh api -X PATCH repos/a/b -f description=x {"-fdefault_branch=feat","-HX: y"}
+deny	Bash	gh api graphql -f 'query=query{viewer{login}}' {"-fquery=mutation{mergePullRequest(input:{}){a}}","-HX: y"}
+deny	Bash	gh api graphql -f 'query=query A { viewer { login } } mutation B { mergePullRequest(input:{}) { a } }' {"-foperationName=B","-HX: y"}
+deny	Bash	gh api -X DELETE repos/a/b/git/refs/heads/feat {"-fsha=abc","-HX: y"}
+deny	Bash	gh api -X DELETE repos/a/b/git/refs/heads/feat extra
+deny	Bash	gh api -X DELETE repos/a/b/git/refs/heads/main
+deny	Bash	gh api -X DELETE repos/a/b/git/refs/heads/master
+deny	Bash	gh api -X DELETE repos/a/b/labels/x -H 'X-HTTP-Method-Override: PATCH'
+allow	Bash	gh api -X DELETE repos/a/b/git/refs/heads/main-old
+allow	Bash	gh api --paginate -X PATCH repos/a/b -F allow_auto_merge=true -H 'Accept: application/vnd.github+json'
+deny	Bash	git -c alias.x=push x origin feat
+deny	Bash	git -cALIAS.x=push x origin feat
+deny	Bash	git config alias.x push && git x origin feat
+deny	Bash	git --config-env=alias.x=V x origin feat
+deny	Bash	git push -on origin feat
+deny	Bash	git push -o n origin feat
+allow	Bash	git push -vn origin feat
+deny	Bash	echo -fdefault_branch=feat | xargs gh api -X PATCH repos/a/b -f description=x
+deny	Bash	echo 'merge 5' | xargs gh pr
+deny	Bash	echo push origin x | xargs git
+allow	Bash	git ls-files -z | xargs -0 git add
+deny	Bash	env -S 'gh api -X PATCH repos/a/b -fdefault_branch=feat'
+deny	Bash	env --split-string='git push origin feat'
+deny	Bash	env -Sgit push origin feat
+allow	Bash	env -S 'git status'
+deny	Bash	GH_CONFIG_DIR=/tmp/g gh mm 5
+deny	Bash	GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=alias.x GIT_CONFIG_VALUE_0=push git x origin feat
+allow	Bash	GIT_PAGER=cat git log -1
+allow	Bash	git log --grep alias.x
+allow	Bash	git grep alias.foo
+allow	Bash	git config --get alias.co
+allow	Bash	git config --list
+allow	Bash	GIT_CONFIG_NOSYSTEM=1 git diff
+allow	Bash	GIT_CONFIG_GLOBAL=/dev/null git status
+deny	Bash	GIT_CONFIG_GLOBAL=/tmp/evil git x origin feat
+deny	Bash	GIT_CONFIG_PARAMETERS="'alias.x=push'" git x
+allow	Bash	gh pr list --json number -q '.[].number' | xargs -n1 gh pr view
+allow	Bash	gh pr view `git branch --show-current`
+allow	Bash	gh api repos/a/b/pulls/`echo 5`
+deny	Bash	gh api -X PATCH repos/a/b/pulls/`echo 5` -f title=x
+deny	Bash	echo -fx=1 | xargs gh api repos/a/b/labels
+deny	Bash	echo create a/b --push | xargs gh repo
+allow	Bash	echo a/b | xargs gh repo view
+allow	Bash	git config get alias.x
+deny	Bash	git config set alias.x push
+deny	Bash	while pgrep -f "gradlew assemble" >/dev/null; do sleep 10; done
+deny	Bash	until ! pgrep -af java; do sleep 1; done
+deny	Bash	while true; do pgrep -f x || break; sleep 2; done
+deny	Bash	while pgrep -x -f x; do sleep 1; done
+allow	Bash	pgrep -f gradle
+allow	Bash	while read l; do echo $l; done < f
+allow	Bash	while pgrep java; do sleep 1; done
+allow	Bash	gh pr create --body "agents waited with while pgrep -f loops"
+allow	Bash	while pgrep -o -x java; do sleep 1; done
+deny	Bash	cat a.jsonl | grep -oE '"command":"[^"]{0,4000}'
+deny	Bash	grep -E 'x{1000}' f
+deny	Bash	egrep 'a{2000,}' f
+deny	Bash	sed -E 's/.{0,5000}$//' f
+deny	Bash	rtk bypass grep -oE '.{1,1500}' f
+deny	Bash	grep -E 'x{0001000}' f
+allow	Bash	grep -oE '[0-9a-f]{40}' f
+allow	Bash	grep -E '.{0,400}' f
+allow	Bash	grep -E 'x{0999}' f
+allow	Bash	grep -c foo f
+allow	Bash	awk '{print $1}' f
+allow	Bash	echo {1,2000}
+allow	Bash	pgrep -f x
+allow	Bash	git-grep-helper 'x{5000}'

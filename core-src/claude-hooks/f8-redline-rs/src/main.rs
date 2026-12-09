@@ -247,6 +247,14 @@ const R_ENV: &str = "this agent keeps shell variables across commands and its ho
 const R_CODE: &str = "code tools (JS/Python REPLs) must not start processes: the guard cannot read those commands. Run shell commands through the shell tool instead.";
 const R_CLIENT: &str = "unknown --client; expected codex, hermes or agy. The guard is not running: fix the hook config.";
 const R_LIVE: &str = "this may modify live proot-fast8/auto-shard/f8desk artifacts; needs explicit authorization.";
+const R_SHIP: &str = "publish through f8-ship (f8-ship push | pr | merge): it scans for leaks, refuses force pushes and the default branch, and records merges that need review. Direct git push, gh pr merge, gh repo create --push gh alias set and gh api writes outside the governance allow-list (repo settings, branch protection, rulesets, labels, issues, PR reviews and comments, Actions config) are blocked.";
+// rule 8 (was no-pgrep-wait.py) and rule 9 (was no-regex-bomb.py); Python: R_PGREP, R_REGEX
+const R_PGREP: &str = "a while/until loop around `pgrep -f` matches its own command line and never exits. Run the command in the foreground with a timeout (f8-heavy ... with Bash timeout up to 600000), or run_in_background and wait for the completion notification, or Monitor the output file. Stop any background task you started before reporting.";
+const R_REGEX: &str = "a regex repeat count of 1000 or more (like `{0,4000}`) makes grep/sed/awk use gigabytes of memory, and low memory gets all of Termux killed. Parse the file in Python instead (for JSONL: json.loads per line), or drop the upper bound (`*` instead of `{0,N}`).";
+// gh api writes are allowed only on these governance endpoints and mutations (Python: GOV_REPO, GOV_ROOT, GOV_GQL)
+const GOV_REPO: &[&str] = &["topics", "labels", "labels/*", "milestones", "milestones/*", "issues", "issues/*", "issues/*/comments", "issues/*/labels", "issues/*/labels/*", "issues/*/assignees", "issues/*/lock", "issues/*/reactions", "issues/comments/*", "issues/comments/*/reactions", "pulls", "pulls/*", "pulls/*/comments", "pulls/*/comments/*/replies", "pulls/*/reviews", "pulls/*/reviews/**", "pulls/*/requested_reviewers", "pulls/comments/*", "pulls/comments/*/reactions", "branches/*/protection", "branches/*/protection/**", "rulesets", "rulesets/*", "actions/**", "environments/**", "hooks", "hooks/**", "vulnerability-alerts", "automated-security-fixes", "private-vulnerability-reporting", "autolinks", "autolinks/*", "pages", "pages/**", "collaborators/*", "invitations/*", "properties/values", "subscription", "dependabot/**", "code-scanning/default-setup", "interaction-limits", "notifications", "forks", "generate"];
+const GOV_ROOT: &[&str] = &["user/repos", "orgs/*/repos", "notifications", "notifications/threads/*"];
+const GOV_GQL: &[&str] = &["updateRepository", "createRepository", "cloneTemplateRepository", "archiveRepository", "unarchiveRepository", "updateTopics", "createBranchProtectionRule", "updateBranchProtectionRule", "deleteBranchProtectionRule", "createRepositoryRuleset", "updateRepositoryRuleset", "deleteRepositoryRuleset", "addComment", "updateIssueComment", "deleteIssueComment", "minimizeComment", "unminimizeComment", "createIssue", "updateIssue", "closeIssue", "reopenIssue", "deleteIssue", "pinIssue", "unpinIssue", "transferIssue", "addLabelsToLabelable", "removeLabelsFromLabelable", "clearLabelsFromLabelable", "createLabel", "updateLabel", "deleteLabel", "addAssigneesToAssignable", "removeAssigneesFromAssignable", "updatePullRequest", "closePullRequest", "reopenPullRequest", "markPullRequestReadyForReview", "convertPullRequestToDraft", "requestReviews", "addPullRequestReview", "addPullRequestReviewComment", "addPullRequestReviewThread", "addPullRequestReviewThreadReply", "submitPullRequestReview", "updatePullRequestReview", "deletePullRequestReview", "dismissPullRequestReview", "updatePullRequestReviewComment", "deletePullRequestReviewComment", "resolveReviewThread", "unresolveReviewThread", "disablePullRequestAutoMerge", "dequeuePullRequest", "addReaction", "removeReaction", "lockLockable", "unlockLockable", "addProjectV2ItemById", "updateProjectV2ItemFieldValue", "deleteProjectV2Item", "archiveProjectV2Item", "createDiscussion", "updateDiscussion", "addDiscussionComment", "updateDiscussionComment", "markDiscussionCommentAsAnswer", "addStar", "removeStar", "updateSubscription"];
 
 const RO: &[&str] = &[
     "grep", "rg", "egrep", "fgrep", "echo", "printf", "cat", "zcat", "zstdcat", "xzcat", "bzcat", "less", "more", "head",
@@ -270,6 +278,11 @@ const X11_GPU: &[&str] = &[
 ];
 const X11_SESSION: &[&str] = &["xkill", "xfce4-session-logout"];
 const SHELLS: &[&str] = &["bash", "sh", "zsh", "dash", "ash"];
+const GIT_VALUED: &[&str] = &["-C", "-c", "--attr-source", "--git-dir", "--work-tree", "--namespace", "--config-env", "-o", "--push-option", "--repo", "--receive-pack", "--exec"];
+const GH_VALUED: &[&str] = &[
+    "-R", "--repo", "-X", "--method", "-f", "-F", "--field", "--raw-field", "-H", "--header", "--input", "-q", "--jq", "-t",
+    "--template", "--cache", "-p", "--preview", "--hostname", "--match-head-commit", "-A", "--author-email", "--subject",
+];
 const PATCHERS: &[&str] = &["apply_patch", "applypatch"];
 const MSG_FLAGS: &[&str] = &["-m", "--message", "-b", "--body", "-t", "--title", "--notes", "--subject"];
 
@@ -759,6 +772,7 @@ struct Judge {
     vars: HashMap<String, String>,
     procvars: HashSet<String>,
     cwd0: String, // the session's cwd from the hook input; commands without a `cd` run there
+    seg_end: String, // separator after the current segment: a word cut by a backtick continues with unknown output
     client: String, // set for Codex/Hermes/AGY input (see to_claude)
 }
 
@@ -807,6 +821,7 @@ impl Judge {
         for t in toks {
             if (!t.is_empty() && all_punct(&t) && !(t.contains('<') || t.contains('>'))) || t == "<(" || t == ">(" {
                 ctx.piped_in = piped;
+                self.seg_end = t.clone();
                 self.command(&seg, &mut ctx, on_device, depth)?;
                 seg.clear();
                 let core = t.replace('\n', "");
@@ -939,6 +954,7 @@ impl Judge {
         if toks.is_empty() {
             return Ok(());
         }
+        let cut = self.seg_end.contains('`'); // read before the substitutions below evaluate (and reset it)
         for t in toks {
             // $(...) / `...` inside quoted tokens still run
             for inner in substs(t) {
@@ -1040,6 +1056,26 @@ impl Judge {
                 a = &a[if a.len() > 1 && a[1] == "bypass" { 2 } else { 1 }..];
             } else if matches!(b, "env" | "sudo" | "nice" | "stdbuf" | "setsid" | "ionice" | "chrt" | "taskset") {
                 a = &a[1..];
+                if b == "env" {
+                    // env -S / --split-string: the string is a command line of its own
+                    let mut k = 0;
+                    while k < a.len() && a[k].starts_with('-') {
+                        let o = a[k].as_str();
+                        if o == "--split-string" || o.starts_with("--split-string=") || o.starts_with("-S") {
+                            let head = if let Some(h) = o.strip_prefix("--split-string=") {
+                                h.to_string()
+                            } else if let Some(h) = o.strip_prefix("-S") {
+                                h.to_string()
+                            } else {
+                                String::new()
+                            };
+                            let mut parts: Vec<String> = if head.is_empty() { Vec::new() } else { vec![head] };
+                            parts.extend(a[k + 1..].iter().cloned());
+                            return self.evaluate(&parts.join(" "), on_device, depth + 1);
+                        }
+                        k += if ["-u", "-n", "-g", "-c", "-C", "-p"].contains(&o) { 2 } else { 1 };
+                    }
+                }
                 a = &a[skip_opts(a, &["-u", "-n", "-g", "-c", "-C", "-p"])..];
             } else if b == "timeout" {
                 a = &a[1..];
@@ -1084,6 +1120,7 @@ impl Judge {
             self.want_ask(R_TTY);
         }
 
+        let raw_rest = rest.clone(); // rule 7 reads options before the message stripping (`gh pr merge -m` is a flag)
         // message arguments of git/gh are prose ($(...) inside them was evaluated above)
         if w == "git" || w == "gh" {
             let (mut kept, mut skip) = (Vec::new(), false);
@@ -1104,6 +1141,16 @@ impl Judge {
             rest = kept;
         }
         let alltok: Vec<String> = std::iter::once(arg0.clone()).chain(rest.iter().cloned()).collect();
+        // rule 7: publishing goes through f8-ship (Claude only; other clients are out of scope)
+        // git/gh config from the environment can define aliases (GIT_CONFIG_*, GH_CONFIG_DIR) the Judge cannot see
+        let cfg_env = env.iter().any(|(k, v)| {
+            ["GIT_CONFIG_COUNT", "GIT_CONFIG_PARAMETERS", "GH_CONFIG_DIR"].contains(&k.as_str())
+                || k.starts_with("GIT_CONFIG_KEY_")
+                || (["GIT_CONFIG", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM"].contains(&k.as_str()) && v != "/dev/null")
+        });
+        if self.client.is_empty() && (w == "git" || w == "gh") && (cfg_env || publishes(&w, &raw_rest, cut, in_xargs)) {
+            return deny(R_SHIP);
+        }
         let mut ro = is_ro(&w, &rest);
         if w == "tee" {
             // tee is read-only except for the files it writes
@@ -1333,6 +1380,552 @@ fn dest(rest: &[String]) -> String {
     rest.iter().filter(|a| !a.starts_with('-')).last().cloned().unwrap_or_default()
 }
 
+/// git push (not --dry-run/-n/--help), gh pr merge, or a gh api call that writes. Mirrors Judge.publishes.
+fn publishes(w: &str, rest: &[String], opaque: bool, xargs: bool) -> bool {
+    let valued = if w == "git" { GIT_VALUED } else { GH_VALUED };
+    let mut pos: Vec<&str> = Vec::new();
+    let mut k = 0;
+    while k < rest.len() {
+        let a = rest[k].as_str();
+        if a.starts_with('-') {
+            k += if has(valued, a) { 2 } else { 1 };
+            continue;
+        }
+        pos.push(a);
+        k += 1;
+    }
+    if rest.iter().any(|a| a == "--help" || a == "-h") {
+        return false;
+    }
+    if w == "git" {
+        if (opaque || xargs) && pos.is_empty() {
+            return true; // xargs or a backtick supplies the subcommand
+        }
+        // an alias can stand for push: -c alias.x=push, --config-env=alias.x=V, git config alias.x push
+        let low: Vec<String> = rest.iter().map(|a| a.to_ascii_lowercase()).collect();
+        let inline = low.iter().enumerate().any(|(k, a)| {
+            a.starts_with("-calias.")
+                || a.starts_with("--config-env=alias.")
+                || ((a == "-c" || a == "--config-env") && low.get(k + 1).is_some_and(|n| n.starts_with("alias.")))
+        });
+        let reading = matches!(pos.get(1), Some(&"get") | Some(&"list"))
+            || low.iter().any(|a| a.starts_with("--get") || a == "--list" || a == "-l");
+        if inline || (pos.first() == Some(&"config") && !reading && low.iter().any(|a| a.starts_with("alias."))) {
+            return true;
+        }
+        if pos.first() != Some(&"push") {
+            return false;
+        }
+        // a local path publishes nothing
+        if pos.get(1).is_some_and(|d| ["/", "./", "../", "file://"].iter().any(|p| d.starts_with(p))) {
+            return false;
+        }
+        // re.fullmatch(r'-[A-Za-mp-z]*n[A-Za-z]*', a): -n in a cluster, not after -o (-on is -o n)
+        let dry = |a: &str| {
+            a == "--dry-run"
+                || a.strip_prefix('-').is_some_and(|r| {
+                    r.chars().all(|c| c.is_ascii_alphabetic()) && r.find(['n', 'o']).is_some_and(|i| r.as_bytes()[i] == b'n')
+                })
+        };
+        return !rest.iter().any(|a| dry(a));
+    }
+    if (opaque || xargs)
+        && (pos.is_empty()
+            || pos[0] == "alias"
+            || (pos[0] == "api" && xargs)
+            || (pos[0] == "pr" && (pos.len() < 2 || pos[1] == "merge"))
+            || (pos[0] == "repo" && (pos.len() < 2 || ["create", "edit", "sync"].contains(&pos[1]))))
+    {
+        return true; // words added unseen
+    }
+    if pos.len() >= 2 && pos[0] == "pr" && pos[1] == "merge" {
+        // only `pr merge [<pr>] --disable-auto [-R x]` stops an auto-merge without merging
+        let (mut k, mut other): (usize, Vec<&str>) = (0, Vec::new());
+        while k < rest.len() {
+            if rest[k] == "-R" || rest[k] == "--repo" {
+                k += 2;
+                continue;
+            }
+            if !rest[k].starts_with("--repo=") {
+                other.push(rest[k].as_str());
+            }
+            k += 1;
+        }
+        for t in ["pr", "merge", "--disable-auto"] {
+            match other.iter().position(|a| *a == t) {
+                Some(n) => {
+                    other.remove(n);
+                }
+                None => return true,
+            }
+        }
+        return !(other.len() <= 1 && !other.iter().any(|a| a.starts_with('-')));
+    }
+    if pos.len() >= 2 && pos[0] == "repo" && pos[1] == "edit" {
+        return rest.iter().any(|a| a == "--default-branch" || a.starts_with("--default-branch="));
+    }
+    if pos.len() >= 2 && pos[0] == "repo" && pos[1] == "create" {
+        return rest.iter().any(|a| a == "--push" || a.starts_with("--push="));
+    }
+    if pos.len() >= 2 && pos[0] == "alias" && (pos[1] == "set" || pos[1] == "import") {
+        return true; // an alias can hide `pr merge`
+    }
+    if pos.len() >= 2 && pos[0] == "repo" && pos[1] == "sync" {
+        return pos.len() > 2; // with a destination it updates a remote branch
+    }
+    if pos.first() != Some(&"api") {
+        return false;
+    }
+    let (mut method, mut fields, mut raw_input): (Option<String>, Vec<String>, bool) = (None, Vec::new(), false);
+    for (k, a) in rest.iter().enumerate() {
+        let nxt = rest.get(k + 1).cloned().unwrap_or_default();
+        if a == "--method" {
+            method = Some(nxt);
+        } else if let Some(v) = a.strip_prefix("--method=") {
+            method = Some(v.to_string());
+        } else if a == "--field" || a == "--raw-field" {
+            fields.push(nxt);
+        } else if a.starts_with("--field=") || a.starts_with("--raw-field=") {
+            fields.push(a.split_once('=').map(|(_, v)| v.to_string()).unwrap_or_default());
+        } else if a == "--input" || a.starts_with("--input=") {
+            raw_input = true;
+        } else if a.starts_with('-') && !a.starts_with("--") {
+            // pflag short cluster: -X POST, -XPOST, -X=POST, -iXDELETE, -fq=x
+            let cs: Vec<char> = a.chars().collect();
+            for i in 1..cs.len() {
+                let c = cs[i];
+                if c == 'X' || c == 'f' || c == 'F' {
+                    let att: String = cs[i + 1..].iter().collect();
+                    let v = if att.is_empty() { nxt.clone() } else { att.strip_prefix('=').map_or(att.clone(), |x| x.to_string()) };
+                    if c == 'X' {
+                        method = Some(v);
+                    } else {
+                        fields.push(v);
+                    }
+                    break;
+                }
+                if "RHqtpA".contains(c) {
+                    break;
+                }
+            }
+        }
+    }
+    let endpoint = pos.get(1).copied().unwrap_or("");
+    let gql = endpoint == "graphql" || endpoint == "/graphql";
+    if method.as_ref().is_some_and(|m| {
+        let m = m.to_uppercase();
+        m == "GET" || m == "HEAD"
+    }) {
+        return false;
+    }
+    if method.is_none() && fields.is_empty() && !raw_input {
+        return false; // without -X, gh POSTs only when it has fields or --input
+    }
+    if pos.len() > 2 {
+        return true; // gh api takes one endpoint: another positional is a word the shell split off
+    }
+    if rest.iter().any(|a| a.to_ascii_lowercase().contains("method-override")) {
+        return true; // X-HTTP-Method-Override would change the method judged below
+    }
+    if opaque || xargs || (raw_input && gql) || rest.iter().any(|a| brace_expansion(&a.chars().collect::<Vec<char>>())) {
+        return true;
+    }
+    let key = |f: &String| f.split_once('=').map_or(f.clone(), |(k, _)| k.to_string());
+    if fields.iter().any(|f| !field_key(&key(f))) {
+        return true; // a key shaped by the shell
+    }
+    if gql {
+        // every document is walked, read or not: operationName and extra query fields cannot hide a mutation
+        return !graphql_governance(&fields);
+    }
+    let keys: Vec<String> = fields.iter().map(key).collect();
+    !rest_governance(endpoint, &method.unwrap_or_else(|| "POST".into()).to_uppercase(), raw_input, &keys)
+}
+
+/// FIELD_KEY.fullmatch: [A-Za-z_][A-Za-z0-9_\[\]]*
+fn field_key(k: &str) -> bool {
+    let mut cs = k.chars();
+    cs.next().is_some_and(|c| c == '_' || c.is_ascii_alphabetic()) && cs.all(|c| c == '_' || c == '[' || c == ']' || c.is_ascii_alphanumeric())
+}
+
+/// BRACE.search, \{[^{}\s]*(?:,|\.\.)[^{}\s]*\}: a brace run with no space or brace that holds , or ..
+fn brace_expansion(cs: &[char]) -> bool {
+    for (k, &c) in cs.iter().enumerate() {
+        if c != '{' {
+            continue;
+        }
+        let mut j = k + 1;
+        while j < cs.len() && cs[j] != '{' && cs[j] != '}' && !is_space(cs[j]) {
+            j += 1;
+        }
+        if cs.get(j) == Some(&'}') {
+            let run = &cs[k + 1..j];
+            if run.contains(&',') || run.windows(2).any(|w| w == ['.', '.']) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+fn ascii_word(c: char) -> bool {
+    c == '_' || c.is_ascii_alphanumeric()
+}
+
+/// Python pgrep_wait: PGREP_LOOP, PGREP_F and LOOP_DONE all match (ASCII word boundaries).
+fn pgrep_wait(cmd: &str) -> bool {
+    let cs: Vec<char> = cmd.chars().collect();
+    let at = |i: usize, w: &str| {
+        let wc: Vec<char> = w.chars().collect();
+        cs.len() >= i + wc.len() && cs[i..i + wc.len()] == wc[..]
+    };
+    let bounded = |i: usize, n: usize| (i == 0 || !ascii_word(cs[i - 1])) && !cs.get(i + n).is_some_and(|&c| ascii_word(c));
+    let lp = (0..cs.len()).any(|i| ["while", "until"].iter().any(|w| at(i, w) && bounded(i, 5)));
+    // pgrep(?:\s+-[A-Za-z]+)*\s+-[A-Za-z]*f
+    let pf = (0..cs.len()).any(|i| {
+        if !(at(i, "pgrep") && bounded(i, 5)) {
+            return false;
+        }
+        let mut k = i + 5;
+        loop {
+            let mut j = k;
+            while j < cs.len() && is_space(cs[j]) {
+                j += 1;
+            }
+            if j == k || cs.get(j) != Some(&'-') {
+                return false;
+            }
+            j += 1;
+            let start = j;
+            while j < cs.len() && cs[j].is_ascii_alphabetic() {
+                j += 1;
+            }
+            if cs[start..j].contains(&'f') {
+                return true;
+            }
+            if j == start {
+                return false;
+            }
+            k = j;
+        }
+    });
+    // [;\n]\s*done(?!\w)
+    let dn = (0..cs.len()).any(|i| {
+        if cs[i] != ';' && cs[i] != '\n' {
+            return false;
+        }
+        let mut j = i + 1;
+        while j < cs.len() && is_space(cs[j]) {
+            j += 1;
+        }
+        at(j, "done") && !cs.get(j + 4).is_some_and(|&c| ascii_word(c))
+    });
+    lp && pf && dn
+}
+
+/// Python regex_bomb: a grep/sed/awk word and a {n,m} repeat with a count of 1000 or more.
+fn regex_bomb(cmd: &str) -> bool {
+    let cs: Vec<char> = cmd.chars().collect();
+    let edge = |c: char| ascii_word(c) || c == '-';
+    let tool = (0..cs.len()).any(|i| {
+        (i == 0 || !edge(cs[i - 1]))
+            && ["egrep", "grep", "sed", "awk", "gawk"].iter().any(|w| {
+                let wc: Vec<char> = w.chars().collect();
+                cs.len() >= i + wc.len() && cs[i..i + wc.len()] == wc[..] && !cs.get(i + wc.len()).is_some_and(|&c| edge(c))
+            })
+    });
+    if !tool {
+        return false;
+    }
+    let big = |d: &[char]| {
+        let n = d.iter().skip_while(|&&c| c == '0').count();
+        n >= 4
+    };
+    let mut i = 0;
+    while i < cs.len() {
+        if cs[i] == '{' {
+            let mut j = i + 1;
+            let a0 = j;
+            while j < cs.len() && cs[j].is_ascii_digit() {
+                j += 1;
+            }
+            let a = &cs[a0..j];
+            if cs.get(j) == Some(&',') {
+                j += 1;
+            }
+            let b0 = j;
+            while j < cs.len() && cs[j].is_ascii_digit() {
+                j += 1;
+            }
+            let b = &cs[b0..j];
+            if cs.get(j) == Some(&'}') {
+                if big(a) || big(b) {
+                    return true;
+                }
+                i = j + 1;
+                continue;
+            }
+        }
+        i += 1;
+    }
+    false
+}
+
+/// Mirrors Judge.rest_governance: the endpoint, written out literally, is on GOV_REPO / GOV_ROOT.
+fn rest_governance(endpoint: &str, method: &str, raw_input: bool, keys: &[String]) -> bool {
+    let segs: Vec<&str> = endpoint.strip_prefix('/').unwrap_or(endpoint).split('/').collect();
+    for t in &segs {
+        if *t == "{owner}" || *t == "{repo}" {
+            continue;
+        }
+        if t.is_empty() || *t == "." || *t == ".." || !t.chars().all(|c| c.is_ascii_alphanumeric() || "_.-".contains(c)) {
+            return false;
+        }
+    }
+    fn matches(pat: &str, ss: &[&str]) -> bool {
+        let ps: Vec<&str> = if pat.is_empty() { Vec::new() } else { pat.split('/').collect() };
+        if ps.last() == Some(&"**") {
+            return ss.len() >= ps.len() && ps[..ps.len() - 1].iter().zip(ss).all(|(p, x)| *p == "*" || p == x);
+        }
+        ss.len() == ps.len() && ps.iter().zip(ss).all(|(p, x)| *p == "*" || p == x)
+    }
+    if segs.len() == 3 && segs[0] == "repos" {
+        return method == "PATCH" && !raw_input && !keys.iter().any(|k| k == "default_branch");
+    }
+    if segs.len() >= 3 && segs[0] == "repos" {
+        if matches("git/refs/heads/**", &segs[3..]) {
+            return method == "DELETE" && !raw_input && keys.is_empty() && segs[6..] != ["main"] && segs[6..] != ["master"];
+        }
+        return GOV_REPO.iter().any(|p| matches(p, &segs[3..]));
+    }
+    GOV_ROOT.iter().any(|p| matches(p, &segs))
+}
+
+fn gql_name_char(c: char) -> bool {
+    c == '_' || c.is_ascii_alphanumeric()
+}
+
+/// Mirrors Judge.graphql_governance: every query document is plain text whose mutations select only GOV_GQL fields.
+fn graphql_governance(fields: &[String]) -> bool {
+    let docs: Vec<&str> = fields.iter().filter_map(|f| f.strip_prefix("query=")).collect();
+    if docs.is_empty() {
+        return false;
+    }
+    for d in docs {
+        if d.starts_with('@') || d.contains('`') {
+            return false;
+        }
+        let cs: Vec<char> = d.chars().collect();
+        // re.search(r'[{:](?:owner|repo|branch)(?![A-Za-z0-9_])', d)
+        for (k, &c) in cs.iter().enumerate() {
+            if c != '{' && c != ':' {
+                continue;
+            }
+            for w in ["owner", "repo", "branch"] {
+                let wc: Vec<char> = w.chars().collect();
+                if cs.len() >= k + 1 + wc.len() && cs[k + 1..k + 1 + wc.len()] == wc[..] && !cs.get(k + 1 + wc.len()).is_some_and(|&c| gql_name_char(c)) {
+                    return false;
+                }
+            }
+        }
+        if brace_expansion(&cs) {
+            return false;
+        }
+        // every $name is a declared variable: re.search(r'\$' + name + r'\s*:', d)
+        for (k, &c) in cs.iter().enumerate() {
+            if c != '$' {
+                continue;
+            }
+            let start = k + 1;
+            if !cs.get(start).is_some_and(|c| c.is_ascii_alphabetic() || *c == '_') {
+                return false;
+            }
+            let mut end = start;
+            while cs.get(end).is_some_and(|&c| gql_name_char(c)) {
+                end += 1;
+            }
+            let name = &cs[start..end];
+            let declared = (0..cs.len()).any(|j| {
+                if cs[j] != '$' || cs.len() < j + 1 + name.len() || cs[j + 1..j + 1 + name.len()] != *name {
+                    return false;
+                }
+                let mut q = j + 1 + name.len();
+                while q < cs.len() && is_space(cs[q]) {
+                    q += 1;
+                }
+                cs.get(q) == Some(&':')
+            });
+            if !declared {
+                return false;
+            }
+        }
+        match gql_tokens(&cs) {
+            Some(toks) if gql_mutations_ok(&toks) => {}
+            _ => return false,
+        }
+    }
+    true
+}
+
+/// Mirrors Judge.gql_tokens: names, punctuators and "..." (strings, numbers, commas, comments dropped).
+fn gql_tokens(d: &[char]) -> Option<Vec<String>> {
+    let starts = |k: usize, p: &str| {
+        let pc: Vec<char> = p.chars().collect();
+        d.len() >= k + pc.len() && d[k..k + pc.len()] == pc[..]
+    };
+    let (mut out, mut k) = (Vec::new(), 0);
+    while k < d.len() {
+        let c = d[k];
+        if " \t\n\r,\u{feff}".contains(c) {
+            k += 1;
+        } else if c == '#' {
+            while k < d.len() && d[k] != '\n' && d[k] != '\r' {
+                k += 1;
+            }
+        } else if starts(k, "\"\"\"") {
+            k += 3;
+            while !starts(k, "\"\"\"") {
+                if k >= d.len() {
+                    return None;
+                }
+                k += if starts(k, "\\\"\"\"") { 4 } else { 1 };
+            }
+            k += 3;
+        } else if c == '"' {
+            k += 1;
+            while k < d.len() && d[k] != '"' {
+                if d[k] == '\n' || d[k] == '\r' {
+                    return None;
+                }
+                k += if d[k] == '\\' { 2 } else { 1 };
+            }
+            if k >= d.len() {
+                return None;
+            }
+            k += 1;
+        } else if starts(k, "...") {
+            out.push("...".to_string());
+            k += 3;
+        } else if "{}()[]:=@!$|&".contains(c) {
+            out.push(c.to_string());
+            k += 1;
+        } else if c == '_' || c.is_ascii_alphabetic() {
+            let j = k;
+            while k < d.len() && gql_name_char(d[k]) {
+                k += 1;
+            }
+            out.push(d[j..k].iter().collect());
+        } else if c == '-' || c.is_ascii_digit() {
+            k += 1;
+            while k < d.len() && ("+-.eE".contains(d[k]) || d[k].is_ascii_digit()) {
+                k += 1;
+            }
+        } else {
+            return None;
+        }
+    }
+    Some(out)
+}
+
+/// Mirrors Judge.gql_mutations_ok: inside each mutation's top-level selection set every field is in GOV_GQL.
+fn gql_mutations_ok(toks: &[String]) -> bool {
+    let skip = |mut i: usize, o: &str, c: &str| -> Option<usize> {
+        let mut depth: i64 = 0;
+        while i < toks.len() {
+            depth += (toks[i] == o) as i64 - (toks[i] == c) as i64;
+            i += 1;
+            if depth == 0 {
+                return Some(i);
+            }
+        }
+        None
+    };
+    let name = |t: &str| t.chars().next().is_some_and(|c| c == '_' || c.is_ascii_alphabetic());
+    // `mutation` only ever opens a definition: anywhere else it is a document glued by a brace expansion
+    let mut starts: std::collections::VecDeque<usize> = (0..toks.len()).filter(|&k| toks[k] == "mutation").collect();
+    let mut i = 0;
+    while i < toks.len() {
+        let t = toks[i].as_str();
+        if t == "mutation" && starts.front() == Some(&i) {
+            starts.pop_front();
+        }
+        if t == "{" {
+            match skip(i, "{", "}") {
+                Some(n) => i = n,
+                None => return false,
+            }
+        } else if ["query", "subscription", "fragment", "mutation"].contains(&t) {
+            let m = t == "mutation";
+            while i < toks.len() && toks[i] != "{" {
+                if toks[i] == "(" {
+                    match skip(i, "(", ")") {
+                        Some(n) => i = n,
+                        None => return false,
+                    }
+                } else {
+                    i += 1;
+                }
+            }
+            if i >= toks.len() {
+                return false;
+            }
+            if !m {
+                match skip(i, "{", "}") {
+                    Some(n) => i = n,
+                    None => return false,
+                }
+                continue;
+            }
+            i += 1;
+            while i < toks.len() && toks[i] != "}" {
+                if !name(&toks[i]) {
+                    return false;
+                }
+                let mut field = toks[i].as_str();
+                i += 1;
+                if i < toks.len() && toks[i] == ":" {
+                    if i + 1 >= toks.len() || !name(&toks[i + 1]) {
+                        return false;
+                    }
+                    field = toks[i + 1].as_str();
+                    i += 2;
+                }
+                if !GOV_GQL.contains(&field) {
+                    return false;
+                }
+                if i < toks.len() && toks[i] == "(" {
+                    match skip(i, "(", ")") {
+                        Some(n) => i = n,
+                        None => return false,
+                    }
+                }
+                while i < toks.len() && toks[i] == "@" {
+                    i += 2;
+                    if i < toks.len() && toks[i] == "(" {
+                        match skip(i, "(", ")") {
+                            Some(n) => i = n,
+                            None => return false,
+                        }
+                    }
+                }
+                if i < toks.len() && toks[i] == "{" {
+                    match skip(i, "{", "}") {
+                        Some(n) => i = n,
+                        None => return false,
+                    }
+                }
+            }
+            if i >= toks.len() {
+                return false;
+            }
+            i += 1;
+        } else {
+            return false;
+        }
+    }
+    starts.is_empty()
+}
+
 fn is_ro(w: &str, rest: &[String]) -> bool {
     match w {
         _ if has(RO, w) => true,
@@ -1439,7 +2032,7 @@ fn decide(d: &[(String, J)], client: &str) -> Verdict {
     let J::Dict(ti) = ti else { return Verdict::Allow };
     let truthy = |k: &str| dict_get(ti, k).filter(|v| v.truthy());
     let cwd0 = str_or_empty(dict_get(d, "cwd"));
-    let mut j = Judge { ask: None, vars: HashMap::new(), procvars: HashSet::new(), cwd0, client: client.to_string() };
+    let mut j = Judge { ask: None, vars: HashMap::new(), procvars: HashSet::new(), cwd0, seg_end: String::new(), client: client.to_string() };
     let res: R = match tool {
         "Agent" | "Task" | "Workflow" => {
             let path = std::env::var_os("F8_MEMINFO").unwrap_or_else(|| "/proc/meminfo".into());
@@ -1476,7 +2069,14 @@ fn decide(d: &[(String, J)], client: &str) -> Verdict {
                     j.cwd0 = c.clone();
                 }
             }
-            j.evaluate(&truthy("command").map(J::py_str).unwrap_or_default(), false, 0)
+            let cmd = truthy("command").map(J::py_str).unwrap_or_default();
+            if pgrep_wait(&cmd) {
+                deny(R_PGREP)
+            } else if regex_bomb(&cmd) {
+                deny(R_REGEX)
+            } else {
+                j.evaluate(&cmd, false, 0)
+            }
         }
         "F8Code" => code_check(&mut j, &truthy("code").map(J::py_str).unwrap_or_default()),
         _ => Ok(()),
