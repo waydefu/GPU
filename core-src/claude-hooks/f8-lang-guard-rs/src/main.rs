@@ -431,20 +431,12 @@ fn phrase_hints(raw: &str) -> Vec<&'static str> {
 const NOT_DONE: [&str; 18] = ["你", "誰", "他", "它", "不", "沒", "快", "等", "應該", "可能", "好像", "失敗", "開始", "但", "還是", "才",
                               "別", "錯"];
 
-/// Rule 14 shape (ASCII-lowercased normalised text): 好了 / noun+V+好了 / 已… exactly / 已H + O + 截….
+/// Rule 14 shape (ASCII-lowercased normalised text): 開了 etc. exactly / 已… exactly / 已H + O + 截….
 fn shape14(s: &str) -> bool {
     let clean = |x: &str| x.chars().count() <= 6 && !NOT_DONE.iter().any(|w| x.contains(w));
-    if ["好了", "開了", "點了", "按了", "登了", "裝了"].contains(&s) {
+    // No "好了" form (user decision 2026-12-10): 好了 also ends suggestions (那就重開好了 = "let's just restart").
+    if ["開了", "點了", "按了", "登了", "裝了"].contains(&s) {
         return true;
-    }
-    if let Some(head) = s.strip_suffix("好了") {
-        let verbs = ["開", "登", "裝", "弄", "連", "點", "設", "修", "按", "做", "改", "配對", "重開"];
-        // X is empty or a device noun: "…好了" after anything else is often a suggestion (那就重開好了)
-        let nouns = ["", "無線偵錯", "usb偵錯", "偵錯", "配對", "權限", "開發者選項", "wifi", "藍牙", "熱點", "vpn", "帳號", "app",
-                     "瀏覽器", "終端機", "手機", "電腦"];
-        if verbs.iter().any(|v| head.strip_suffix(v).is_some_and(|x| nouns.contains(&x))) {
-            return true;
-        }
     }
     if ["已登入", "已點", "已點開", "已點了", "已開", "已開啟", "已打開", "已展開", "已按", "已按了", "已裝", "已裝好", "已安裝",
         "已連", "已連上", "已連線", "已重開", "已授權", "已信任", "已同意", "已允許", "已配對", "已切", "已切回", "已切換", "已選",

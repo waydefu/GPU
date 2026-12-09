@@ -62,8 +62,10 @@ Notes (judgement unless marked measured):
   its own work. The rules are fixed strings in `src/main.rs` and are covered by `test_f8_lang_guard.py`.
   Calibration on the real prompts since 2026-12-01 (measured): the first rule set hinted 77.8% of 1280
   prompts (58% from a short-message fallback), so the fallback was dropped and the rules tightened; with
-  rules 11, 14, 15 and 18 matching the whole sentence against a fixed shape, 222 of 1281 prompts (17.3%)
-  get a hint. Judgement: rules whose hint changes what the agent does (do it now, the user's step is done,
+  rules 11, 14, 15 and 18 matching the whole sentence against a fixed shape and no 好了 form in rule 14,
+  203 of 1281 prompts (15.8%) get a hint.
+  The 好了 forms of rule 14 (好了, 登好了, 無線偵錯開好了, …) were removed on the user's decision of
+  2026-12-10 because 好了 also ends suggestions (那就重開好了); do not add them back without the user. Judgement: rules whose hint changes what the agent does (do it now, the user's step is done,
   merge when green, stop) match a whole-sentence shape, because "the phrase occurs somewhere" cannot be
   made safe with exclusion lists (誰說綠了就合, 已點開，閃退).
 - **f8-redline.** The deployed hook command is a `sh -c` wrapper that runs the binary and falls back to the
