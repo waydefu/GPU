@@ -1,0 +1,173 @@
+#!/usr/bin/env python3
+"""f8-adb: make ADB on this phone work with no preparation (lane 5038 only).
+
+  f8-adb <adb args...>   ensure server on 5038 + connected device, then run adb -P 5038 -s <serial> <args>
+  f8-adb --status        one line: endpoint, serial, connected yes/no (never starts a server)
+  f8-adb --done          adb -P 5038 kill-server (always exit 0)
+  f8-adb --help
+
+Env overrides: F8_ADB_BIN, F8_ADB_PORT_BIN, F8_ADB_CACHE, F8_ADB_TIMEOUT (passthrough seconds).
+"""
+import os
+import socket
+import subprocess
+import sys
+
+PORT = "5038"
+PREFIX = "/data/data/com.termux/files/usr"
+ADB = os.environ.get("F8_ADB_BIN", PREFIX + "/bin/adb")
+PROBE = os.environ.get("F8_ADB_PORT_BIN", PREFIX + "/bin/f8-adb-port")
+CACHE = os.environ.get("F8_ADB_CACHE", os.path.expanduser("~/.cache/f8-adb.last"))
+TERMUX_HOME = "/data/data/com.termux/files/home"
+SHORT = 20
+LONG = float(os.environ.get("F8_ADB_TIMEOUT", "600"))
+
+
+def fail(msg, code=1):
+    sys.stderr.write("f8-adb: %s\n" % msg)
+    sys.exit(code)
+
+
+def env():
+    e = dict(os.environ)
+    e.pop("ANDROID_ADB_SERVER_PORT", None)
+    if os.path.isdir(TERMUX_HOME):  # the phone authorized the Termux-home key
+        e["HOME"] = TERMUX_HOME
+    e["ANDROID_NO_USE_FWMARK_CLIENT"] = "1"
+    return e
+
+
+def run(argv, timeout, capture=True):
+    try:
+        return subprocess.run(argv, env=env(), timeout=timeout, text=True,
+                              stdout=subprocess.PIPE if capture else None,
+                              stderr=subprocess.STDOUT if capture else None)
+    except subprocess.TimeoutExpired:
+        return None
+    except OSError as e:
+        fail("cannot run %s: %s" % (argv[0], e))
+
+
+def adb(*a, timeout=SHORT, capture=True):
+    return run([ADB, "-P", PORT, *a], timeout, capture)
+
+
+def guard(args):
+    bad = os.environ.get("ANDROID_ADB_SERVER_PORT")
+    if bad is not None and bad != PORT:
+        fail("only port %s is allowed (ANDROID_ADB_SERVER_PORT=%s)" % (PORT, bad), 2)
+    for a in args:  # only the leading global options, not the adb command's own flags
+        if not a.startswith("-"):
+            break
+        if a[:2] in ("-P", "-L", "-H"):
+            fail("only port %s is allowed; %s is not accepted" % (PORT, a), 2)
+
+
+def devices():
+    """Returns (serial_or_None, state_or_None, offline_note)."""
+    r = adb("devices")
+    if r is None or r.returncode != 0:
+        return None, None
+    rows = [l.split("\t") for l in (r.stdout or "").splitlines() if "\t" in l]
+    rows.sort(key=lambda x: not x[0].startswith("127.0.0.1:"))
+    for s, st in rows:
+        if st.strip() == "device":
+            return s, "device"
+    if rows:
+        return rows[0][0], rows[0][1].strip()
+    return None, None
+
+
+def cached():
+    try:
+        return open(CACHE).read().strip() or None
+    except OSError:
+        return None
+
+
+def probe():
+    r = run([PROBE], 30)
+    if r is None or r.returncode != 0:
+        return None
+    lines = (r.stdout or "").strip().splitlines()
+    p = lines[-1].strip() if lines else ""
+    return p if p.isdigit() else None
+
+
+def connect(port):
+    r = adb("connect", "127.0.0.1:" + port)
+    out = (r.stdout if r else "") or ""
+    if r is not None and r.returncode == 0 and ("connected to" in out):
+        try:
+            os.makedirs(os.path.dirname(CACHE), exist_ok=True)
+            open(CACHE, "w").write(port + "\n")
+        except OSError:
+            pass
+        return True, out
+    return False, out.strip()
+
+
+def server_running():
+    try:
+        socket.create_connection(("127.0.0.1", int(PORT)), timeout=1).close()
+        return True
+    except OSError:
+        return False
+
+
+def ensure():
+    serial, state = devices()
+    if state == "device":
+        return serial
+    if state == "unauthorized":
+        fail("unauthorized: %s needs re-pairing (adb get-state is not device)" % serial)
+    port, fresh = cached(), False
+    if not port:
+        port, fresh = probe(), True
+    if not port:
+        fail("no endpoint found (f8-adb-port printed no port; is wireless debugging on?)")
+    ok, out = connect(port)
+    if not ok and not fresh:
+        p2 = probe()
+        if not p2:
+            fail("no endpoint found (cached %s refused: %s)" % (port, out[:80]))
+        port = p2
+        ok, out = connect(port)
+    if not ok:
+        # the probe only returns a port that answers the adb protocol, so a refusal here is the TLS handshake:
+        # seen 2026-12-09 as "Handshake failed. Kicking transport" in the server log after the pairing expired
+        fail("connect refused for 127.0.0.1:%s (%s). The port answers adb, so the pairing has most likely expired: "
+             "the user must pair again in the phone's Wireless debugging settings" % (port, out[:80]))
+    serial, state = devices()
+    if state == "device":
+        return serial
+    if state == "unauthorized":
+        fail("unauthorized: %s needs re-pairing" % serial)
+    fail("connect refused: no device in state 'device' after connect to 127.0.0.1:%s" % port)
+
+
+def main(argv):
+    if not argv or argv[0] in ("--help", "-h"):
+        print(__doc__.strip())
+        return 0
+    guard(argv)
+    if argv[0] == "--done":
+        adb("kill-server", timeout=SHORT)
+        return 0
+    if argv[0] == "--status":
+        ep = cached() or "none"
+        serial, state = (None, None)
+        if server_running():
+            serial, state = devices()
+        ok = state == "device"
+        print("endpoint=127.0.0.1:%s serial=%s connected=%s" % (ep, serial or "none", "yes" if ok else "no"))
+        return 0 if ok else 1
+    serial = ensure()
+    r = adb("-s", serial, *argv, timeout=LONG, capture=False)
+    if r is None:
+        fail("timed out after %ss" % LONG, 124)
+    return r.returncode
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
