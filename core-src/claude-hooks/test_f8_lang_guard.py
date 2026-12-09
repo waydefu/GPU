@@ -308,7 +308,8 @@ class Modes(unittest.TestCase):
         for m in ['<task-notification>', '[Subagent hand-back]', '<agent-message', '<cross-session-message']:
             with self.subTest(m=m):
                 self.assertContext(self.call('--prompt', {'prompt': 'x ' + m + ' report'}), 'UserPromptSubmit')
-        self.assertEqual(self.call('--prompt', {'prompt': 'please fix the build'}), '')
+        # an ordinary prompt longer than 30 characters (whitespace excluded) gets no hint either
+        self.assertEqual(self.call('--prompt', {'prompt': 'please fix the build and rerun the full test suite'}), '')
         self.assertEqual(self.call('--prompt', None, raw=b'{'), '')
 
     def test_compact(self):
@@ -341,6 +342,67 @@ class Modes(unittest.TestCase):
         self.write(entry('user', '請檢查'), entry('assistant', EN), entry('user', '<local-command-caveat>x', isMeta=True),
                    entry('user', [{'type': 'text', 'text': 'meta'}], isMeta=True), entry('user', TOOL_RESULT))
         self.assertContext(self.batch(), 'PostToolBatch')
+
+    # ---- phrase hints (--prompt) ----
+    def hints(self, prompt, **extra):
+        """The hint text of one --prompt call ('' when silent); asserts one well-formed JSON line."""
+        out = self.call('--prompt', dict({'prompt': prompt}, **extra))
+        if out == '':
+            return ''
+        lines = out.splitlines()
+        self.assertEqual(len(lines), 1, out)
+        ctx = json.loads(lines[0])['hookSpecificOutput']
+        self.assertEqual(ctx['hookEventName'], 'UserPromptSubmit')
+        text = ctx['additionalContext']
+        self.assertTrue(text.startswith('f8-lang-guard：'), text)
+        return text[len('f8-lang-guard：'):]
+
+    # a substring unique to each hint text (18: both the per-turn and the whole-session variant)
+    RULE = {1: '「啥」＝', 2: '「所以」＝', 3: '「為啥」＝', 4: '「具體」＝', 5: '「你確定」＝', 6: '「細查」＝',
+            7: '「還有什麼」＝', 8: '「沒懂」＝', 9: '「言簡意賅」＝', 10: '「完整列出」＝', 11: '「直接做」＝',
+            12: '要白話：', 13: '要狀態：', 14: '使用者已完成他那一步', 15: '使用者授權：', 16: '「…是」＝',
+            17: '這項不做：', 18: '全部收工：', 18.5: '收工：清理本輪', 19: '短訊息：'}
+
+    def rules(self, prompt, **extra):
+        """Matched rule numbers in output order."""
+        text = self.hints(prompt, **extra)
+        found = sorted((text.find(v), int(k)) for k, v in self.RULE.items() if v in text)
+        self.assertEqual(text == '', not found, text)
+        return [k for _, k in found]
+
+    def test_phrase_each_rule(self):
+        for prompt, rule in [('啥意思', 1), ('所以呢', 2), ('為啥', 3), ('具體', 4), ('你確定', 5), ('細查', 6),
+                             ('只有這些？', 7), ('沒懂', 8), ('言簡意賅', 9), ('完整列出', 10), ('直接做', 11),
+                             ('簡單解釋', 12), ('進度如何', 13), ('好了', 14), ('已登入', 14), ('綠了就合併', 15),
+                             ('建議是', 16), ('先不用', 17), ('收工', 18), ('全部收工', 18)]:
+            with self.subTest(prompt=prompt):
+                self.assertEqual(self.rules(prompt), [rule])
+        self.assertTrue(self.hints('全部收工').startswith('全部收工：'))
+        self.assertTrue(self.hints('收工').startswith('收工：清理本輪'))
+
+    def test_phrase_near_misses(self):
+        self.assertNotIn(14, self.rules('修好了嗎'))
+        self.assertNotIn(14, self.rules('壞了'))
+        self.assertEqual(self.rules('還有啥'), [7])
+        self.assertEqual(self.rules('這個是'), [16])
+        for prompt in ['是', '好', '繼續', 'OK', '/compact', '具體' + '說明一下這個方案的細節與數據' * 3]:
+            with self.subTest(prompt=prompt):
+                self.assertEqual(self.hints(prompt), '')
+        self.assertGreater(len('具體' + '說明一下這個方案的細節與數據' * 3), 30)
+        self.assertEqual(self.hints('具體', agent_id='sub-1'), '')
+        out = self.call('--prompt', {'prompt': '<task-notification>具體</task-notification>'})
+        self.assertIn('另一個代理的回報', out)
+        self.assertEqual(len(out.splitlines()), 1)
+
+    def test_phrase_two_rules_and_fallback(self):
+        self.assertEqual(self.rules('所以具體呢'), [2, 4])
+        self.assertEqual(self.rules('看一下這個'), [19])
+        self.assertEqual(self.rules('  為啥？？ '), [3])  # whitespace and punctuation are ignored
+
+    def test_phrase_never_echoes_prompt(self):
+        out = self.call('--prompt', {'prompt': '看一下XYZ"\\'})
+        self.assertNotIn('XYZ', out)
+        json.loads(out)
 
     def test_unknown_argument_silent(self):
         r = subprocess.run([self.bin, '--nope'], input=json.dumps({'last_assistant_message': EN}).encode(),

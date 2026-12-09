@@ -48,7 +48,6 @@ def claude_plugin_on():
 def router_dirs():
     return [d for d in ROUTER_DIRS if not (d == CLAUDE_SKILLS and claude_plugin_on())]
 HYBRID2_FACTS = ["repo_tree_scan", "repo_text_search", "git_ro", "Policy refused", ".gitignore", "hybrid2-tools"]
-CLAUDE_HYBRID2_FACTS = ["repo_tree_scan", "repo_text_search", "git_ro", "ToolSearch", "伺服器 instructions", "hybrid2-tools"]
 
 
 def p(path):
@@ -91,11 +90,13 @@ def check_blocks():
 def check_facts():
     out = []
     for f in CLIENT_RULES:
-        # Claude Code gets the fallback rules from the server instructions; its file keeps the ToolSearch step.
-        facts = CLAUDE_HYBRID2_FACTS if f == CLAUDE else HYBRID2_FACTS
-        miss = [k for k in facts if k not in read(f)]
+        if f == CLAUDE:
+            # Claude Code: hybrid2 is optional (user decision 2026-12-09); its entry must say so.
+            ok = any("hybrid2" in line and "選用" in line for line in read(f).splitlines())
+            out.append((ok, f"hybrid2-rule {f}", "no hybrid2 entry marked 選用 (optional)"))
+            continue
+        miss = [k for k in HYBRID2_FACTS if k not in read(f)]
         out.append((not miss, f"hybrid2-rule {f}", f"missing {miss}"))
-    out.append(("ToolSearch" in read(CLAUDE), f"hybrid2-toolsearch {CLAUDE}", "Claude Code ToolSearch note missing"))
     return out
 
 
@@ -119,7 +120,9 @@ def check_runtime():
     s = json.loads(read("/root/.claude/settings.json"))
     cmds = [x.get("command", "") for m in s.get("hooks", {}).get("UserPromptSubmit", []) for x in m.get("hooks", [])]
     hook = "/root/.claude/hooks/hybrid2-prompt-hint.py"
-    out.append((hook in cmds and os.access(p(hook), os.X_OK), "claude hybrid2 hint hook", "not registered or not executable"))
+    # The per-prompt hybrid2 hint hook was unregistered on 2026-12-09 (user decision); it must stay off.
+    out.append((not any("hybrid2-prompt-hint" in c for c in cmds), "claude hybrid2 hint hook unregistered",
+                f"{hook} is still registered in ~/.claude/settings.json"))
     bad = []
     for line in read(f"{DEPLOY_DIR}/DEPLOYED.sha256").splitlines():
         digest, name = line.split(maxsplit=1)
@@ -196,7 +199,8 @@ def selftest():
 
         cases = [(HERMES, "1. 使用者的原始要求", "1. 使用者的要求", "block completion-gate " + HERMES),
                  (AGY, "低於 1500 MB 不開", "低於 1200 MB 不開", "block dispatch-limits " + AGY),
-                 ("/root/.codex/config.toml", "f8_hybrid2_launch.py", "f8_hybrid2_relay.py", "mcp codex")]
+                 ("/root/.codex/config.toml", "f8_hybrid2_launch.py", "f8_hybrid2_relay.py", "mcp codex"),
+                 (CLAUDE, "選用", "可用", "hybrid2-rule " + CLAUDE)]
         for f, old, new, expect in cases:
             mutate(f, old, new)
             red = [n for g in groups for ok, n, _ in g() if not ok]
@@ -205,7 +209,7 @@ def selftest():
         mutate(CODEX, "3. 可執行的測試", "3. 測試")
         sync()
         assert all(ok for ok, _, _ in check_blocks()), "selftest: sync did not repair the block"
-        print("selftest OK: 3 red cases detected, sync repaired drift")
+        print("selftest OK: 4 red cases detected, sync repaired drift")
     finally:
         ROOT = ""
         shutil.rmtree(tmp)
