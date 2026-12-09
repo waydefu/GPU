@@ -504,7 +504,7 @@ def do_owed(args):
     return 7 if debts else 0
 
 
-VERDICT = re.compile(r"^[ \t>*`]*F8-REVIEW: (APPROVE|BLOCK) ([0-9a-f]{40})[ \t*`]*$", re.M)  # as f8-review-record.py
+VERDICT = re.compile(r"^[ \t>*`]*F8-REVIEW: (APPROVE|BLOCK) ([0-9a-f]{40})[ \t*`]*$", re.M)  # looser than f8-review-record.py (plain whole lines only)
 REVIEW_CMD = ["hermes", "chat", "--cli", "--oneshot", "-Q", "--query-file", "{prompt}", "-m", "gpt-6.2-sol",
               "--provider", "openai-codex", "--reasoning", "high", "--max-turns", "60", "--run-budget", "1200",
               "--source", "tool", "--in", "{dir}"]
