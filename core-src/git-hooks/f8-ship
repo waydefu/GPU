@@ -16,11 +16,13 @@ Exit: 0 ok, 2 usage/env, 3 policy refusal, 4 repo check failed, 5 leak scan bloc
 7 review owed, 8 the reviewer gave no verdict, 75 not enough memory to start the reviewer, else passthrough of the git/gh exit code.
 """
 import datetime
+import fcntl
 import json
 import os
 import re
 import shlex
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -541,33 +543,50 @@ def do_review(args):
     state = os.path.dirname(ledger_path())
     reports = os.path.join(state, "reviews")
     os.makedirs(reports, mode=0o700, exist_ok=True)
+    lock = open(os.path.join(reports, f"{sha}.lock"), "w")  # one reviewer per merge: a rerun would start a second 2.6 GB CLI
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        refuse(f"a review of {sha} is already running; wait for it (f8-ship owed shows when it is recorded)")
     stamp = int(time.time())
     prompt_path = os.path.join(reports, f"{sha}-{stamp}.prompt")
     report_path = os.path.join(reports, f"{sha}-{stamp}.txt")
     with open(prompt_path, "w", encoding="utf-8") as fh:
         fh.write(REVIEW_BRIEF + f"\nReview {e['url']} at {sha}: `git diff {e['diff_base']}..{sha}` in {top}.\n"
-                 "Your report must end with exactly one of these lines (BLOCK for any blocker or major finding):\n"
-                 f"F8-REVIEW: APPROVE {sha}\nF8-REVIEW: BLOCK {sha}\n")
+                 "The last line of your report must be the verdict: the words F8-REVIEW, a colon, APPROVE or BLOCK "
+                 f"(BLOCK for any blocker or major finding), then the commit {sha}, all on one line.\n")
     custom = os.environ.get("F8_SHIP_REVIEW_CMD")
     template = shlex.split(custom) if custom else REVIEW_CMD
     cmd = [a.replace("{prompt}", prompt_path).replace("{dir}", top) for a in template]
     print(f"f8-ship: reviewing {e['url']} at {sha} with {cmd[0]} (minutes; report: {report_path})", flush=True)
-    try:
-        p = subprocess.run(cmd, cwd=top, text=True, capture_output=True,
-                           timeout=float(os.environ.get("F8_SHIP_REVIEW_TIMEOUT", "1500")))
-        out, rc = (p.stdout or "") + (p.stderr or ""), p.returncode
-    except subprocess.TimeoutExpired as t:
-        out, rc = f"{t.stdout or ''}{t.stderr or ''}\nf8-ship: reviewer timed out", 124
+    try:  # own session: a timeout kills the reviewer's whole process group, its tool processes included
+        proc = subprocess.Popen(cmd, cwd=top, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                start_new_session=True)
     except OSError as error:
         raise Exit(2, f"f8-ship: cannot start the reviewer {cmd[0]}: {error}")
+    try:
+        stdout, stderr = proc.communicate(timeout=float(os.environ.get("F8_SHIP_REVIEW_TIMEOUT", "1500")))
+        rc = proc.returncode
+    except subprocess.TimeoutExpired:
+        os.killpg(proc.pid, signal.SIGKILL)
+        stdout, stderr = proc.communicate()
+        rc, stderr = None, (stderr or "") + "\nf8-ship: reviewer timed out"
     with open(report_path, "w", encoding="utf-8") as fh:
-        fh.write(out)
-    found = [v for v, s in VERDICT.findall(p.stdout if rc != 124 else out) if s == sha]
-    if rc or not found:
-        why = f"exited {rc}" if rc else "gave no 'F8-REVIEW: APPROVE|BLOCK " + sha + "' line"
-        raise Exit(8 if not rc else rc if rc < 128 else 8,
-                   f"f8-ship: the reviewer {why}; nothing recorded (report: {report_path}). Retry f8-ship review {sha}")
-    verdict = found[-1].lower()
+        fh.write((stdout or "") + (stderr or ""))
+    # the verdict is the report's last non-empty stdout line: echoing the prompt's two example lines is no verdict
+    last = next((line for line in reversed((stdout or "").splitlines()) if line.strip()), "")
+    m = VERDICT.fullmatch(last)
+    found = m.group(1) if m and m.group(2) == sha else None
+    if rc != 0 or not found:
+        why = ("timed out" if rc is None else f"exited {rc}") if rc != 0 else \
+            f"did not end its report with 'F8-REVIEW: APPROVE|BLOCK {sha}'"
+        raise Exit(8, f"f8-ship: the reviewer {why}; nothing recorded (report: {report_path}). "
+                      f"Retry f8-ship review {sha}")
+    verdict = found.lower()
+    now_state = ledger_state().get(sha, {})  # minutes passed: another reviewer may have recorded a verdict meanwhile
+    if now_state.get("status") != "pending":
+        refuse(f"{sha} is no longer pending (now {now_state.get('status')}): this {verdict.upper()} is not recorded "
+               f"(report: {report_path})")
     append_ledger({"head_sha": sha, "status": verdict, "source": "f8-ship review", "reviewer": " ".join(template[:1] + [
         a for a in template if a.startswith("gpt-") or a in ("high", "xhigh", "medium")]), "report": report_path})
     print(f"f8-ship: review {verdict.upper()} recorded for {e['url']} at {sha}")

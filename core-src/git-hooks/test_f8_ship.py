@@ -594,9 +594,12 @@ class Ship(unittest.TestCase):
     REVIEWER = """#!/bin/sh
 # fake reviewer: shows the prompt it got, then prints $FAKE_VERDICT (a format with %s for the sha in the prompt)
 cat "$1" >> "$FAKE_SEEN"
-sha=$(grep -o 'F8-REVIEW: APPROVE [0-9a-f]*' "$1" | head -1 | cut -d' ' -f3)
+sha=$(grep -o 'the commit [0-9a-f]*' "$1" | head -1 | cut -d' ' -f3)
 printf 'review report\\n'
 [ -n "$FAKE_VERDICT" ] && printf "$FAKE_VERDICT\\n" "$sha"
+[ -n "$FAKE_SLEEP" ] && sleep "$FAKE_SLEEP"
+[ -n "$FAKE_ECHO" ] && cat "$1"
+[ -n "$FAKE_LEDGER_BLOCK" ] && printf '{"head_sha": "%s", "status": "block"}\\n' "$sha" >> "$FAKE_LEDGER_BLOCK"
 exit ${FAKE_RC:-0}
 """
 
@@ -641,7 +644,10 @@ exit ${FAKE_RC:-0}
         head = self.reviewed_setup("")
         lines = len(self.ledger_lines())
         for env, code in (({}, 8), ({"FAKE_VERDICT": "F8-REVIEW: APPROVE " + "b" * 40}, 8),
-                          ({"FAKE_VERDICT": "F8-REVIEW: APPROVE %s", "FAKE_RC": "3"}, 3),
+                          ({"FAKE_VERDICT": "F8-REVIEW: APPROVE %s", "FAKE_RC": "3"}, 8),
+                          ({"FAKE_VERDICT": "F8-REVIEW: APPROVE %s", "FAKE_RC": "75"}, 8),  # not "memory short"
+                          ({"FAKE_VERDICT": "F8-REVIEW: APPROVE %s\\nmore text"}, 8),  # verdict not the last line
+                          ({"FAKE_VERDICT": "F8-REVIEW: APPROVE %s", "FAKE_SLEEP": "5", "F8_SHIP_REVIEW_TIMEOUT": "1"}, 8),
                           ({"F8_SHIP_REVIEW_CMD": "/nonexistent/reviewer {prompt}"}, 2),
                           ({"F8_SHIP_REVIEW_MIN_MB": "99999999"}, 75)):
             with self.subTest(env=env):
@@ -653,6 +659,37 @@ exit ${FAKE_RC:-0}
                 self.assertEqual(got, code, err)
                 self.assertEqual(len(self.ledger_lines()), lines)
         self.assertEqual(self.ship("owed")[0], 7)
+
+    def test_review_never_overwrites_a_recorded_verdict(self):
+        """Red control (review MAJOR): a BLOCK recorded while the reviewer ran stays; the late APPROVE is refused."""
+        head = self.reviewed_setup("F8-REVIEW: APPROVE %s")
+        self.env.update(FAKE_LEDGER_BLOCK=self.ledger)
+        code, _, err = self.ship("review")
+        self.assertEqual(code, 3, err)
+        self.assertIn("no longer pending (now block)", err)
+        self.assertEqual(json.loads(self.ledger_lines()[-1])["status"], "block")
+        self.assertEqual(self.ship("owed")[0], 7)
+
+    def test_review_echoing_the_prompt_is_no_verdict(self):
+        """The prompt quotes both verdict lines; a reviewer that only echoes it (last line BLOCK) decided nothing...
+        unless that echo really ends its report, which is then a verdict: so the prompt must not end with one."""
+        self.reviewed_setup("")
+        self.env.update(FAKE_ECHO="1")
+        code, _, err = self.ship("review")
+        self.assertEqual(code, 8, err)
+        self.assertEqual(self.ship("owed")[0], 7)
+
+    def test_one_review_at_a_time(self):
+        head = self.reviewed_setup("F8-REVIEW: APPROVE %s")
+        os.makedirs(os.path.join(os.path.dirname(self.ledger), "reviews"), exist_ok=True)
+        lock = open(os.path.join(os.path.dirname(self.ledger), "reviews", f"{head}.lock"), "w")
+        import fcntl
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        code, _, err = self.ship("review")
+        self.assertEqual(code, 3, err)
+        self.assertIn("already running", err)
+        lock.close()
+        self.assertEqual(self.ship("review")[0], 0)
 
     def test_review_needs_one_named_pending_merge(self):
         self.assertEqual(self.ship("review")[0], 3)  # nothing pending
