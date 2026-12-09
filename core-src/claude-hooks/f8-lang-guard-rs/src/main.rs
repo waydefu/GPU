@@ -1,131 +1,57 @@
-//! Claude Code language guard: replies to the user must be in Traditional Chinese (global rule, user
-//! decision 2026-12-09). One binary, four hook events, selected by the first argument:
+//! Claude Code Stop hook: a reply to the user with no Chinese at all is sent back to be rewritten in
+//! Traditional Chinese (global rule, user decision 2026-12-09).
 //!
-//! - (none)      Stop: Japanese / Korean / mostly-English / Simplified reply -> exit 2 + stderr reason.
-//!               `stop_hook_active` exits 0, so the hook never blocks twice in a row.
-//! - `--batch`   PostToolBatch: last main-chain assistant text of the current turn (transcript tail, max
-//!               256 KiB) is classified; if not ok, inject additionalContext once per flagged text.
-//! - `--prompt`  UserPromptSubmit: prompts carrying another agent's report get a reminder.
-//! - `--compact` SessionStart (matcher compact): always inject the reminder.
+//! Measured before this hook (../lang-scan.py, 2026-11-01..12-09): 4.9% of replies of 15+ English words had
+//! no Han character, 21% of the first reply after a context compaction. The `language` setting and the
+//! CLAUDE.md compact instructions prevent; this hook verifies.
 //!
-//! Every error, unreadable input or bug (catch_unwind, silent panic hook) exits 0 with no stdout or stderr.
-//!
-//! Thresholds (../lang-scan.py over 5217 replies since 2026-12-01): of 816 replies with 15+ English words and
-//! some Han, the 16 with Han/words below 1.0 were all really English, and real Chinese replies sat at 5.7+
-//! from the 5th percentile up. Two replies had 1-2 kana; none had 3+ distinct simplified-only characters.
-use std::io::{Read, Seek, SeekFrom, Write};
+//! Exit 2 + stderr makes Claude continue with that text as the reason (Stop hook contract). Everything
+//! else exits 0: `stop_hook_active` (already continuing because of a Stop hook), unreadable input, short
+//! or mixed replies, and any bug (catch_unwind). So the hook never blocks twice in a row.
+use std::io::Read;
 
+/// Plain English words outside code before a reply with no Han character counts as English.
 const MIN_WORDS: usize = 15;
-const MIN_KANA: usize = 5;
-const MIN_HANGUL: usize = 5;
-const MIN_SIMPLIFIED: usize = 3;
 const MAX_INPUT: u64 = 16 << 20;
-const MAX_TAIL: u64 = 256 << 10;
-const SIMPLIFIED: &str = "们这时说对没为会过还进现开关问题发应该动实样经种间见长当学么机无与业东两从来个国将点门电话边让请认识读写钱给习书车语变换显终结录设计护报检测试验证图库网页码输错误仅则须确类项";
-const AGENT_MARKERS: [&str; 4] = ["<task-notification>", "[Subagent hand-back]", "<agent-message", "<cross-session-message"];
 
 fn main() {
-    std::panic::set_hook(Box::new(|_| {}));
     let code = std::panic::catch_unwind(run).unwrap_or(0);
     std::process::exit(code);
 }
 
 fn run() -> i32 {
-    match std::env::args().nth(1).as_deref() {
-        None => stop(),
-        Some("--batch") => { batch(); 0 }
-        Some("--prompt") => { prompt(); 0 }
-        Some("--compact") => {
-            emit("SessionStart", "f8-lang-guard：對話剛剛被壓縮。即使摘要、系統文字與工具輸出是英文，回覆使用者仍一律用繁體中文（台灣用語），用白話說明。");
-            0
-        }
-        Some(_) => 0,
-    }
-}
-
-fn read_stdin_json() -> Option<J> {
     let mut raw = String::new();
-    std::io::stdin().take(MAX_INPUT).read_to_string(&mut raw).ok()?;
-    parse(&raw)
-}
-
-fn emit(event: &str, text: &str) {
-    let line = format!("{{\"hookSpecificOutput\":{{\"hookEventName\":\"{}\",\"additionalContext\":\"{}\"}}}}\n", esc(event), esc(text));
-    let mut out = std::io::stdout().lock();
-    let _ = out.write_all(line.as_bytes());
-    let _ = out.flush();
-}
-
-fn esc(s: &str) -> String {
-    let mut o = String::with_capacity(s.len());
-    for c in s.chars() {
-        match c {
-            '"' => o.push_str("\\\""),
-            '\\' => o.push_str("\\\\"),
-            '\n' => o.push_str("\\n"),
-            c if (c as u32) < 0x20 => o.push_str(&format!("\\u{:04x}", c as u32)),
-            c => o.push(c),
-        }
-    }
-    o
-}
-
-fn stop() -> i32 {
-    let Some(input) = read_stdin_json() else { return 0 };
-    if !matches!(input, J::O(_)) || input.get("stop_hook_active").and_then(J::boolean) == Some(true) {
+    if std::io::stdin().take(MAX_INPUT).read_to_string(&mut raw).is_err() {
         return 0;
     }
-    let Some(msg) = input.get("last_assistant_message").and_then(J::str) else { return 0 };
-    let cause = match classify(msg) {
-        Class::Ok => return 0,
-        Class::Japanese(n) => format!("這則回覆是日文（假名 {n} 個）"),
-        Class::Korean(n) => format!("這則回覆是韓文（諺文 {n} 個）"),
-        Class::English { words, han } => format!("這則回覆以英文為主（英文詞 {words} 個、漢字 {han} 個）"),
-        Class::Simplified(s) => format!("這則回覆含簡體字（{s}）"),
-    };
-    eprintln!(
-        "f8-lang-guard：{cause}。全域規則要求回覆使用者一律用繁體中文（台灣用語）。\
-         請用繁體中文（台灣用語）把整則回覆重寫一次，內容不變；file:line、指令、路徑、識別符與程式碼保持原文。\
-         若使用者明確要的就是這種語言或機器可讀的輸出（英文信件、JSON），把同一則回覆原樣再送一次即可。"
-    );
-    2
-}
-
-#[derive(Debug, PartialEq)]
-enum Class { Ok, Japanese(usize), Korean(usize), English { words: usize, han: usize }, Simplified(String) }
-
-impl Class {
-    fn cause(&self) -> &'static str {
-        match self {
-            Class::Ok => "",
-            Class::Japanese(_) => "日文",
-            Class::Korean(_) => "韓文",
-            Class::English { .. } => "以英文為主",
-            Class::Simplified(_) => "含簡體字",
-        }
+    let Some(input) = parse_input(&raw) else { return 0 };
+    if input.stop_hook_active {
+        return 0;
     }
+    let Some(msg) = input.last_assistant_message else { return 0 };
+    let (han, words) = measure(&msg);
+    if han == 0 && words >= MIN_WORDS {
+        eprintln!(
+            "f8-lang-guard：剛才那則回覆沒有任何中文字（英文詞 {words} 個）。全域規則要求回覆使用者一律用繁體中文（台灣用語）。\
+             請用繁體中文把整則回覆重寫一次，內容不變；file:line、指令、路徑、識別符與程式碼保持原文。\
+             若使用者明確要的就是英文或機器可讀的輸出（英文信件、JSON），把同一則回覆原樣再送一次即可。"
+        );
+        return 2;
+    }
+    0
 }
 
-fn classify(text: &str) -> Class {
+#[derive(Default)]
+struct Input {
+    last_assistant_message: Option<String>,
+    stop_hook_active: bool,
+}
+
+/// Han characters and plain English words in `text`, ignoring code, block quotes and URLs.
+fn measure(text: &str) -> (usize, usize) {
     let prose = strip(text);
-    let (mut han, mut kana, mut hangul) = (0, 0, 0);
-    let mut simp = String::new();
-    for c in prose.chars() {
-        if is_han(c) {
-            han += 1;
-            if SIMPLIFIED.contains(c) && !simp.contains(c) { simp.push(c); }
-        } else if ('\u{3040}'..='\u{30FF}').contains(&c) && c != '\u{30FB}' && c != '\u{30FC}' {
-            kana += 1;
-        } else if ('\u{AC00}'..='\u{D7AF}').contains(&c) {
-            hangul += 1;
-        }
-    }
-    let words = count_words(&prose);
-    if kana >= MIN_KANA { Class::Japanese(kana) }
-    else if hangul >= MIN_HANGUL { Class::Korean(hangul) }
-    else if words >= MIN_WORDS && han < words { Class::English { words, han } }
-    else if simp.chars().count() >= MIN_SIMPLIFIED { Class::Simplified(simp) }
-    else { Class::Ok }
+    let han = prose.chars().filter(|&c| is_han(c)).count();
+    (han, count_words(&prose))
 }
 
 fn is_han(c: char) -> bool {
@@ -190,116 +116,38 @@ fn count_words(s: &str) -> usize {
     n
 }
 
-fn batch() -> Option<()> {
-    let input = read_stdin_json()?;
-    let sid = input.get("session_id")?.str()?;
-    if sid.is_empty() || !sid.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-') {
-        return None;
-    }
-    let text = last_assistant_text(input.get("transcript_path")?.str()?)?;
-    let class = classify(&text);
-    if class == Class::Ok { return None; }
-    let dir = match std::env::var_os("F8_LANG_GUARD_STATE") {
-        Some(d) if !d.is_empty() => std::path::PathBuf::from(d),
-        _ => std::path::PathBuf::from(std::env::var_os("HOME")?).join(".local/state/f8-lang-guard"),
-    };
-    let file = dir.join(sid);
-    let hash = format!("{:016x}", fnv1a(text.as_bytes()));
-    if std::fs::read_to_string(&file).map(|s| s.trim() == hash).unwrap_or(false) { return None; }
-    std::fs::create_dir_all(&dir).ok()?;
-    std::fs::write(&file, format!("{hash}\n")).ok()?;   // no state -> no output (avoids repeating every batch)
-    emit("PostToolBatch", &format!(
-        "f8-lang-guard：你上一則給使用者的訊息不是繁體中文（{}）。接下來每一則給使用者的訊息都必須用繁體中文（台灣用語）；\
-         請先用一句繁體中文重述上一則訊息的重點。", class.cause()));
-    Some(())
-}
+// ---- minimal JSON: the top-level object's two fields; other values are validated and skipped ----
 
-fn fnv1a(b: &[u8]) -> u64 {
-    b.iter().fold(0xcbf29ce484222325, |h, &x| (h ^ x as u64).wrapping_mul(0x100000001b3))
-}
-
-fn last_assistant_text(path: &str) -> Option<String> {
-    let mut f = std::fs::File::open(path).ok()?;
-    let len = f.metadata().ok()?.len();
-    let start = len.saturating_sub(MAX_TAIL);
-    f.seek(SeekFrom::Start(start)).ok()?;
-    let mut buf = Vec::new();
-    f.take(MAX_TAIL).read_to_end(&mut buf).ok()?;
-    let mut tail = &buf[..];
-    if start > 0 {
-        let nl = tail.iter().position(|&b| b == b'\n')?;
-        tail = &tail[nl + 1..];
-    }
-    for line in tail.split(|&b| b == b'\n').rev() {
-        let Ok(line) = std::str::from_utf8(line) else { continue };
-        if line.trim().is_empty() { continue; }
-        let Some(d) = parse(line) else { continue };
-        if d.get("isSidechain").and_then(J::boolean) == Some(true) { continue; }
-        let content = d.get("message").and_then(|m| m.get("content"));
-        match d.get("type").and_then(J::str) {
-            Some("user") if content.and_then(J::str).is_some() => return None,
-            Some("assistant") => {
-                let Some(J::A(blocks)) = content else { continue };
-                let text: Vec<&str> = blocks.iter()
-                    .filter(|b| b.get("type").and_then(J::str) == Some("text"))
-                    .filter_map(|b| b.get("text").and_then(J::str))
-                    .filter(|t| !t.trim().is_empty())
-                    .collect();
-                if !text.is_empty() { return Some(text.join("\n")); }
-            }
-            _ => {}
-        }
-    }
-    None
-}
-
-fn prompt() -> Option<()> {
-    let input = read_stdin_json()?;
-    let p = input.get("prompt")?.str()?;
-    if AGENT_MARKERS.iter().any(|m| p.contains(m)) {
-        emit("UserPromptSubmit", "f8-lang-guard：上面的內容是另一個代理的回報，可能是其他語言。回覆使用者仍一律用繁體中文（台灣用語），用白話說明。");
-    }
-    Some(())
-}
-
-// ---- minimal JSON: a generic value parser (depth-limited) with field lookup ----
-
-enum J {
-    Null,
-    Bool(bool),
-    Num,
-    S(String),
-    A(Vec<J>),
-    O(Vec<(String, J)>),
-}
-
-impl J {
-    fn get(&self, key: &str) -> Option<&J> {
-        match self {
-            J::O(kv) => kv.iter().find(|(k, _)| k == key).map(|(_, v)| v),
-            _ => None,
-        }
-    }
-    fn str(&self) -> Option<&str> {
-        match self {
-            J::S(s) => Some(s),
-            _ => None,
-        }
-    }
-    fn boolean(&self) -> Option<bool> {
-        match self {
-            J::Bool(b) => Some(*b),
-            _ => None,
-        }
-    }
-}
-
-/// One complete JSON value with nothing but whitespace after it.
-fn parse(s: &str) -> Option<J> {
+fn parse_input(s: &str) -> Option<Input> {
     let mut p = P { b: s.as_bytes(), i: 0 };
-    let v = p.value(0)?;
+    let mut out = Input::default();
     p.ws();
-    (p.i == p.b.len()).then_some(v)
+    p.eat(b'{')?;
+    p.ws();
+    if p.peek()? == b'}' {
+        return Some(out);
+    }
+    loop {
+        p.ws();
+        let key = p.string()?;
+        p.ws();
+        p.eat(b':')?;
+        p.ws();
+        match key.as_str() {
+            "last_assistant_message" if p.peek()? == b'"' => out.last_assistant_message = Some(p.string()?),
+            "stop_hook_active" if matches!(p.peek()?, b't' | b'f') => {
+                out.stop_hook_active = p.peek()? == b't';
+                p.value(0)?;
+            }
+            _ => p.value(0)?,
+        }
+        p.ws();
+        match p.next()? {
+            b',' => continue,
+            b'}' => return Some(out),
+            _ => return None,
+        }
+    }
 }
 
 struct P<'a> {
@@ -329,50 +177,45 @@ impl P<'_> {
         self.i += w.len();
         Some(())
     }
-    fn value(&mut self, depth: usize) -> Option<J> {
+    fn value(&mut self, depth: usize) -> Option<()> {
         if depth > 256 {
             return None;
         }
         self.ws();
         match self.peek()? {
-            b'"' => self.string().map(J::S),
-            b't' => self.lit(b"true").map(|_| J::Bool(true)),
-            b'f' => self.lit(b"false").map(|_| J::Bool(false)),
-            b'n' => self.lit(b"null").map(|_| J::Null),
+            b'"' => self.string().map(|_| ()),
+            b't' => self.lit(b"true"),
+            b'f' => self.lit(b"false"),
+            b'n' => self.lit(b"null"),
             b'{' | b'[' => {
-                let obj = self.next()? == b'{';
-                let close = if obj { b'}' } else { b']' };
-                let (mut kv, mut arr) = (Vec::new(), Vec::new());
+                let close = if self.next()? == b'{' { b'}' } else { b']' };
                 self.ws();
                 if self.peek()? == close {
                     self.i += 1;
-                } else {
-                    loop {
+                    return Some(());
+                }
+                loop {
+                    self.ws();
+                    if close == b'}' {
+                        self.string()?;
                         self.ws();
-                        if obj {
-                            let k = self.string()?;
-                            self.ws();
-                            self.eat(b':')?;
-                            kv.push((k, self.value(depth + 1)?));
-                        } else {
-                            arr.push(self.value(depth + 1)?);
-                        }
-                        self.ws();
-                        match self.next()? {
-                            b',' => continue,
-                            c if c == close => break,
-                            _ => return None,
-                        }
+                        self.eat(b':')?;
+                    }
+                    self.value(depth + 1)?;
+                    self.ws();
+                    match self.next()? {
+                        b',' => continue,
+                        c if c == close => return Some(()),
+                        _ => return None,
                     }
                 }
-                Some(if obj { J::O(kv) } else { J::A(arr) })
             }
             b'-' | b'0'..=b'9' => {
                 let a = self.i;
                 while matches!(self.peek(), Some(b'-' | b'+' | b'.' | b'e' | b'E' | b'0'..=b'9')) {
                     self.i += 1;
                 }
-                (self.i > a).then_some(J::Num)
+                (self.i > a).then_some(())
             }
             _ => None,
         }
