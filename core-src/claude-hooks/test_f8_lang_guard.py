@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Black-box tests for the f8-lang-guard Stop hook binary.
+"""Black-box tests for the f8-lang-guard hook binary (Stop, --batch, --prompt, --compact).
 
     HOOK=/path/to/f8-lang-guard python3 test_f8_lang_guard.py
 Without HOOK it builds f8-lang-guard-rs (cargo) and tests target/release/f8-lang-guard; with no cargo it skips.
 """
-import json, os, shutil, subprocess, unittest
+import json, os, shutil, subprocess, tempfile, time, unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CRATE = os.path.join(HERE, 'f8-lang-guard-rs')
@@ -66,11 +66,14 @@ class LangGuard(unittest.TestCase):
     def test_chinese_reply_passes(self):
         self.assertPasses(self.run_msg('CI 通過：`governance` 綠燈，PR #141 可以合併。要我合併並部署嗎？'))
 
-    def test_mostly_english_with_some_chinese_passes(self):
-        self.assertPasses(self.run_msg(EN + '。好。'))
+    def test_mostly_english_with_some_chinese_blocks(self):
+        # was test_mostly_english_with_some_chinese_passes: fewer Han characters than English words now blocks
+        self.assertBlocks(self.run_msg(EN + '。好。'))
 
     def test_escaped_han_counts(self):
-        self.assertPasses(self.run_raw('{"last_assistant_message":"' + EN + ' \\u4e2d\\u6587"}'))
+        # 2 escaped Han passed when any Han did; now 30 must outnumber the 28 English words (26 must not)
+        self.assertPasses(self.run_raw('{"last_assistant_message":"' + EN + ' ' + '\\u4e2d\\u6587' * 15 + '"}'))
+        self.assertBlocks(self.run_raw('{"last_assistant_message":"' + EN + ' ' + '\\u4e2d\\u6587' * 13 + '"}'))
 
     def test_short_english_passes(self):
         self.assertPasses(self.run_msg('No response requested.'))
@@ -88,7 +91,8 @@ class LangGuard(unittest.TestCase):
 
     def test_surrogate_pair(self):
         self.assertBlocks(self.run_raw('{"last_assistant_message":"\\ud83d\\ude00 ' + EN + '"}'))
-        self.assertPasses(self.run_raw('{"last_assistant_message":"\\ud840\\udc00 ' + EN + '"}'))  # U+20000 is Han
+        # U+20000 is Han; repeated until the Han characters outnumber the English words
+        self.assertPasses(self.run_raw('{"last_assistant_message":"' + '\\ud840\\udc00' * 30 + ' ' + EN + '"}'))
 
     def test_bad_input_lets_reply_through(self):
         for raw in ['', 'not json', '[]', '{', '{"last_assistant_message":', '{"last_assistant_message":"x\\q"}',
@@ -104,6 +108,158 @@ class LangGuard(unittest.TestCase):
     def test_invalid_utf8_lets_reply_through(self):
         r = subprocess.run([self.bin], input=b'{"last_assistant_message":"\xff ' + EN.encode() + b'"}', capture_output=True)
         self.assertPasses(r)
+
+    # ---- new classification (Stop) ----
+    def test_english_plus_one_han_blocks(self):
+        self.assertBlocks(self.run_msg(EN + ' 好'))
+
+    def test_long_english_short_chinese_sentence_blocks(self):
+        r = self.run_msg(EN + '. ' + EN + '. 以上是摘要。')
+        self.assertBlocks(r)
+        self.assertIn('以英文為主', r.stderr.decode())
+
+    def test_japanese_blocks(self):
+        r = self.run_msg('レビューは完了しました。問題はありませんので、このままマージできます。')
+        self.assertBlocks(r)
+        self.assertIn('日文', r.stderr.decode())
+
+    def test_korean_blocks(self):
+        r = self.run_msg('검토가 완료되었습니다. 문제가 없으므로 그대로 병합할 수 있습니다.')
+        self.assertBlocks(r)
+        self.assertIn('韓文', r.stderr.decode())
+
+    def test_simplified_blocks(self):
+        r = self.run_msg('这个问题已经修好了，测试都通过，现在可以合并。')
+        self.assertBlocks(r)
+        self.assertIn('簡體字', r.stderr.decode())
+
+    def test_traditional_with_bare_identifiers_passes(self):
+        msg = ('這次修改把 hook 的 Stop mode 與 batch mode 拆開，PostToolBatch 事件會讀 transcript 的尾端，'
+               'UserPromptSubmit 事件只在看到 subagent report 時提醒，SessionStart compact 事件一律提醒；'
+               'state file 放在 local state 目錄，session id 只接受 safe characters，'
+               'cargo build release 已通過，unit tests 全部綠燈，沒有部署，也沒有動到 settings json 或 install script，'
+               '接下來由主代理決定要不要合併與部署，若要部署請先跑完整的 parity check 再換掉現役的 binary。')
+        self.assertGreater(sum('一' <= c <= '鿿' for c in msg), 3 * 25)
+        self.assertPasses(self.run_msg(msg))
+
+    def test_traditional_quoting_two_simplified_passes(self):
+        self.assertPasses(self.run_msg('使用者原文寫的是「这」與「们」兩個簡體字，我已改成繁體並重新送出。'))
+
+    def test_traditional_with_middle_dot_long_mark_and_two_kana_passes(self):
+        self.assertPasses(self.run_msg('日文的「・」與長音「ー」不算假名；標題裡的「の」和「ナ」只有兩個，這則仍是繁體中文回覆。'))
+
+    def test_short_reply_passes(self):
+        self.assertPasses(self.run_msg('好。'))
+
+
+def entry(kind, content, sidechain=False):
+    if kind == 'assistant' and isinstance(content, str):
+        content = [{'type': 'text', 'text': content}]
+    return json.dumps({'type': kind, 'isSidechain': sidechain, 'message': {'role': kind, 'content': content}},
+                      ensure_ascii=False)
+
+
+TOOL_RESULT = [{'type': 'tool_result', 'tool_use_id': 't', 'content': 'ok'}]
+TOOL_USE = [{'type': 'tool_use', 'id': 'x', 'name': 'Bash', 'input': {}}]
+
+
+class Modes(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.bin = hook()
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.state = os.path.join(self.tmp.name, 'state')
+        self.tx = os.path.join(self.tmp.name, 't.jsonl')
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def call(self, mode, payload, raw=None):
+        env = dict(os.environ, F8_LANG_GUARD_STATE=self.state)
+        data = raw if raw is not None else json.dumps(payload, ensure_ascii=False).encode()
+        r = subprocess.run([self.bin, mode], input=data, capture_output=True, timeout=10, env=env)
+        self.assertEqual(r.returncode, 0)
+        self.assertEqual(r.stderr, b'')
+        return r.stdout.decode()
+
+    def write(self, *lines, prefix=b''):
+        with open(self.tx, 'wb') as f:
+            f.write(prefix + ''.join(l + '\n' for l in lines).encode())
+
+    def batch(self, sid='abc-1_X'):
+        return self.call('--batch', {'session_id': sid, 'transcript_path': self.tx, 'hook_event_name': 'PostToolBatch'})
+
+    def assertContext(self, out, event):
+        lines = out.splitlines()
+        self.assertEqual(len(lines), 1, out)
+        d = json.loads(lines[0])
+        self.assertEqual(d['hookSpecificOutput']['hookEventName'], event)
+        self.assertIn('繁體中文', d['hookSpecificOutput']['additionalContext'])
+
+    def test_batch_flags_once_per_text(self):
+        self.write(entry('user', '請檢查'), entry('assistant', EN), entry('assistant', TOOL_USE), entry('user', TOOL_RESULT))
+        self.assertContext(self.batch(), 'PostToolBatch')
+        self.assertEqual(self.batch(), '')  # same transcript again
+        self.write(entry('user', '請檢查'), entry('assistant', EN), entry('user', TOOL_RESULT),
+                   entry('assistant', EN + ' again'), entry('assistant', TOOL_USE), entry('user', TOOL_RESULT))
+        self.assertContext(self.batch(), 'PostToolBatch')  # a new flagged text
+
+    def test_batch_chinese_last_entry_silent(self):
+        self.write(entry('assistant', EN), entry('assistant', '好的，我先檢查設定檔再回報結果。'), entry('user', TOOL_RESULT))
+        self.assertEqual(self.batch(), '')
+
+    def test_batch_prompt_after_flagged_text_silent(self):
+        self.write(entry('assistant', EN), entry('user', '繼續'))
+        self.assertEqual(self.batch(), '')
+
+    def test_batch_skips_sidechain(self):
+        self.write(entry('assistant', EN), entry('user', 'sub prompt', sidechain=True),
+                   entry('assistant', '好的，子代理已完成。', sidechain=True))
+        self.assertContext(self.batch(), 'PostToolBatch')
+        self.write(entry('assistant', '主會話用繁體中文回覆。'), entry('assistant', EN, sidechain=True))
+        self.assertEqual(self.batch(), '')
+
+    def test_batch_big_transcript_tail(self):
+        filler = entry('user', TOOL_RESULT) + '\n'
+        pad = entry('assistant', '前面的繁體中文回覆。') + '\n' + filler * (2 * 1024 * 1024 // len(filler) + 1)
+        self.write(entry('assistant', EN), entry('user', TOOL_RESULT), prefix=pad.encode())
+        self.assertGreater(os.path.getsize(self.tx), 2 * 1024 * 1024)
+        t = time.monotonic()
+        out = self.batch()
+        print(f'\n  --batch on {os.path.getsize(self.tx)} B transcript: {1000 * (time.monotonic() - t):.1f} ms', end=' ')
+        self.assertContext(out, 'PostToolBatch')
+
+    def test_batch_garbage_and_bad_input(self):
+        with open(self.tx, 'wb') as f:
+            f.write(os.urandom(300 * 1024))
+        self.assertEqual(self.batch(), '')
+        self.write(entry('assistant', EN))
+        for sid in ['', '../x', 'a/b', 'a b', 'é', '.']:
+            self.assertEqual(self.batch(sid), '', sid)
+        self.assertEqual(self.call('--batch', None, raw=b'not json'), '')
+        self.assertEqual(self.call('--batch', {'session_id': 's', 'transcript_path': '/nonexistent/x'}), '')
+
+    def test_batch_unwritable_state_silent(self):
+        self.write(entry('assistant', EN))
+        open(self.state, 'w').close()  # a file where the state directory should be
+        self.assertEqual(self.batch(), '')
+
+    def test_prompt_markers(self):
+        for m in ['<task-notification>', '[Subagent hand-back]', '<agent-message', '<cross-session-message']:
+            with self.subTest(m=m):
+                self.assertContext(self.call('--prompt', {'prompt': 'x ' + m + ' report'}), 'UserPromptSubmit')
+        self.assertEqual(self.call('--prompt', {'prompt': 'please fix the build'}), '')
+        self.assertEqual(self.call('--prompt', None, raw=b'{'), '')
+
+    def test_compact(self):
+        self.assertContext(self.call('--compact', {'source': 'compact'}), 'SessionStart')
+
+    def test_unknown_argument_silent(self):
+        r = subprocess.run([self.bin, '--nope'], input=json.dumps({'last_assistant_message': EN}).encode(),
+                           capture_output=True, timeout=10)
+        self.assertEqual((r.returncode, r.stdout, r.stderr), (0, b'', b''))
 
 
 if __name__ == '__main__':
