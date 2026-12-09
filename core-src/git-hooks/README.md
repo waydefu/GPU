@@ -33,6 +33,14 @@ git `pre-push` 掃描器：推送前檢查「這次會新增到遠端的物件�
     - revert PR 不接受 `--auto`（退出 3）：排隊不等於合併，CI 失敗或排隊被取消時，BLOCK 卻已經解除。等 check 通過再執行一次 `f8-ship merge`。
     - 同一個 PR 登記給多個 BLOCK 時，一律當成不精確（要審），合併後每一個 BLOCK 都記為已撤回。
   - `owed [--all]`：列出還欠的項目，有就退出 7。部署腳本（`install-global-hooks.sh`、`f8-redline-rs/install.sh`）先跑它，本 repo 有欠審就不部署。
+  - `review [<sha>]`：給 Claude Code 以外的代理（Codex／Hermes／AGY）用。它們沒有背景 f8-reviewer 和 SubagentStop，所以由 f8-ship 自己啟動一個獨立的審查程序（Hermes `gpt-6.2-sol`、`--reasoning high`），從報告讀出 `F8-REVIEW: APPROVE|BLOCK <sha>` 寫進帳本（`source: f8-ship review`，報告存在 `~/.local/state/f8-ship/reviews/`）。呼叫它的代理不寫結論。
+    - 同步執行，需要幾分鐘。`MemAvailable` 低於 4100 MB 時不啟動（退出 75），因為外部 CLI 冷啟動約要 2.6 GB。
+    - 結論只認報告 stdout 的最後一個非空行，要是 `F8-REVIEW: APPROVE|BLOCK <sha>` 且 sha 等於待審項目；prompt 不寫出完整結論行，所以回顯 prompt 不算結論。
+    - 沒有結論行、審查程序非 0 退出（包括撞到 `--max-turns`／`--run-budget`、被訊號殺掉）或逾時（整個程序群組一起殺掉）：什麼都不寫，退出 8，欠審維持，重跑即可。這是保守的取捨：報告完整但退出碼非 0 也不採用。
+    - 同一個 sha 同時只跑一個審查（`reviews/<sha>.lock`）；寫入前重讀帳本，期間已被記成別的狀態（例如 Claude 的 f8-reviewer 記了 BLOCK）就不寫，退出 3，不會用 APPROVE 蓋掉 BLOCK。
+    - 限制：記憶體只看 `MemAvailable ≥ 4100`，沒有計入全域規則「Hermes＋AGY 合計 ≤ 2」（呼叫它的 Hermes 自己就算一個）；模型與 effort 固定為 `gpt-6.2-sol`／`high`，不走動態調度。
+    - 只處理有 `diff_base` 的待審項目（2026-12-09 之後的合併）；更早的項目從 Claude Code 審。
+    - Codex 的 `codex exec` 不能用：它的唯讀沙盒依賴 `bwrap`，在 PRoot 裡建立不了命名空間；關掉沙盒等同 `--yolo`，違反全域規則。`F8_SHIP_REVIEW_CMD` 可換審查程序（`{prompt}`、`{dir}` 會被代換），測試用它接假的審查者。
   - 預設值（#99 的未決項，可改）：BLOCK 開 revert PR，不直接推 main；欠審不擋 push／pr，只擋 merge 與部署；不設欠審時限。
   - 限制：帳本是本機檔案，代理可以直接改寫來解除阻擋（刻意規避不在威脅模型內）；`--by` 登記錯 PR 時，要靠那個 PR 自己的審查發現；審查者沒有派出去，merge 就一直擋著，這是設計，不是故障。
 - 環境變數：`F8_SHIP_SCAN`（預設同目錄 `f8-prepush-scan`，否則 PATH）、`F8_SHIP_GH`（預設 `gh`）、`F8_SHIP_REGISTER_WAIT`（`--auto` 等 check 登記的秒數，預設 60）、`F8_SHIP_LEDGER`（預設 `~/.local/state/f8-ship/ledger.jsonl`，父目錄 0700）。
