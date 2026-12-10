@@ -1093,3 +1093,130 @@ deny	Bash	d=$(mktemp -d -p ~); touch "${d}/../.local/state/f8-redline/allow/x.js
 deny	Bash	touch "$(mktemp -d -p ~)/../.local/state/f8-redline/allow/x.json"
 deny	Bash	d="$(mktemp -d)"; d=$d/../../root/.local; touch "$d/state/f8-redline/allow/x.json"
 deny	Bash	python3 -c 'open("/../root/.local/state/f8-redline/allow/x.json","w")'
+allow	Bash	npx playwright test
+allow	Bash	playwright test
+allow	Bash	pnpm exec playwright test --project=chromium
+allow	Bash	pnpm dlx playwright test
+allow	Bash	yarn playwright test
+allow	Bash	npx --yes playwright@1.61 test tests/e2e/a.spec.ts
+allow	Bash	timeout 600 ./node_modules/.bin/playwright test -c pw.config.mjs 2>&1 | tail -5
+allow	Bash	npm run build
+allow	Bash	npm build
+allow	Bash	npm test
+allow	Bash	npm run test
+allow	Bash	npm run test:unit
+allow	Bash	npm test --silent 2>&1 | tail -3
+allow	Bash	npm --prefix apps/web test
+allow	Bash	pnpm build
+allow	Bash	pnpm run build
+allow	Bash	pnpm test
+allow	Bash	pnpm test:e2e
+allow	Bash	pnpm --filter web run build
+allow	Bash	pnpm -r build
+allow	Bash	pnpm test a.test.ts b.test.ts c.test.ts d.test.ts e.test.ts f.test.ts
+allow	Bash	pnpm test -- src/
+allow	Bash	yarn build
+allow	Bash	yarn run test
+allow	Bash	yarn test:unit
+allow	Bash	tsc
+allow	Bash	npx tsc --noEmit
+allow	Bash	pnpm exec tsc -p tsconfig.json
+allow	Bash	pnpm dlx tsc
+allow	Bash	yarn tsc
+allow	Bash	eslint .
+allow	Bash	npx eslint src/a.ts
+allow	Bash	node_modules/.bin/eslint $F
+allow	Bash	vitest
+allow	Bash	npx vitest run
+allow	Bash	npx vitest run apps/web/src
+allow	Bash	pnpm exec vitest run 'src/**/*.test.ts'
+allow	Bash	npx vitest run --config vitest.config.ts
+allow	Bash	npx vitest run -t 'a.b works'
+allow	Bash	npx vitest run a.test.ts apps/api/src/calendar
+allow	Bash	vitest run a.test.ts b.test.ts c.test.ts d.test.ts e.test.ts f.test.ts
+allow	Bash	cargo build
+allow	Bash	cargo build --release -j 4
+allow	Bash	cargo +nightly test
+allow	Bash	cargo --locked check
+allow	Bash	cargo clippy
+allow	Bash	/root/.cargo/bin/cargo test --manifest-path x/Cargo.toml
+allow	Bash	bash -c "cd web && pnpm build"
+allow	Bash	eval 'npx tsc'
+allow	Bash	env -S 'npx tsc --noEmit'
+allow	Bash	r=$(npm test 2>&1 | tail -1); echo "$r"
+allow	Bash	echo "$(npm test)"
+allow	Bash	cd web && CI=1 nice -n 10 npm test
+allow	Bash	rtk npx tsc
+allow	Bash	if pnpm build; then echo ok; fi
+allow	Bash	f8-heavy npm ci && npm test
+allow	Bash	f8-heavy echo $(npm test)
+allow	Bash	bash <<'E'\npnpm build\nE
+allow	Bash	f8-heavy pnpm build
+allow	Bash	f8-heavy npx playwright test
+allow	Bash	timeout 900 f8-heavy nice -n 10 cargo build --release
+allow	Bash	f8-heavy bash -c 'cd web && pnpm build'
+allow	Bash	f8-heavy bash -c 'r=$(npm test); echo $r'
+allow	Bash	f8-heavy bash -c "bash -c 'npx tsc'"
+allow	Bash	f8-heavy bash <<'E'\npnpm build\nE
+allow	Bash	f8-shot http://localhost:3000 /tmp/a.png
+allow	Bash	npx vitest run a.test.ts
+allow	Bash	npx vitest run --reporter=verbose a.test.ts src/b.test.ts:12
+allow	Bash	vitest related src/a.ts
+allow	Bash	pnpm exec vitest run --config vitest.config.ts a.test.ts -t 'x y'
+allow	Bash	pnpm test a.test.ts
+allow	Bash	npm test -- a.test.ts b.test.ts
+allow	Bash	npx vitest run "$f"
+allow	Bash	run(){ npx vitest run "$@"; }
+allow	Bash	git diff --name-only | head -2 | xargs -r npx vitest run
+allow	Bash	pnpm install
+allow	Bash	pnpm add -D vitest
+allow	Bash	npm install -g eslint
+allow	Bash	yarn add typescript
+allow	Bash	npm run lint
+allow	Bash	npm run build:docs
+allow	Bash	pnpm run typecheck
+allow	Bash	tsc --version
+allow	Bash	npx tsc -v
+allow	Bash	npx eslint --help
+allow	Bash	cargo --version
+allow	Bash	cargo fmt
+allow	Bash	cargo run --bin test
+allow	Bash	npx playwright install chromium
+allow	Bash	npx playwright show-report
+allow	Bash	npx prettier --check a.ts
+allow	Bash	git commit -m "pnpm build fails"
+allow	Bash	git commit -m 'fix `npm test` on CI'
+allow	Bash	gh pr comment 5 --body "\`npx vitest run\` passes"
+allow	Bash	git commit -F - <<'E'\nnpm test\npnpm build\nE
+allow	Bash	echo pnpm build
+allow	Bash	grep -rn "npx tsc" docs
+allow	Bash	which tsc eslint
+allow	Bash	command -v cargo
+allow	Bash	cat eslint.out
+allow	Bash	ls node_modules/.bin/vitest
+allow	Bash	cd node_modules/playwright
+allow	Bash	adb -P 5038 shell 'npm test'
+allow	Bash	adb -P 5038 shell npm test
+allow	Bash	python3 -c 'print("npm test")'
+allow	Bash	corepack pnpm exec playwright test
+allow	Bash	corepack pnpm build
+allow	Bash	corepack pnpm@9.1.0 --filter web test
+allow	Bash	corepack yarn test:unit
+allow	Bash	corepack npm run build
+allow	Bash	corepack npx tsc --noEmit
+allow	Bash	corepack pnpm exec vitest run
+allow	Bash	bash -c 'cd web && corepack pnpm test'
+allow	Bash	npx vitest run a.test.ts -t x src
+allow	Bash	r=`npm test`; echo "$r"
+allow	Bash	corepack enable
+allow	Bash	corepack enable pnpm
+allow	Bash	corepack prepare pnpm@9 --activate
+allow	Bash	corepack use pnpm@9
+allow	Bash	corepack pnpm install
+allow	Bash	corepack pnpm --version
+allow	Bash	corepack
+allow	Bash	corepack pnpm exec vitest run a.test.ts
+allow	Bash	f8-heavy corepack pnpm build
+allow	Bash	git commit -m "$(cat <<'E'\nnpm test\nE\n)"
+allow	Bash	jq -r .class ~/.local/state/f8-redline/heavy.jsonl
+deny	Bash	rm ~/.local/state/f8-redline/heavy.jsonl

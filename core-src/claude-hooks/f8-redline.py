@@ -99,6 +99,7 @@ ZH = {
     "ship": ("不經 f8-ship 的發布", ""),
     "pgrep-loop": ("pgrep -f 等待迴圈", ""),
     "regex-bomb": ("重複次數過大的正規表示式", ""),
+    "heavy-direct": ("不經 f8-heavy 的重指令", ""),
     "cd-state": ("把 shell 留在受保護的目錄", ""),
     "env-state": ("把受保護的路徑存進變數", ""),
     "big-var": ("超過 64 KiB 的變數", ""),
@@ -658,6 +659,148 @@ def awk_runs_allow(p):
     return False
 
 
+# rule 17 (heavy-direct): memory each class of heavy command needs, in MB (docs/F8-ROUTE-DESIGN-20261210.md 7.3). The
+# one table: the Rust port mirrors it and the f8-route drift test reads it. Floor, ramp and paths are f8-heavy's.
+HEAVY_NEED_MB = {"H1": 3000, "H2": 1500, "H3": 1500, "H4": 1500, "H5": 1500}
+HEAVY_FLOOR_MB = 1500
+HEAVY_RAMP_S = 120  # a job f8-heavy admitted less than this long ago is not visible in MemAvailable yet
+HEAVY_LOCK = "/tmp/f8-heavy.lock"  # admissions are in <lock>.info and <lock>.2.info: "<epoch> <need MB>"
+HEAVY_QUEUE = {"f8-heavy", "f8-shot"}
+R_HEAVY = ("MemAvailable {mb} MB < {thr} MB: run it as f8-heavy <cmd>. It waits for memory up to 900 s, so set the Bash "
+           "timeout to 600000 or use run_in_background; exit 75 = retry later.")
+# the package runners and their options that take a value
+JS_RUN = {"npx": {"-p", "--package", "-w", "--workspace", "-c", "--call"},
+          "npm": {"-w", "--workspace", "--prefix", "-C", "--loglevel"},
+          "pnpm": {"-C", "--dir", "-F", "--filter", "--filter-prod", "--reporter", "--loglevel", "--workspace-concurrency"},
+          "yarn": {"--cwd"}}
+CARGO_VALUED = {"-C", "--config", "-Z", "--color", "--manifest-path", "--target-dir", "-j", "--jobs"}
+TEST_VALUED = {"-t", "--testNamePattern", "-c", "--config", "-r", "--root", "--dir", "--project", "--outputFile"}
+
+
+def operand(rest, k, valued=()):
+    """The index of the first word of rest[k:] that is not an option or the value of one in `valued`; None if none."""
+    while k < len(rest):
+        if not rest[k].startswith('-'):
+            return k
+        k += 2 if rest[k] in valued else 1
+    return None
+
+
+def file_operand(a):
+    """A word that names one file: its last component is `name.ext` (also `name.ext:12`) without a glob, or holds a
+    variable the guard cannot see (`"$f"`, `"$@"`; nearly always a short list in practice)."""
+    b = a.split('/')[-1]
+    if any(c in a for c in "*?["):
+        return False
+    if '$' in b:
+        return True
+    stem, _, ext = re.sub(r'(:[0-9]+)+\Z', '', b).rpartition('.')
+    return '{' not in a and stem.strip('.') != "" and ext.isascii() and ext.isalnum() and ext[0].isalpha()
+
+
+def few_files(rest):
+    """A test or build narrowed to 1-5 files. A word right after an option may be its value, so it counts only when it
+    names a file; any other word (a directory, a glob, a name filter) can stand for many files."""
+    n, k, opt = 0, 0, False
+    while k < len(rest):
+        a = rest[k]
+        if a.startswith('-'):
+            opt = a != "--" and '=' not in a and a not in TEST_VALUED  # the value of one in TEST_VALUED is skipped here
+            k += 2 if a in TEST_VALUED else 1
+            continue
+        if file_operand(a):
+            n += 1
+        elif not opt:
+            return False
+        opt = False
+        k += 1
+    return 1 <= n <= 5
+
+
+def heavy_class(w, rest):
+    """The H1-H5 class of a simple command (w = its real first word's basename), or None."""
+    if any(a in ("--help", "-h", "--version") for a in rest):
+        return None
+    if w == "corepack":  # `corepack pnpm@9 build` runs pnpm; only here, so no other rule sees a different command word
+        k = operand(rest, 0)
+        w = rest[k].split('@')[0] if k is not None else ""
+        if w not in JS_RUN:  # corepack enable, prepare, use, ...
+            return None
+        rest = rest[k + 1:]
+    if w == "cargo":
+        k = operand(rest, 1 if rest[:1] and rest[0].startswith('+') else 0, CARGO_VALUED)
+        return "H5" if k is not None and rest[k] in ("build", "test", "check", "clippy") else None
+    if w in JS_RUN:
+        valued = JS_RUN[w]
+        k = operand(rest, 0, valued)
+        if w != "npx" and k is not None:
+            sub = rest[k]
+            if sub == "run" or w == "pnpm" and sub in ("exec", "dlx"):
+                k = operand(rest, k + 1, valued)
+            if k is not None and sub not in ("exec", "dlx") and (rest[k] in ("build", "test") or rest[k].startswith("test:")):
+                return None if few_files(rest[k + 1:]) else "H2"
+            if w == "npm" or w == "pnpm" and sub not in ("exec", "dlx"):
+                return None
+        if k is None:
+            return None
+        w, rest = os.path.basename(rest[k]).split('@')[0], rest[k + 1:]  # `npx eslint@9 .`
+    if rest in (["-v"], ["-V"]):  # --version
+        return None
+    k = operand(rest, 0)
+    if w == "playwright":
+        return "H1" if k is not None and rest[k] == "test" else None
+    if w in ("tsc", "eslint"):
+        return "H3"
+    if w == "vitest":
+        if k is not None and rest[k] in ("run", "watch", "dev", "related", "bench", "list"):
+            rest = rest[:k] + rest[k + 1:]
+        return None if few_files(rest) else "H4"
+    return None
+
+
+def heavy_env(k):
+    """A test override of rule 17. Only read when F8_MEMINFO is set too, so it can switch nothing off that F8_MEMINFO
+    (which the older memory rules read) does not already decide."""
+    return os.environ.get(k) if "F8_MEMINFO" in os.environ else None
+
+
+def heavy_now():
+    v = heavy_env("F8_REDLINE_NOW") or ""
+    return int(v) if v.isascii() and v.isdigit() and len(v) <= 12 else int(time.time())
+
+
+def heavy_ramp(now):
+    """The need of the jobs f8-heavy admitted less than HEAVY_RAMP_S ago (f8-heavy reserves the same)."""
+    lock, total = heavy_env("F8_HEAVY_LOCK") or HEAVY_LOCK, 0
+    for p in (lock + ".info", lock + ".2.info"):
+        try:
+            if not stat.S_ISREG(os.stat(p).st_mode):  # reading a fifo would block
+                continue
+            with open(p, 'rb') as f:
+                x = f.read(64).split(b'\n')[0].split()
+        except Exception:
+            continue
+        if len(x) == 2 and all(v.isdigit() and len(v) <= 12 for v in x) and now - int(x[0]) < HEAVY_RAMP_S:
+            total += int(x[1])
+    return total
+
+
+def heavy_log(rows):
+    """One line per match in heavy.jsonl, next to the decision log (an empty F8_REDLINE_LOG turns it off too); never the
+    command text; a failure to write changes nothing."""
+    path = log_path()
+    if not path:
+        return
+    path = path[:path.rfind('/') + 1] + "heavy.jsonl"
+    try:
+        if '/' in path:
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "a") as f:
+            f.write("".join(json.dumps(r) + "\n" for r in rows))
+    except Exception:
+        pass
+
+
 def block_dev(v):
     return v.startswith("/dev/") and v[5:].startswith(BLOCK_DEV)
 R_SHIP = "publish through f8-ship (f8-ship push | pr | merge): it scans for leaks, refuses force pushes and the default branch, and records merges that need review. Direct git push, gh pr merge, gh repo create --push gh alias set and gh api writes outside the governance allow-list (repo settings, branch protection, rulesets, labels, issues, PR reviews and comments, Actions config) are blocked."
@@ -875,6 +1018,8 @@ class Judge:
         self.passes = passes or Passes()
         self.sha = sha  # cmd_sha of what is judged
         self.word = ""  # real first word of the simple command being judged (for the decision log)
+        self.queued = False  # inside the `bash -c`/eval text or here-doc of an f8-heavy/f8-shot command
+        self.heavy = []  # (H1-H5, word) of the heavy commands not run through f8-heavy
 
     def deny(self, rid, r, zh="", hint=""):
         if not self.passes.lift(rid, self.sha, self.word, (rid, r, self.sha, self.word, zh, hint)):
@@ -992,7 +1137,33 @@ class Judge:
             i += 1
         return None
 
+    def heavy_direct(self):
+        """Rule 17, after every other rule has let the command through (a catastrophic deny must not hide behind a
+        reroute). The neediest match decides for the whole command; memory is read only when there is one."""
+        if not self.heavy:
+            return
+        kb, now = mem_kb(), heavy_now()
+        mb, ramp = None if kb is None else kb // 1024, heavy_ramp(now)
+        cls, word = max(self.heavy, key=lambda x: HEAVY_NEED_MB[x[0]])  # the first of equals
+        thr, verdict = HEAVY_FLOOR_MB + HEAVY_NEED_MB[cls] + ramp, "pass"
+        try:
+            if mb is not None and mb < thr:
+                self.word = word
+                self.deny("heavy-direct", R_HEAVY.format(mb=mb, thr=thr))
+        except Deny:
+            verdict = "deny"
+            raise
+        finally:
+            heavy_log([{"ts": now, "client": self.client or "claude", "class": c, "need": HEAVY_NEED_MB[c], "mem_mb": mb,
+                        "ramp_mb": ramp, "verdict": verdict, "cmd_sha": self.sha} for c, _ in self.heavy])
+
     # ---------- evaluation ----------
+    def nested(self, text, on_device, depth, queued):
+        """evaluate text that an f8-heavy/f8-shot command runs (queued) or that inherits the caller's state."""
+        old, self.queued = self.queued, self.queued or queued
+        self.evaluate(text, on_device, depth)
+        self.queued = old
+
     def evaluate(self, text, on_device=False, depth=0):
         if depth > 4 or not text.strip():
             return
@@ -1074,7 +1245,7 @@ class Judge:
             if any(interp(w) for w in words) and (allow_word(body) or pass_word(body, ctx["cwd"], self.tmpvars)):
                 self.deny("guard-pass", R_PASS)
             if any(w in SHELLS | {"su", "eval"} for w in words):
-                self.evaluate(body, on_device, depth + 1)
+                self.nested(body, on_device, depth + 1, any(w in HEAVY_QUEUE for w in words))
             elif ("adb" in words or "f8-adb" in words) and "shell" in ptoks:
                 self.evaluate(body, True, depth + 1)
             if any(w in PATCHERS for w in words):
@@ -1130,9 +1301,12 @@ class Judge:
             self.head = ""
             return
         cut = '`' in self.seg_end  # read before the substitutions below evaluate (and reset it)
+        wrapped = any(os.path.basename(t) in HEAVY_QUEUE for t in toks)
         for t in toks:  # $(...) / `...` inside quoted tokens still run
             for inner in self.substs(t):
-                self.evaluate(inner, on_device, depth + 1)
+                # rule 17 skips them when f8-heavy may run them (`f8-heavy bash -c '… $(npm test)'`), and quoted
+                # backticks: here they look the same as Markdown in a message (`--body "\`npm test\` passes"`)
+                self.nested(inner, on_device, depth + 1, wrapped or '`' in t)
         self.head = None  # the command word once wrappers are stripped ("" when none): see evaluate
         raw0 = toks[0]
         frozen_ctx = ctx["pipe_frozen"] or ctx["blk_frozen"] > 0
@@ -1170,7 +1344,7 @@ class Judge:
             if any(pass_target(resolve(t, ctx["cwd"])) for t in writes):
                 self.deny("guard-pass", R_PASS)
         # keywords, assignments, wrappers
-        env, in_xargs = {}, False
+        env, in_xargs, queued = {}, False, False
         while args:
             a, b = args[0], os.path.basename(args[0])
             if a in KEYWORDS:
@@ -1194,6 +1368,7 @@ class Judge:
             elif b == "unset":
                 return
             elif b in ("command", "exec", "nohup", "time", "f8-heavy", "f8-shot", "builtin"):
+                queued = queued or b in HEAVY_QUEUE
                 args = args[1:]
             elif b == "rtk":
                 args = args[2:] if len(args) > 1 and args[1] == "bypass" else args[1:]
@@ -1203,7 +1378,7 @@ class Judge:
                     o = args[0]
                     if b == "env" and (o in ("-S", "--split-string") or o.startswith(("--split-string=", "-S"))):
                         head = o.split('=', 1)[1] if o.startswith("--split-string=") else o[2:] if o.startswith("-S") else ""
-                        return self.evaluate(' '.join(([head] if head else []) + args[1:]), on_device, depth + 1)
+                        return self.nested(' '.join(([head] if head else []) + args[1:]), on_device, depth + 1, queued)
                     args = args[2:] if o in ('-u', '-n', '-g', '-c', '-C', '-p') else args[1:]
             elif b == "timeout":
                 args = args[1:]
@@ -1215,11 +1390,11 @@ class Judge:
                 while args and args[0].startswith('-'):
                     args = args[2:] if args[0] in ('-n', '-I', '-P', '-L', '-d', '-s', '-a', '-E') else args[1:]
             elif b == "eval":
-                return self.evaluate(' '.join(args[1:]), on_device, depth + 1)
+                return self.nested(' '.join(args[1:]), on_device, depth + 1, queued)
             elif b in SHELLS | {"su"}:
                 for k, o in enumerate(args[1:], 1):
                     if re.fullmatch(r'-[a-z]*c[a-z]*', o) and k + 1 < len(args):
-                        return self.evaluate(args[k + 1], on_device, depth + 1)
+                        return self.nested(args[k + 1], on_device, depth + 1, queued)
                 break
             else:
                 break
@@ -1232,6 +1407,10 @@ class Judge:
         if w == "f8-adb":  # the f8-adb wrapper always talks to the 5038 server
             args = ["adb", "-P", "5038"] + rest
             w, rest = "adb", args[1:]
+        if not (on_device or queued or self.queued):
+            cls = heavy_class(w, rest + ["$"] if in_xargs else rest)  # xargs adds words the guard cannot see
+            if cls:
+                self.heavy.append((cls, w))
         allv = {**self.vars, **env}
         if w in PATCHERS:
             self.patch_check(patch_paths('\n'.join(rest)), ctx)
@@ -2075,6 +2254,7 @@ def decide(d, client="", passes=None):
             if regex_bomb(shell):
                 j.deny("regex-bomb", R_REGEX)
             j.evaluate(judged)
+            j.heavy_direct()
         elif tool == "F8Code":
             if CODE_SPAWN.search(judged):
                 j.deny("code-tool", R_CODE)
@@ -2220,11 +2400,14 @@ def to_claude(client, d):
     return []
 
 
+def log_path():
+    path = os.environ.get("F8_REDLINE_LOG")
+    return home() + STATE_REL + "/decisions.jsonl" if path is None else path
+
+
 def log(client, tool, rid, sha, word, decision, pname=None):
     """One decision-log line (never the command text); a failure to write changes nothing."""
-    path = os.environ.get("F8_REDLINE_LOG")
-    if path is None:
-        path = home() + STATE_REL + "/decisions.jsonl"
+    path = log_path()
     if not path:
         return
     rec = {"ts": int(time.time()), "client": client, "tool": tool, "id": rid,

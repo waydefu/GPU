@@ -7,7 +7,7 @@ d=$(cd "$(dirname "$0")" && pwd); fail=0; n=0
 HOOK=${HOOK:-python3 -I -S $d/f8-redline.py}
 CASES=${CASES:-$d/f8-redline.cases.tsv}
 t=$(mktemp -d); trap 'rm -rf "$t"' EXIT
-export F8_REDLINE_LOG= F8_REDLINE_ALLOW_DIR=$t/allow F8_MEMINFO=$t/mem-hi
+export F8_REDLINE_LOG= F8_REDLINE_ALLOW_DIR=$t/allow F8_MEMINFO=$t/mem-hi F8_HEAVY_LOCK=$t/no-lock
 unset F8_REDLINE_EXT_MIN_MB
 echo "MemAvailable: 5000000 kB" >"$t/mem-hi"; echo "MemAvailable: 3000000 kB" >"$t/mem-mid"
 echo "MemAvailable: 1000000 kB" >"$t/mem-lo"; echo "MemAvailable: 1600000 kB" >"$t/mem-1600"
@@ -358,4 +358,214 @@ echo "{\"id\": \"live-direct\", \"until\": $((now+3600))}" >"$t/allow/l.json"
 check allow "$(run 'cp new /usr/local/bin/f8-shard')" "id pass for live-direct"
 echo "{\"id\": \"mem-external\", \"until\": $((now+3600))}" >"$t/allow/m.json"
 got=$(F8_MEMINFO=$t/mem-mid $HOOK <<<"$(bash_j 'hermes chat -q hi')" | dec); check allow "${got:-allow}" "id pass for mem-external"
+# rule 17 (heavy-direct): heavy commands outside f8-heavy on low memory. Memory, the f8-heavy admissions and the clock
+# are fakes; heavy.jsonl is written next to the (scratch) decision log.
+hv=$t/hv; mkdir -p "$hv"; T0=1796900000
+mem() { echo "MemAvailable: $(($1 * 1024)) kB" >"$hv/mem"; }
+hrun() { rm -f "$hv/heavy.jsonl"; F8_MEMINFO=$hv/mem F8_HEAVY_LOCK=$hv/lock F8_REDLINE_NOW=$T0 F8_REDLINE_LOG=$hv/d.jsonl $HOOK "$@"; }
+hid() { bash_j "${1//\\n/$'\n'}" | hrun | id_of; }
+rows() { [ ! -f "$hv/heavy.jsonl" ] || jq -r "$1" "$hv/heavy.jsonl" | paste -sd' '; }
+while IFS='|' read -r cls cmd; do
+  mem 1000; check heavy-direct "$(hid "$cmd")" "heavy low $cmd"; check "$cls:deny" "$(rows '"\(.class):\(.verdict)"')" "heavy row low $cmd"
+  mem 5000; check allow "$(hid "$cmd")" "heavy 5000 MB $cmd"; check "$cls:pass" "$(rows '"\(.class):\(.verdict)"')" "heavy row 5000 MB $cmd"
+done <<'EOF'
+H1|npx playwright test
+H1|playwright test
+H1|pnpm exec playwright test --project=chromium
+H1|pnpm dlx playwright test
+H1|yarn playwright test
+H1|npx --yes playwright@1.61 test tests/e2e/a.spec.ts
+H1|timeout 600 ./node_modules/.bin/playwright test -c pw.config.mjs 2>&1 | tail -5
+H2|npm run build
+H2|npm build
+H2|npm test
+H2|npm run test
+H2|npm run test:unit
+H2|npm test --silent 2>&1 | tail -3
+H2|npm --prefix apps/web test
+H2|pnpm build
+H2|pnpm run build
+H2|pnpm test
+H2|pnpm test:e2e
+H2|pnpm --filter web run build
+H2|pnpm -r build
+H2|pnpm test a.test.ts b.test.ts c.test.ts d.test.ts e.test.ts f.test.ts
+H2|pnpm test -- src/
+H2|yarn build
+H2|yarn run test
+H2|yarn test:unit
+H3|tsc
+H3|npx tsc --noEmit
+H3|pnpm exec tsc -p tsconfig.json
+H3|pnpm dlx tsc
+H3|yarn tsc
+H3|eslint .
+H3|npx eslint src/a.ts
+H3|node_modules/.bin/eslint $F
+H4|vitest
+H4|npx vitest run
+H4|npx vitest run apps/web/src
+H4|pnpm exec vitest run 'src/**/*.test.ts'
+H4|npx vitest run --config vitest.config.ts
+H4|npx vitest run -t 'a.b works'
+H4|npx vitest run a.test.ts apps/api/src/calendar
+H4|vitest run a.test.ts b.test.ts c.test.ts d.test.ts e.test.ts f.test.ts
+H5|cargo build
+H5|cargo build --release -j 4
+H5|cargo +nightly test
+H5|cargo --locked check
+H5|cargo clippy
+H5|/root/.cargo/bin/cargo test --manifest-path x/Cargo.toml
+H2|bash -c "cd web && pnpm build"
+H3|eval 'npx tsc'
+H3|env -S 'npx tsc --noEmit'
+H2|r=$(npm test 2>&1 | tail -1); echo "$r"
+H2|echo "$(npm test)"
+H2|cd web && CI=1 nice -n 10 npm test
+H3|rtk npx tsc
+H2|if pnpm build; then echo ok; fi
+H2|f8-heavy npm ci && npm test
+H2|f8-heavy echo $(npm test)
+H2|bash <<'E'\npnpm build\nE
+H1|corepack pnpm exec playwright test
+H2|corepack pnpm build
+H2|corepack pnpm@9.1.0 --filter web test
+H2|corepack yarn test:unit
+H2|corepack npm run build
+H3|corepack npx tsc --noEmit
+H4|corepack pnpm exec vitest run
+H2|bash -c 'cd web && corepack pnpm test'
+H4|npx vitest run a.test.ts -t x src
+H2|r=`npm test`; echo "$r"
+EOF
+mem 1000
+while IFS= read -r cmd; do
+  check allow "$(hid "$cmd")" "not heavy $cmd"; check "" "$(rows .class)" "not heavy, no row: $cmd"
+done <<'EOF'
+f8-heavy pnpm build
+f8-heavy npx playwright test
+timeout 900 f8-heavy nice -n 10 cargo build --release
+f8-heavy bash -c 'cd web && pnpm build'
+f8-heavy bash -c 'r=$(npm test); echo $r'
+f8-heavy bash -c "bash -c 'npx tsc'"
+f8-heavy bash <<'E'\npnpm build\nE
+f8-shot http://localhost:3000 /tmp/a.png
+npx vitest run a.test.ts
+npx vitest run --reporter=verbose a.test.ts src/b.test.ts:12
+vitest related src/a.ts
+pnpm exec vitest run --config vitest.config.ts a.test.ts -t 'x y'
+pnpm test a.test.ts
+npm test -- a.test.ts b.test.ts
+npx vitest run "$f"
+run(){ npx vitest run "$@"; }
+git diff --name-only | head -2 | xargs -r npx vitest run
+pnpm install
+pnpm add -D vitest
+npm install -g eslint
+yarn add typescript
+npm run lint
+npm run build:docs
+pnpm run typecheck
+tsc --version
+npx tsc -v
+npx eslint --help
+cargo --version
+cargo fmt
+cargo run --bin test
+npx playwright install chromium
+npx playwright show-report
+npx prettier --check a.ts
+git commit -m "pnpm build fails"
+git commit -m 'fix `npm test` on CI'
+gh pr comment 5 --body "\`npx vitest run\` passes"
+git commit -F - <<'E'\nnpm test\npnpm build\nE
+echo pnpm build
+grep -rn "npx tsc" docs
+which tsc eslint
+command -v cargo
+cat eslint.out
+ls node_modules/.bin/vitest
+cd node_modules/playwright
+adb -P 5038 shell 'npm test'
+adb -P 5038 shell npm test
+python3 -c 'print("npm test")'
+corepack enable
+corepack enable pnpm
+corepack prepare pnpm@9 --activate
+corepack use pnpm@9
+corepack pnpm install
+corepack pnpm --version
+corepack
+corepack pnpm exec vitest run a.test.ts
+f8-heavy corepack pnpm build
+git commit -m "$(cat <<'E'\nnpm test\nE\n)"
+EOF
+# boundaries; the admissions of the last 120 s are reserved (stale, finished and unparsable ones are not)
+while IFS='|' read -r mb info info2 want ramp cmd; do
+  mem "$mb"; printf '%b' "$info" >"$hv/lock.info"; printf '%b' "$info2" >"$hv/lock.2.info"
+  check "$want" "$(hid "$cmd")" "heavy at $mb MB, info '$info' '$info2': $cmd"; check "$ramp" "$(rows .ramp_mb)" "ramp, info '$info' '$info2'"
+done <<EOF
+2999|||heavy-direct|0|npx tsc --noEmit
+3000|||allow|0|npx tsc --noEmit
+4499|||heavy-direct|0|npx playwright test
+4500|||allow|0|npx playwright test
+4499|$T0 1500\\n||heavy-direct|1500|npx tsc --noEmit
+4500|$T0 1500\\n||allow|1500|npx tsc --noEmit
+4499||$((T0-119)) 1500\\n|heavy-direct|1500|npx tsc --noEmit
+5999|$((T0-5)) 1500\\n|$((T0-60)) 1500\\n|heavy-direct|3000|npx tsc --noEmit
+6000|$((T0-5)) 1500\\n|$((T0-60)) 1500\\n|allow|3000|npx tsc --noEmit
+3000|$((T0-120)) 1500\\n||allow|0|npx tsc --noEmit
+3000|$T0\\n|x 1500\\n|allow|0|npx tsc --noEmit
+3000|$T0 1500 x\\n|$T0 -1500\\n|allow|0|npx tsc --noEmit
+4400|||heavy-direct|0 0|npx tsc && npx playwright test
+2999|\\0\\0377 1500\\n|1500|heavy-direct|0|npx tsc --noEmit
+3000|\\0\\0377 1500\\n|$T0 1234567890123\\n|allow|0|npx tsc --noEmit
+EOF
+rm -f "$hv/lock.info" "$hv/lock.2.info"; mkfifo "$hv/lock.info"; mkdir "$hv/lock.2.info"; mem 3000
+got=$(bash_j 'npx tsc' | F8_MEMINFO=$hv/mem F8_HEAVY_LOCK=$hv/lock timeout 5 $HOOK; echo "rc=$?"); check rc=0 "$got" "a fifo or a directory as .info does not block or count"
+# unusual input: nothing to judge, a very long command, no HOME; heavy.jsonl's default place
+mem 1000; rmdir "$hv/lock.2.info"; rm -f "$hv/lock.info"
+for c in "" " " $'\n'; do check allow "$(hid "$c")" "empty command"; check "" "$(rows .class)" "empty command, no row"; done
+got=$(python3 -c 'import json; print(json.dumps({"tool_name": "Bash", "tool_input": {"command": "npx eslint" + " src/a.ts" * 50000}}))' | hrun | id_of); check heavy-direct "$got" "a 450 kB command"
+got=$(bash_j 'npx tsc' | env -u HOME F8_MEMINFO=$hv/mem F8_HEAVY_LOCK=$hv/lock F8_REDLINE_LOG=$hv/d.jsonl $HOOK | id_of); check heavy-direct "$got" "HOME unset"
+got=$(bash_j 'npx tsc' | env -u F8_REDLINE_LOG HOME=$hv/home F8_MEMINFO=$hv/mem F8_HEAVY_LOCK=$hv/lock $HOOK | id_of); check heavy-direct "$got" "default log"
+check H3 "$(jq -r .class "$hv/home/.local/state/f8-redline/heavy.jsonl")" "default heavy.jsonl"
+rm -f "$hv/mem"
+check allow "$(hid 'npx playwright test')" "unreadable meminfo allows"; check "pass null" "$(rows '"\(.verdict) \(.mem_mb)"')" "row without memory"
+# the reason, the row (exact keys, no command text) and the four clients
+mem 2000; echo "$T0 1500" >"$hv/lock.info"
+want="F8 redline: MemAvailable 2000 MB < 4500 MB: run it as f8-heavy <cmd>. It waits for memory up to 900 s, so set the Bash timeout to 600000 or use run_in_background; exit 75 = retry later. [heavy-direct sha=SHA]"
+v='cd /sentinel-dir && pnpm build --sentinel'
+for c in claude codex hermes agy; do
+  case $c in claude) p=$(bash_j "$v"); set --;;
+    codex) p=$(bash_j "$v"); set -- --client codex;;
+    hermes) p=$(jq -cn --arg v "$v" '{tool_name:"terminal",tool_input:{command:$v}}'); set -- --client hermes;;
+    agy) p=$(jq -cn --arg v "$v" '{toolCall:{name:"run_command",args:{CommandLine:$v}}}'); set -- --client agy;; esac
+  out=$(hrun "$@" <<<"$p"); r=$(jq -r '.reason // .hookSpecificOutput.permissionDecisionReason' <<<"$out")
+  sha=$(sed 's/.* sha=\([0-9a-f]*\)\]$/\1/' <<<"$r"); check "${want/SHA/$sha}" "$r" "heavy reason [$c]"; check 12 "${#sha}" "heavy sha [$c]"
+  check "{\"ts\": $T0, \"client\": \"$c\", \"class\": \"H2\", \"need\": 1500, \"mem_mb\": 2000, \"ramp_mb\": 1500, \"verdict\": \"deny\", \"cmd_sha\": \"$sha\"}" "$(cat "$hv/heavy.jsonl")" "heavy row [$c]"
+  check 0 "$(cat "$hv/heavy.jsonl" "$hv/d.jsonl" | grep -c sentinel)" "no command text in the logs [$c]"
+done
+rm -f "$hv/lock.info"
+# an unwritable or switched-off log changes nothing
+for c in 'npx tsc' 'npx playwright test'; do for m in 1000 5000; do
+  mem $m; a1=$(bash_j "$c" | hrun; echo "rc=$?")
+  for l in "" "$t/file/x.jsonl"; do
+    a2=$(bash_j "$c" | F8_MEMINFO=$hv/mem F8_HEAVY_LOCK=$hv/lock F8_REDLINE_LOG=$l $HOOK; echo "rc=$?"); check "$a1" "$a2" "heavy.jsonl off/unwritable ($l) at $m MB: $c"
+  done
+done; done
+[ -f "$t/file" ] && [ ! -s "$t/file" ]; check 0 "$?" "unwritable heavy.jsonl path stays untouched"
+# a judged command cannot set the overrides; without F8_MEMINFO in the hook's own environment they are ignored
+mem 1000; echo "MemAvailable: 9000000 kB" >"$hv/high"
+check heavy-direct "$(hid "F8_MEMINFO=$hv/high F8_REDLINE_NOW=1 npx tsc")" "override as a command prefix"
+check heavy-direct "$(hid "export F8_MEMINFO=$hv/high F8_HEAVY_LOCK=/x; npx tsc")" "override exported by the command"
+echo "5 987654321" >"$hv/lock.info"; rm -f "$hv/heavy.jsonl"
+bash_j 'npx tsc' | env -u F8_MEMINFO F8_HEAVY_LOCK=$hv/lock F8_REDLINE_NOW=5 F8_REDLINE_LOG=$hv/d.jsonl $HOOK >/dev/null
+check true "$(jq '.ts > 1700000000 and .ramp_mb < 987654321' "$hv/heavy.jsonl")" "clock and .info overrides need F8_MEMINFO"
+rm -f "$hv/lock.info"
+# another rule's deny wins over the reroute (and then nothing ran, so no row); a user pass lifts this one
+check delete-root "$(hid 'pnpm build && rm -rf /root/projects')" "catastrophic before heavy-direct"; check "" "$(rows .class)" "no row for it"
+echo "{\"id\": \"heavy-direct\", \"until\": $(($(date +%s)+3600))}" >"$t/allow/h.json"
+check allow "$(hid 'npx tsc')" "id pass for heavy-direct"; check pass "$(rows .verdict)" "row of a passed deny"
+rm -f "$t/allow/h.json"
 echo "cases=$n fail=$fail"; exit $fail
