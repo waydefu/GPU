@@ -1,0 +1,900 @@
+#!/usr/bin/env python3
+"""f8-deploy: keep this machine's installed tools in step with one merged commit of waydefu/GPU.
+
+  f8-deploy status [--json] [--fetch]                     what is deployed, owed, edited, stale or interrupted; changes nothing
+  f8-deploy apply <commit> [--discard-local ID] [--prune]  bring every repo-owned artefact to that commit; run again to resume
+  f8-deploy rollback [--discard-local ID]                  undo the last apply that changed something, finished or not
+
+Deploying a live tool is the user's decision: run apply only with approval. status needs none.
+Design: docs/F8-ROUTE-DESIGN-20261210.md, section 14. What is deployed, and from where: release.json next to this file, read
+from the commit being deployed. State: ~/.local/state/f8-deploy/ (owed.jsonl, journal.jsonl, DEPLOYED.json, backup/<run>/).
+
+apply makes every check before the first change. It copies what it will replace into backup/<run>/, then runs the existing
+installers one by one, checks each result, and writes each step to the journal. Artefacts marked direction "local" are
+reported and never written, with any option. rollback restores files, links and settings keys from the backup, byte for
+byte, and returns plugins to their previous commit through their own installers (network). It leaves behind what nothing
+points at: the new f8-route release directory, the new plugin version in the cache, the installers' own settings backups.
+
+Exit: 0 ok and in step; 1 status: needs attention, apply/rollback: a step failed; 2 usage or environment; 3 refused, nothing
+changed; 4 status only: an apply or rollback is running now, so nothing was judged (not drift: ask again later);
+75 no room in the f8-heavy queue, nothing changed, retry later.
+F8_DEPLOY_ROOT prefixes the home directory (tests only, with F8_DEPLOY_CLONE: a real installer may ignore it).
+"""
+import argparse
+import contextlib
+import datetime
+import fcntl
+import fnmatch
+import hashlib
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+
+ROOT = os.environ.get("F8_DEPLOY_ROOT", "")
+HOME = ROOT + os.path.expanduser("~")
+STATE = os.environ.get("F8_DEPLOY_STATE_DIR") or HOME + "/.local/state/f8-deploy"
+CLONE = os.environ.get("F8_DEPLOY_CLONE") or "/root/projects/waydefu-GPU"
+SKILLS_CLONE = os.environ.get("F8_DEPLOY_SKILLS_CLONE") or "/root/projects/agent-skills"
+RELEASE = "core-src/f8-tools/release.json"
+MAIN = "refs/remotes/origin/main"
+DEPLOYED, PREV = STATE + "/DEPLOYED.json", STATE + "/DEPLOYED.prev.json"
+JOURNAL, OWED = STATE + "/journal.jsonl", STATE + "/owed.jsonl"
+STAGE_DIRS = (".claude-plugin", "core-src", "docs", "scripts")  # not evidence/: 100 MB no installer reads
+STAGE_PREFIX = "f8-deploy-stage-"
+MOD = "plugin:f8-route@waydefu-gpu"
+# The installers inherit the machine's environment except what would send them to another home or repository.
+ENV = {k: v for k, v in os.environ.items() if k not in ("XDG_STATE_HOME", "XDG_CACHE_HOME", "CLAUDE_CONFIG_DIR") and not k.startswith("GIT_")}
+ENV["HOME"] = HOME
+if ROOT:
+    ENV["F8_WIRING_ROOT"] = ROOT
+
+
+class Stop(Exception):
+    def __init__(self, code, msg):
+        super().__init__(msg)
+        self.code = code
+
+
+def say(msg):
+    print("f8-deploy: " + msg, flush=True)
+
+
+def git(*args, clone=CLONE, ok=False):
+    p = subprocess.run(["git", "-C", clone, *args], env=ENV, capture_output=True)
+    if p.returncode and not ok:
+        raise Stop(2, f"git {args[0]} failed in {clone}: {p.stderr.decode(errors='replace').strip()}")
+    return None if p.returncode else p.stdout
+
+
+# ---- what a deployed thing looks like, as one comparable string (None: absent)
+def home(path):
+    return HOME + path[1:]
+
+
+def sha(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def canon(value):
+    return sha(json.dumps(value, sort_keys=True, ensure_ascii=False).encode())
+
+
+def tree_digest(files):
+    return sha("".join(f"{rel}\0{digest}\n" for rel, digest in sorted(files)).encode())
+
+
+def read_json(path):
+    try:
+        with open(path, encoding="utf-8") as fh:
+            return json.load(fh)
+    except FileNotFoundError:
+        return None
+    except ValueError as e:
+        raise Stop(2, f"{path} is not valid JSON ({e}); repair it by hand first")
+
+
+def json_key(dest):
+    """(path, parent object, last key) of a `file.json#a.b` destination, the whole document, and whether the key is there."""
+    path, _, key = dest.partition("#")
+    doc = read_json(home(path))
+    at, parts = doc if isinstance(doc, dict) else {}, key.split(".")
+    for part in parts[:-1]:
+        at = at.get(part) if isinstance(at.get(part), dict) else {}
+    return home(path), at, parts[-1], doc
+
+
+def plugin(name):
+    """(version, full commit, enabled) of an installed Claude Code plugin, or None."""
+    entry = ((read_json(home("~/.claude/plugins/installed_plugins.json")) or {}).get("plugins") or {}).get(name)
+    if not entry:
+        return None
+    on = ((read_json(home("~/.claude/settings.json")) or {}).get("enabledPlugins") or {}).get(name) is True
+    return entry[0].get("version"), entry[0].get("gitCommitSha"), on
+
+
+def observe(dest):
+    if dest.startswith("plugin:"):
+        got = plugin(dest[7:])
+        return got and f"{got[0]} {'on' if got[2] else 'off'}"
+    if "#" in dest:
+        _, at, key, _ = json_key(dest)
+        return canon(at[key]) if key in at else None
+    path = home(dest)
+    if dest.endswith("/"):
+        if not os.path.isdir(path):
+            return None
+        out = []
+        for base, dirs, names in os.walk(path):
+            dirs[:] = [d for d in dirs if d != ".in_use"]  # the host's own marks
+            for n in names:
+                with open(os.path.join(base, n), "rb") as fh:
+                    out.append((os.path.relpath(os.path.join(base, n), path), sha(fh.read())))
+        return tree_digest(out)
+    if os.path.islink(path):
+        return "link:" + os.readlink(path)
+    try:
+        with open(path, "rb") as fh:
+            return sha(fh.read())
+    except (FileNotFoundError, NotADirectoryError):
+        return None
+
+
+# ---- the release description
+def blob(commit, path):
+    return git("cat-file", "blob", f"{commit}:{path}", ok=True)
+
+
+def load_release(commit):
+    """release.json of that commit, checked; None when the commit has none."""
+    raw = blob(commit, RELEASE)
+    return None if raw is None else check_release(raw)
+
+
+def check_release(raw):
+    try:
+        rel = json.loads(raw)
+        if rel["release_schema"] != 1:
+            raise ValueError("release_schema must be 1: deploy f8-deploy itself by hand first")
+        if not re.fullmatch(r"[0-9a-f]{40}", rel["agent_skills_commit"]):
+            raise ValueError("agent_skills_commit must be a full commit")
+        for a in rel["artefacts"]:
+            if a["direction"] == "repo" and a["by"] not in INSTALL:
+                raise ValueError(f"{a['id']}: unknown installer {a['by']}")
+            for dest in a["files"]:
+                if not dest.startswith(("~/", "plugin:")) or ".." in dest.split("/"):
+                    raise ValueError(f"{a['id']}: bad path {dest}")
+        if len({a["id"] for a in rel["artefacts"]}) != len(rel["artefacts"]):
+            raise ValueError("an id is used twice")
+        # a path written by one artefact must belong to no other: else `local` would not protect it
+        paths = [(a, os.path.normpath(d.partition("#")[0]) + "/", d.partition("#")[2]) for a in rel["artefacts"] for d in a["files"]
+                 if not d.startswith("plugin:")]
+        for i, (a, p, k) in enumerate(paths):
+            for b, q, m in paths[i + 1:]:
+                same = p.startswith(q) or q.startswith(p) if not (k and m and p == q) else k == m or (k + ".").startswith(m + ".") or (m + ".").startswith(k + ".")
+                if a is not b and "repo" in (a["direction"], b["direction"]) and same:
+                    raise ValueError(f"{p[:-1]}{'#' + (k or m) if k or m else ''} belongs to both {a['id']} and {b['id']}")
+    except (ValueError, KeyError, TypeError, AttributeError) as e:
+        raise Stop(2, f"bad release.json: {type(e).__name__}: {e}")
+    return rel
+
+
+def owned(rel):
+    """The only artefacts anything here writes."""
+    return [a for a in rel["artefacts"] if a["direction"] == "repo"]
+
+
+def matching(rel, paths):
+    return [a["id"] for a in owned(rel) if any(fnmatch.fnmatchcase(p, s) for p in paths for s in a["src"])]
+
+
+def src_digest(art, listing):
+    return sha("\n".join(sorted(x for x in listing if any(fnmatch.fnmatchcase(x.partition("\t")[2], s) for s in art["src"]))).encode())
+
+
+def wants(art, commit, skills):
+    """{installed path: what it must be after the step, or None when only its presence can be checked}."""
+    fill = lambda s: s.replace("{gpu}", commit[:12]).replace("{skills}", skills[:12])  # noqa: E731
+    out = {}
+    for dest, src in art["files"].items():
+        if src is None:
+            want = None
+        elif dest.startswith("plugin:"):
+            want = fill(src) + " on"
+        elif dest.endswith("/"):
+            names = [n for n in git("ls-tree", "-r", "-z", "--name-only", commit, "--", src).decode().split("\0") if n]
+            want = tree_digest((n[len(src):], sha(blob(commit, n))) for n in names) if names else ""
+        else:
+            data = blob(commit, src)
+            want = "" if data is None else canon(json.loads(data)) if "#" in dest else sha(data)
+        if want == "":
+            raise Stop(3, f"{art['id']}: {commit[:12]} does not hold {src}")
+        out[fill(dest)] = want
+    return out
+
+
+# ---- state files
+def write(path, data, mode=0o600):
+    fd = os.open(path + ".new", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, mode)
+    with os.fdopen(fd, "wb") as fh:
+        fh.write(data)
+        fh.flush()
+        os.fsync(fh.fileno())
+    os.chmod(path + ".new", mode)
+    os.replace(path + ".new", path)
+
+
+def dump(path, value):
+    write(path, (json.dumps(value, indent=1, ensure_ascii=False) + "\n").encode())
+
+
+def lines(path):
+    try:
+        with open(path, encoding="utf-8", errors="replace") as fh:
+            return [x for x in fh.read().splitlines() if x.strip()]
+    except FileNotFoundError:
+        return []
+
+
+def journal(run, ev, **kw):
+    row = json.dumps(dict(ts=int(time.time()), run=run, ev=ev, **kw), ensure_ascii=False) + "\n"
+    fd = os.open(JOURNAL, os.O_RDWR | os.O_CREAT | os.O_APPEND, 0o600)
+    try:
+        size = os.fstat(fd).st_size
+        torn = size and os.pread(fd, 1, size - 1) != b"\n"  # a row cut short by a power loss must not swallow this one
+        os.write(fd, (("\n" if torn else "") + row).encode())
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def last_run():
+    """The newest run: {id, op, open, result, ok: {step: files}, half: [steps that began and did not finish], why}, or None."""
+    rows = []
+    for x in lines(JOURNAL):
+        try:
+            rows.append(json.loads(x))
+        except ValueError:
+            pass
+    if not rows:
+        return None
+    r = {"id": rows[-1]["run"], "ok": {}, "half": [], "open": True, "op": None, "result": None, "why": None}
+    for x in rows:
+        if x["run"] != r["id"]:
+            continue
+        if x["ev"] in ("apply", "rollback"):
+            r.update(op=x["ev"], open=True, result=None, why=None)
+        elif x["ev"] == "start":
+            r["half"] = [h for h in r["half"] if h != x["step"]] + [x["step"]]
+            r["why"] = None
+        elif x["ev"] == "ok":
+            r["half"] = [h for h in r["half"] if h != x["step"]]
+            r["ok"][x["step"]] = {} if x.get("undo") else x["files"]  # an undone step has to run again
+        elif x["ev"] == "fail":
+            r["why"] = x["why"]
+        elif x["ev"] == "end":
+            r.update(open=False, result=x["result"], half=[])
+    return r
+
+
+def run_dir(run_id):
+    return f"{STATE}/backup/{run_id}"
+
+
+def load_run(info):
+    run = read_json(run_dir(info["id"]) + "/run.json")
+    if not run:
+        raise Stop(2, f"the backup of run {info['id']} is missing: {run_dir(info['id'])}")
+    return run
+
+
+INSTALLER = STATE + "/installer.json"
+
+
+def started(pid):
+    """Start time of a process (field 22 of /proc/<pid>/stat), or None when there is no such process or it has ended (zombie)."""
+    try:
+        with open(f"/proc/{pid}/stat") as fh:
+            fields = fh.read().rpartition(")")[2].split()
+        return None if fields[0] == "Z" else fields[19]
+    except (OSError, IndexError):
+        return None
+
+
+def installer_running():
+    """The pid of an installer an interrupted f8-deploy left running, or None. Its descendants are not tracked: a daemon an
+    installer leaves behind blocks nothing."""
+    rec = read_json(INSTALLER) if os.path.exists(INSTALLER) else None
+    # A record without a start time (the installer had ended before it was read) names no process: None == None would block for ever.
+    return rec["pid"] if rec and rec.get("start") is not None and started(rec["pid"]) == rec["start"] else None
+
+
+@contextlib.contextmanager
+def locked(shared=False):
+    """One apply or rollback at a time. The lock is on the home directory, so taking it creates nothing; it is not handed to
+    the installers (installer.json records the one running). Yields None when somebody else holds it."""
+    fd = os.open(HOME, os.O_RDONLY)
+    try:
+        try:
+            fcntl.flock(fd, (fcntl.LOCK_SH if shared else fcntl.LOCK_EX) | fcntl.LOCK_NB)
+        except OSError:
+            yield None
+        else:
+            yield fd
+    finally:
+        os.close(fd)
+
+
+# ---- local edits
+def strays(run, info):
+    """Files of an unfinished or finished run that hold neither the old nor the new state: somebody else changed them."""
+    out = []
+    for step, want in run["wants"].items():
+        done = info["ok"].get(step)
+        for dest, w in want.items():
+            if step in info["half"] and (w is None or dest.endswith("/") or dest.startswith("plugin:")):
+                continue  # the step was cut short: these may be half way, and no exact value is known
+            live, seen = observe(dest), [run["before"][dest]["state"]]
+            if live not in seen + ([w] if w is not None else []) + ([done[dest]] if done and dest in done else []):
+                out.append((step, dest))
+    return out
+
+
+def local_edits(dep, rel, want):
+    """(step, installed path) of files somebody changed since the last deployment. A file no deployment has recorded yet
+    counts as edited when its bytes were never committed to the clone."""
+    out, known, mine = [], {}, [a["id"] for a in owned(rel)]
+    for step, a in ((dep or {}).get("artefacts") or {}).items():
+        known.update(a["files"])
+        if step in mine:  # an artefact the release no longer writes is not ours to guard
+            out += [(step, dest) for dest, was in a["files"].items() if observe(dest) != was]
+    for a in owned(rel):
+        for dest, src in want[a["id"]].items():
+            if dest in known or src is None or dest.startswith("plugin:") or "#" in dest or dest.endswith("/") or not os.path.isfile(home(dest)):
+                continue
+            with open(home(dest), "rb") as fh:
+                data = fh.read()
+            if git("cat-file", "-e", hashlib.sha1(b"blob %d\0" % len(data) + data).hexdigest(), ok=True) is None:
+                out.append((a["id"], dest))
+    return out
+
+
+def refuse_edits(found, discard, rel, commit):
+    """Exit 3 on an edit that was not named with --discard-local; returns the ones that were."""
+    src = {dest: s for a in rel["artefacts"] for dest, s in a["files"].items()}
+    left = [(i, dest) for i, dest in found if i not in discard]
+    for i, dest in left:
+        print(f"  {i}: {dest}", file=sys.stderr)
+        if src.get(dest) and not dest.startswith("plugin:") and "#" not in dest:
+            print(f"    git -C {CLONE} show {commit[:12]}:{src[dest]} | diff - {home(dest)}", file=sys.stderr)
+    if left:
+        ids = " ".join(f"--discard-local {i}" for i in sorted({i for i, _ in left}))
+        raise Stop(3, f"changed on this machine since they were deployed (above), nothing done. Keep them through a PR, or: {ids}")
+    return sorted({f"{i} {dest}" for i, dest in found})
+
+
+def check_ids(rel, discard):
+    for i in discard:
+        if i not in [a["id"] for a in owned(rel)]:
+            raise Stop(2, f"--discard-local {i}: not an artefact f8-deploy writes")
+
+
+# ---- backup and restore
+def nested(dest, art_files):
+    return any(dest.startswith(other + "/") for other in art_files if other != dest)  # reached through a link that is itself saved
+
+
+def snapshot(run_id, want):
+    """Copy everything the run may replace. Returns {installed path: how to put it back}."""
+    folder, before = run_dir(run_id), {}
+    for files in want.values():
+        for dest in files:
+            b = before[dest] = {"state": observe(dest)}
+            if dest.startswith("plugin:"):
+                b["plugin"] = plugin(dest[7:])
+            elif dest.endswith("/") or nested(dest, files) or b["state"] is None or b["state"].startswith("link:"):
+                continue
+            elif "#" in dest:
+                _, at, key, _ = json_key(dest)
+                b["json"] = at[key]
+            else:
+                b["file"], b["mode"] = f"{len(before)}.bak", os.stat(home(dest)).st_mode & 0o777
+                with open(home(dest), "rb") as fh:
+                    write(f"{folder}/{b['file']}", fh.read())
+    return before
+
+
+def is_back(dest, b):
+    return observe(dest) == b["state"] and ("mode" not in b or os.stat(home(dest)).st_mode & 0o777 == b["mode"])
+
+
+def restore(run_id, dest, b):
+    path, was = home(dest.partition("#")[0]), b["state"]
+    if is_back(dest, b):
+        return
+    if "#" in dest:
+        path, _, _, doc = json_key(dest)
+        doc = doc if isinstance(doc, dict) else {}
+        at, parts = doc, dest.partition("#")[2].split(".")
+        for part in parts[:-1]:
+            at = at.setdefault(part, {})
+        if was is None:
+            at.pop(parts[-1], None)
+        else:
+            at[parts[-1]] = b["json"]
+        path = os.path.realpath(path)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        write(path, (json.dumps(doc, ensure_ascii=False, indent=2) + "\n").encode(), os.stat(path).st_mode & 0o777 if os.path.exists(path) else 0o600)
+    elif was is None:
+        os.unlink(path)
+    elif was.startswith("link:"):
+        with contextlib.suppress(FileNotFoundError):
+            os.unlink(path + ".new")
+        os.symlink(was[5:], path + ".new")
+        os.replace(path + ".new", path)
+    else:
+        with open(f"{run_dir(run_id)}/{b['file']}", "rb") as fh:
+            write(path, fh.read(), b["mode"])
+
+
+# ---- installers
+@contextlib.contextmanager
+def staged(commit):
+    """A throwaway linked worktree of the clone at that commit, so installers see a clean checkout with its origin."""
+    for x in git("worktree", "list", "--porcelain").decode().splitlines():  # left by a killed run: the lock says nobody uses it
+        if x.startswith("worktree ") and os.path.basename(x[9:]).startswith(STAGE_PREFIX):
+            git("worktree", "remove", "--force", x[9:], ok=True)
+    path = tempfile.mkdtemp(prefix=STAGE_PREFIX)
+    try:
+        git("worktree", "add", "-q", "--detach", "--no-checkout", path, commit)
+        tops = git("ls-tree", "--name-only", commit).decode().splitlines()
+        git("checkout", "-q", commit, "--", *[d for d in STAGE_DIRS if d in tops], clone=path)
+        yield path
+    finally:
+        git("worktree", "remove", "--force", path, ok=True)
+        shutil.rmtree(path, ignore_errors=True)
+
+
+def call(cmd, cwd=None, track=False):
+    """Run a command; with track, record its pid while it runs, so that a killed f8-deploy is not followed by a second one."""
+    try:
+        proc = subprocess.Popen(cmd, env=ENV, cwd=cwd, stdin=subprocess.DEVNULL)
+    except OSError as e:
+        raise Stop(2, f"cannot run {cmd[0]}: {e}")
+    if track:
+        dump(INSTALLER, {"pid": proc.pid, "start": started(proc.pid), "cmd": cmd[:2]})
+    rc = proc.wait()
+    if track:
+        os.unlink(INSTALLER)
+    return rc
+
+
+def copy_files(top, art):
+    for dest, src in art["files"].items():
+        path, mode = home(dest), os.stat(f"{top}/{src}").st_mode & 0o777
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(f"{top}/{src}", "rb") as fh:
+            write(path, fh.read(), os.stat(path).st_mode & 0o777 if os.path.exists(path) else mode)
+
+
+SKILLS_INSTALLER = "~/.local/state/agent-skills/install-claude.sh"  # the copy the task band's update button runs
+INSTALL = {
+    "agent-skills": lambda top, commit, skills: ["bash", home(SKILLS_INSTALLER), "--ref", skills],
+    "f8-route": lambda top, commit, skills: ["bash", f"{top}/core-src/f8-tools/install-f8-route.sh", "--commit", commit[:12]],
+    "mod": lambda top, commit, skills: ["bash", f"{top}/core-src/claude-mods/install-claude.sh", "--commit", commit],
+    "redline": lambda top, commit, skills: ["bash", f"{top}/core-src/claude-hooks/f8-redline-rs/install.sh"],
+    "wiring": lambda top, commit, skills: [sys.executable, f"{top}/core-src/claude-hooks/install-wiring.py"],
+    "copy": None,
+}
+
+
+def mismatch(want):
+    return [dest for dest, w in want.items() for live in [observe(dest)] if live is None or w is not None and live != w]
+
+
+def step_fails(run_id, step, why):
+    journal(run_id, "fail", step=step, why=why)
+    raise Stop(1, f"step {step} failed: {why}. The steps before it stand and the tools work together as they are. "
+                  "Run the same apply again to finish, or: f8-deploy rollback")
+
+
+# ---- apply
+def version(text):
+    return tuple(int(n) for n in re.findall(r"\d+", text)[:3])
+
+
+def preflight(arg, discard):
+    """Every check that needs no staging checkout. Reads only. Returns (commit, release, dep, info, run, want, edits)."""
+    if not re.fullmatch(r"[0-9a-f]{7,40}", arg):
+        raise Stop(2, f"{arg}: name the commit by its hash")
+    found = git("rev-parse", "-q", "--verify", arg + "^{commit}", ok=True)
+    if not found or git("merge-base", "--is-ancestor", found.decode().strip(), MAIN, ok=True) is None:
+        raise Stop(3, f"{arg} is not on origin/main of {CLONE} (f8-deploy status --fetch asks GitHub)")
+    commit = found.decode().strip()
+    rel = load_release(commit)
+    if not rel:
+        raise Stop(3, f"{commit[:12]} has no {RELEASE}")
+    check_ids(rel, discard)
+    for tool in ("bash", "claude", "f8-heavy", "f8-ship", "f8-rules"):
+        if not shutil.which(tool):
+            raise Stop(2, f"{tool} not found")
+    engine = subprocess.run(["claude", "--version"], env=ENV, capture_output=True, text=True, stdin=subprocess.DEVNULL).stdout
+    if version(engine) < version(rel["min_engine"]):
+        raise Stop(3, f"this release needs Claude Code {rel['min_engine']}, installed: {engine.strip() or 'unknown'}")
+    if call(["f8-ship", "owed", "--all"]):
+        raise Stop(3, "a review is owed (above): nothing is deployed until it is recorded")
+    skills = rel["agent_skills_commit"]
+    want = {a["id"]: wants(a, commit, skills) for a in owned(rel)}
+    if "agent-skills" in want:
+        got = plugin("agent-skills@waydefu-agent-skills")
+        if not (got and os.path.exists(home(SKILLS_INSTALLER))):
+            raise Stop(3, "the agent-skills plugin is not installed: run its own scripts/install-claude.sh once")
+        if not got[2]:
+            raise Stop(3, "the agent-skills plugin is disabled: enable it (claude plugin enable agent-skills@waydefu-agent-skills) or decide "
+                          "not to deploy; its installer does not turn it on")
+    dep, info, run = read_json(DEPLOYED), last_run(), None
+    if info and info["open"]:
+        run = load_run(info)
+        if run["commit"] != commit:
+            raise Stop(3, f"an {info['op']} of {run['commit'][:12]} was interrupted: finish it with f8-deploy apply {run['commit'][:12]}, "
+                          "or undo it with f8-deploy rollback")
+    def edits():
+        found = strays(run, info) if run else local_edits(dep, rel, want)
+        return refuse_edits(found, discard, rel, run["commit"] if run else dep["commit"] if dep else commit)
+    edits()
+    return commit, rel, dep, info, run, want, edits
+
+
+def staging_tests(top):
+    for cmd in (["f8-heavy", sys.executable, "-B", "scripts/test_f8_route.py"],
+                ["f8-heavy", sys.executable, "-B", "core-src/claude-mods/test_f8_route_mod_static.py"],
+                ["f8-heavy", "claude", "plugin", "validate", "core-src/claude-mods/f8-route"]):
+        rc = call(cmd, cwd=top)
+        if rc == 75:
+            raise Stop(75, "no room in the f8-heavy queue, nothing changed: retry later")
+        if rc:
+            raise Stop(3, f"the staging checkout fails ({' '.join(cmd[1:])}: exit {rc}), nothing changed")
+
+
+def covered(row, commit, skills):
+    """Is this owed merge part of the set now deployed? Without a merge commit (f8-ship could not read it): yes once the
+    first origin/main fetched after the row was written is part of it; the merge was on GitHub by then."""
+    merged = row.get("merge_sha")
+    clone, tip = (SKILLS_CLONE, skills) if str(row.get("repo")).endswith("/agent-skills") else (CLONE, commit)
+    if merged is None:
+        try:
+            noted = datetime.datetime.fromisoformat(row["ts"]).timestamp()
+        except (KeyError, TypeError, ValueError):
+            return False
+        # %gd with --date=unix is when the ref moved here (`...@{1796896252}`); the commit's own time is earlier than the row.
+        log = (git("reflog", "show", "--date=unix", "--format=%H %gd", MAIN, clone=clone, ok=True) or b"").decode()
+        later = [h for h, t in re.findall(r"^([0-9a-f]{40}) .*@\{(\d+)\}$", log, re.M) if int(t) >= noted]
+        merged = later[-1] if later else None  # the reflog is newest first
+    return bool(re.fullmatch(r"[0-9a-f]{40}", str(merged))) and git("merge-base", "--is-ancestor", merged, tip, clone=clone, ok=True) is not None
+
+
+def parse(line):
+    try:
+        row = json.loads(line)
+    except ValueError:
+        row = None
+    return row if isinstance(row, dict) else {"unreadable": line[:80]}
+
+
+def apply(a):
+    with locked() as lock:
+        if lock is None:
+            raise Stop(3, "another f8-deploy is still running")
+        if installer_running():
+            raise Stop(3, f"an installer of an interrupted run is still running (pid {installer_running()}): wait for it, then run this again")
+        with contextlib.suppress(FileNotFoundError):
+            os.unlink(INSTALLER)  # its process has ended
+        commit, rel, dep, info, run, want, edits = preflight(a.commit, a.discard_local)
+        skills, listing = rel["agent_skills_commit"], git("ls-tree", "-r", commit).decode().splitlines()
+        digests = {x["id"]: src_digest(x, listing) for x in owned(rel)}
+        if not run and dep and dep["commit"] == commit and not edits():
+            say(f"{commit[:12]} is already deployed")
+            if a.prune:
+                prune(read_json(run_dir(dep["run"]) + "/run.json"))
+            return 0
+        with staged(commit) as top:
+            staging_tests(top)
+            overridden = edits()  # again: the tests may have waited in the queue for minutes
+            # From here on things change.
+            if not run:
+                run_id = f"{time.strftime('%Y%m%d-%H%M%S')}-{os.getpid()}-{commit[:12]}"
+                os.makedirs(run_dir(run_id), mode=0o700)
+                os.chmod(STATE, 0o700)
+                run = {"id": run_id, "commit": commit, "wants": want, "before": snapshot(run_id, want), "deployed": dep is not None}
+                if dep:
+                    shutil.copyfile(DEPLOYED, run_dir(run_id) + "/DEPLOYED.json")
+                dump(run_dir(run_id) + "/run.json", run)
+                info = {"ok": {}}
+            run_id = run["id"]
+            journal(run_id, "apply", commit=commit, skills=skills, discard=overridden)
+            for art in owned(rel):
+                step, need, old = art["id"], want[art["id"]], ((dep or {}).get("artefacts") or {}).get(art["id"], {})
+                # Nothing to do when this run did it already, or when it is what the last deployment left and the sources are the same.
+                known = info["ok"].get(step) or (old.get("files") if old.get("src") == digests[step] else None) or {}
+                if all(observe(dest) == (w if w is not None else known.get(dest, "")) for dest, w in need.items()):
+                    info["ok"][step] = {dest: observe(dest) for dest in need}
+                    journal(run_id, "ok", step=step, files=info["ok"][step], unchanged=True)
+                    continue
+                say(f"step {art['step']}: {step}")
+                journal(run_id, "start", step=step)
+                if art["by"] == "copy":
+                    copy_files(top, art)
+                else:
+                    rc = call(INSTALL[art["by"]](top, commit, skills), track=True)
+                    if rc:
+                        step_fails(run_id, step, f"its installer exited {rc}")
+                bad = mismatch(need)
+                if bad:
+                    step_fails(run_id, step, "after the installer these are not what the commit holds: " + ", ".join(bad))
+                if art["by"] == "f8-route" and call([home("~/.local/bin/f8-route"), "--json"]):
+                    step_fails(run_id, step, "the installed f8-route does not run")
+                info["ok"][step] = {dest: observe(dest) for dest in need}
+                journal(run_id, "ok", step=step, files=info["ok"][step])
+            finish(run, rel, digests, info["ok"])
+            # Last, because the check itself asks `f8-deploy status` for the deployed set.
+            say("f8-rules check")
+            journal(run_id, "start", step="f8-rules check")
+            if call(["f8-rules", "check"]):
+                step_fails(run_id, "f8-rules check", "it reports drift (above)")
+            journal(run_id, "end", result="applied")
+        for other in os.listdir(STATE + "/backup"):  # one level of undo
+            if other != run_id:
+                shutil.rmtree(run_dir(other), ignore_errors=True)
+        say(f"{commit[:12]} is deployed. Open a new session to load it. Undo: f8-deploy rollback")
+        if a.prune:
+            prune(run)
+        return 0
+
+
+def finish(run, rel, digests, done):
+    """Record the set, then clear the owed rows it covers (kept in the backup for a rollback)."""
+    saved = run_dir(run["id"])
+    if run["deployed"]:
+        with open(saved + "/DEPLOYED.json", "rb") as fh:
+            write(PREV, fh.read())
+    dump(DEPLOYED, {"commit": run["commit"], "run": run["id"], "ts": int(time.time()), "agent_skills_commit": rel["agent_skills_commit"],
+                    "artefacts": {i: {"src": d, "files": done[i]} for i, d in digests.items()}})
+    rows = lines(OWED)
+    left = [x for x in rows if not covered(parse(x), run["commit"], rel["agent_skills_commit"])]
+    if left != rows:
+        if not os.path.exists(saved + "/owed.jsonl"):
+            write(saved + "/owed.jsonl", "".join(x + "\n" for x in rows).encode())
+        # A merge recorded between the read above and this rename would be lost; status still sees it on origin/main.
+        write(OWED, "".join(x + "\n" for x in left).encode())
+
+
+def versions(name):
+    folder = home("~/.claude/plugins/cache/{1}/{0}".format(*name.split("@")))
+    return folder, sorted(v for v in os.listdir(folder) if os.path.isdir(f"{folder}/{v}")) if os.path.isdir(folder) else []
+
+
+def in_use(version):
+    """Does a live process hold this cached version? The host marks it in .in_use/<pid> as {"pid", "procStart"}; marks of
+    processes that ended are stale (on this machine every version carries some)."""
+    marks = f"{version}/.in_use"
+    for n in os.listdir(marks) if os.path.isdir(marks) else []:
+        try:
+            mark = read_json(f"{marks}/{n}") or {}
+        except Stop:
+            return True  # unreadable: keep the version
+        if started(mark.get("pid")) is not None and str(started(mark.get("pid"))) == str(mark.get("procStart")):
+            return True
+    return False
+
+
+def prune(run):
+    """Drop plugin versions other than the installed one and the one a rollback returns to."""
+    for dest, b in ((run or {}).get("before") or {}).items():
+        now = plugin(dest[7:]) if dest.startswith("plugin:") else None
+        if now:
+            folder, found = versions(dest[7:])
+            drop = [v for v in found if v not in (now[0], b["plugin"] and b["plugin"][0]) and not in_use(f"{folder}/{v}")]
+            for v in drop:
+                shutil.rmtree(f"{folder}/{v}")
+            say(f"pruned {len(drop)} cached versions of {dest[7:]}")
+
+
+# ---- rollback
+def rollback(a):
+    with locked() as lock:
+        if lock is None:
+            raise Stop(3, "another f8-deploy is still running")
+        if installer_running():
+            raise Stop(3, f"an installer of an interrupted run is still running (pid {installer_running()}): wait for it, then run this again")
+        with contextlib.suppress(FileNotFoundError):
+            os.unlink(INSTALLER)  # its process has ended
+        info, dep = last_run(), read_json(DEPLOYED)
+        if not info or not info["open"] and info["result"] != "applied":
+            raise Stop(3, "nothing to roll back" + (": the last release is already rolled back" if info else ""))
+        run = load_run(info)
+        rel = load_release(run["commit"])
+        check_ids(rel, a.discard_local)
+        overridden = refuse_edits(strays(run, info), a.discard_local, rel, run["commit"])
+        say(f"undoing the {'interrupted' if info['open'] else 'complete'} apply of {run['commit'][:12]}")
+        run_id = run["id"]
+        journal(run_id, "rollback", discard=overridden)
+        for step in reversed(list(run["wants"])):
+            before = {dest: run["before"][dest] for dest in run["wants"][step]
+                      if not dest.endswith("/") and not nested(dest, run["wants"][step])}
+            for dest in before:
+                if not dest.startswith("plugin:"):
+                    with contextlib.suppress(FileNotFoundError):  # the temporary name of a write that was killed (this tool, the installers)
+                        os.unlink(home(dest.partition("#")[0]) + ".new")
+            if all(is_back(dest, b) for dest, b in before.items()):
+                continue
+            say(f"undo {step}")
+            journal(run_id, "start", step=step, undo=True)
+            for dest, b in before.items():
+                if dest.startswith("plugin:") and observe(dest) != b["state"]:
+                    undo_plugin(run, step, dest, b["plugin"])
+            for dest, b in before.items():
+                if not dest.startswith("plugin:"):
+                    restore(run_id, dest, b)
+            bad = [dest for dest, b in before.items() if not is_back(dest, b)]
+            if bad:
+                journal(run_id, "fail", step=step, why="not restored: " + ", ".join(bad))
+                raise Stop(1, f"undo of {step} failed, not restored: {', '.join(bad)}. Run f8-deploy rollback again")
+            journal(run_id, "ok", step=step, undo=True)
+        saved = run_dir(run_id)
+        if run["deployed"]:
+            with open(saved + "/DEPLOYED.json", "rb") as fh:
+                write(DEPLOYED, fh.read())
+        elif dep:
+            os.unlink(DEPLOYED)
+        with contextlib.suppress(FileNotFoundError):
+            os.unlink(PREV)
+        old = lines(saved + "/owed.jsonl")
+        if old:
+            write(OWED, "".join(x + "\n" for x in old + [x for x in lines(OWED) if x not in old]).encode())
+        journal(run_id, "end", result="rolled back")
+        say("the previous set is back. Open a new session to load it")
+        return 0
+
+
+def undo_plugin(run, step, dest, was):
+    """Plugins go back through their own installer: the host keeps more state than the files here."""
+    if dest == MOD:
+        with staged(run["commit"]) as top:
+            tool = ["bash", f"{top}/core-src/claude-mods/install-claude.sh"]
+            rc = call(tool + (["--commit", was[1]] if was else ["--uninstall"]), track=True)
+            if not rc and was and not was[2]:
+                rc = call(tool + ["--off"], track=True)
+    else:
+        rc = call(INSTALL["agent-skills"](None, None, was[1]), track=True)
+    if rc:
+        journal(run["id"], "fail", step=step, why=f"its installer exited {rc}")
+        raise Stop(1, f"undo of {step} failed: its installer exited {rc}. What was undone stands; run f8-deploy rollback again")
+
+
+# ---- status
+def collect(fetch):
+    if fetch:
+        for clone in (CLONE, SKILLS_CLONE):
+            if git("fetch", "-q", "origin", clone=clone, ok=True) is None:
+                print(f"f8-deploy: cannot fetch in {clone}", file=sys.stderr)
+    with locked(shared=True) as lock:
+        busy = lock is None
+        dep, info = read_json(DEPLOYED), last_run()
+        tip = git("rev-parse", "-q", "--verify", MAIN, ok=True)
+        if tip is None:
+            raise Stop(2, f"{CLONE} has no origin/main")
+        tip = tip.decode().strip()
+        rel = load_release(tip)
+        if not rel:  # before the first merge that carries one
+            with open(os.path.join(os.path.dirname(os.path.realpath(__file__)), "release.json"), "rb") as fh:
+                rel = check_release(fh.read())
+        s = {"deployed": dep and dep["commit"], "origin_main": tip, "in_progress": busy, "running": None, "interrupted": None, "edits": [],
+             "owed": [parse(x) for x in lines(OWED)]}
+        s["installer_running"] = installer_running()
+        if info and info["open"]:
+            commit = load_run(info)["commit"]
+            s["running" if busy else "interrupted"] = {"op": info["op"], "commit": commit, "step": (info["half"] or [None])[-1], "why": info["why"]}
+        if dep and not busy and not s["interrupted"]:
+            s["edits"] = [[i, dest] for i, a in dep["artefacts"].items() for dest, was in a["files"].items() if observe(dest) != was]
+        if dep:
+            changed = git("diff", "--name-only", "--no-renames", "-z", dep["commit"], tip, ok=True)
+            s["behind"] = matching(rel, (changed or b"").decode().split("\0"))
+        else:
+            s["behind"] = [a["id"] for a in owned(rel)]
+        s["against_main"] = {a["id"]: compare(a, tip) for a in rel["artefacts"] if a["direction"] != "repo" or not dep}
+        mod, skills = plugin(MOD[7:]), plugin("agent-skills@waydefu-agent-skills")
+        built = (read_json(f"{versions(MOD[7:])[0]}/{mod[0]}/agents/variants.json") or {}).get("bases", {}) if mod else {}
+        s["stale_variants"] = sorted(t for t, was in built.items() if observe(f"~/.claude/agents/{t}.md") != was)
+        pin = "".join(lines(home("~/.local/share/agent-skills/.pinned-commit"))[:1]) or None
+        s["agent_skills"] = {"plugin": skills and skills[1], "shared_export": pin, "release_pin": rel["agent_skills_commit"]}
+        s["cache"] = {}
+        for name in (MOD[7:], "agent-skills@waydefu-agent-skills"):
+            folder, found = versions(name)
+            size = sum(os.lstat(os.path.join(b, f)).st_blocks * 512 for b, _, fs in os.walk(folder) for f in fs)
+            s["cache"][name] = {"versions": len(found), "mb": round(size / 1e6)}
+        s["ok"] = bool(dep) and not (busy or s["installer_running"] or s["interrupted"] or s["edits"] or s["owed"] or s["behind"] or s["stale_variants"])
+        return s
+
+
+def compare(art, commit):
+    """For an artefact without a deployment record: its installed files against origin/main, by name."""
+    out = {"same": [], "differs": [], "absent": [], "unchecked": []}
+    for dest, src in art["files"].items():
+        if "{gpu}" in dest or src is None or dest.startswith("plugin:"):
+            probe = None if "{gpu}" in dest else observe(dest)
+            out["absent" if probe is None else "unchecked"].append(dest)
+            continue
+        live, data = observe(dest), blob(commit, src)
+        want = None if data is None else canon(json.loads(data)) if "#" in dest else sha(data)
+        out["absent" if live is None else "same" if live == want else "differs"].append(dest)
+    return out
+
+
+def status(a):
+    s = collect(a.fetch)
+    code = 4 if s["in_progress"] else 0 if s["ok"] else 1
+    if a.json:
+        print(json.dumps(s, ensure_ascii=False))
+        return code
+    main = s["origin_main"][:12]
+    print(f"deployed: {s['deployed'][:12] if s['deployed'] else 'nothing by f8-deploy yet'}; origin/main as last fetched: {main}")
+    if s["in_progress"]:
+        i = s.get("running") or {}
+        print(f"RUNNING NOW: {i.get('op', 'an apply or rollback')} of {str(i.get('commit'))[:12]}, step {i.get('step') or '(between steps)'}; "
+              "nothing below is judged until it ends")
+    if s["installer_running"]:
+        print(f"an installer of an interrupted run is still running (pid {s['installer_running']})")
+    if s["interrupted"]:
+        i = s["interrupted"]
+        print(f"INTERRUPTED: {i['op']} of {i['commit'][:12]} at step {i['step'] or '(between steps)'}{': ' + i['why'] if i['why'] else ''}. "
+              f"Finish: f8-deploy apply {i['commit'][:12]}. Undo: f8-deploy rollback")
+    for i, dest in s["edits"]:
+        print(f"EDITED on this machine: {i}: {dest}")
+    for row in s["owed"]:
+        print(f"OWED: {', '.join(row.get('artefacts', ['?']))} from {str(row.get('repo', row))} at {str(row.get('merge_sha'))[:12]}")
+    if s["deployed"]:
+        print(f"behind origin/main: {', '.join(s['behind']) or 'nothing'}")
+    for t in s["stale_variants"]:
+        print(f"STALE VARIANT: the agent file {t}.md changed after the mod was built: no effort variant for it until the next release")
+    for i, c in s["against_main"].items():
+        local = i not in s["behind"]
+        parts = [f"{len(c['same'])} same as {main}"] if c["same"] else []
+        parts += [f"{k}: {', '.join(c[k])}" for k in ("differs", "absent") if c[k]] + ([f"{len(c['unchecked'])} installed, not compared"] if c["unchecked"] else [])
+        print(f"{'local, never written' if local else 'not deployed yet'}: {i}: {'; '.join(parts)}")
+    k = s["agent_skills"]
+    short = {n: (v or "none")[:12] for n, v in k.items()}
+    print(f"agent-skills: plugin {short['plugin']}, release pin {short['release_pin']}, shared export {short['shared_export']}"
+          + ("" if k["plugin"] == k["shared_export"] else " (differs: the export moves only by hand)"))
+    print("plugin cache: " + "; ".join(f"{n} {c['versions']} versions, {c['mb']} MB" for n, c in s["cache"].items()))
+    print("running" if code == 4 else "in step" if s["ok"] else "needs attention")
+    return code
+
+
+def main(argv):
+    ap = argparse.ArgumentParser(prog="f8-deploy", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    p = sub.add_parser("status")
+    p.add_argument("--json", action="store_true")
+    p.add_argument("--fetch", action="store_true", help="ask GitHub first (the only network use of f8-deploy itself)")
+    p = sub.add_parser("apply")
+    p.add_argument("commit")
+    p.add_argument("--discard-local", action="append", default=[], metavar="ID")
+    p.add_argument("--prune", action="store_true", help="drop old plugin versions from the cache; close other sessions first")
+    p = sub.add_parser("rollback")
+    p.add_argument("--discard-local", action="append", default=[], metavar="ID")
+    a = ap.parse_args(argv)
+    try:
+        if ROOT and not os.environ.get("F8_DEPLOY_CLONE"):
+            raise Stop(2, "F8_DEPLOY_ROOT needs F8_DEPLOY_CLONE: the real installers write to the real home")
+        return {"status": status, "apply": apply, "rollback": rollback}[a.cmd](a)
+    except Stop as e:
+        print(f"f8-deploy: {e}", file=sys.stderr)
+        return e.code
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

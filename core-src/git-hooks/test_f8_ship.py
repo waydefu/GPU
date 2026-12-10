@@ -989,6 +989,81 @@ print(rc, signal.getsignal(signal.SIGTERM) is old, pid[0] if pid else None)
         self.assertEqual(code, 2, err)
         self.assertEqual([c for c in self.gh_calls() if "pr merge" in c], [])
 
+    # f8-deploy: what a merge leaves owed on this machine (frozen test 7 of slice G, docs/F8-ROUTE-DESIGN-20261210.md)
+    RELEASE = json.dumps({"artefacts": [
+        {"id": "f8-route", "direction": "repo", "src": ["scripts/f8_route.py", "scripts/f8_dispatch_params.json"]},
+        {"id": "agents", "direction": "local", "src": ["scripts/*"]},
+        {"id": "redline", "direction": "repo", "src": ["core-src/claude-hooks/f8-redline-rs/*"]}]})
+
+    def owed_setup(self, files, release=None):
+        self.env["F8_DEPLOY_STATE_DIR"] = os.path.join(self.tmp.name, "deploy")
+        self.commit({"core-src/f8-tools/release.json": release or self.RELEASE})
+        self.git("push", "-q", "origin", "main")
+        return self.pr_setup(files)
+
+    def deploy_rows(self):
+        return [json.loads(x) for x in self.lines(os.path.join(self.tmp.name, "deploy", "owed.jsonl"))]
+
+    def test_deploy_owed_after_merge(self):
+        head = self.owed_setup({"scripts/f8_dispatch_params.json": "{}\n", "core-src/claude-hooks/f8-redline-rs/src/main.rs": "x\n"})
+        self.write_view(head, mergeCommit={"oid": "c" * 40})
+        code, out, err = self.ship("merge", "7")
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(out.count("f8-ship: deploy owed for f8-route, redline (f8-deploy status)\n"), 1)
+        row, = self.deploy_rows()
+        self.assertEqual((row["merge_sha"], row["artefacts"], sorted(row)), ("c" * 40, ["f8-route", "redline"], ["artefacts", "merge_sha", "repo", "ts"]))
+        self.assertEqual(json.loads(self.ledger_lines()[-1])["status"], "pending")  # the review is owed as before
+
+    def test_deploy_owed_not_for_docs_other_branches_or_queued_merges(self):
+        head = self.owed_setup({"docs/a.md": "x\n"})
+        code, out, err = self.ship("merge", "7")
+        self.assertEqual((code, err, "deploy owed" in out), (0, "", False))
+        self.git("checkout", "-q", "feat")
+        head = self.commit({"scripts/f8_route.py": "1\n"})
+        self.git("push", "-q", "origin", "feat", "feat:refs/pull/7/head", "main:release")
+        self.git("checkout", "-q", "main")
+        self.write_view(head, baseRefName="release")
+        self.assertEqual(self.ship("merge", "7")[0], 0)
+        self.verdict(head)
+        self.write_view(head, [self.RUNNING])
+        self.assertEqual(self.ship("merge", "7", "--auto")[0], 0)
+        self.assertEqual(self.deploy_rows(), [])
+
+    def test_deploy_owed_agent_skills_by_remote(self):
+        self.env["F8_DEPLOY_STATE_DIR"] = os.path.join(self.tmp.name, "deploy")
+        moved = os.path.join(self.tmp.name, "agent-skills.git")
+        os.rename(self.remote, moved)
+        self.git("remote", "set-url", "origin", moved)
+        head = self.pr_setup({"router/route.mjs": "1\n"})
+        self.assertEqual(self.ship("merge", "7")[0], 0)
+        row, = self.deploy_rows()
+        self.assertEqual((row["artefacts"], row["merge_sha"]), (["agent-skills"], None))  # gh named no merge commit: unknown, not the head
+
+    def test_deploy_owed_failure_leaves_the_merge_alone(self):
+        """RED: an owed file that cannot be written, and a release.json nobody can read, change neither result nor exit code."""
+        for broken in ("state", "release"):
+            with self.subTest(broken=broken):
+                self.setUp()
+                head = self.owed_setup({"scripts/f8_route.py": "1\n"}, "{oops" if broken == "release" else None)
+                if broken == "state":
+                    self.env["F8_DEPLOY_STATE_DIR"] = "/proc/nonexistent/deploy"
+                code, out, err = self.ship("merge", "7")
+                self.assertEqual(code, 0, err)
+                self.assertIn("the owed deployment was not noted", err)
+                self.assertNotIn("deploy owed for", out)
+                self.assertIn("f8-ship: review required", out)
+                self.assertEqual(json.loads(self.ledger_lines()[-1])["head_sha"], head)
+
+    def test_deploy_owed_comes_after_the_review_instruction(self):
+        """The instruction to dispatch the reviewer is printed before the owed step's gh call, which may be slow or interrupted."""
+        head = self.owed_setup({"scripts/f8_route.py": "1\n"})
+        self.write_view(head, mergeCommit={"oid": "c" * 40})
+        code, out, _ = self.ship("merge", "7")
+        self.assertEqual(code, 0)
+        self.assertLess(out.index("f8-ship: review required"), out.index("f8-ship: deploy owed for f8-route"))
+        self.assertLess(self.gh_calls().index(next(c for c in self.gh_calls() if "pr merge" in c)),
+                        self.gh_calls().index("pr view 7 --json mergeCommit"))
+
     # 8
     def test_pr(self):
         self.feature()
