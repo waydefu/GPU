@@ -37,7 +37,8 @@ ok() { n=$((n + 1)); echo "ok $n - $1"; }
 no() { echo "FAIL - $1"; sed 's/^/  | /' "$tmp/out"; exit 1; }
 run() { bash "$tmp/src/core-src/claude-mods/install-claude.sh" "$@" >"$tmp/out" 2>&1; }
 commit() { git -C "$tmp/src" add -A && git -C "$tmp/src" commit -q --allow-empty -m "$1" && git -C "$tmp/src" rev-parse --short=12 HEAD; }
-push() { git -C "$tmp/src" push -q "$tmp/GPU.git" HEAD:refs/heads/test; }
+push() { git -C "$tmp/src" push -q "$tmp/GPU.git" HEAD:refs/heads/test; merged; }
+merged() { git -C "$tmp/src" update-ref refs/remotes/origin/main HEAD; }
 listed() { claude plugin list --json | python3 -c 'import json,sys;print(*[(p["version"], p["enabled"]) for p in json.load(sys.stdin) if p["id"]=="f8-route@waydefu-gpu"])'; }
 state() {
   python3 - "$HOME/.claude" <<'PY'
@@ -52,8 +53,15 @@ PY
 }
 unchanged() { [ "$(state)" = "$before" ] || { state >>"$tmp/out"; no "$1: the state changed"; }; ok "$1"; }
 
+merged
 printf '{"theme": "dark", "enabledPlugins": {"other@x": true}}\n' >"$HOME/.claude/settings.json"
 before=$(state)
+
+git -C "$tmp/src" commit -q --allow-empty -m unmerged
+! run || no "RED an unmerged commit"
+grep -q 'not in origin/main' "$tmp/out" || no "RED an unmerged commit: reason"
+unchanged "RED an unmerged commit is refused"
+git -C "$tmp/src" reset -q --hard HEAD~1
 
 echo x >"$tmp/src/core-src/claude-mods/f8-route/stray.txt"
 ! run || no "RED a dirty source is refused"
@@ -113,6 +121,31 @@ echo '// edited' >>"$cache/hooks/register.ts"
 ! run --commit "$first" || no "RED a local edit"
 grep -q 'changed on this machine' "$tmp/out" || no "RED a local edit: reason"
 ok "RED an installed file edited by hand is reported"
+
+known=$HOME/.claude/plugins/known_marketplaces.json
+cp "$known" "$tmp/known"
+python3 - "$known" <<'PY'
+import json, sys
+d = json.load(open(sys.argv[1])); d["waydefu-gpu"]["source"] = {"source": "directory", "path": "/elsewhere"}; json.dump(d, open(sys.argv[1], "w"))
+PY
+before=$(state)
+for a in "--commit $first" --uninstall; do
+  # shellcheck disable=SC2086
+  ! run $a || no "RED a marketplace of that name from elsewhere ($a)"
+  grep -q 'from another source' "$tmp/out" || no "RED a marketplace of that name from elsewhere ($a): reason"
+done
+unchanged "RED a marketplace of that name from elsewhere is left alone"
+cp "$tmp/known" "$known"
+inst=$HOME/.claude/plugins/installed_plugins.json
+cp "$inst" "$tmp/inst"
+python3 - "$inst" <<'PY'
+import json, sys
+d = json.load(open(sys.argv[1])); d["plugins"]["second@waydefu-gpu"] = d["plugins"]["f8-route@waydefu-gpu"]; json.dump(d, open(sys.argv[1], "w"))
+PY
+! run --uninstall || no "RED another plugin of the marketplace"
+grep -q 'second@waydefu-gpu also came from' "$tmp/out" || no "RED another plugin of the marketplace: reason"
+cp "$tmp/inst" "$inst"
+ok "RED another plugin of the marketplace is not removed with it"
 
 run --uninstall || no "uninstall"
 [ -z "$(listed)" ] || no "uninstall: $(listed)"

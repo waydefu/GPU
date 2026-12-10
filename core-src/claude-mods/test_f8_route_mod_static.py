@@ -61,7 +61,7 @@ def hook_problems(src):
     """What the module may not do, found in its source."""
     out = []
     events = re.findall(r"\bon\(\s*['\"]([^'\"]+)['\"]", src)
-    if sorted(events) != ["agent.report", "agent.spawn", "prompt.compose", "session.start", "turn.complete"]:
+    if sorted(events) != ["agent.offer", "agent.report", "agent.spawn", "prompt.compose", "session.start", "turn.complete"]:
         out.append(f"hooks {events}")
     if len(re.findall(r"\bon\(", src)) != len(events):
         out.append("a hook whose event is not a literal")

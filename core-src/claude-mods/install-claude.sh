@@ -7,7 +7,7 @@
 #
 # The plugin is installed from waydefu/GPU at that full SHA, so the installed bytes are that commit, which must be on GitHub.
 # Before anything is touched the same commit is exported from this checkout and tested; after it the installed files are
-# compared with that export. Any failure, or an interrupt, puts the previous state back. Uncommitted changes are refused.
+# compared with that export. A commit that is not in origin/main is refused. Any failure, or an interrupt, puts the previous state back. Uncommitted changes are refused.
 # Deploying a live tool is the user's decision: run it only with approval. Tests run it against a temporary HOME.
 set -euo pipefail
 
@@ -42,6 +42,28 @@ for p in json.load(sys.stdin):
         print(p["version"], int(p["enabled"]))' "$PLUGIN"
 }
 
+# The host keeps marketplaces by name. One of this name from elsewhere is not ours to replace or remove, and removing ours would
+# silently uninstall any other plugin that came from it.
+check_market() {
+  python3 -I - "$CLAUDE_HOME/plugins" "$MARKET" "$REPO" "$PLUGIN" <<'PY' || exit 1
+import json, os, sys
+plugins, market, repo, plugin = sys.argv[1:]
+def load(name):
+    try:
+        with open(os.path.join(plugins, name), encoding="utf-8") as f:
+            return json.load(f)
+    except FileNotFoundError:
+        return {}
+entry = load("known_marketplaces.json").get(market)
+src = (entry or {}).get("source") or {}
+if entry is not None and (src.get("source"), src.get("repo")) != ("github", repo):
+    sys.exit(f"install-claude: a marketplace named {market} from another source is already there; nothing changed")
+others = sorted(p for p in load("installed_plugins.json").get("plugins", {}) if p.endswith("@" + market) and p != plugin)
+if others:
+    sys.exit(f"install-claude: {', '.join(others)} also came from {market} and would be removed with it; nothing changed")
+PY
+}
+
 case $mode in
   off | on)
     was=$(installed)
@@ -53,6 +75,7 @@ case $mode in
     say "$PLUGIN is $mode; sessions opened from now on follow it."
     exit 0 ;;
   uninstall)
+    check_market
     if [ -n "$(installed)" ]; then claude plugin uninstall "$PLUGIN" >/dev/null; fi
     [ ! -d "$MARKET_DIR" ] || claude plugin marketplace remove "$MARKET" >/dev/null
     [ -z "$(installed)" ] || die "$PLUGIN is still installed"
@@ -65,6 +88,9 @@ dirty=$(git -C "$top" status --porcelain -- .claude-plugin core-src/claude-mods)
 [ -z "$dirty" ] || die "uncommitted changes, nothing installed:"$'\n'"$dirty"
 sha=$(git -C "$top" rev-parse -q --verify "$commit^{commit}") || die "no commit $commit in $top"
 ver=${sha:0:12}
+git -C "$top" merge-base --is-ancestor "$sha" refs/remotes/origin/main 2>/dev/null \
+  || die "$ver is not in origin/main as last fetched; merge it (or run git fetch) first, nothing installed"
+check_market
 
 tmp=$(mktemp -d)
 is_touched= is_done=

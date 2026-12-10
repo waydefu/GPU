@@ -77,6 +77,7 @@ const world = (on: On, decide: (req: Json, n: number) => Reply = () => proceed()
     seen.spawned.push(e as AgentSpawnInput)
     return over.spawn?.(e as AgentSpawnInput) ?? { model: 'claude-sonnet-5-5', agentId: `a${seen.spawned.length}` }
   })
+  on('agent.offer', () => ({ isOffered: true }))
   on('agent.report', (_$, e) => ({ text: e.text }))
   on('turn.complete', (_$, e) => ({ text: e.answer }))
   on('session.start', (_$, e) => ({ cwd: e.cwd }))
@@ -85,6 +86,13 @@ const world = (on: On, decide: (req: Json, n: number) => Reply = () => proceed()
   return { ...seen, seen, clock, noted }
 }
 const start = { cwd: '/', surface: null, isInteractive: false }
+const HIGH = 'f8-route:f8-implementer-high'
+const offer = (agent: string) => ({ agent, description: 'x', source: 'plugin', provider: origin })
+/** A session as it is at the first spawn: status-line has answered, and the host has offered the variant. */
+const ready = async ($: any) => {
+  await $.session.start(start)
+  await $.agent.offer(offer(HIGH))
+}
 
 test('1 the model of the answer reaches the host, and a start row follows', async ($, on) => {
   const w = world(on, () => proceed({ model: 'haiku' }))
@@ -111,7 +119,8 @@ test('1b the request is the one of section 8.2, with the brief cut at 64 kB and 
 })
 
 test('2 an explicit model is left alone', async ($, on) => {
-  const w = world(on, () => proceed({ model: 'haiku', type: 'f8-route:f8-implementer-high' }))
+  const w = world(on, () => proceed({ model: 'haiku', type: HIGH }))
+  await ready($)
   await $.agent.spawn(input({ model: 'opus' }))
   expect(w.spawned[0]!.model).toBe('opus')
   expect(w.spawned[0]!.subagentType).toBe('f8-implementer')
@@ -158,15 +167,47 @@ test('4 RED fail-open: no answer within 3 s', async ($, on) => {
   expect(w.noted('error')).toEqual([{ session: 's-1', where: 'decide', kind: 'timeout' }])
 })
 
-test('4b a rewrite the host refuses: the spawn the caller wrote gets its turn', async ($, on) => {
-  const w = world(on, () => proceed({ model: 'sonnet', type: 'f8-route:f8-implementer-high' }), {
-    spawn: e => (e.subagentType.startsWith('f8-route:') ? { deny: 'no such agent' } : undefined),
+test('4b RED a rewrite the host refuses is lost once, is said, and is the last of the session', async ($, on) => {
+  const w = world(on, () => proceed({ model: 'sonnet', type: HIGH, skills_line: LINE }), {
+    spawn: e => (e.model === 'sonnet' ? Promise.reject(new Error('names no agent')) : undefined),
   })
-  const e = input()
-  expect((await $.agent.spawn(e)).agentId).toBe('a2')
+  await ready($)
+  // The test host reports a failed hook beneath in its own words; what counts is that the spawn is refused and not sent twice.
+  expect(await $.agent.spawn(input()).then(() => 'started', () => 'refused')).toBe('refused')
+  expect(w.spawned).toHaveLength(1)
   await w.clock.settle()
-  expect(w.spawned[1]).toEqual(e)
-  expect(w.noted('error')[0]).toMatchObject({ where: 'spawn', kind: 'rewrite_refused' })
+  expect(w.noted('error')).toEqual([{ session: 's-1', where: 'spawn', kind: 'rewrite_refused' }])
+  expect(w.seen.toasts).toBe(1)
+  expect((await $.agent.spawn(input())).agentId).toBeDefined()
+  expect(w.spawned.at(-1)).toEqual(input({ prompt: `${input().prompt}\n\n${LINE}` }))
+})
+
+test('4c RED a variant is not named unless the session offers it and its base is known to be unchanged', async ($, on) => {
+  let status: Reply = { exitCode: 2, stdout: '' }
+  const w = world(on, () => proceed({ model: 'sonnet', type: HIGH }), { status: () => status })
+  await ready($)
+  await $.agent.spawn(input()) // offered, but status-line failed
+  status = { exitCode: 0, stdout: JSON.stringify({ text: null, stale_bases: [] }) }
+  await $.session.start(start)
+  await $.agent.spawn(input())
+  expect(w.asked.map(r => r.stale_bases)).toEqual([['f8-implementer'], []])
+  expect(w.spawned[1]!.subagentType).toBe(HIGH)
+})
+
+test('4d RED a variant the session does not offer is not named, and the CLI is told', async ($, on) => {
+  const w = world(on, () => proceed({ model: 'sonnet', type: HIGH }))
+  await $.session.start(start)
+  await $.agent.offer(offer('f8-route:f8-scout-high'))
+  await $.agent.spawn(input())
+  expect(w.asked[0]!.stale_bases).toEqual(['f8-implementer'])
+  expect(w.spawned).toEqual([input({ model: 'sonnet' })])
+})
+
+test('4e a refusal by a hook beneath is passed on as it is', async ($, on) => {
+  const w = world(on, () => proceed({ model: 'sonnet' }), { spawn: () => ({ deny: 'not today' }) })
+  expect(await $.agent.spawn(input())).toEqual({ deny: 'not today' })
+  await w.clock.settle()
+  expect([w.spawned.length, w.notes.length, w.seen.toasts]).toEqual([1, 0, 0])
 })
 
 test('5 a resume, a fork and a teammate are not sent to the CLI', async ($, on) => {
@@ -222,7 +263,8 @@ test('8b no status section when status-line failed', async ($, on) => {
 })
 
 test('9 the variant of the answer is applied, but not to a workflow agent', async ($, on) => {
-  const w = world(on, () => proceed({ model: 'sonnet', type: 'f8-route:f8-implementer-high' }))
+  const w = world(on, () => proceed({ model: 'sonnet', type: HIGH }))
+  await ready($)
   await $.agent.spawn(input())
   await $.agent.spawn(inWorkflow(1))
   expect(w.spawned.map(e => [e.subagentType, e.model])).toEqual([['f8-route:f8-implementer-high', 'sonnet'], ['workflow-subagent', 'sonnet']])
@@ -281,7 +323,7 @@ test('12 only the verdict, its sha and the usage of a report are noted', async (
 
 test('13 stale_bases of status-line go with every later request', async ($, on) => {
   const w = world(on, () => proceed(), { status: () => ({ exitCode: 0, stdout: JSON.stringify({ text: 'F8-ROUTE on.', stale_bases: ['f8-scout'] }) }) })
-  await $.session.start(start)
+  await ready($)
   await $.agent.spawn(input())
   await $.agent.spawn(input())
   expect(w.asked.map(r => r.stale_bases)).toEqual([['f8-scout'], ['f8-scout']])
@@ -304,6 +346,25 @@ test('W2 the wait is bounded at 90 s and then a plain hold', async ($, on) => {
   for (let i = 0; i < 6; i++) await w.clock.advance(15_000)
   expect(await out).toEqual({ deny: HOLD })
   expect([w.seen.slept, w.asked.length, w.spawned.length]).toEqual([90, 7, 0])
+})
+
+test('W2b RED a question without an answer keeps the last hold', async ($, on) => {
+  const w = world(on, (_req, n) => (n === 2 ? Promise.reject(new Error('no memory')) : n === 3 ? new Promise<never>(() => {}) : n < 5 ? held() : proceed()))
+  const out = $.agent.spawn(inWorkflow(1))
+  await w.clock.advance(15_000)
+  expect(w.spawned).toHaveLength(0)
+  for (const ms of [15_000, 3_000, 15_000, 15_000]) await w.clock.advance(ms)
+  expect((await out).agentId).toBe('a1')
+  await w.clock.settle()
+  expect(w.noted('error').map(r => [r.where, r.kind])).toEqual([['decide_again', 'failed'], ['decide_again', 'timeout']])
+})
+
+test('W2c RED a sleep that cannot start ends the wait with the hold', async ($, on) => {
+  const w = world(on, () => held(), { sleepFails: 1 })
+  const out = $.agent.spawn(inWorkflow(1))
+  await w.clock.advance(1)
+  expect(await out).toEqual({ deny: HOLD })
+  expect([w.asked.length, w.spawned.length]).toEqual([1, 0])
 })
 
 test('W3 RED two waiting spawns do not both take the last slot', async ($, on) => {

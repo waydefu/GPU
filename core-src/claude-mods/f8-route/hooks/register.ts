@@ -60,7 +60,12 @@ const agents = new Map<string, Agent>() // the last AGENTS_MAX agents this modul
 const workflow = new Map<string, Agent>() // running workflow agents: the host does not list them
 let status: string | undefined
 let staleBases: string[] = []
+let isBaseKnown = false // status-line has compared the variants with the live base files
+let isRewriteOff = false // the host refused a model or type of ours: none is set for the rest of the session
 let isToasted = false
+// The agent types this session can start. A spawn rewritten to a type it does not know is lost: the host refuses it and takes
+// no second answer. So a variant is only named after the host has offered it (an older plugin or an allowlist may lack it).
+const offered = new Set<string>()
 
 const cli = async ($: EngineInterface, args: string[], input: unknown, timeoutMs: number) => {
   const home = await $.env.get('HOME')
@@ -105,6 +110,12 @@ const running = async ($: EngineInterface, now: number) => {
   ]
 }
 
+/** The bases whose variants must not be used: those status-line found changed, and this one while nothing vouches for its variant. */
+const stale = (e: AgentSpawnInput) => {
+  const isUsable = isBaseKnown && [...offered].some(t => t.startsWith(`f8-route:${e.subagentType}-`))
+  return isUsable || e.workflow || staleBases.includes(e.subagentType) ? staleBases : [...staleBases, e.subagentType]
+}
+
 const ask = async ($: EngineInterface, e: AgentSpawnInput, earlier: Slot[], now: number) => {
   const ahead = earlier.filter(s => pending.has(s)) // a waiting spawn asks again: those that started since are in `run`
   const [session, version, run] = await Promise.all([$.session.id(), $.session.version().catch(() => undefined), running($, now)])
@@ -130,7 +141,7 @@ const ask = async ($: EngineInterface, e: AgentSpawnInput, earlier: Slot[], now:
         running: run.map(slot),
         // One that started while the list was on its way is in one of the two, not in both and not in neither.
         pending: ahead.filter(s => (s.agentId === undefined ? pending.has(s) : !ids.has(s.agentId))).map(slot),
-        stale_bases: staleBases,
+        stale_bases: stale(e),
         host_version: version?.version ?? null,
       },
       DECIDE_TIMEOUT_MS,
@@ -182,34 +193,41 @@ export const register: Register = on => {
         mine.class = d.class
         // While it waits it stays in `pending`, so a later spawn cannot take the slot it waits for; it never counts itself.
         for (let waited = 0; d.hold && e.workflow && waited < WORKFLOW_WAIT_S; waited += WORKFLOW_WAIT_STEP_S) {
-          await $.process.run(['sleep', String(WORKFLOW_WAIT_STEP_S)]) // not $.clock.sleep, which spends the hook's 10 s budget
-          if (next.signal.aborted) break // the run was stopped: nobody waits for this agent any more
-          d = await decide($, e, earlier, await $.clock.now())
+          // Not $.clock.sleep, which spends the hook's 10 s budget.
+          const isSlept = await $.process.run(['sleep', String(WORKFLOW_WAIT_STEP_S)], { cwd: await $.env.get('HOME') }).then(() => true, () => false)
+          if (!isSlept || next.signal.aborted) break // aborted: the run was stopped, nobody waits for this agent any more
+          try {
+            d = await decide($, e, earlier, await $.clock.now())
+          } catch (err) {
+            // The last answer was a hold, most likely for want of memory: a question without an answer does not lift it.
+            void note($, 'error', { where: 'decide_again', kind: err instanceof Fault ? err.kind : 'failed' })
+          }
         }
       } catch (err) {
-        if (!(next.signal.aborted && d?.hold)) {
-          d = undefined
-          fault($, 'decide', err)
-        }
+        d = undefined
+        fault($, 'decide', err)
       }
       if (d?.hold) return { deny: d.hold }
       if (d?.badLine) void note($, 'error', { where: 'skills_line', kind: 'bad_line' })
-      const model = e.model === undefined ? d?.model : undefined
-      const type = e.model === undefined && !e.workflow ? d?.type : undefined
+      const isOurs = e.model === undefined && !isRewriteOff
+      const model = isOurs ? d?.model : undefined
+      const type = isOurs && !e.workflow && d?.type !== undefined && offered.has(d.type) ? d.type : undefined
       const line = d?.line
-      const isChanged = model !== undefined || type !== undefined || line !== undefined
-      let out = await next({
+      const out = await next({
         ...e,
         ...(model !== undefined && { model }),
         ...(type !== undefined && { subagentType: type }),
         ...(line !== undefined && { prompt: e.prompt + '\n\n' + line }),
+      }).catch(err => {
+        // The host settles a spawn once, so this one cannot be saved. The caller gets the refusal and may send it again;
+        // from now on its own model and type stand.
+        if (model !== undefined || type !== undefined) {
+          isRewriteOff = true
+          void note($, 'error', { where: 'spawn', kind: 'rewrite_refused' })
+          $.ui.toast('f8-route 改的模型或代理類型被拒絕，這次派工沒有啟動，請重派；這個會話之後不再改模型與類型')
+        }
+        throw err
       })
-      if (out.deny !== undefined && isChanged) {
-        // Nothing started. The host may have refused what we wrote (a model or a variant this caller cannot use), so the
-        // caller's own spawn gets its turn; a refusal of that one stands.
-        fault($, 'spawn', new Fault('rewrite_refused'))
-        out = await next(e)
-      }
       if (out.agentId !== undefined) {
         mine.agentId = out.agentId
         const agent = { ...mine, agentId: out.agentId, dispatch: d?.id ?? null, at: now, isFinishOwed: !!e.workflow }
@@ -222,6 +240,13 @@ export const register: Register = on => {
     } finally {
       pending.delete(mine)
     }
+  }).catch(($, e, next) => next(e))
+
+  on('agent.offer', async ($, e, next) => {
+    const out = await next(e)
+    if (out.isOffered) offered.add(e.agent)
+    else offered.delete(e.agent)
+    return out
   }).catch(($, e, next) => next(e))
 
   on('agent.report', async ($, e, next) => {
@@ -253,6 +278,7 @@ export const register: Register = on => {
       if (run.exitCode !== 0) throw new Fault(`exit_${run.exitCode}`)
       const answer = JSON.parse(run.stdout)
       status = text(answer?.text)
+      isBaseKnown = Array.isArray(answer?.stale_bases)
       staleBases = Array.isArray(answer?.stale_bases) ? answer.stale_bases.filter((b: unknown) => typeof b === 'string') : []
     } catch (err) {
       fault($, 'status-line', err)

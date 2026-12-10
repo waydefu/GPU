@@ -11,10 +11,15 @@ turning it off: [`../README.md`](../README.md).
 | `session.start`, `prompt.compose` | `f8-route status-line` once; its text becomes the last section of the system prompt |
 
 **It fails open.** A missing CLI, exit 2, an answer that is not valid, no answer within 3 s or an exception of the mod: the
-agent starts exactly as the caller wrote it, an `error` row is noted, and one toast a session says so. If the host refuses
-what the mod changed, the caller's own spawn is tried once. Only a valid `hold` refuses an agent.
+agent starts exactly as the caller wrote it, an `error` row is noted, and one toast a session says so. Only a valid `hold`
+refuses an agent.
 
-**A held workflow agent waits** up to 90 s inside the hook, asking again every 15 s, because a refusal makes `agent()` throw
+**A refused rewrite loses the spawn**, because the host settles a spawn once. So an effort variant is named only after the host
+has offered that type in this session (`agent.offer`) and `status-line` has compared the variants with the live base files. If
+the host still refuses a model or type of ours, the caller sees the refusal and can send the piece again, a toast says so, and
+the mod sets neither for the rest of the session.
+
+**A held workflow agent waits** up to 90 s inside the hook, asking again every 15 s (an unanswered question keeps the last hold), because a refusal makes `agent()` throw
 and loses the piece. The number is `hold.workflow_wait_s` in the parameters and `WORKFLOW_WAIT_S` in `hooks/register.ts`, which
 must be equal; 0 turns the wait off.
 
@@ -25,6 +30,10 @@ base that changed on the machine gets no variant until they are rebuilt.
 
 - The count is per session, and it lives in the module: after a reload of the plugin, or in a resumed session, running
   workflow agents are not counted and reports of earlier agents are noted without a dispatch id.
+- A stalled workflow agent that the host restarts gets a new id the mod never sees: the restart is not counted, and its verdict
+  is lost. The first id keeps its slot until the two hours below.
+- A workflow agent with a structured answer reports through a tool: its verdict is null even if a field holds the line.
+- A verdict counts only as a plain last line `F8-REVIEW: APPROVE|BLOCK <sha>`: bold, quoted, indented or fenced it is null.
 - A workflow agent without a `turn.complete` for two hours stops being counted and writes a `stale_id` error row.
 - The event does not carry the `effort` of the call. The call's effort still wins; the ledger cannot see it.
 - Each question of a waiting workflow agent writes its own `decide` row with `hold`.
