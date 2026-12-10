@@ -36,6 +36,9 @@ base that changed on the machine gets no variant until they are rebuilt.
   is lost. The first id keeps its slot until the two hours below.
 - A workflow agent with a structured answer reports through a tool: its verdict is null even if a field holds the line.
 - A verdict counts only as a plain last line `F8-REVIEW: APPROVE|BLOCK <sha>`: bold, quoted, indented or fenced it is null.
+- A stop of variants for a base, or of one model, lasts until the session ends, also when its cause (a broken worktree, the host's
+  agent limit) is gone: it fails toward the agent definition's own model. The CLI's `decide` row still names the variant it chose;
+  the `variant_failed` or `not_offered` error row is what says it was not applied.
 - A workflow agent without a `turn.complete` for two hours stops being counted and writes a `stale_id` error row.
 - The event does not carry the `effort` of the call. The call's effort still wins; the ledger cannot see it.
 - Each question of a waiting workflow agent writes its own `decide` row with `hold`.
