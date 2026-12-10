@@ -10,7 +10,7 @@ turning it off: [`../README.md`](../README.md).
 | `turn.complete` | A workflow agent raises no `agent.report`, so its finish is noted here; its slot is free again |
 | `session.start`, `prompt.compose` | `f8-route status-line` once; its text becomes the last section of the system prompt |
 
-**It fails open.** A missing CLI, exit 2, an answer that is not valid, no answer within 3 s or an exception of the mod: the
+**It fails open.** A missing CLI, exit 2, an answer that is not valid, no answer within 6 s (`decide.timeout_ms`) or an exception of the mod: the
 agent starts exactly as the caller wrote it, an `error` row is noted, and one toast a session says so. Only a valid `hold`
 refuses an agent.
 

@@ -625,7 +625,7 @@ model what to do when it is missing.
 | Running agents | `$.agent.list()` in the spawning session: `kind == "local_agent"` and status `pending`, `running` or `waiting`; plus the mod's in-flight reservations | list call fails: `running: []`, flagged | caps |
 | Workflow agents | not in the host list **[V]**; the mod keeps the `agentId` of each spawn result and drops it on that agent's `turn.complete` **[V, P4]** (also raised when a run is stopped; a stalled agent the host restarts gets an id the mod never sees) | an id older than 2 hours without an event is dropped and logged as `stale_id` (a missed event; agents often run longer than `hold.total_s`) | caps |
 | Outcomes of this session | the last 2000 rows of `dispatch.jsonl`, filtered by session | unreadable: `failed_auto` 0, flagged | escalation (5.2) |
-| Worker slice | per-session cache, else `worker-cli.mjs` of the installed plugin | missing, failing, slower than `router.worker_timeout_s` (1.5 s, inside the 3 s of `decide`) or unknown contract: no skills line, `skills_source: "unavailable"` | skills (5.5) |
+| Worker slice | per-session cache, else `worker-cli.mjs` of the installed plugin | missing, failing, slower than `router.worker_timeout_s` (1.5 s, inside the 6 s of `decide`) or unknown contract: no skills line, `skills_source: "unavailable"` | skills (5.5) |
 | Live base agent files | sha256 at `status-line` (session start), kept by the mod | differs from the variant's recorded base, or `status-line` failed, or the host has not offered the variant (`agent.offer`): no type rewrite for that base | effort (5.4, 14.2) |
 | Battery | last non-null `battery` row of `resources.jsonl` | `null` | reported only; no threshold has evidence |
 | Model quota | not available | — | not handled (S6) |
@@ -990,11 +990,21 @@ Also seen: a workflow's `label` arrives as `description`, so the kind prefix wor
 permission dialog and no auto-mode denial occurred. Spawn overhead with the list call and one process
 call was about 180–210 ms (94 ms for the workflow agent).
 
+**Observed on 2026-12-10, after slices A to C were deployed: `decide` under CPU contention.** At 19:21:16 a
+session sent three agents at once while a full test suite was running under `f8-heavy`. Their `decide`
+answers took 1668 ms, 2996 ms and more than 3000 ms; the third was dropped by the mod's 3 s limit (an
+`error` row of kind `timeout` at 19:21:20) and that agent started without the policy. Measured afterwards on
+the idle machine with a temporary ledger: 280 ms cold, 220 ms warm, 290 to 400 ms for four at once, cold
+or warm. The cause is CPU contention from the heavy job, not the worker slice or its cache. Heavy jobs are
+routine here, so `decide.timeout_ms` (and the mod's `DECIDE_TIMEOUT_MS`) went from 3000 to 6000 ms, twice the
+slowest answer observed under a full suite; `router.worker_timeout_s` stays 1.5 s. The host's 10 s own-time
+budget of a hook (section 10) still leaves room.
+
 ## 10. Failure behaviour
 
 | Failure | Effect | Visible as |
 |---|---|---|
-| `decide` exits 2, times out (3 s), prints non-JSON | Spawn proceeds unchanged (definition model, native ceiling, redline floor) | `error` row; one toast per session; `f8-rules check` FAIL on any error row in 24 h |
+| `decide` exits 2, times out (`decide.timeout_ms`, 6 s since 2026-12-10; 3 s before), prints non-JSON | Spawn proceeds unchanged (definition model, native ceiling, redline floor) | `error` row; one toast per session; `f8-rules check` (14.8): FAIL on an error row newer than the deployment, WARN on an older one of the last 24 h; a `decide` timeout is a WARN while timeouts stay within 10% of the day's `decide` rows |
 | Mod hook throws or overruns its 10 s own-time budget | Host skips the hook; spawn proceeds **[V]** | Host's failure line; missing `decide` row for a `start` |
 | Mod not loaded (plugin off, older engine) | Nothing applied | No `F8-ROUTE on` line → rule line sends the model to the CLI; `f8-rules check` FAIL |
 | CLI missing | `status-line` fails → no status line → same as above | same |
@@ -1553,7 +1563,16 @@ sections 8.4, 11 and 12, and why:
    live file, widens that rule to every review that names a commit, and asks for the list of what was not
    checked before the verdict line (ruling 9). The mod reads only the last line, so the list cannot come
    after it.
-8. **`f8-rules` is `local`** (14.7): the new checks run on the machine only once it is copied by hand at
+8. **The one change to the mod in this slice:** `DECIDE_TIMEOUT_MS` in `register.ts` and
+   `decide.timeout_ms` went from 3000 to 6000 ms, for the contention observed in section 9; the mod's
+   tests take the limit from a constant that the static test compares with the parameters. Nothing in
+   `scripts/f8_route.py` checks the range of `decide.timeout_ms`; slice A's test keeps
+   `router.worker_timeout_s` at most half of it (1.5 s against 6 s).
+9. **A `decide` timeout is graded by rate** in `f8-rules check`, on a line of its own: a WARN while
+   timeouts are at most 10% of the `decide` rows of the last 24 h, or, while there are under 30 `decide`
+   rows, fewer than 3 whatever their share; a FAIL above that. A few slow answers under a heavy job are expected; many mean the limit or the machine is
+   wrong. Every other error row keeps the rule of item 5.
+10. **`f8-rules` is `local`** (14.7): the new checks run on the machine only once it is copied by hand at
    step 4. Until steps 3 and 4 are done, the copy in the repository reports FAIL there for the rule line,
    the `dispatch-table` block and the environment key, which is expected.
 

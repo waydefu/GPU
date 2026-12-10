@@ -437,7 +437,15 @@ def check_route():
     except OSError as e:
         return out + [(False, "dispatch ledger", f"{LEDGER} unreadable ({e.__class__.__name__})")]
     now = time.time()
-    errors = [r for r in rows if r["ev"] == "error" and r["ts"] >= now - DAY]
+    day = [r for r in rows if r["ts"] >= now - DAY]
+    # A decide that ran past the mod's limit under a heavy job is expected now and then: graded by rate (design 14.8).
+    slow = [r for r in day if r["ev"] == "error" and r.get("where") == "decide" and r.get("kind") == "timeout"]
+    decides = sum(r["ev"] == "decide" for r in day)
+    fine = len(slow) < 3 if decides < 30 else len(slow) <= 0.1 * decides
+    out.append((True if not slow else WARN if fine else False, "dispatch ledger: decide timeouts at most 10% (24 h)",
+                f"{len(slow)} decide timeout(s) against {decides} decide row(s) in 24 h"
+                f"{'' if fine else ': the policy is dropped too often (decide.timeout_ms, or what loads the CPU)'}"))
+    errors = [r for r in day if r["ev"] == "error" and not (r.get("where") == "decide" and r.get("kind") == "timeout")]
     # An error the deployed release may have fixed is a WARN: a FAIL would also stop the last step of f8-deploy apply.
     since = deployed_at()
     newer = [r for r in errors if since is None or r["ts"] >= since]
@@ -575,6 +583,9 @@ def selftest_route(root):
     claude_rule = f"claude rule line, no dispatch tables {CLAUDE}"
     deploy_set, env_check = "f8-deploy set equals DEPLOYED.json, no deploy owed", "CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS equals the parameters' maximum"
     error_check = "dispatch ledger: no error row since the deployment, none in 24 h"
+    timeout_check = "dispatch ledger: decide timeouts at most 10% (24 h)"
+    timeout = {"ev": "error", "ts": now - 10, "where": "decide", "kind": "timeout"}
+    more = [{"ev": "decide", "ts": now - 60, "id": f"d-m{i}"} for i in range(20)]
     table_check, start_check = "dispatch-table rendered from the deployed parameters", "dispatch ledger: start rows with a decide row (24 h, from 10 on)"
     cases = [
         ("green", {}, []),
@@ -606,6 +617,12 @@ def selftest_route(root):
         ("params unreadable", dict(params=False), [(env_check, "FAIL"), (table_check, "FAIL")]),
         ("error row", dict(rows=good + [{"ev": "error", "ts": now - 10, "where": "decide", "kind": "ValueError"}], deployed=now - 3600),
          [(error_check, "FAIL")]),
+        ("one decide timeout", dict(rows=good + [timeout], deployed=now - 3600), [(timeout_check, "WARN")]),
+        ("two timeouts, under 30 decides", dict(rows=good + [timeout] * 2, deployed=now - 3600), [(timeout_check, "WARN")]),  # 20%, few
+        ("three timeouts, under 30 decides", dict(rows=good + [timeout] * 3, deployed=now - 3600), [(timeout_check, "FAIL")]),
+        ("10% of 30 decides", dict(rows=good + more + [timeout] * 3, deployed=now - 3600), [(timeout_check, "WARN")]),
+        ("over 10% of 30 decides", dict(rows=good + more + [timeout] * 4, deployed=now - 3600), [(timeout_check, "FAIL")]),
+        ("a timeout of another day", dict(rows=good + [dict(timeout, ts=now - 2 * DAY)] * 5, deployed=now - 3600), []),
         ("error before the deployment", dict(rows=good + [{"ev": "error", "ts": now - 7200}], deployed=now - 3600), [(error_check, "WARN")]),
         ("error before the current link", dict(rows=good + [{"ev": "error", "ts": now - 600}], link_at=now - 60), [(error_check, "WARN")]),
         ("error after the current link", dict(rows=good + [{"ev": "error", "ts": now - 10}], link_at=now - 60), [(error_check, "FAIL")]),

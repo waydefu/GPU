@@ -104,7 +104,7 @@ Notes (judgement unless marked measured):
   interpreter start on the common path (the binary's verdict).
 - **f8-route mod (2026-12-10, slice D of `docs/F8-ROUTE-DESIGN-20261210.md`).** Fires per dispatch: about 80–200 a day
   (design 7.7), each waiting for the answer before the agent starts. Time: the decision, run as `f8-route decide` in
-  Python, took about 115 to 625 ms per dispatch measured live on 2026-12-10, inside the 3 s limit of `decide.timeout_ms`
+  Python, took about 115 to 625 ms per dispatch measured live on 2026-12-10, inside the limit of `decide.timeout_ms` (3 s, raised to 6 s the same day after answers of up to 3 s under a full test suite)
   after which the mod lets the spawn through unchanged; next to an agent that runs for minutes. Untrusted input: the
   description and the whole brief (up to 64 kB), parsed only by the Python side with anchored or linear patterns (slice A,
   test 34). Maintenance: the policy changes by reviewed PRs in S5, and its tests are in Python. Language: the hook layer
