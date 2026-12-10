@@ -51,8 +51,8 @@
   },
   "decide": {"timeout_ms": 3000, "_provenance": "design 10: the mod stops waiting after 3 s and lets the spawn through"},
   "router": {
-    "timeout_s": 5, "worker_timeout_s": 5, "max_age_s": 60,
-    "_provenance": "timeout_s and worker_timeout_s: design 7.5 and 5.5 (5 s). max_age_s: assumption, plan runs once per task so a memory reading older than a minute is stale; not measured"
+    "timeout_s": 5, "worker_timeout_s": 1.5, "max_age_s": 60,
+    "_provenance": "timeout_s: design 7.5. worker_timeout_s: must leave decide time to answer inside decide.timeout_ms, or a hanging worker slice would lose the model decision too; node takes 75 to 150 ms. max_age_s: assumption, plan runs once per task so a memory reading older than a minute is stale; not measured"
   },
   "targets": {
     "decide_rows_min_frac": 0.95, "kind_marked_min_frac": 0.8, "manual_mem_reads_max_per_week": 86, "error_rows_max_frac": 0.01,
@@ -90,8 +90,8 @@
     },
     "switch": {"auto": false, "_provenance": "design 5.6: stays false until the S5 PR shows attribution works; a parameter file with true is refused"},
     "model_epoch": {
-      "haiku": "claude-haiku-5-5", "sonnet": "claude-sonnet-5-5", "opus": null,
-      "_provenance": "haiku and sonnet: resolved ids seen in the 2026-12-10 probe (P1a, P1c); opus: null, no start row has resolved it yet, so no opus row is excluded"
+      "haiku": "claude-haiku-5-5", "sonnet": "claude-sonnet-5-5", "opus": "claude-opus-5-5",
+      "_provenance": "haiku and sonnet: resolved ids seen in the 2026-12-10 probe (P1a, P1c); opus: resolved id in the subagent transcripts of 2026-12-10"
     },
     "touch_rules": [],
     "_touch_rules_provenance": "S4 seam: empty in S3 (design 5.5)"

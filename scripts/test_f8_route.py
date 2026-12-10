@@ -203,6 +203,14 @@ class Decide(Base):
         rc, d, _ = self.decide("implement: x", mem=3500, running=["f8-implementer"] * 2, pending=["f8-implementer"])
         self.assertEqual((rc, d["hold"]["reason"]), (1, "cap"))
 
+    def test_07_variant_and_stated_class(self):
+        d = self.decide("implement: x", running=["f8-route:f8-scout-high", "f8-route:f8-implementer-high"],
+                        pending=[{"type": "general-purpose", "class": "readonly"}, {"type": "f8-scout", "class": "bogus"}])[1]
+        self.assertEqual(d["running"], {"readonly": 3, "writer": 1})
+
+    def test_15_worker_timeout_fits_inside_decide(self):
+        self.assertLessEqual(self.base["router"]["worker_timeout_s"] * 1000, self.base["decide"]["timeout_ms"] / 2)
+
     def test_08_red_floor_and_thermal(self):
         rc, d, _ = self.decide("implement: x", mem=1400)
         self.assertEqual((rc, d["hold"]["reason"]), (1, "mem_floor"))
@@ -571,6 +579,13 @@ class Policy(Base):
         self.put_rows([self.block("d-a", key), self.block("d-a", key, outcome="redispatched")])
         d = self.decide("implement: x", prompt=brief)[1]
         self.assertEqual((d["level"], d["failed_auto"]), (3, 1))
+
+    def test_25_red_one_block_does_not_climb(self):
+        brief = "work in .claude/worktrees/wt1"
+        self.put_rows([self.block("d-a", self.key_of(brief))])
+        levels = [self.decide("implement: x", prompt=brief, tool_use_id=f"t{i}")[1]["level"] for i in range(4)]
+        self.assertEqual(levels, [3, 3, 3, 3])
+        self.assertEqual([r for r in self.rows() if r.get("outcome") == "redispatched"], [])
 
     def test_25_red_approval_resets(self):
         brief = "work in .claude/worktrees/wt1"

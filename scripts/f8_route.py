@@ -321,6 +321,7 @@ def features(p, desc, prompt):
 
 def class_of(p, typ, kind=None):
     ac = p["agent_classes"]
+    typ = next((b for b, v in p["effort_variants"].items() if isinstance(v, dict) and typ in v.values()), typ)   # a variant is its base
     if typ in ac and not typ.startswith("_") and typ != "*":
         return ac[typ]
     if kind in p["kinds"]:
@@ -505,7 +506,8 @@ def decide(req, c):
     running = {"readonly": 0, "writer": 0}
     for t in list(req.get("running") or []) + list(req.get("pending") or []):
         if isinstance(t, (str, dict)):
-            running[class_of(p, clean(t.get("type") if isinstance(t, dict) else t, 60))] += 1
+            known = t.get("class") if isinstance(t, dict) else None       # the class `decide` gave that agent, when the mod kept it
+            running[known if known in ("readonly", "writer") else class_of(p, clean(t.get("type") if isinstance(t, dict) else t, 60))] += 1
 
     tail, ok = read_rows(2000)
     if not ok:
@@ -599,7 +601,9 @@ def decide(req, c):
                host_version=clean(req.get("host_version"), 20), release=RELEASE, policy_rev=policy_rev(p),
                feat_v=pol["feat_v"], schema=req["schema"])
     rows.insert(0, drow)
-    if not hold and failed_total >= 1 and kind and feat and feat["task_key"]:
+    # Only a declared +N says the previous dispatch failed. The program's own count must not mark it: one BLOCK would then
+    # turn every later dispatch of the worktree into a failure and climb to the top level.
+    if not hold and failed >= 1 and kind and feat and feat["task_key"]:
         prev = [r for r in tail if r.get("ev") == "decide" and r.get("decision") == "proceed" and r.get("session") == session
                 and r.get("kind") == kind and (r.get("feat") or {}).get("task_key") == feat["task_key"]]
         if prev:

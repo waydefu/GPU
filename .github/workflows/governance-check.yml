@@ -63,6 +63,8 @@ jobs:
           python3 -B scripts/test_f8_e0.py
           python3 -B scripts/test_f8_dispatch.py
           python3 -B scripts/test_f8_dispatch_analyze.py
+          python3 -B scripts/test_f8_route.py
+          for t in core-src/claude-mods/test_*.py; do [ ! -e "$t" ] || python3 -B "$t" || exit 1; done
           bash core-src/claude-hooks/f8-resource-sample.test.sh
           python3 -B core-src/claude-hooks/test_f8_notify.py
           python3 -B core-src/claude-hooks/test_install_wiring.py

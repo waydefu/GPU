@@ -473,7 +473,7 @@ or `null`. Unknown is `null`, never a pass.
 | Signal | How it is attributed without the model's help |
 |---|---|
 | Review verdict | The mod's `agent.report` passes the status and, if the report ends with `F8-REVIEW: APPROVE\|BLOCK <sha>`, that token and sha (not the text) to `note finish`. For a dispatch whose kind is in the review class, an outcome row is written for the latest earlier non-review dispatch with the same session and task key. The reviewer definition (slice D) requires the line on every review that names a commit; today 25 of 219 review reports carry it **[M]**. |
-| Re-dispatch | A dispatch with `failed_total ≥ 1` marks the latest earlier dispatch with the same session, kind and task key as `redispatched`. |
+| Re-dispatch | A dispatch whose caller declared `+N` marks the latest earlier dispatch with the same session, kind and task key as `redispatched`. `failed_auto` alone marks nothing: otherwise one BLOCK would turn every later dispatch of that worktree into a failure and climb to the top level. |
 | Revert | `f8-route learn` joins `reverted` rows of the `f8-ship` ledger to dispatches by the branch's task key. Read-only; `f8-ship` is not changed. |
 | Accepted | Only `review_approve`. A dispatch that nobody reviewed or repeated stays `null`. |
 
@@ -606,7 +606,7 @@ model what to do when it is missing.
 | Running agents | `$.agent.list()` in the spawning session: `kind == "local_agent"` and status `pending`, `running` or `waiting`; plus the mod's in-flight reservations | list call fails: `running: []`, flagged | caps |
 | Workflow agents | not in the host list **[V]**; the mod keeps the `agentId` of each spawn result and drops it on that agent's `turn.complete` **[P]**, or when its run ends | an id older than `hold.total_s` without an event is dropped and logged | caps |
 | Outcomes of this session | the last 2000 rows of `dispatch.jsonl`, filtered by session | unreadable: `failed_auto` 0, flagged | escalation (5.2) |
-| Worker slice | per-session cache, else `worker-cli.mjs` of the installed plugin (5 s) | missing, failing or unknown contract: no skills line, `skills_source: "unavailable"` | skills (5.5) |
+| Worker slice | per-session cache, else `worker-cli.mjs` of the installed plugin | missing, failing, slower than `router.worker_timeout_s` (1.5 s, inside the 3 s of `decide`) or unknown contract: no skills line, `skills_source: "unavailable"` | skills (5.5) |
 | Live base agent files | sha256 at `status-line` (session start), kept by the mod | differs from the variant's recorded base: no type rewrite for that base this session | effort (5.4, 14.2) |
 | Battery | last non-null `battery` row of `resources.jsonl` | `null` | reported only; no threshold has evidence |
 | Model quota | not available | — | not handled (S6) |
@@ -865,7 +865,7 @@ never change the exit code. Stderr keywords (prefix `f8-route:`): `bad parameter
 ```json
 {"schema":2,"session":"…","tool_use_id":"…","type":"f8-implementer","description":"implement: add --json to status",
  "prompt":"the whole brief, cut at 64 kB by the mod","model":null,"effort":null,"parent_model":"…","parent_agent":null,
- "background":true,"workflow":null,"running":["f8-reviewer"],"pending":[],"stale_bases":[],"host_version":"2.1.335"}
+ "background":true,"workflow":null,"running":[{"type":"f8-reviewer","class":"readonly"}],"pending":[],"stale_bases":[],"host_version":"2.1.335"}
 ```
 
 ```json
@@ -880,7 +880,8 @@ never change the exit code. Stderr keywords (prefix `f8-route:`): `bad parameter
 ```
 
 `hold` when set: `{"reason":"cap|mem_floor|thermal_hard","text":"…","retry_after_s":120,"max_retries":7}`.
-`model: null`, `type: null` and `skills_line: null` mean "do not set". Unknown request keys are ignored.
+An entry of `running` or `pending` is a type name, or `{type, class}` with the class an earlier answer gave that agent; a variant
+type counts as its base. `model: null`, `type: null` and `skills_line: null` mean "do not set". Unknown request keys are ignored.
 The CLI accepts the current schema and the one before it (a schema-1 request has `prompt_head` instead
 of `prompt`: features that need the whole brief are then `null`, the guard and the arm do not apply,
 and the answer has the schema-1 shape); any other `schema` is `bad request` (14.2).
@@ -1009,7 +1010,7 @@ Tests 1–20 run with a parameter fixture whose `policy.arms` is empty and with 
 4. No prefix → `model: null`, `kind_source: "none"`. Prefix `fix:` → `kind: null`, `kind_raw: "fix"`.
 5. Prefix only in the first line of `prompt` → `kind_source: "prompt"`.
 6. RED: 3 writers running at 3500 MB, another writer → exit 1, `hold.reason: "cap"`, text contains `Fallback`, `retry_after_s == hold.retry_after_s`, integer `max_retries`; the text contains none of `ask`, `confirm`, `permission`, `?`.
-7. RED: 2 running plus 1 pending writer at cap 3 → hold.
+7. RED: 2 running plus 1 pending writer at cap 3 → hold. A running variant type counts in the class of its base; a stated `class` of `readonly` or `writer` is used.
 8. RED: 1400 MB → `mem_floor`. RED: 96 °C → `thermal_hard`.
 9. Meminfo missing → exit 0, lowest non-zero tier caps, `limited_by` has `mem_unreadable`, one `error` row.
 10. `.info` = `now-10 3000` at 5000 MB → caps (4, 1); `now-500 3000` → (8, 3) with `browser: true`; garbage → browser plus ramp.
@@ -1028,7 +1029,7 @@ Tests 1–20 run with a parameter fixture whose `policy.arms` is empty and with 
 22. Guard: `implement:` whose brief names `core-src/claude-hooks/f8-redline.py` → level 5, `opus`, type `…-high`, `floor: 5`, `assign: "prior"`; the same brief as `read:` on `f8-scout` → level 2. RED, property test (500 generated requests, fixed seed): no request with a `floor_kinds` kind or a risk-path writer gets a level below its floor, with any ledger content and any arm.
 23. Arm open: `assign_u` below the rate → level 4, `assign: "challenger"`; above → level 2, `"incumbent"`; the same session and `tool_use_id` give the same answer twice. Not eligible: no task key, `+1`, risk high, explicit model. Over 4000 generated ids the challenger share is 0.25 ± 0.03.
 24. Arm stop: a fixture ledger with 94 outcomes per level, or a first arm row older than 120 days → `assign: "prior"` and exactly one `policy` row `arm_closed`.
-25. `failed_auto`: a `review_block` outcome for the same session and task key → `implement:` without `+1` gets level 3; with `+2` declared gets level 4 (maximum, not sum); another session or key → level 2. RED: a `review_block` row and a `redispatched` row with the same `ref` count as one failure (level 3, not 4). RED: after a later `review_approve` for the key, an unmarked `implement:` is back at level 2. RED: unreadable ledger → level 2, `outcomes_unreadable`, exit 0.
+25. `failed_auto`: a `review_block` outcome for the same session and task key → `implement:` without `+1` gets level 3; with `+2` declared gets level 4 (maximum, not sum); another session or key → level 2. RED: a `review_block` row and a `redispatched` row with the same `ref` count as one failure (level 3, not 4). RED: after one BLOCK, four unmarked `implement:` in a row all get level 3 and write no `redispatched` row. RED: after a later `review_approve` for the key, an unmarked `implement:` is back at level 2. RED: unreadable ledger → level 2, `outcomes_unreadable`, exit 0.
 26. Outcomes: `note finish` of a review-class dispatch with `verdict: "BLOCK"` writes one `outcome` row for the latest earlier non-review dispatch of that session and key, and none when there is no such dispatch; a `+1` decide writes `redispatched` for the previous one. RED: a finish without a verdict writes no outcome row.
 27. `learn` on the fixture ledger prints the expected counts, estimates to three decimals and verdicts (one fixture arm `up`, one `keep`, one undecided), twice with identical output. RED: rows with another `model_resolved`, an unknown `v` or an older `feat_v` are excluded and reported as excluded. `learn` leaves the parameter file and the ledger byte-identical.
 28. Epoch: a `start` row resolving `sonnet` to an id other than `model_epoch.sonnet` → the next `decide` writes one `policy` row `epoch`; counters of levels on that family restart; the decision itself is the prior's.
