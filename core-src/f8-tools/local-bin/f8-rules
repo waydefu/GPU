@@ -7,7 +7,10 @@
 
 Shared blocks live once in /root/.serena/memories/global/shared-rules/<name>.md and are copied
 between `<!-- f8-shared:<name>:begin -->` / `:end -->` markers. Hand-written sections (hybrid2)
-are checked for their key facts instead of copied.
+are checked for their key facts instead of copied. The block dispatch-table is rendered by `sync` from the
+deployed f8-route parameters; Claude Code gets the f8-route rule line instead (docs/F8-ROUTE-DESIGN-20261210.md 8.4).
+check also asks `f8-deploy status --json` about the deployed set and reads the dispatch ledger (section 11, slice D).
+Output: PASS, WARN (worth a look, not a failure) or FAIL (exit 1).
 """
 import hashlib
 import json
@@ -17,9 +20,8 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import tomllib
-
-import yaml
 
 ROOT = os.environ.get("F8_RULES_ROOT", "")  # path prefix; only selftest sets it
 TERMUX_HOME = "/data/data/com.termux/files/home"
@@ -31,7 +33,8 @@ AGY_OLD, HERMES = "/root/.gemini/config/GEMINI.md", "/root/.hermes/SOUL.md"
 ROSTER = "/root/.serena/memories/global/dispatch-roster.md"
 CLIENT_RULES = [CLAUDE, CODEX, AGY, AGY_OLD, HERMES]
 BLOCKS = {"language": CLIENT_RULES, "ship": [CODEX, AGY, AGY_OLD, HERMES],  # Claude Code: its own CLAUDE.md line
-           "completion-gate": CLIENT_RULES, "dispatch-limits": CLIENT_RULES + [ROSTER], "skills-source": CLIENT_RULES}
+           "completion-gate": CLIENT_RULES, "dispatch-limits": CLIENT_RULES + [ROSTER], "skills-source": CLIENT_RULES,
+           "dispatch-table": [CODEX, AGY, AGY_OLD, HERMES, ROSTER]}  # Claude Code: f8-route applies the table at spawn
 # One pinned agent-skills export; ~/.agents/skills serves Codex and AGY, the other two serve Claude and Hermes.
 PIN = "/root/.local/share/agent-skills"
 ROUTER_DIRS = ["/root/.claude/skills", "/root/.agents/skills", "/root/.hermes/skills"]
@@ -78,7 +81,11 @@ def block_span(text, name):
 def check_blocks():
     out = []
     for name, files in BLOCKS.items():
-        canon = read(f"{SHARED_DIR}/{name}.md")
+        try:
+            canon = read(f"{SHARED_DIR}/{name}.md")
+        except OSError:
+            out.append((False, f"block {name}", f"no canonical {SHARED_DIR}/{name}.md (f8-rules sync writes dispatch-table)"))
+            continue
         for f in files:
             span = block_span(read(f), name)
             if span is None:
@@ -111,6 +118,7 @@ def check_mcp():
     out.append(("hybrid2" not in user, "mcp claude-code user scope", "hybrid2 must stay out of ~/.claude.json (lease sharing)"))
     entry("codex", tomllib.loads(read("/root/.codex/config.toml")).get("mcp_servers", {}).get("hybrid2", {}).get("command"))
     entry("antigravity", json.loads(read("/root/.gemini/config/mcp_config.json")).get("mcpServers", {}).get("hybrid2", {}).get("command"))
+    import yaml  # here, so that a test can load this file without PyYAML
     h = (yaml.safe_load(read("/root/.hermes/config.yaml")).get("mcp_servers") or {}).get("hybrid2") or {}
     entry("hermes", h.get("command"))
     out.append((h.get("enabled", True) is True, "mcp hermes enabled", f"enabled={h.get('enabled')!r}"))
@@ -227,15 +235,230 @@ def check_skills():
     return out
 
 
+# ---- f8-route (docs/F8-ROUTE-DESIGN-20261210.md, section 11, slice D)
+WARN = "warn"  # a third state: printed, never a failure
+ROUTE_CURRENT = "/root/.local/share/f8-route/current"
+PARAMS = f"{ROUTE_CURRENT}/f8_dispatch_params.json"
+LEDGER = "/root/.local/share/f8-ledger/dispatch.jsonl"
+PLUGINS = "/root/.claude/plugins/installed_plugins.json"
+MOD_PLUGIN, SKILLS_PLUGIN = "f8-route@waydefu-gpu", "agent-skills@waydefu-agent-skills"
+DEPLOY = ["f8-deploy"]  # selftest points it at a stub
+CACHE_MAX, LEDGER_TAIL, DAY = 5, 16 << 20, 86400
+# Section 8.4, verbatim: Claude Code's rule for dispatching. Compared without whitespace, so line breaks do not matter.
+ROUTE_RULE = ("派工：直接用 Agent 或 Workflow，`description` 以 `<類別>:` 開頭（驗收沒過重派寫 `<類別>+N:`，N＝這件工作到目前為止失敗的次數），"
+              "不帶 `model`（使用者指定模型時才帶）。派工說明寫明工作樹、介面與要通過的檢查。模型、思考程度、技能、數量上限與記憶體由 f8-route "
+              "在派出當下套用，不要自己量記憶體；回 `HOLD` 就照它寫的備案做。兩件以上同時派，用一個 Workflow 交一次結果。任務開始要選技能時跑 "
+              "`f8-route plan '<任務事實>'`。系統提示裡沒有 `F8-ROUTE on` 時，派工前先跑 `f8-route <類別>`，照它印的模型與上限派。")
+
+
+def squash(text):
+    return "".join(text.split())
+
+
+def load_params():
+    return json.loads(read(PARAMS))
+
+
+def params_max(params):
+    """The largest cap of any memory tier: the static backstop CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS (design 1, item 7)."""
+    return max(max(t["readonly"], t["writer"]) for t in params["mem_tiers"])
+
+
+def render_table(params):
+    """The shared block dispatch-table: one sentence and the memory table of the deployed parameters (design 8.4)."""
+    tiers = sorted(params["mem_tiers"], key=lambda t: t["floor_mb"])
+    rows = []
+    for i, t in enumerate(tiers):
+        # A tier ends where the next one that needs no extra condition begins.
+        upper = next((u["floor_mb"] for u in tiers[i + 1:] if not u.get("no_browser")), None)
+        if not t["floor_mb"]:
+            what = f"低於 {upper} MB 不開"
+        elif upper is None:
+            what = f"{t['floor_mb']} MB 以上" + ("，且本機沒有瀏覽器或 e2e 在跑" if t.get("no_browser") else "")
+        else:
+            what = f"{t['floor_mb']}–{upper} MB"
+        rows.append(f"  | {what} | {t['readonly']} | {t['writer']} | {t['external']} |\n")
+    return ("- Codex／Hermes／AGY 派子代理前量 `MemAvailable`，並把正在跑的重指令算進去，依下表取檔位，表內數字是**硬上限**"
+            "（由 `scripts/f8_dispatch_params.json` 產生，`f8-rules sync` 重寫；Claude Code 由 f8-route 在派出當下套用同一張表）；"
+            "這三個客戶端自己的子代理另以唯讀合計 4、writer 1 為上限，同樣受表的記憶體門檻約束：\n\n"
+            "  | `MemAvailable` | Claude 唯讀 | Claude writer | 外部 CLI（Hermes＋AGY 合計） |\n  |---|---|---|---|\n" + "".join(rows))
+
+
+def read_json_or(path, default):
+    try:
+        got = json.loads(read(path))
+    except (OSError, ValueError):
+        return default
+    return got if isinstance(got, type(default)) else default
+
+
+def plugin_entry(name):
+    entry = (read_json_or(PLUGINS, {}).get("plugins") or {}).get(name) or [{}]
+    return entry[0] if isinstance(entry, list) and entry and isinstance(entry[0], dict) else {}
+
+
+def deploy_status():
+    """(status dict, exit code) of `f8-deploy status --json`, or (None, why)."""
+    try:
+        r = subprocess.run(DEPLOY + ["status", "--json"], capture_output=True, text=True, timeout=180)
+    except (OSError, subprocess.SubprocessError) as e:
+        return None, f"cannot run {DEPLOY[-1]} ({e.__class__.__name__})"
+    try:
+        s = json.loads(r.stdout)
+    except ValueError:
+        s = None
+    if r.returncode not in (0, 1, 4) or not isinstance(s, dict):
+        return None, f"{DEPLOY[-1]} status --json: exit {r.returncode}, {(r.stderr.strip().splitlines() or ['no output'])[-1][:200]}"
+    return s, r.returncode
+
+
+def check_deploy():
+    out = []
+    s, rc = deploy_status()
+    if s is None:
+        out.append((False, "f8-deploy status", rc))
+    elif rc == 4 or s.get("in_progress"):
+        # Design 14.7: while apply or rollback holds the lock, status judges nothing, and nor does this check.
+        out.append((True, "f8-deploy status: an apply or rollback is running, deployed set not judged", ""))
+    else:
+        i = s.get("interrupted") or {}
+        bad = ([f"interrupted {i.get('op')} at step {i.get('step')}"] if i else []) \
+            + ([f"installer of an interrupted run still running (pid {s['installer_running']})"] if s.get("installer_running") else []) \
+            + [f"edited on this machine: {e[0]}: {e[1]}" for e in s.get("edits") or []]
+        owed = ([] if s.get("deployed") else ["nothing deployed by f8-deploy yet"]) \
+            + ([f"{len(s['owed'])} owed row(s)"] if s.get("owed") else []) \
+            + ([f"behind origin/main: {', '.join(s['behind'])}"] if s.get("behind") else [])
+        out.append((False if bad else WARN if owed else True, "f8-deploy set equals DEPLOYED.json, no deploy owed",
+                    "; ".join(bad or owed) + " (f8-deploy status)"))
+        stale = s.get("stale_variants") or []
+        out.append((not stale, "f8-route variants match the live base agent files",
+                    f"stale: {stale}; no effort variant for them until the next deployment"))
+        k = s.get("agent_skills") or {}
+        out.append((True if k.get("plugin") and k.get("plugin") == k.get("shared_export") else WARN,
+                    "agent-skills plugin and shared export at one commit",
+                    f"plugin {str(k.get('plugin'))[:12]}, shared export {str(k.get('shared_export'))[:12]} (the export moves only by hand)"))
+        big = {n: c.get("versions") for n, c in (s.get("cache") or {}).items() if (c.get("versions") or 0) > CACHE_MAX}
+        out.append((WARN if big else True, f"plugin cache at most {CACHE_MAX} versions", f"{big} (f8-deploy apply --prune)"))
+    # The mod's version is the GPU commit it was installed from: the deployed one, or before any f8-deploy run the CLI's release.
+    try:
+        commit = (s or {}).get("deployed") or os.path.basename(os.readlink(p(ROUTE_CURRENT)))
+    except OSError:
+        commit = None
+    mod = plugin_entry(MOD_PLUGIN)
+    on = (read_json_or("/root/.claude/settings.json", {}).get("enabledPlugins") or {}).get(MOD_PLUGIN) is True
+    out.append((bool(commit) and on and mod.get("version") == commit[:12], "f8-route plugin enabled at the deployed commit",
+                f"plugin {mod.get('version')} {'on' if on else 'off'}, deployed {str(commit)[:12]}"))
+    skills = plugin_entry(SKILLS_PLUGIN).get("installPath") or ""
+    worker = bool(skills) and os.path.isfile(p(f"{skills}/router/worker-cli.mjs"))
+    out.append((True if worker else WARN, "agent-skills plugin has router/worker-cli.mjs", f"not in {skills or 'an installed plugin'}: no skills line"))
+    return out
+
+
+def ledger_rows():
+    """Usable rows of the last 16 MB of the dispatch ledger; a missing ledger has none. Raises OSError."""
+    try:
+        with open(p(LEDGER), "rb") as fh:
+            start = max(0, fh.seek(0, 2) - LEDGER_TAIL)
+            fh.seek(start)
+            if start:
+                fh.readline()  # the row the window cuts through
+            data = fh.read()
+    except FileNotFoundError:
+        return []
+    out = []
+    for line in data.splitlines():
+        try:
+            r = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(r, dict) and isinstance(r.get("ev"), str) and isinstance(r.get("ts"), (int, float)):
+            out.append(r)
+    return out
+
+
+def epoch_mismatches(rows, epoch):
+    """{family: resolved id} where the latest run of an alias f8-route applied resolved to another id than model_epoch
+    (the rule of epoch_mismatches in scripts/f8_route.py)."""
+    want, last = {}, {}
+    for r in rows:
+        if r["ev"] == "decide" and r.get("model_expected") and r["model_expected"] == epoch.get(r.get("model_applied")):
+            want[r.get("id")] = r["model_applied"]
+        elif r["ev"] == "start" and r.get("id") in want and r.get("model_resolved"):
+            last[want[r["id"]]] = r["model_resolved"]
+    return {fam: mid for fam, mid in last.items() if mid != epoch.get(fam)}
+
+
+def check_route():
+    out = []
+    try:
+        params = load_params()
+        top = params_max(params)
+    except (OSError, ValueError, KeyError, TypeError) as e:
+        params, why = None, f"deployed parameters {PARAMS} unreadable ({e.__class__.__name__})"
+    text = read(CLAUDE)
+    table_rows = [x for x in text.splitlines() if x.strip().startswith("|")]
+    ladder = [x for x in table_rows if any(m in x for m in ("haiku", "sonnet", "opus")) and any(e in x for e in ("medium", "high"))]
+    memory = [x for x in table_rows if "MemAvailable" in x or " MB" in x]
+    miss = ([] if squash(ROUTE_RULE) in squash(text) else ["the f8-route rule line (design 8.4) is missing"]) \
+        + (["the ladder table is still there"] if ladder else []) + (["the memory table is still there"] if memory else []) \
+        + (["f8_dispatch.py is still named"] if "f8_dispatch.py" in text else [])
+    out.append((not miss, f"claude rule line, no dispatch tables {CLAUDE}", "; ".join(miss)))
+    if params is None:
+        out += [(False, "dispatch-table rendered from the deployed parameters", why),
+                (False, "CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS equals the parameters' maximum", why)]
+    else:
+        try:
+            same = read(f"{SHARED_DIR}/dispatch-table.md") == render_table(params)
+        except OSError:
+            same = False
+        out.append((same, "dispatch-table rendered from the deployed parameters", f"{SHARED_DIR}/dispatch-table.md differs (run: f8-rules sync)"))
+        env = (read_json_or("/root/.claude/settings.json", {}).get("env") or {}).get("CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS")
+        out.append((env == str(top), "CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS equals the parameters' maximum",
+                    f"settings.json env has {env!r}, the parameters say {top} (core-src/claude-hooks/install-wiring.py)"))
+    try:
+        rows = ledger_rows()
+    except OSError as e:
+        return out + [(False, "dispatch ledger", f"{LEDGER} unreadable ({e.__class__.__name__})")]
+    now = time.time()
+    errors = [r for r in rows if r["ev"] == "error" and r["ts"] >= now - DAY]
+    last = errors[-1] if errors else {}
+    out.append((not errors, "dispatch ledger: no error row in 24 h",
+                f"{len(errors)} error row(s), the last: where={last.get('where')} kind={last.get('kind')}"))
+    decided = {r.get("id") for r in rows if r["ev"] == "decide" and r.get("id")}
+    starts = [r for r in rows if r["ev"] == "start" and r["ts"] >= now - DAY]
+    have = sum(r.get("id") in decided for r in starts)
+    out.append((len(starts) < 10 or have >= 0.9 * len(starts), "dispatch ledger: start rows with a decide row (24 h, from 10 on)",
+                f"{have} of {len(starts)} start rows have a decide row (needed 90%): the mod passes spawns through undecided"))
+    if params is not None:
+        epoch = (params.get("policy") or {}).get("model_epoch") or {}
+        off = epoch_mismatches(rows, {k: v for k, v in epoch.items() if not k.startswith("_")})
+        out.append((WARN if off else True, "model aliases resolve to policy.model_epoch",
+                    f"{off}: rows of those families stop counting until a PR updates model_epoch (design 5.6)"))
+    return out
+
+
 def run_checks(groups):
     results = [r for g in groups for r in g()]
     for ok, name, detail in results:
-        print(("PASS " if ok else "FAIL ") + name + ("" if ok else f": {detail}"))
+        print(("WARN " if ok is WARN else "PASS " if ok else "FAIL ") + name + ("" if ok is True else f": {detail}"))
     return all(ok for ok, _, _ in results)
 
 
 def sync():
+    try:
+        table = render_table(load_params())
+    except (OSError, ValueError, KeyError, TypeError) as e:
+        table = None
+        if not ROOT:  # the selftest's copy has no parameters
+            print(f"f8-rules: dispatch-table not rendered, the deployed parameters are unreadable ({e.__class__.__name__})")
+    canon_table = f"{SHARED_DIR}/dispatch-table.md"
+    if table is not None and (not os.path.isfile(p(canon_table)) or read(canon_table) != table):
+        with open(p(canon_table), "w", encoding="utf-8") as fh:
+            fh.write(table)
+        print(f"rendered dispatch-table -> {canon_table}")
     for name, files in BLOCKS.items():
+        if not os.path.isfile(p(f"{SHARED_DIR}/{name}.md")):
+            sys.exit(f"f8-rules: {SHARED_DIR}/{name}.md is missing")
         canon = read(f"{SHARED_DIR}/{name}.md")
         for f in files:
             text = read(f)
@@ -257,6 +480,119 @@ def sync():
             print(f"synced agent-router -> {f}")
 
 
+SELF_PARAMS = {"mem_tiers": [{"floor_mb": 4500, "readonly": 12, "writer": 5, "external": 2, "no_browser": True},
+                             {"floor_mb": 4100, "readonly": 8, "writer": 3, "external": 2},
+                             {"floor_mb": 3000, "readonly": 8, "writer": 3, "external": 0},
+                             {"floor_mb": 1500, "readonly": 4, "writer": 1, "external": 0},
+                             {"floor_mb": 0, "readonly": 0, "writer": 0, "external": 0}],
+               "policy": {"model_epoch": {"haiku": "claude-haiku-t", "sonnet": "claude-sonnet-t", "opus": "claude-opus-t",
+                                          "_provenance": "made up"}}}
+
+
+def put(path, data):
+    os.makedirs(os.path.dirname(p(path)), exist_ok=True)
+    with open(p(path), "w", encoding="utf-8") as fh:
+        fh.write(data if isinstance(data, str) else json.dumps(data, ensure_ascii=False))
+
+
+def seed_table():
+    """Before step 4 of section 12 the machine has no dispatch-table block: give the selftest's copy one."""
+    canon = f"{SHARED_DIR}/dispatch-table.md"
+    if os.path.isfile(p(canon)):
+        return
+    put(canon, render_table(SELF_PARAMS))
+    begin, end = markers("dispatch-table")
+    for f in BLOCKS["dispatch-table"]:
+        text = read(f)
+        if block_span(text, "dispatch-table") is None:
+            put(f, text + ("" if text.endswith("\n") else "\n") + "\n" + begin + read(canon) + end)
+
+
+def selftest_route(root):
+    """The checks of slice D on a made-up machine: green first, then one red case or more per check. Returns the red cases."""
+    global ROOT, DEPLOY
+    ROOT, deploy = root, DEPLOY
+    gpu, skills, now = "a" * 40, "b" * 40, int(time.time())
+    skills_dir = f"/root/.claude/plugins/cache/waydefu-agent-skills/agent-skills/{skills[:12]}"
+    stub = root + "/deploy-stub.py"
+
+    def build(status=None, rc=0, settings=None, plugins=None, claude=None, table=None, rows=None, params=True, worker=True):
+        shutil.rmtree(root, ignore_errors=True)
+        s = {"deployed": gpu, "in_progress": False, "running": None, "interrupted": None, "edits": [], "owed": [], "installer_running": None,
+             "behind": [], "stale_variants": [], "agent_skills": {"plugin": skills, "shared_export": skills, "release_pin": skills},
+             "cache": {MOD_PLUGIN: {"versions": 2, "mb": 1}, SKILLS_PLUGIN: {"versions": 2, "mb": 1}}, "ok": True}
+        s.update(status or {})
+        os.makedirs(root)
+        with open(root + "/status.json", "w", encoding="utf-8") as fh:
+            json.dump(s, fh)
+        with open(stub, "w", encoding="utf-8") as fh:
+            fh.write(f"import sys\nsys.stdout.write(open({root + '/status.json'!r}).read())\nsys.exit({rc})\n")
+        put("/root/.claude/settings.json", settings or {"enabledPlugins": {MOD_PLUGIN: True}, "env": {"CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS": "12"}})
+        put(PLUGINS, plugins or {"plugins": {MOD_PLUGIN: [{"version": gpu[:12]}], SKILLS_PLUGIN: [{"version": skills[:12], "installPath": skills_dir}]}})
+        if worker:
+            put(f"{skills_dir}/router/worker-cli.mjs", "")
+        put(f"/root/.local/share/f8-route/releases/{gpu[:12]}/f8_dispatch_params.json", json.dumps(SELF_PARAMS) if params else "{")
+        os.symlink(f"releases/{gpu[:12]}", p(ROUTE_CURRENT))
+        put(CLAUDE, claude if claude is not None else "# rules\n\n- " + ROUTE_RULE + "\n")
+        put(f"{SHARED_DIR}/dispatch-table.md", table if table is not None else render_table(SELF_PARAMS))
+        if rows is None:
+            rows = [r for i in range(10) for r in ({"ev": "decide", "ts": now - 60, "id": f"d-{i}", "model_applied": "sonnet",
+                                                    "model_expected": "claude-sonnet-t"},
+                                                   {"ev": "start", "ts": now - 60, "id": f"d-{i}", "model_resolved": "claude-sonnet-t"})]
+        put(LEDGER, "".join(json.dumps(r) + "\n" for r in rows))
+
+    def seen():
+        return sorted((n, "FAIL" if ok is False else "WARN") for g in (check_deploy, check_route) for ok, n, _ in g() if ok is not True)
+
+    good = [r for i in range(10) for r in ({"ev": "decide", "ts": now - 60, "id": f"d-{i}", "model_applied": "sonnet", "model_expected": "claude-sonnet-t"},
+                                          {"ev": "start", "ts": now - 60, "id": f"d-{i}", "model_resolved": "claude-sonnet-t"})]
+    claude_rule = f"claude rule line, no dispatch tables {CLAUDE}"
+    deploy_set, env_check = "f8-deploy set equals DEPLOYED.json, no deploy owed", "CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS equals the parameters' maximum"
+    table_check, start_check = "dispatch-table rendered from the deployed parameters", "dispatch ledger: start rows with a decide row (24 h, from 10 on)"
+    cases = [
+        ("green", {}, []),
+        # Design 14.7: exit 4 with in_progress true is not a failure, whatever else the answer holds.
+        ("apply running", dict(status={"in_progress": True, "edits": [["wiring", "x"]], "stale_variants": ["f8-scout"]}, rc=4), []),
+        ("an old error row", dict(rows=good + [{"ev": "error", "ts": now - 2 * DAY, "where": "decide"}]), []),
+        ("9 undecided starts", dict(rows=[{"ev": "start", "ts": now - 60, "id": None} for _ in range(9)]), []),
+        ("local edit", dict(status={"edits": [["wiring", "~/.claude/settings.json#hooks"]], "ok": False}, rc=1), [(deploy_set, "FAIL")]),
+        ("interrupted", dict(status={"interrupted": {"op": "apply", "commit": gpu, "step": "f8-route-mod", "why": None}}, rc=1), [(deploy_set, "FAIL")]),
+        ("owed", dict(status={"owed": [{"artefacts": ["f8-route"]}]}, rc=1), [(deploy_set, "WARN")]),
+        ("never deployed", dict(status={"deployed": None, "behind": ["f8-route"]}, rc=1), [(deploy_set, "WARN")]),
+        ("status broken", dict(rc=2), [("f8-deploy status", "FAIL")]),
+        ("stale variant", dict(status={"stale_variants": ["f8-scout"]}, rc=1), [("f8-route variants match the live base agent files", "FAIL")]),
+        ("export behind", dict(status={"agent_skills": {"plugin": skills, "shared_export": "c" * 40}}), [("agent-skills plugin and shared export at one commit", "WARN")]),
+        ("big cache", dict(status={"cache": {SKILLS_PLUGIN: {"versions": 6, "mb": 9}}}), [(f"plugin cache at most {CACHE_MAX} versions", "WARN")]),
+        ("mod disabled", dict(settings={"enabledPlugins": {MOD_PLUGIN: False}, "env": {"CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS": "12"}}),
+         [("f8-route plugin enabled at the deployed commit", "FAIL")]),
+        ("mod at another commit", dict(plugins={"plugins": {MOD_PLUGIN: [{"version": "c" * 12}], SKILLS_PLUGIN: [{"installPath": skills_dir}]}}),
+         [("f8-route plugin enabled at the deployed commit", "FAIL")]),
+        ("no worker slice", dict(worker=False), [("agent-skills plugin has router/worker-cli.mjs", "WARN")]),
+        ("model release", dict(rows=good + [{"ev": "decide", "ts": now, "id": "d-x", "model_applied": "sonnet", "model_expected": "claude-sonnet-t"},
+                                            {"ev": "start", "ts": now, "id": "d-x", "model_resolved": "claude-sonnet-u"}]),
+         [("model aliases resolve to policy.model_epoch", "WARN")]),
+        ("rule line missing", dict(claude="# rules\n"), [(claude_rule, "FAIL")]),
+        ("memory table back", dict(claude="# rules\n\n- " + ROUTE_RULE + "\n\n  | 1500–3000 MB | 4 | 1 | 0 |\n"), [(claude_rule, "FAIL")]),
+        ("ladder back", dict(claude="# rules\n\n- " + ROUTE_RULE + "\n\n  | 2 | `sonnet`／`medium` | x |\n"), [(claude_rule, "FAIL")]),
+        ("table edited", dict(table=render_table(SELF_PARAMS).replace("| 12 |", "| 10 |")), [(table_check, "FAIL")]),
+        ("env off", dict(settings={"enabledPlugins": {MOD_PLUGIN: True}, "env": {"CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS": "8"}}), [(env_check, "FAIL")]),
+        ("params unreadable", dict(params=False), [(env_check, "FAIL"), (table_check, "FAIL")]),
+        ("error row", dict(rows=good + [{"ev": "error", "ts": now - 10, "where": "decide", "kind": "ValueError"}]),
+         [("dispatch ledger: no error row in 24 h", "FAIL")]),
+        ("undecided starts", dict(rows=good[:16] + [{"ev": "start", "ts": now - 60, "id": None} for _ in range(2)]), [(start_check, "FAIL")]),
+    ]
+    try:
+        DEPLOY = [sys.executable, stub]
+        for name, kw, want in cases:
+            build(**kw)
+            got = seen()
+            assert got == sorted(want), f"selftest ({name}): expected {sorted(want)}, got {got}"
+        return sum(1 for _, _, want in cases if want)
+    finally:
+        DEPLOY = deploy
+        shutil.rmtree(root, ignore_errors=True)
+
+
 def selftest():
     global ROOT
     tmp = tempfile.mkdtemp(prefix="f8-rules-selftest-")
@@ -266,8 +602,10 @@ def selftest():
                                 "/root/.hermes/config.yaml", "/root/.claude/settings.json", HOOK_MANIFEST]
         for f in files:
             os.makedirs(os.path.dirname(tmp + f), exist_ok=True)
-            shutil.copyfile(f, tmp + f)
+            if os.path.exists(f) or not f.endswith("/dispatch-table.md"):
+                shutil.copyfile(f, tmp + f)
         ROOT = tmp
+        seed_table()
         groups = [check_blocks, check_facts, check_mcp, check_hint_hook, check_hook_wiring]
         assert run_checks(groups), "selftest: live copy should be green first"
 
@@ -278,7 +616,8 @@ def selftest():
                 fh.write(t.replace(old, new, 1))
 
         cases = [(HERMES, "1. 使用者的原始要求", "1. 使用者的要求", "block completion-gate " + HERMES),
-                 (AGY, "低於 1500 MB 不開", "低於 1200 MB 不開", "block dispatch-limits " + AGY),
+                 (AGY, "lmkd 會在記憶體不足時", "lmkd 在記憶體不足時", "block dispatch-limits " + AGY),
+                 (AGY, "這三個客戶端自己的子代理", "這些客戶端自己的子代理", "block dispatch-table " + AGY),
                  ("/root/.codex/config.toml", "f8_hybrid2_launch.py", "f8_hybrid2_relay.py", "mcp codex"),
                  (CLAUDE, "選用", "選-用", "hybrid2-rule " + CLAUDE)]
         for f, old, new, expect in cases:
@@ -316,7 +655,8 @@ def selftest():
         mutate(CODEX, "3. 可執行的測試", "3. 測試")
         sync()
         assert all(ok for ok, _, _ in check_blocks()), "selftest: sync did not repair the block"
-        print("selftest OK: 7 red cases detected, sync repaired drift")
+        n = selftest_route(tmp + "/route")
+        print(f"selftest OK: {8 + n} red cases detected, sync repaired drift")
     finally:
         ROOT = ""
         shutil.rmtree(tmp)
@@ -332,4 +672,4 @@ if __name__ == "__main__":
     elif cmd != "check":
         sys.exit(__doc__)
     sys.exit(0 if run_checks([check_blocks, check_facts, check_mcp, check_hint_hook, check_hook_wiring, check_hook_files,
-                         check_runtime, check_skills]) else 1)
+                         check_runtime, check_skills, check_route, check_deploy]) else 1)

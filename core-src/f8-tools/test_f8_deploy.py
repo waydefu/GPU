@@ -187,6 +187,7 @@ class Deploy(unittest.TestCase):
         cls.agents = {f"f8-{n}": f"agent {n}\n" for n in ("implementer", "reviewer", "scout", "visual-qa")}
         for n, text in cls.agents.items():
             files[f"docs/local-context/subagent/agent-{n}.md"] = (text, 0o644)
+            files[f"core-src/claude-agents/{n}.md"] = (text, 0o644)  # repository-owned since 2026-12-10 (design 14.5)
         bases = {n: hashlib.sha256(text.encode()).hexdigest() for n, text in cls.agents.items() if n != "f8-reviewer"}
         files[MOD + "/agents/variants.json"] = ({"bases": bases}, 0o644)
         files[MOD + "/hooks/register.ts"] = ("mod A\n", 0o644)
@@ -500,7 +501,7 @@ class Deploy(unittest.TestCase):
         try:
             before = local()
             self.assertGreater(len(before), 10)
-            for i in ("agents", "redline", "live-tools", "shared-export", "rules"):
+            for i in ("redline", "live-tools", "shared-export", "rules"):
                 self.refused("apply", new, "--discard-local", i, code=2, says="not an artefact f8-deploy writes")
             self.f8("apply", new, "--prune", "--discard-local", "wiring")
             self.assertEqual(self.installers(), ["agent-skills", "mod"])
@@ -726,7 +727,25 @@ class Deploy(unittest.TestCase):
             for src in a["files"].values():
                 if src and "{" not in src and not (src.startswith("core-src/claude-mods/") and not os.path.exists(REPO + "/core-src/claude-mods")):
                     self.assertTrue(os.path.exists(f"{REPO}/{src}"), src)  # the mod comes with slice B
-        self.assertEqual({a["id"] for a in rel["artefacts"] if a["direction"] == "local"}, {"agents", "rules", "live-tools", "shared-export"})
+        self.assertEqual({a["id"] for a in rel["artefacts"] if a["direction"] == "local"}, {"rules", "live-tools", "shared-export"})
+        # The base agent files are repository-owned (design 14.5, the user's decision of 2026-12-10); the copies in
+        # docs/local-context/subagent/ stay byte-identical, because the mod's variants and the drift test read those.
+        agents = next(a for a in rel["artefacts"] if a["id"] == "agents")
+        self.assertEqual((agents["direction"], agents["by"], agents["src"]), ("repo", "copy", ["core-src/claude-agents/*"]))
+        self.assertEqual(sorted(os.listdir(REPO + "/core-src/claude-agents")), sorted(os.path.basename(s) for s in agents["files"].values()))
+        for src in agents["files"].values():
+            self.assertEqual(read(f"{REPO}/{src}"), read(f"{REPO}/docs/local-context/subagent/agent-{os.path.basename(src)}"), src)
+        # The shared block dispatch-table in the snapshot is what f8-rules renders from the parameters (design 8.4).
+        loader = importlib.machinery.SourceFileLoader("f8_rules_static", REPO + "/core-src/f8-tools/local-bin/f8-rules")
+        rules = importlib.util.module_from_spec(importlib.util.spec_from_loader("f8_rules_static", loader))
+        loader.exec_module(rules)
+        params = json.loads(read(REPO + "/scripts/f8_dispatch_params.json"))
+        self.assertEqual(read(REPO + "/docs/local-context/subagent/dispatch-table.md"), rules.render_table(params))
+        claude = read(REPO + "/docs/local-context/subagent/global-CLAUDE.md")
+        self.assertIn(rules.squash(rules.ROUTE_RULE), rules.squash(claude))
+        self.assertNotIn("MemAvailable` |", claude)
+        self.assertNotIn("f8-shared:dispatch-table", claude)
+        self.assertEqual(rules.params_max(params), 12)
         route = read(REPO + "/scripts/f8_route.py")
         schemas, params = re.search(r"^SCHEMAS = \((.*)\)", route, re.M), re.search(r"^PARAMS_SCHEMA = (\d+)", route, re.M)
         self.assertEqual((rel["contracts"]["decide"], rel["contracts"]["params"]), (json.loads(f"[{schemas.group(1)}]"), int(params.group(1))))

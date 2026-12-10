@@ -58,6 +58,8 @@ one run.
 | f8-notify.py | Notification (a few to a few dozen times a day); since 2026-12-10 also Stop and StopFailure (every turn end, about 300 a day) | yes (message text; for Stop only the event name, session id, folder, error type and the length of `background_tasks`) | Python | keep; re-evaluate if turn ends feel slow |
 | f8-redline-client | PreToolUse of Codex, Hermes, AGY | passes stdin on unread | POSIX sh | keep (no parsing) |
 | hybrid2-prompt-hint.py | (was every prompt) | - | Python | unregistered 2026-12-09 by the user's decision |
+| f8-route mod (`core-src/claude-mods/f8-route/hooks/register.ts`) | every agent spawn (`agent.spawn`, also each Workflow agent), its report or finish, each session start (about 80–200 dispatches a day) | yes (host event objects; the description and the brief go to `f8-route decide` as JSON on stdin, never through a shell) | TypeScript function hook; the decision itself in Python (`scripts/f8_route.py`) | keep |
+| f8-redline rule 17 `heavy-direct` | inside f8-redline: every judged Bash call, after every other rule | yes (tool input JSON) | Rust plus the Python reference, like the rest of f8-redline | keep |
 
 Notes (judgement unless marked measured):
 
@@ -100,3 +102,19 @@ Notes (judgement unless marked measured):
   start to every prompt, where the delay is felt.
 - **f8-redline-client (2026-12-10).** Wraps another judge and does no parsing; `sh` keeps it free of an
   interpreter start on the common path (the binary's verdict).
+- **f8-route mod (2026-12-10, slice D of `docs/F8-ROUTE-DESIGN-20261210.md`).** Fires per dispatch: about 80–200 a day
+  (design 7.7), each waiting for the answer before the agent starts. Time: the decision, run as `f8-route decide` in
+  Python, took about 115 to 625 ms per dispatch measured live on 2026-12-10, inside the 3 s limit of `decide.timeout_ms`
+  after which the mod lets the spawn through unchanged; next to an agent that runs for minutes. Untrusted input: the
+  description and the whole brief (up to 64 kB), parsed only by the Python side with anchored or linear patterns (slice A,
+  test 34). Maintenance: the policy changes by reviewed PRs in S5, and its tests are in Python. Language: the hook layer
+  has no choice. Changing the model, the agent type or the prompt of a spawn is possible only in a hooks module's
+  `agent.spawn` function, and a hooks module is TypeScript (design 7.7); a command hook cannot rewrite a spawn. The
+  module holds no policy and parses no files. For the decision, Rust would save the Python start (about 25–60 ms of the
+  115–625 ms) at the price of a JSON dependency, a second build to deploy and a rewrite of the tested `f8_dispatch.py`;
+  shell cannot parse this input safely; C adds hand-written memory safety for untrusted JSON. Python stays.
+- **f8-redline rule 17 `heavy-direct` (2026-12-10).** Not a hook of its own: a rule inside f8-redline, so it fires
+  wherever f8-redline does and takes its languages (the Rust binary, with the Python file as reference and fallback,
+  compared by `diff.py`). Cost measured in `core-src/claude-hooks/README.md`: Rust 4.8 → 4.8 ms for a command that does
+  not match, 4.8 → 5.6 ms for one that matches; memory and `.info` files are read only on a match. A separate hook
+  would add a second process start to every Bash call for the same parsing.

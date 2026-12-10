@@ -1440,9 +1440,13 @@ Existing tools whose installed copy is the original (`core-src/f8-tools/README.m
 "local"`; `f8-deploy` reports their difference from the repository and never writes them.
 
 The four base agent files are the one case worth changing: variants can only stay in step with a
-base that has one source. Proposed, as the user's decision at deployment: they become
-repository-owned (`core-src/claude-agents/`). Until then they stay `local` and the stale-variant rule
-of 14.2 covers the gap.
+base that has one source. Decided by the user on 2026-12-10: they are repository-owned. The source is
+`core-src/claude-agents/f8-{implementer,reviewer,scout,visual-qa}.md`, and the artefact `agents` of
+`release.json` has `direction: "repo"`, installed by copy at step 3, before the mod. The copies in
+`docs/local-context/subagent/agent-f8-*.md` stay byte-identical, because the mod's variants and the
+drift test of slice A (test 15) read them; `core-src/f8-tools/test_f8_deploy.py` test 16 compares the two,
+so a change to a base agent file changes both in one PR. The stale-variant rule of 14.2 still catches a
+hand edit on the machine.
 
 ### 14.6 Policy data across updates
 
@@ -1499,6 +1503,57 @@ Also:
   Stale marks are ignored: on this machine every version carries some.
 - A destination path belongs to exactly one artefact. A `release.json` that names a path under a
   repository artefact and under any other artefact is refused (exit 2).
+- Decided by the user on 2026-12-10, after slice G: the base agent files are repository-owned (14.5),
+  so the `local` artefacts are `rules`, `live-tools` and `shared-export`; `release.json` pins agent-skills at
+  `84277f110829`, the plugin this machine runs, which holds the worker slice; the arms `implement` and
+  `test` are open (`switch.auto` stays `false`).
+
+### 14.8 Implemented differently (slice D)
+
+Where slice D (`core-src/f8-tools/local-bin/f8-rules`, the rule files, `install-wiring.py`) departs from
+sections 8.4, 11 and 12, and why:
+
+1. **The environment key is not in `claude-settings-hooks.json`.** That file is the `hooks` object itself:
+   `f8-rules check` compares it whole with `settings.json`'s `hooks`, and `f8-deploy` with
+   `~/.claude/settings.json#hooks`. A key that is not an event would break both. `install-wiring.py`
+   computes `CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS` from `scripts/f8_dispatch_params.json` of the same
+   checkout when it installs (the largest single cap of any memory tier, 12 today; not read-only plus
+   writer) and keeps every other `env` entry. `release.json` names the key
+   (`~/.claude/settings.json#env.CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS`, presence only; `DEPLOYED.json`
+   records its value) and lists the parameters in the wiring artefact's `src`, so a change of the tiers
+   makes the wiring owed.
+2. **`f8-rules sync` renders `dispatch-table`** from the deployed parameters
+   (`~/.local/share/f8-route/current/f8_dispatch_params.json`) into its canonical file, then copies the
+   block as it copies every other. `check` compares the canonical with that rendering and each copy with
+   the canonical. The block also carries the other clients' own caps (4 read-only, 1 writer), moved out
+   of `dispatch-limits`: they are the user's rules for those clients, not parameters. The rendering of
+   the repository's parameters is kept in `docs/local-context/subagent/dispatch-table.md` and compared by
+   test 16. Before the first `sync`, step 4 adds an empty marker pair for `dispatch-table` to the Codex,
+   AGY (both files) and Hermes rule files and to the roster by hand, as for any new block.
+3. **"The deployed commit" of the plugin check** is the commit in `DEPLOYED.json`; before the first
+   `f8-deploy apply` (the state of this machine on 2026-12-10) it is the release the `current` link of
+   `f8-route` names.
+4. **While `f8-deploy status` exits 4** (`in_progress`), the checks that come from its answer (the set,
+   stale variants, the export pin, the cache) print one PASS line saying nothing was judged; the plugin,
+   worker-slice, rule, environment and ledger checks still run. Nothing deployed yet, owed rows and
+   artefacts behind `origin/main` are WARN; a local edit, an interrupted journal and a still running
+   installer are FAIL.
+5. **Ledger checks** read the last 16 MB of `dispatch.jsonl`. The error check and the share of `start` rows
+   with a `decide` row both count the last 24 h (the design gives no window for the share); a `start` row
+   is decided when its `id` names a `decide` row. An `error` row is a FAIL for 24 h, so it also stops the
+   last step of `f8-deploy apply` for that long. The model-release WARN repeats the rule of
+   `epoch_mismatches` in `scripts/f8_route.py` (f8-rules does not import the CLI).
+6. **Claude's rule file:** the lead of the bullet that introduced the ladder table ("依工作類別定起點，失敗才升一級
+   …每次派工明確帶 `model` 與 `effort`") went with the table, because it tells the model to pass `model`,
+   which the rule of 8.4 forbids. The sub-bullets after it are kept as they were.
+7. **The reviewer definition** in the repository was older than the live file, which already had the
+   verdict-line rule for merge reviews. The new `core-src/claude-agents/f8-reviewer.md` starts from the
+   live file, widens that rule to every review that names a commit, and asks for the list of what was not
+   checked before the verdict line (ruling 9). The mod reads only the last line, so the list cannot come
+   after it.
+8. **`f8-rules` is `local`** (14.7): the new checks run on the machine only once it is copied by hand at
+   step 4. Until steps 3 and 4 are done, the copy in the repository reports FAIL there for the rule line,
+   the `dispatch-table` block and the environment key, which is expected.
 
 ## 15. Community and open-source comparison
 

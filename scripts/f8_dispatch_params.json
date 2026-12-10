@@ -77,9 +77,9 @@
     "risk_floor": 5,
     "scope": {"single_max": 3, "multi_max": 8},
     "arms": {
-      "implement": {"open": false, "incumbent": 2, "challenger": 4, "rate": 0.25, "stop_outcomes_per_level": 94, "stop_days": 120},
-      "test": {"open": false, "incumbent": 2, "challenger": 4, "rate": 0.25, "stop_outcomes_per_level": 94, "stop_days": 120},
-      "_provenance": "design 5.6: rate 0.25 and the stop of 94 outcomes per level or 120 days come from the simulation of 13.4; both ship closed, opening is the user's decision (design 12)"
+      "implement": {"open": true, "incumbent": 2, "challenger": 4, "rate": 0.25, "stop_outcomes_per_level": 94, "stop_days": 120},
+      "test": {"open": true, "incumbent": 2, "challenger": 4, "rate": 0.25, "stop_outcomes_per_level": 94, "stop_days": 120},
+      "_provenance": "design 5.6: rate 0.25 and the stop of 94 outcomes per level or 120 days come from the simulation of 13.4; both shipped closed; the user opened them on 2026-12-10 (design 12). switch.auto stays false"
     },
     "prior": {"a0": 3, "b0": 2, "_provenance": "Beta(3, 2): pooled past first-review pass rate 26 of 43 (design 13.3), weight 5"},
     "cost": {

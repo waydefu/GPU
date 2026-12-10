@@ -6,20 +6,11 @@
 
 ### 管道與模型（使用者當次指定時從其指定；清單外模型先問）
 
-- **Claude 子代理：依工作類別定起點，失敗才升一級**（使用者 2026-12-05 決定；每次派工明確帶 `model` 與 `effort`，不靠模型當下判斷「保守起見用貴的」）：
-
-  | 級 | 配置 | 從這級起跳的工作 |
-  |---|---|---|
-  | 1 | `haiku`／`medium` | 找檔、盤點、整理 log、固定格式核對、反證查核 |
-  | 2 | `sonnet`／`medium` | 規格明確的實作與補測試、讀程式、文件比對、git 溯源、大量探索（實作類的預設） |
-  | 3 | `sonnet`／`high` | 第 2 級的驗收沒過 |
-  | 4 | `opus`／`medium` | 第 3 級仍沒過 |
-  | 5 | `opus`／`high` | 程式審查、盲測、根因診斷、跨檔設計、權限／安全／CI、主持研究（這幾類直接從這級起，不降） |
+- 派工：直接用 Agent 或 Workflow，`description` 以 `<類別>:` 開頭（驗收沒過重派寫 `<類別>+N:`，N＝這件工作到目前為止失敗的次數），不帶 `model`（使用者指定模型時才帶）。派工說明寫明工作樹、介面與要通過的檢查。模型、思考程度、技能、數量上限與記憶體由 f8-route 在派出當下套用，不要自己量記憶體；回 `HOLD` 就照它寫的備案做。兩件以上同時派，用一個 Workflow 交一次結果。任務開始要選技能時跑 `f8-route plan '<任務事實>'`。系統提示裡沒有 `F8-ROUTE on` 時，派工前先跑 `f8-route <類別>`，照它印的模型與上限派。
 
   - 升級的依據是客觀的驗收失敗（測試、判定腳本、審查的 BLOCKER／MAJOR），不是「感覺不夠」；升級時在回報寫明從哪級升到哪級、為什麼。跳級要寫理由。
   - `fable` 只做大架構或重要終審（整批成果一次交，不逐段派），或第 5 級確實不夠時。
   - 代理類型：唯讀工作用限定工具的類型（`f8-scout`／`f8-reviewer`，可用 `model` 覆寫）；`general-purpose` 只在真的需要 MCP 或全工具時用（同樣的唯讀查詢它多花約 2.85 倍 token）。
-  - 拿不準級別或上限時跑 `python3 /root/projects/waydefu-GPU/scripts/f8_dispatch.py --kind <類別> [--failed N]`（`--list` 看類別）：現場量記憶體，回模型、effort、代理類型與並行上限；exit 1 表示現在不能派。它只是這兩張表的查表，衝突時以本檔為準。
   - 派工說明要寫明介面與驗收條件（要匯出的名稱、函式簽名、錯誤訊息的關鍵字、要通過的測試檔）。實測：同樣三題，沒寫明時過 2／9，寫明後 9／9，影響遠大於換模型。
   - 依據與限制：`waydefu/GPU` 的 `evidence/session/agent-config/e1-pilot-20261205/RESULT.md`。只有第 2、5 級與 `opus`／`medium` 在 300 行內的實作題實測過；其餘級距依官方定位排定，有新資料就改這張表。
 - **Hermes**（`--provider openai-codex`，`--reasoning` 明確指定）：`gpt-6.2-sol`／`gpt-6.1-terra`／`gpt-6-luna-900k`；`gpt-6.2-astra` 只用於極端規劃。
@@ -36,21 +27,12 @@
 ### 資源與安全上限（含 Workflow 內的 agent）
 
 <!-- f8-shared:dispatch-limits:begin 自動同步段：不要直接改，改 /root/.serena/memories/global/shared-rules/dispatch-limits.md 後執行 f8-rules sync -->
-- 子代理數量依當下資源**動態調整**。每次派工前量 `MemAvailable`，並把正在跑的重指令算進去，依下表取檔位。表內數字是**硬上限**，不得超過；在上限內，再依檔案歸屬、審查量與工作量取最少夠用的數量：
-
-  | `MemAvailable` | Claude 唯讀 | Claude writer | 外部 CLI（Hermes＋AGY 合計） |
-  |---|---|---|---|
-  | 低於 1500 MB 不開 | 0 | 0 | 0 |
-  | 1500–3000 MB | 4 | 1 | 0 |
-  | 3000–4100 MB | 8 | 3 | 0 |
-  | 4100 MB 以上 | 8 | 3 | 2 |
-  | 4500 MB 以上，且本機沒有瀏覽器或 e2e 在跑 | 12 | 5 | 2 |
+- 子代理數量依當下資源**動態調整**，數字是**硬上限**，不得超過：Claude Code 由 f8-route 在派出當下套用，其他客戶端照 `dispatch-table` 段的表。在上限內，再依檔案歸屬、審查量與工作量取最少夠用的數量：
 
   - 每個 writer 各用一個 linked worktree，派工前先分好檔案歸屬；檔案會重疊時不並行，不論檔位多高。
-  - 其他客戶端（Codex／Hermes／AGY）自己的子代理：唯讀合計 4、writer 1，同樣受上表的記憶體門檻約束。
-  - Claude Code workflow 同時最多 1 個，裡面的 agent 也算進上表。**workflow 腳本一定要自己設並行上限**（工具預設同時開 min(16, CPU 數−2) 個，這台 8 核所以是 6）：把 `parallel()`／`pipeline()` 分批，每批不超過當下檔位。
+  - Claude Code workflow 同時最多 1 個，裡面的 agent 也算進上限。**workflow 腳本一定要自己設並行上限**（工具預設同時開 min(16, CPU 數−2) 個，這台 8 核所以是 6）：把 `parallel()`／`pipeline()` 分批，每批不超過當下檔位。
   - 降檔時不再開新的子代理，已在跑的讓它跑完，不要殺掉。升檔要重新量過才算。
-  - 任何模式都適用，包括 ultracode 或其他「不計成本」的指示：它們只放寬模型與輪數的選擇，不放寬這張表。
+  - 任何模式都適用，包括 ultracode 或其他「不計成本」的指示：它們只放寬模型與輪數的選擇，不放寬上限。
 - build／整套測試／瀏覽器等重指令，以及中量指令（`eslint`、`tsc`、指到目錄或超過 5 個檔的測試）一律經 `f8-heavy` 排隊；只有指定 5 個檔以內的單元測試可以直接跑（2026-12-06 實測：單檔 vitest 約 150 MB，`eslint` 兩個檔約 670 MB，`tsc` 一個專案 440 MB 以上，72 個測試檔約 640 MB，整套約 870 MB）。（截圖用 `f8-shot`）：同時最多 2 個，且 `MemAvailable` 要夠（一般 3000 MB、瀏覽器 e2e 4500 MB 起）；exit 75 表示沒排到或記憶體不足，過一陣再試，不要繞過。
 - 等待長指令：前景跑並給工具 timeout，或背景執行後等完成通知／讀輸出檔；禁止 `while/until pgrep -f …; sleep` 等待迴圈（`pgrep -f` 會比對到迴圈自己的命令列而永不結束，子代理結束後還殘留；Claude Code 自 2026-12-07 由 `~/.claude/hooks/no-pgrep-wait.py` 擋下）。派工說明不寫「背景跑 build」；子代理回報前停掉自己開的背景工作。
 - `grep`／`sed`／`awk` 的樣式不用 1000 次以上的有界重複（如 `[^"]{0,4000}`）：記憶體隨次數暴增（2 MB 樣本實測 `{0,400}` 8 MB、`{0,4000}` 559 MB），2026-12-08 曾因此讓整個 Termux 重啟。從 JSONL 抽欄位用 Python 逐行解析，或拿掉上限（`[^"]*`）；Claude Code 由 `~/.claude/hooks/no-regex-bomb.py` 擋下。
