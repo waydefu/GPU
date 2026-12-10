@@ -179,7 +179,7 @@ class Deploy(unittest.TestCase):
         cls.git("init", "-q", "-b", "main")
         files = {n: (read(f"{REPO}/{n}"), 0o755) for n in (
             "scripts/f8_route.py", "scripts/f8_dispatch.py", "scripts/f8_dispatch_params.json", "core-src/f8-tools/install-f8-route.sh",
-            HOOKS + "/install-wiring.py", HOOKS + "/claude-settings-hooks.json")}
+            HOOKS + "/install-wiring.py", HOOKS + "/claude-settings-hooks.json", HOOKS + "/rtk-pipeline.toml")}
         for n in ("f8-resource-sample.sh", "f8-notify.py", "f8-redline-client", "f8-redline.py", "f8-allow", "f8-redline-rs/src/main.rs"):
             files[f"{HOOKS}/{n}"] = (f"{n} A\n", 0o755)
         files[HOOKS + "/f8-redline-rs/install.sh"] = (REDLINE_INSTALLER, 0o755)

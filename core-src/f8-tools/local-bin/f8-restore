@@ -44,7 +44,7 @@ KEEP = 10
 PATTERNS = [SETTINGS, f"{HOME}/.claude/CLAUDE.md", f"{HOME}/.claude/RTK.md", f"{HOME}/.claude/agents/*.md",
             f"{HOME}/.claude/output-styles/*.md", f"{HOME}/.claude/hooks/*", f"{HOME}/.claude/hooks/bin/*",
             f"{HOME}/.local/bin/f8-*", f"{HOME}/.local/bin/git", f"{GIT_HOOKS}/*",
-            f"{HOME}/.serena/memories/global/shared-rules/*"]
+            f"{HOME}/.serena/memories/global/shared-rules/*", f"{HOME}/.config/rtk/pipeline.toml"]
 MEMORY = f"{HOME}/.claude/projects/-root-projects-waydefu-GPU/memory"
 # path inside the private backup -> live path, overwrite? (notes keep growing, so a backup only fills in missing ones)
 CLOUD = [("claude/memory/", MEMORY + "/", False), ("serena-global/", f"{HOME}/.serena/memories/global/", False),

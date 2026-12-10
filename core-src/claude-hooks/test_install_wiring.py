@@ -115,6 +115,7 @@ class RtkPipelineTest(unittest.TestCase):
         self.assertEqual(sorted(out), ["interrupted", "isImage", "stderr", "stdout"])  # Bash's output shape
         self.assertLess(len(out["stdout"]), len(raw))
         self.assertTrue(out["stdout"].startswith("1\n2\n"))
+        self.assertIn("\n50\n[150 lines elided]\n201\n", out["stdout"])  # the first 50 and the last 200 lines stay
         self.assertIn("\n400\n", out["stdout"])
         self.assertIn("rtk recall ", out["stdout"])
         self.assertIsNone(rtk_hook(d, "PostToolUse", "seq 1 300", "".join(f"{i}\n" for i in range(1, 301))))  # short: untouched
@@ -250,6 +251,8 @@ class InstallTest(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("would change", r.stdout)
         self.assertIn("CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS would change: None -> '17'", r.stdout)
+        self.assertIn("/root/.config/rtk/pipeline.toml would be written", r.stdout)
+        self.assertFalse(os.path.exists(self.root + "/root/.config"))
         with open(self.root + iw.SETTINGS) as fh:
             self.assertEqual(json.load(fh), self.settings)
         self.assertEqual(sorted(os.listdir(self.root + "/root/.claude/hooks")), before)

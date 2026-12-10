@@ -15,9 +15,12 @@ extends = "rtk:default"
 [override.rtk-rewrite]
 enabled = false
 
-# `term` = ansi, progress, dedup, base64-elide, cap. cap keeps the first and last 126 lines of an output longer
-# than 300 lines and names `rtk recall <hash>` for the rest (measured with rtk 1.2.0). A command the model
-# itself runs through rtk (`rtk recall`, `rtk bypass`, `rtk grep`) is left as it is, so a recall is never cut again.
+# `term` = ansi, progress, dedup, base64-elide, cap. Measured with rtk 1.2.0: an output under 512 bytes is not
+# touched (the inherited guard min_size); past 300 lines the first 50 and the last 200 stay, with
+# `[N lines elided]` between them; a line longer than about 2000 characters is cut with `[+N chars]`; repeated
+# lines become one line and `[xN]`. Whatever was removed is named at the end as `rtk recall <hash>`.
+# A command with the word `rtk` anywhere in it (`rtk recall`, `rtk bypass`, `ls; rtk recall x`, also
+# `grep -rn rtk .`) is left as it is, so a recall is never cut again.
 [[hook.after_tool.shell]]
 name = "shell-term"
 when = { is_rtk_command = false }
