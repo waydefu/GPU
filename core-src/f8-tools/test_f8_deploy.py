@@ -119,6 +119,9 @@ def read(path):
 class Deploy(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
+        # f8-deploy writes its state files private (0600). The fixture files must start that way too, on a CI runner as on the
+        # device, or a tree compared after a rewrite differs in nothing but the mode the runner's umask gave them.
+        cls.addClassCleanup(os.umask, os.umask(0o077))
         cls.tmp = tempfile.TemporaryDirectory(prefix="f8-deploy-test-")
         t = cls.t = os.path.realpath(cls.tmp.name)
         cls.root, cls.home, cls.clone = t + "/root-prefix", t + "/root-prefix/root", t + "/clone"
