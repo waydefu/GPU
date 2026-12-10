@@ -174,7 +174,7 @@ Cost is counted per finished piece of work, not per call. Every writer attempt h
  task start:  model ── f8-route plan '<router task facts>' [--native on|off] ──► node <plugin>/router/cli.mjs
               (the validated task facts are kept per session and sharpen later worker slices)
  any client:  f8-route            (caps, heavy jobs, core health, deploy state; three lines)
- finish:      mod agent.report ── f8-route note finish (status, tokens, verdict token) ──► dispatch.jsonl
+ finish:      mod agent.report (a workflow agent: turn.complete) ── f8-route note finish (status, tokens, verdict token) ──► dispatch.jsonl
  offline:     f8-route learn ── ledger ──► estimate per stratum and level; a report, nothing is applied
 ```
 
@@ -204,7 +204,7 @@ prefix.
 `kind` and `failed` are parsed with one anchored pattern, `^\s*([a-z][a-z-]{1,24})(\+([0-9]))?(:\s|：)`,
 ignoring case, from `description`, then from the first line of the prompt (first 200 characters only).
 `kind_source` is `description`, `prompt` or `none`. A token that is not in `kinds` gives `kind: null`
-and is stored as `kind_raw` (so S5 can see what the model writes).
+and, if it is a plain word of at most 12 letters, is stored as `kind_raw` (so S5 can see what the model writes).
 
 Why this carrier: `description` is a required field of the Agent tool, is shown in the UI, and reaches
 the hook unchanged **[V]**; a workflow's `label` arrives as `description` too **[P]**, and the first
@@ -248,7 +248,8 @@ else:
     arm    = policy.arms.get(kind)                          # S3: implement and test only (5.6)
     if arm and arm.open and start == arm.incumbent and risk != "high" \
            and failed == 0 and failed_level is null and task_key and tool_use_id are not null:
-        u      = first 8 hex of sha256(session + tool_use_id) / 2^32      # recorded, so replayable
+        u      = first 8 hex of sha256(session + tool_use_id + (":" + workflow index, if any)) / 2^32   # recorded, so replayable;
+                                                            # the agents of one workflow share one tool_use_id
         start  = arm.challenger if u < arm.rate else arm.incumbent
         assign = "challenger" if u < arm.rate else "incumbent"
     elif policy.switch.auto and learned start exists for (kind, scope):     # off in S3
@@ -330,6 +331,9 @@ f8-route HOLD cap: 3 writer agents running, cap 3 at MemAvailable 3421 MB. Not n
 Fallback: do this piece inline, or dispatch it after a running agent reports.
 Retry no sooner than 120 s; after 7 tries report it as not done. [d-3f9a1c2b7e10]
 ```
+
+When a heavy job is still ramping, the first line says how much is kept for it (`at MemAvailable 3312 MB (1500 MB of it reserved for
+a heavy job that just started)`), and `limited_by` has `heavy_ramp` if that lowered a cap; when the CPU is hot it gives the temperature.
 
 It never contains a question, and there is no pass for it (caps are not a redline rule). `retry_after_s`
 and `max_retries` are `hold.*` in params, borrowed from `f8-heavy` (120 s, 900 s total); S6 owns the
@@ -483,7 +487,7 @@ or `null`. Unknown is `null`, never a pass.
 
 | Signal | How it is attributed without the model's help |
 |---|---|
-| Review verdict | The mod's `agent.report` passes the status and, if the report ends with `F8-REVIEW: APPROVE\|BLOCK <sha>`, that token and sha (not the text) to `note finish`. For a dispatch whose kind is in the review class, an outcome row is written for the latest earlier proceeding dispatch of class `writer` with the same session and task key that has a kind or is of a listed writer type (an unlabelled `general-purpose` agent may be a reader). A finish with the id, verdict and sha of an earlier one is the same report again and writes no outcome (so a second BLOCK of the same reviewer on a fix that is not committed yet is not counted: a verdict names a commit). Otherwise, if that reviewer already reported, it was resumed, and the row goes to the latest such dispatch up to now. A review that ends more than 2000 rows after its own `decide` row writes none. The reviewer definition (slice D) requires the line on every review that names a commit; today 25 of 219 review reports carry it **[M]**. |
+| Review verdict | The mod's `agent.report` (for a workflow agent, which raises none, its `turn.complete` **[V, P9]**) passes the status and, if the report ends with `F8-REVIEW: APPROVE\|BLOCK <sha>`, that token and sha (not the text) to `note finish`. For a dispatch whose kind is in the review class, an outcome row is written for the latest earlier proceeding dispatch of class `writer` with the same session and task key that has a kind or is of a listed writer type (an unlabelled `general-purpose` agent may be a reader). A finish with the id, verdict and sha of an earlier one is the same report again and writes no outcome (so a second BLOCK of the same reviewer on a fix that is not committed yet is not counted: a verdict names a commit). Otherwise, if that reviewer already reported, it was resumed, and the row goes to the latest such dispatch up to now. A review that ends more than 2000 rows after its own `decide` row writes none. The reviewer definition (slice D) requires the line on every review that names a commit; today 25 of 219 review reports carry it **[M]**. |
 | Re-dispatch | A dispatch whose caller declared `+N`, N larger than `failed_auto`, marks the latest earlier writer dispatch with the same session and task key as `redispatched`, unless it was approved (for a reader: the latest one of the same kind). `failed_auto` alone marks nothing: otherwise one BLOCK would turn every later dispatch of that worktree into a failure and climb to the top level. |
 | Revert | Not joined in S3: the `f8-ship` ledger names branches and the key is mostly a worktree name. `reverted` stays a reserved value for S5. |
 | Accepted | Only `review_approve`. A dispatch that nobody reviewed or repeated stays `null`. |
@@ -619,10 +623,10 @@ model what to do when it is missing.
 | CPU temperature | hottest `cpu*` zone, per call | no gate, `status: "missing"` | `thermal.soft_c` 85, `hard_c` 95 |
 | Heavy jobs | `/tmp/f8-heavy.lock{,.2}.info` (`epoch need`), read-only | unparsable: counted as a ramping browser job (can only lower caps) | `ramp_reserved_mb`, `browser` |
 | Running agents | `$.agent.list()` in the spawning session: `kind == "local_agent"` and status `pending`, `running` or `waiting`; plus the mod's in-flight reservations | list call fails: `running: []`, flagged | caps |
-| Workflow agents | not in the host list **[V]**; the mod keeps the `agentId` of each spawn result and drops it on that agent's `turn.complete` **[P]**, or when its run ends | an id older than `hold.total_s` without an event is dropped and logged | caps |
+| Workflow agents | not in the host list **[V]**; the mod keeps the `agentId` of each spawn result and drops it on that agent's `turn.complete` **[V, P4]** (also raised when a run is stopped; a stalled agent the host restarts gets an id the mod never sees) | an id older than 2 hours without an event is dropped and logged as `stale_id` (a missed event; agents often run longer than `hold.total_s`) | caps |
 | Outcomes of this session | the last 2000 rows of `dispatch.jsonl`, filtered by session | unreadable: `failed_auto` 0, flagged | escalation (5.2) |
 | Worker slice | per-session cache, else `worker-cli.mjs` of the installed plugin | missing, failing, slower than `router.worker_timeout_s` (1.5 s, inside the 3 s of `decide`) or unknown contract: no skills line, `skills_source: "unavailable"` | skills (5.5) |
-| Live base agent files | sha256 at `status-line` (session start), kept by the mod | differs from the variant's recorded base: no type rewrite for that base this session | effort (5.4, 14.2) |
+| Live base agent files | sha256 at `status-line` (session start), kept by the mod | differs from the variant's recorded base, or `status-line` failed, or the host has not offered the variant (`agent.offer`): no type rewrite for that base | effort (5.4, 14.2) |
 | Battery | last non-null `battery` row of `resources.jsonl` | `null` | reported only; no threshold has evidence |
 | Model quota | not available | — | not handled (S6) |
 
@@ -785,7 +789,9 @@ available. Ruling:
 - A hold inside a workflow makes `agent()` throw **[P]**, so the piece is lost unless the script retries.
   For workflow agents the mod therefore first waits inside the hook for a free slot (bounded by
   `hold.workflow_wait_s`, through a `$.process.run` sleep, whose time does not count against the hook
-  budget **[V, types]**), then holds. Slice B proves this first (P6); if it fails, plain hold.
+  budget **[V, types]**), asking `decide` again every 15 s, then holds. `hold.workflow_wait_s` is 90, the longest wait
+  probe P6 tested. A waiting spawn stays in the reservations, so a later spawn cannot take the slot it waits for. Every
+  time it asks again writes its own `decide` row with `decision: "hold"`: count dispatches by `proceed`.
 - The Workflow tool runs only when the user has opted in. The rule line of 8.4, once the user approves it,
   is that opt-in for batches; until then batches go out as separate Agent calls.
 - No enforcement yet. The ledger records, for each main-loop spawn, `tool_use_id`, time, `background`
@@ -814,12 +820,12 @@ Both entries are added to `core-src/claude-hooks/HOOK-LANGUAGE.md` as that file 
  "type":"f8-implementer","class":"writer","kind":"implement","kind_raw":null,"kind_source":"description","failed":0,
  "failed_auto":0,"failed_level":null,"model_expected":"claude-sonnet-5-5","feat":{"risk":"normal","scope":"single","accept":true,"task_key":"9c1e07aa41b2","touches":[]},
  "floor":1,"start":2,"level":2,"assign":"incumbent","assign_u":0.61,"model_call":null,"model_applied":"sonnet",
- "model_source":"policy","effort_target":"medium","type_applied":null,"type_mismatch":false,
+ "model_source":"policy","effort_call":null,"effort_target":"medium","type_applied":null,"type_mismatch":false,"effort_gap":null,
  "skills":["ponytail","verification-integrity"],"skills_device":[],"skills_source":"phase-default","skills_applied":true,
  "router_rev":"601d5e7252ee","background":true,"workflow_run":null,"workflow_index":null,"decision":"proceed",
  "hold_reason":null,"caps":{"readonly":8,"writer":3},"running":{"readonly":1,"writer":0},"mem_available_mb":4281,
  "cpu_c":54.0,"heavy_jobs":0,"ramp_reserved_mb":0,"limited_by":[],"ms":182,"host_version":"2.1.335",
- "release":"e75db96a01c2","policy_rev":"5b1d…","feat_v":1}
+ "release":"e75db96a01c2","policy_rev":"5b1d…","feat_v":1,"schema":2}
 {"v":2,"ev":"start","ts":…,"id":"d-…","agent_id":"…","model_resolved":"claude-sonnet-5-5"}
 {"v":2,"ev":"finish","ts":…,"session":"…","agent_id":"…","id":"d-…","type":"f8-implementer","status":"completed","model":"…","effort":"medium","tokens":16266,"verdict":null,"verdict_sha":null}
 {"v":2,"ev":"outcome","ts":…,"session":"…","ref":"d-3f9a1c2b7e10","outcome":"review_block","by":"d-77aa…","task_key":"9c1e07aa41b2"}
@@ -827,6 +833,10 @@ Both entries are added to `core-src/claude-hooks/HOOK-LANGUAGE.md` as that file 
 {"v":2,"ev":"plan","ts":…,"session":"…","plan":"p-…","task_kind":"feature","native":"unknown","router":"ok","skills":3}
 {"v":2,"ev":"error","ts":…,"session":"…","where":"decide","kind":"timeout","detail":"…"}
 ```
+
+`effort_call` is always null today: the spawn event does not carry the call's effort **[V, types]**. `tokens`, `model` and
+`effort` of a finish come from `$.agent.list()`; for a workflow agent from the usage of its `turn.complete` (tokens approximate,
+effort null). A resumed agent keeps its dispatch id until the plugin is reloaded or the session is resumed in a new process.
 
 No prompt text, no description text, no path: only the parsed kind token, derived counts and flags,
 and the salted task key. Derived by `f8-route learn` and by S5:
@@ -867,7 +877,7 @@ f8-route status-line [--variants FILE]    text for the mod's system prompt secti
 f8-route --list                            kinds, start level, phase, agent type
 f8-deploy status|apply|rollback            section 14 (its own script, core-src/f8-tools/f8-deploy)
 tests: --mem-kb --cpu-c --now --params; env F8_MEMINFO F8_THERMAL_DIR F8_LEDGER_DIR F8_STATE_DIR F8_HEAVY_LOCK
-       F8_ROUTER_CLI F8_WORKER_CLI F8_NODE F8_AGENTS_DIR
+       F8_ROUTER_CLI F8_WORKER_CLI F8_NODE F8_AGENTS_DIR F8_DEPLOY_STATE_DIR
 ```
 
 Exit codes: 0 proceed, 1 hold, 2 usage or bad parameters. Router trouble and ledger write failures
@@ -886,7 +896,7 @@ never change the exit code. Stderr keywords (prefix `f8-route:`): `bad parameter
 
 ```json
 {"schema":2,"id":"d-3f9a1c2b7e10","decision":"proceed","model":"sonnet","type":null,"effort_target":"medium",
- "kind":"implement","kind_source":"description","failed":0,"failed_auto":0,"floor":1,"start":2,"level":2,
+ "kind":"implement","kind_source":"description","failed":0,"failed_level":null,"failed_auto":0,"floor":1,"start":2,"level":2,
  "assign":"incumbent","class":"writer","model_source":"policy",
  "skills":{"routed":["ponytail","verification-integrity"],"device":[],"source":"phase-default","applied":true},
  "skills_line":"[f8-route] Skills for this piece: agent-skills:ponytail, agent-skills:verification-integrity. Load each with the Skill tool when you reach the step it covers; skip one that does not apply.",
@@ -914,6 +924,9 @@ on('agent.spawn', async ($, e, next) => {
   // pending.push(type) … finally remove
   // running = (await $.agent.list()) filtered as in section 6
   // r = await $.process.run([CLI, 'decide'], { stdin: JSON.stringify(req), timeoutMs })
+  // d.type only when this session was offered it (agent.offer): the host settles a spawn once, so a refused rewrite is lost.
+  // No variant for an agent started by another agent. A failed start does not say why (the host's own limit, a worktree, a stop):
+  // one sent as a variant stops variants for that base, three in a row with one model of ours stop that model; the refusal is passed on.
   // exit 0/1 and valid JSON: hold → { deny: d.hold.text };
   //   else out = await next({ ...e,
   //     ...(e.model === undefined && d.model && {model: d.model}),
@@ -923,7 +936,8 @@ on('agent.spawn', async ($, e, next) => {
 })
 on('agent.report', async ($, e, next) => { const out = await next(e);
   /* note finish, not awaited: status, usage, and the F8-REVIEW token and sha if e.text ends with that line */ return out })
-on('turn.complete', …)    // drop a finished workflow agent's id
+on('agent.offer', …)      // remember which agent types the session offers; the answer is passed on unchanged
+on('turn.complete', …)    // drop a finished workflow agent's id; note its finish
 on('session.start', …)    // f8-route status-line → keep text and the list of stale variant bases
 on('prompt.compose', …)   // append { id: 'f8-route:status', text, scope: 'session' } when text is set
 ```
@@ -936,7 +950,7 @@ A skeleton of exactly this shape passed `claude plugin validate` on the installe
 
 Claude's global rules: the ladder table, the memory table and the `f8_dispatch.py` line are replaced by:
 
-> 派工：直接用 Agent 或 Workflow，`description` 以 `<類別>:` 開頭（驗收沒過重派寫 `<類別>+N:`），不帶
+> 派工：直接用 Agent 或 Workflow，`description` 以 `<類別>:` 開頭（驗收沒過重派寫 `<類別>+N:`，N＝這件工作到目前為止失敗的次數），不帶
 > `model`（使用者指定模型時才帶）。派工說明寫明工作樹、介面與要通過的檢查。模型、思考程度、技能、
 > 數量上限與記憶體由 f8-route 在派出當下套用，不要自己量記憶體；
 > 回 `HOLD` 就照它寫的備案做。兩件以上同時派，用一個 Workflow 交一次結果。任務開始要選技能時跑
@@ -967,10 +981,10 @@ subagent transcripts, not from the agents' replies. The terminal CLI was not sig
 | P3 | five Agent calls in one message | five hooks entered within 18 ms while `$.agent.list()` was still empty for each; the in-memory counter read 0–4 | reservation is required and works |
 | P4 | finish signal for a workflow agent | `turn.complete` carries its `agentId` | PASS |
 | P5 | `background: false` from the hook | not run (information only) | S5 |
-| P6 | bounded wait inside the hook for a workflow agent | not run | first step of slice B; fallback is a plain hold |
-| P7 | one line appended to `prompt` for an Agent call and for a workflow agent, auto mode | not run | first step of slice B; if it is denied or the brief arrives changed, no skills line (5.5) |
+| P6 | bounded wait inside the hook for a workflow agent | a 90 s sleep in the hook: the agent started after 90.07 s, the other agent of the run was not delayed, the run completed | PASS; longer waits not tested |
+| P7 | one line appended to `prompt` for an Agent call and for a workflow agent, auto mode | the line arrived word for word in both cases; no denial, no dialog | PASS |
 | P8 | a session kept open while the CLI link is repointed and while the plugin is updated | not run | slice G; decides whether a running session picks up a new hooks module **[U]** |
-| P9 | the reviewer's verdict line is the end of `agent.report` `text` for a background review | not run | slice B; without it review outcomes stay `null` |
+| P9 | the reviewer's verdict line is the end of `agent.report` `text` for a background review | `agent.report` fired once and `text` ended exactly with the verdict line; `turn.complete` with the same `agentId` 0.3 s later. A workflow agent raised no `agent.report`, only `turn.complete` | PASS; the finish of a workflow agent must come from `turn.complete` |
 
 Also seen: a workflow's `label` arrives as `description`, so the kind prefix works in labels too. No
 permission dialog and no auto-mode denial occurred. Spawn overhead with the list call and one process
@@ -987,7 +1001,7 @@ call was about 180–210 ms (94 ms for the workflow agent).
 | Ledger not writable | Decision unaffected; outcomes are lost, so the estimate stops moving | stderr `f8-route:` line; `f8-rules check` |
 | Ledger tail unreadable at `decide` | `failed_auto` 0; the caller's `+N` still counts | `limited_by: ["outcomes_unreadable"]` |
 | Worker slice missing, failing, slower than `router.worker_timeout_s`, or of an unknown contract | No skills line; model, effort and caps unaffected | `skills_source: "unavailable"`; `f8-rules check` WARN |
-| Variant stale against the live base agent file | No type rewrite for that base in this session; model still applied | `effort_gap` rows; `f8-rules check` FAIL |
+| Variant stale against the live base agent file, not offered in the session, or not checked (`status-line` failed) | No type rewrite for that base in this session; model still applied | `effort_gap` rows; `f8-rules check` FAIL |
 | Mod and CLI of different releases | Previous schema: answered in its shape. Any other: exit 2 → pass-through | `error` row `bad request`; toast |
 | Outcome attribution low or wrong | Nothing switches (`switch.auto` off); the arm keeps assigning until its stop | `f8-route learn` shows the attribution rate; target below |
 | A model alias resolves to a new model | Old rows stop counting, learned level returns to the incumbent | `policy` row `epoch`; `f8-rules check` WARN |
@@ -1542,7 +1556,7 @@ Remaining gaps and stages:
 
 ## 18. Not checked
 
-- The mod on the terminal CLI (2.1.337, not signed in) and on 2.1.339; P2, P5 and P6.
+- The mod on the terminal CLI (2.1.337, not signed in) and on 2.1.339; P2 and P5.
 - Nested spawns (a subagent's own Agent call) in the live probe.
 - Hook order between the redline `PreToolUse` and `agent.spawn` (assumed redline first; neither depends on it).
 - Whether redline denials reach subagent tool calls reliably (a community report says exit 2 was once ignored there).
@@ -1554,7 +1568,7 @@ Remaining gaps and stages:
 - Why typed `SubagentStop` rows lack a `SubagentStart`.
 - Whether agent-skills will accept `report-unchecked-scope`.
 - Probes P7, P8 and P9: a line appended to `prompt` under auto mode, a session held open across an
-  update, and the verdict line as the end of `agent.report` text. All three are read from the types only.
+  update, and the verdict line as the end of `agent.report` text. P7 and P9 passed on 2026-12-10 (section 9); P8 is open.
 - Whether a rewritten `subagentType` may name a type registered with `$.agent.register` in the same
   session, which would replace variant files; not needed by this design.
 - Every label in section 13: no review verdict and no review-to-author link was checked by hand; 112
