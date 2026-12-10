@@ -787,7 +787,7 @@ class Tools(Base):
                "switch": lambda p: p["policy"]["switch"].update(auto=True),
                "apply_types": lambda p: p["skills"]["apply_types"].append("f8-scout"),
                "skills.max": lambda p: p["skills"].update(max=4),
-               "epoch": lambda p: p["policy"]["model_epoch"].update(opus="claude-opus-5-5")}
+               "epoch": lambda p: p["policy"]["model_epoch"].update(opus="claude-opus-9-9")}
         for name, mut in red.items():
             self.assertEqual(diff(mut), 1, name)
 
