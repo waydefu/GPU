@@ -157,10 +157,10 @@ What the manifest wires (S2 changes marked):
 | Event | Hooks |
 |---|---|
 | PreToolUse | `rtk hook claude` (third party; **timeout 10 s added**, failure passes); f8-redline with **`onFailure: "block"`** |
-| UserPromptSubmit, Stop | resource sample; f8-lang-guard |
+| UserPromptSubmit, Stop | resource sample; f8-lang-guard; Stop also **`f8-notify.py`** |
 | **SubagentStart** | resource sample (`agent_type`, `agent_id`) |
 | SubagentStop | f8-review-record.py (`f8-reviewer` only); **resource sample** |
-| **StopFailure** | resource sample (`detail` = the API error, e.g. `rate_limit`) |
+| **StopFailure** | resource sample (`detail` = the API error, e.g. `rate_limit`); **`f8-notify.py`** |
 | **PermissionDenied** | resource sample (`detail` = tool name; the reason text is not stored) |
 | **Notification** | resource sample (`detail` = notification type); **`f8-notify.py`** |
 | PostToolBatch, SessionStart (compact) | f8-lang-guard |
@@ -174,6 +174,19 @@ sampler or notifier must not stop the session. The redline answers in JSON with 
 notification per session (`--id`, replaced by the next one). Not forwarded: `auth_success`, `computer_use_enter`,
 `computer_use_exit`, `quota_auto*` (`F8_NOTIFY_SKIP` replaces this list; an entry ending in `*` is a prefix). The message is passed as one argv element, cut to
 300 characters; the hook prints nothing and always exits 0.
+
+The same hook reports the end of a turn from **Stop** and **StopFailure**, because the desktop app was never seen
+raising Notification (the hooks reference says every surface fires the same events and documents `idle_prompt` about
+60 s after a reply; on 2026-12-10 the ledger held 129 turn ends, 76 followed by more than 90 s of silence, and no
+Notification row). The text is fixed: `這一輪結束了`, with the number of background tasks still running when there
+are any, or `這一輪因錯誤中斷（<error type>）`; the transcript and `last_assistant_message` are not read. A Stop
+less than 15 s (`F8_NOTIFY_MIN_TURN_S`, 0 = off) after the session's last UserPromptSubmit row in the resource ledger
+is not reported, since the user is still at the screen; no such row in the last 256 KiB means a long turn. Known
+limits: the ledger row is written up to about 3 s after the prompt (the sampler reads the battery first), so the
+real threshold is 15 to 18 s, and a turn that ends before its row is written is reported; a turn another hook blocks
+from stopping is still reported (the real end replaces it); a short turn started by
+a background agent's report rather than by the user is skipped too. SubagentStop is not wired: a subagent ending is not
+the user's turn, and its parent's Stop follows.
 
 **Tools outside the redline matcher (review item B4, ruling 2026-12-10).** The redline judges shell commands and file
 writes; the write-capable tools below are left out on purpose:

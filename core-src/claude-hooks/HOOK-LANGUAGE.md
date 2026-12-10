@@ -44,6 +44,7 @@ one run.
 | f8-resource-sample.sh | Stop event; the sampling itself runs detached after the hook returns | 11.0 ms |
 | f8-resource-sample.sh (S2, second session) | SubagentStart event, same method, notifier and battery paths missing | 22.4 ms (`true` 3.1 ms, `python3 -I -c pass` 27.1 ms in that run) |
 | f8-notify.py | Notification `permission_prompt`, `F8_NOTIFY_CMD` missing (the notifier itself runs detached) | 57.7 ms (same run) |
+| f8-notify.py (Stop, 2026-12-10 third session) | Stop event, notifier `/bin/true`, real ledger (256 KiB tail searched) | 66.3 ms (`python3 -I -c pass` 29.8 ms in that run) |
 | `rtk hook claude` | not measured with this method (third-party) | - |
 
 ## Entries
@@ -54,7 +55,7 @@ one run.
 | f8-lang-guard | every prompt (`--prompt`), tool batch (`--batch`), turn end (Stop) and SessionStart after a compaction (`--compact`) | yes (hook JSON, transcript tail, prompt) | Rust | keep |
 | f8-review-record.py | SubagentStop of f8-reviewer only (tens per day) | yes (transcript) | Python | keep |
 | f8-resource-sample.sh | every prompt and turn end; since S2 also SubagentStart/SubagentStop, StopFailure, PermissionDenied, Notification | copies identifier-shaped values only (`[A-Za-z0-9_.:-]`, 1–128 chars) | shell | keep for now |
-| f8-notify.py | Notification only (a few to a few dozen times a day) | yes (message text) | Python | new 2026-12-10 |
+| f8-notify.py | Notification (a few to a few dozen times a day); since 2026-12-10 also Stop and StopFailure (every turn end, about 300 a day) | yes (message text; for Stop only the event name, session id, folder, error type and the length of `background_tasks`) | Python | keep; re-evaluate if turn ends feel slow |
 | f8-redline-client | PreToolUse of Codex, Hermes, AGY | passes stdin on unread | POSIX sh | keep (no parsing) |
 | hybrid2-prompt-hint.py | (was every prompt) | - | Python | unregistered 2026-12-09 by the user's decision |
 
@@ -87,5 +88,15 @@ Notes (judgement unless marked measured):
 - **f8-notify.py (2026-12-10).** Rare event, parses untrusted text and builds an argv for another program:
   Python's `json` and `subprocess` list form avoid hand-written escaping; Rust would save about 50 ms a few
   dozen times a day. Shell rejected (JSON string unescaping by regex). It never waits for the notifier.
+- **f8-notify.py on Stop / StopFailure (2026-12-10).** The desktop app was never seen raising Notification
+  (measured: 129 turn ends after the wiring went in, 76 of them followed by more than 90 s without a prompt,
+  no Notification row), so the hook now also runs at every turn end: about 300 a day instead of a few dozen.
+  Evaluation: frequency about 300/day; cost 66 ms each (measured, 30 ms of it the Python start), run beside
+  the other Stop hooks and after the reply is already on screen, about 20 s of CPU a day; untrusted input is
+  the hook JSON and the ledger rows, both parsed with `json`; maintenance is one 110-line file with offline
+  tests. Rust would bring it to a few ms and shell to about 10 ms, but shell cannot parse the JSON safely and
+  a Rust port means a second crate to build and deploy for a delay nobody sees. Python stays. The prompt time
+  is read from the resource ledger instead of a second hook on UserPromptSubmit, which would add a Python
+  start to every prompt, where the delay is felt.
 - **f8-redline-client (2026-12-10).** Wraps another judge and does no parsing; `sh` keeps it free of an
   interpreter start on the common path (the binary's verdict).

@@ -72,6 +72,11 @@ jobs:
           python3 -B core-src/f8-proot-fast/tests/test_autoshard_judge.py
           python3 -B core-src/f8-proot-fast/tests/test_deploy.py
 
+      # Every point at which apply or rollback can be killed (about 6 minutes on the phone).
+      - name: Run f8-deploy tests
+        timeout-minutes: 12
+        run: python3 -B core-src/f8-tools/test_f8_deploy.py
+
       - name: Run redline guard tests (Python reference)
         timeout-minutes: 8
         run: |

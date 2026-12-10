@@ -38,7 +38,12 @@ class ManifestTest(unittest.TestCase):
     def test_events_wired(self):
         for ev in ("SubagentStart", "SubagentStop", "StopFailure", "PermissionDenied", "Notification"):
             self.assertTrue(any("f8-resource-sample.sh" in h["command"] for h in self.entries(ev)), ev)
-        self.assertTrue(any("f8-notify.py" in h["command"] for h in self.entries("Notification")))
+        # the desktop app does not raise Notification, so the turn end is reported from Stop and StopFailure;
+        # SubagentStop stays without it (a subagent ending is not the user's turn)
+        for ev in ("Notification", "Stop", "StopFailure"):
+            self.assertEqual(sum("f8-notify.py" in h["command"] for h in self.entries(ev)), 1, ev)
+        self.assertEqual([ev for ev in MANIFEST if any("f8-notify.py" in h["command"] for h in self.entries(ev))],
+                         ["Stop", "StopFailure", "Notification"])
         # the reviewer ledger hook stays scoped to f8-reviewer
         self.assertIn("f8-reviewer", [g.get("matcher") for g in MANIFEST["SubagentStop"]])
 
