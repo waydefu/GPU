@@ -8,6 +8,7 @@ Standard library only. Exit 0 = proceed, 1 = hold, 2 = usage or bad parameters. 
 never change the exit code. The ledger and the state directory never hold prompt text, description text or paths.
 """
 import argparse
+import collections
 import datetime
 import hashlib
 import json
@@ -21,7 +22,11 @@ import time
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, HERE)
-import f8_dispatch as D  # noqa: E402  (the unchanged advisor: caps, thermal, meminfo)
+try:
+    import f8_dispatch as D  # noqa: E402  (the unchanged advisor: caps, thermal, meminfo)
+    D_ERROR = None
+except Exception as e:  # noqa: BLE001  (it loads the parameter file at import: a broken file is "bad parameters", not a traceback)
+    D, D_ERROR = None, e
 
 SCHEMAS = (1, 2)
 PARAMS_SCHEMA = 1
@@ -31,11 +36,20 @@ FAILED = ("review_block", "redispatched", "reverted")
 FAMILIES = ("haiku", "sonnet", "opus", "fable")
 SUBS = ("decide", "plan", "note", "learn", "params-diff", "status-line")
 SKILL_TAIL = " Load each with the Skill tool when you reach the step it covers; skip one that does not apply."
-KIND_RE = re.compile(r"^\s*([a-z][a-z-]{1,24})(\+([0-9]))?:\s")
+MODES = ("lite", "full", "ultra")
+TAIL_BYTES = 4_000_000        # what every `decide` reads of the ledger: the last 2000 rows
+# With an arm open `decide` also counts the arm's outcomes. It streams at most the last 16 MB, never the whole file: a ledger of
+# 300 MB would otherwise cost gigabytes per spawn. Ceiling: 16 MB is about 120 days at 80 dispatches a day; on a busier ledger
+# the arm's 120-day stop is judged on the rows still inside the window.
+ARM_BYTES = 16_000_000
+KIND_RE = re.compile(r"^\s*([a-z][a-z-]{1,24})(\+([0-9]))?(?::\s|\uff1a)", re.I)      # \uff1a: the full-width colon
+KIND_RAW_RE = re.compile(r"[a-z]{1,12}")
 TOKEN_RE = re.compile(r"[A-Za-z0-9_.@+~/-]+")
 EXT_RE = re.compile(r"\.[A-Za-z][A-Za-z0-9]{0,4}$")
 WT_RE = re.compile(r"worktrees/([A-Za-z0-9][A-Za-z0-9._-]*)")
-BR_RE = re.compile(r"\bbranch[ :=]+[`\"']?([A-Za-z0-9][A-Za-z0-9._/-]*)")
+BR_RE = re.compile(r"\b[Bb]ranch[ :=]+(?:(?:named|called|name|is)[ :=]+)?"
+                   r"(?:([`\"'])([A-Za-z0-9][A-Za-z0-9._/-]*)\1|([A-Za-z0-9][A-Za-z0-9._/-]*))")
+NO_KEY = ("", "main", "master", "and/or")
 ACCEPT_RE = re.compile(r"\btest_[A-Za-z0-9_]+\.py|\.test\.(?:py|ts|tsx|js|mjs)\b|\b(?:pytest|vitest|unittest|playwright)\b"
                        r"|\b(?:npm|pnpm|yarn|cargo|go) (?:run )?test\b")
 SLUG_RE = re.compile(r"[^A-Za-z0-9_.:-]")
@@ -73,6 +87,36 @@ def ledger_path():
     return os.path.join(ledger_dir(), "dispatch.jsonl")
 
 
+def loads(text):
+    """json.loads that gives None for anything unusable: not JSON, not UTF-8, or nested too deep for the parser."""
+    try:
+        return json.loads(text)
+    except (ValueError, RecursionError):
+        return None
+
+
+def stdin_json():
+    buf = getattr(sys.stdin, "buffer", None)
+    try:
+        return loads(buf.read() if buf else sys.stdin.read())
+    except UnicodeDecodeError:
+        return None
+
+
+def is_int(v):
+    return isinstance(v, int) and not isinstance(v, bool)
+
+
+def no_paths(v):
+    """The text up to the first word that holds a slash: paths are dropped, not rewritten, also those with spaces in them."""
+    out = []
+    for w in (v if isinstance(v, str) else "").split():
+        if "/" in w or "\\" in w:
+            break
+        out.append(w)
+    return " ".join(out)
+
+
 def clean(v, n=80):
     """A short identifier from untrusted input: allowed characters only, never a path."""
     return SLUG_RE.sub("", v)[:n] if isinstance(v, str) else None
@@ -106,9 +150,20 @@ def validate(p):
     ac = p["agent_classes"]
     if ac.get("*") not in ("readonly", "writer") or any(v not in ("readonly", "writer") for k, v in ac.items() if not k.startswith("_")):
         raise ValueError("agent_classes values must be readonly or writer, with a '*' entry")
-    for k in ("retry_after_s", "max_retries"):
-        if not isinstance(p["hold"][k], int) or p["hold"][k] < 0:
-            raise ValueError("hold." + k)
+    for k, v in kinds.items():
+        if not (len(v) == 3 and is_int(v[0]) and isinstance(v[1], str) and isinstance(v[2], bool)):
+            raise ValueError(f"kind {k}: needs [start level, agent type, writes]")
+    for key in ("risk_paths", "risk_names"):
+        if not pol[key] or not all(isinstance(x, str) and x.strip("/") and x == x.lower() for x in pol[key]):
+            raise ValueError(f"policy.{key} needs lower-case, non-empty entries")
+    if not all(isinstance(u, (int, float)) and u > 0 for u in pol["cost"]["level_units"]):
+        raise ValueError("policy.cost.level_units must be positive numbers")
+    for name, v in (("hold.retry_after_s", p["hold"]["retry_after_s"]), ("hold.max_retries", p["hold"]["max_retries"]),
+                    ("heavy.info_max_age_s", p["heavy"]["info_max_age_s"]), ("skills.max", p["skills"]["max"])):
+        if not is_int(v) or v < 0:
+            raise ValueError(name + " must be an integer of at least 0")
+    if p["skills"]["max"] > 3:
+        raise ValueError("skills.max must be 0 to 3")
     return p
 
 
@@ -116,11 +171,16 @@ def load_params(path=None):
     return validate(D.load_params(path or D.PARAMS))
 
 
+def base_of(p, typ):
+    """The agent type a variant stands for; any other type is itself."""
+    return next((b for b, v in p["effort_variants"].items() if isinstance(v, dict) and typ in v.values()), typ)
+
+
 def policy_rev(p):
     """12 hex of the parts that define strata: changing a threshold, a cost or the prior keeps all history (design 14.6)."""
     pol = p["policy"]
     arms = {k: [a["incumbent"], a["challenger"]] for k, a in pol["arms"].items() if not k.startswith("_")}
-    blob = json.dumps([p["ladder"], p["kinds"], pol["risk_paths"], pol["scope"], arms], sort_keys=True)
+    blob = json.dumps([p["ladder"], p["kinds"], pol["risk_paths"], pol["risk_names"], pol["scope"], arms], sort_keys=True)
     return hashlib.sha256(blob.encode()).hexdigest()[:12]
 
 
@@ -130,13 +190,19 @@ def append_rows(rows):
     """One O_APPEND write per row, so concurrent writers never interleave a row. Never raises; False on failure."""
     try:
         os.makedirs(ledger_dir(), exist_ok=True)
-        fd = os.open(ledger_path(), os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
+        fd = os.open(ledger_path(), os.O_RDWR | os.O_APPEND | os.O_CREAT, 0o600)
     except OSError as e:
         say(f"ledger not writable ({type(e).__name__})")
         return False
     try:
         for r in rows:
-            os.write(fd, (json.dumps(r, separators=(",", ":")) + "\n").encode())
+            data = (json.dumps(r, separators=(",", ":")) + "\n").encode()
+            size = os.fstat(fd).st_size
+            if size and os.pread(fd, 1, size - 1) != b"\n":
+                data = b"\n" + data                  # a torn row (killed writer, full disk) must not swallow this one
+            if os.write(fd, data) != len(data):
+                say("ledger write failed (short write)")
+                return False
         return True
     except OSError as e:
         say(f"ledger write failed ({type(e).__name__})")
@@ -145,60 +211,93 @@ def append_rows(rows):
         os.close(fd)
 
 
-def read_rows(tail_rows=None):
-    """(rows, ok). A missing ledger is empty and ok; an unreadable one is not ok. Rows of an unknown version are skipped."""
-    path = ledger_path()
-    start = 0
+ROW_TEXT = ("session", "id", "ref", "by", "task_key", "kind", "outcome", "family", "to", "what", "class", "decision", "assign",
+            "model_resolved", "model_call", "model_applied", "model_expected", "policy_rev", "agent_id", "type")
+ROW_INT = ("level", "failed", "failed_auto", "failed_level", "feat_v")
+
+
+def row_problem(r):
+    """None for a usable ledger row, else "unknown_v" or "malformed". The one place where field types are checked: every reader
+    skips and counts what does not pass, so one bad row never breaks the decisions after it."""
+    if not isinstance(r, dict):
+        return "malformed"
+    if r.get("v") != LEDGER_V:
+        return "unknown_v"
+    ts, feat, ev = r.get("ts"), r.get("feat"), r.get("ev")
+    ok = isinstance(ev, str) and isinstance(ts, (int, float)) and not isinstance(ts, bool) and math.isfinite(ts) \
+        and all(r.get(k) is None or isinstance(r[k], str) for k in ROW_TEXT) \
+        and all(r.get(k) is None or is_int(r[k]) for k in ROW_INT) \
+        and (feat is None or isinstance(feat, dict)
+             and all(feat.get(k) is None or isinstance(feat[k], str) for k in ("task_key", "scope"))) \
+        and (ev != "decide" or bool(r.get("id"))) and (ev != "outcome" or bool(r.get("ref")))
+    return None if ok else "malformed"
+
+
+def scan(max_bytes, bad):
+    """Usable rows of the last max_bytes of the ledger, one at a time; `bad` (a Counter) counts the others. Raises OSError."""
+    with open(ledger_path(), "rb") as f:
+        start = max(0, f.seek(0, 2) - max_bytes)
+        f.seek(start)
+        if start:
+            f.readline()                              # the row the window cuts through
+        for ln in f:
+            if ln.strip():
+                r = loads(ln)
+                why = row_problem(r)
+                if why:
+                    bad[why] += 1
+                else:
+                    yield r
+
+
+def read_rows():
+    """(the last 2000 usable rows, ok, number of malformed ones). A missing ledger is empty and ok; an unreadable one is not ok."""
+    bad = collections.Counter()
     try:
-        with open(path, "rb") as f:
-            size = f.seek(0, 2)
-            start = max(0, size - 4_000_000) if tail_rows else 0
-            f.seek(start)
-            data = f.read()
+        rows = list(collections.deque(scan(TAIL_BYTES, bad), 2000))
     except FileNotFoundError:
-        return [], True
+        return [], True, 0
     except OSError:
-        return [], False
-    lines = data.split(b"\n")
-    if start:
-        lines = lines[1:]
-    rows = []
-    for ln in lines:
-        try:
-            r = json.loads(ln)
-        except ValueError:
-            continue
-        if isinstance(r, dict) and r.get("v") == LEDGER_V:
-            rows.append(r)
-    return (rows[-tail_rows:] if tail_rows else rows), True
+        return [], False, 0
+    return rows, True, bad["malformed"]
 
 
 def task_salt():
-    """Created once in the state directory, mode 0600 (link() makes the creation atomic between processes)."""
+    """Created once in the state directory, mode 0600 (link() makes the creation atomic between processes). An empty file, left by
+    a crash, is replaced: without a salt no dispatch could be joined with its review."""
     sd, path = state_dir(), os.path.join(state_dir(), "salt")
+
+    def stored():
+        try:
+            with open(path, "rb") as f:
+                return f.read(200).strip() or None
+        except FileNotFoundError:
+            return None
     try:
-        with open(path) as f:
-            v = f.read().strip()
+        v = stored()
         if v:
             return v
-    except OSError:
-        pass
-    try:
         os.makedirs(sd, mode=0o700, exist_ok=True)
         tmp = f"{path}.{os.getpid()}.tmp"
         fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
         os.write(fd, os.urandom(16).hex().encode())
         os.close(fd)
-        try:
-            os.link(tmp, path)
-        except FileExistsError:
-            pass
-        finally:
+        if os.path.exists(path):
+            say("empty salt file replaced")
+            os.replace(tmp, path)
+        else:
+            try:
+                os.link(tmp, path)
+            except FileExistsError:
+                pass
             os.unlink(tmp)
-        with open(path) as f:
-            return f.read().strip() or None
-    except OSError:
+        v = stored()
+    except OSError as e:
+        say(f"no task key: salt unavailable ({type(e).__name__})")
         return None
+    if not v:
+        say("no task key: salt empty")
+    return v
 
 
 def write_json_atomic(path, obj):
@@ -212,10 +311,10 @@ def write_json_atomic(path, obj):
 
 def read_json(path):
     try:
-        with open(path) as f:
-            v = json.load(f)
+        with open(path, "rb") as f:
+            v = loads(f.read())
         return v if isinstance(v, dict) else None
-    except (OSError, ValueError):
+    except OSError:
         return None
 
 
@@ -231,21 +330,22 @@ class Ctx:
         else:
             try:
                 self.mem_kb = D.mem_available_kb(env("F8_MEMINFO") or "/proc/meminfo")
-            except (OSError, ValueError):
+            except (OSError, ValueError, IndexError):
                 self.mem_kb = None
         self.cpu_c = cpu_c if cpu_c is not None else D.cpu_max_c(env("F8_THERMAL_DIR") or "/sys/class/thermal")
         self.jobs, self.ramp_mb, self.browser = heavy_state(p, self.now)
 
-    def caps(self):
-        """(caps, limits) from memory less what ramping heavy jobs will take, the browser flag and temperature."""
-        lim = []
+    @property
+    def usable_kb(self):
+        """MemAvailable less what ramping heavy jobs will take; the lowest non-zero tier when it cannot be read."""
         if self.mem_kb is None:
-            lim.append("mem_unreadable")
-            kb = next(t["floor_mb"] for t in self.p["mem_tiers"][::-1] if t["floor_mb"] > 0) * 1024
-        else:
-            kb = max(0, self.mem_kb - self.ramp_mb * 1024)
-        c, more = D.caps_explained(kb, self.browser, self.cpu_c, self.p)
-        return c, lim + more
+            return next(t["floor_mb"] for t in self.p["mem_tiers"][::-1] if t["floor_mb"] > 0) * 1024
+        return max(0, self.mem_kb - self.ramp_mb * 1024)
+
+    def caps(self):
+        """(caps, limits) from usable memory, the browser flag and temperature."""
+        c, more = D.caps_explained(self.usable_kb, self.browser, self.cpu_c, self.p)
+        return c, (["mem_unreadable"] if self.mem_kb is None else []) + more
 
     @property
     def mem_mb(self):
@@ -253,7 +353,8 @@ class Ctx:
 
 
 def heavy_state(p, now):
-    """(jobs, ramp_reserved_mb, browser) from the f8-heavy .info files (`epoch need`); garbage counts as a ramping browser job."""
+    """(jobs, ramp_reserved_mb, browser) from the f8-heavy .info files (`epoch need`). Garbage counts as a ramping browser job.
+    f8-heavy empties the file only on a normal exit, so one older than heavy.info_max_age_s was left by a killed job: ignored."""
     h = p["heavy"]
     base = env("F8_HEAVY_LOCK") or "/tmp/f8-heavy.lock"
     jobs = ramp = 0
@@ -261,21 +362,23 @@ def heavy_state(p, now):
     bneed = h["need_mb"]["H1"]
     for i in range(1, h["slots"] + 1):
         try:
-            with open((base if i == 1 else f"{base}.{i}") + ".info") as f:
-                txt = f.read().strip()
+            with open((base if i == 1 else f"{base}.{i}") + ".info", "rb") as f:
+                txt = f.read(200).strip()
+                age = time.time() - os.fstat(f.fileno()).st_mtime
         except OSError:
             continue
         if not txt:
             continue
+        m = re.fullmatch(rb"([0-9]{1,12})\s+([0-9]{1,9})", txt)
+        if m:
+            age = now - int(m.group(1))
+        if age > h["info_max_age_s"]:
+            continue
         jobs += 1
-        parts = txt.split()
-        if len(parts) == 2 and all(x.isdigit() for x in parts):
-            t, n = int(parts[0]), int(parts[1])
-            browser = browser or n >= bneed
-            if now - t < h["ramp_s"]:
-                ramp += n
-        else:
-            browser, ramp = True, ramp + bneed
+        need = int(m.group(2)) if m else bneed
+        browser = browser or need >= bneed
+        if not m or age < h["ramp_s"]:
+            ramp += need
     return jobs, ramp, browser
 
 
@@ -288,45 +391,78 @@ def parse_kind(desc, prompt, kinds):
         m = KIND_RE.match(text)
         if not m:
             continue
-        if m.group(1) in kinds:
-            return m.group(1), int(m.group(3) or 0), src, None
-        raw = raw or (m.group(1), src)
-    return (None, 0, raw[1], raw[0]) if raw else (None, 0, "none", None)
+        word = m.group(1).lower()
+        if word in kinds:
+            return word, int(m.group(3) or 0), src, None
+        raw = raw or (word, src)
+    if not raw:
+        return None, 0, "none", None
+    return None, 0, raw[1], raw[0] if KIND_RAW_RE.fullmatch(raw[0]) else None      # a plain short word only: it may be a project name
+
+
+def normalised(text):
+    """Lower case, backslashes as slashes, `//` and `/./` as one slash: one spelling for the risk lists to match."""
+    return re.sub(r"/(?:\.?/)+", "/", text.replace("\\", "/").lower())
 
 
 def path_tokens(text):
     out = set()
     for m in TOKEN_RE.finditer(text):
         t = m.group().rstrip(".")
-        if 3 <= len(t) <= 200 and re.search(r"[A-Za-z0-9]", t) and ("/" in t or EXT_RE.search(t)):
+        if len(t) >= 3 and re.search(r"[A-Za-z0-9]", t) and ("/" in t or EXT_RE.search(t)):
             out.add(t)
     return out
 
 
+def is_risky(pol, norm, toks):
+    """The text names one of policy.risk_names, or a path token matches policy.risk_paths: an entry that ends in a slash is a whole
+    directory (written with or without that slash), any other entry a part of the path."""
+    if any(n in norm for n in pol["risk_names"]):
+        return True
+    dirs = ["/" + r.strip("/") + "/" for r in pol["risk_paths"] if r.endswith("/")]
+    parts = [r for r in pol["risk_paths"] if not r.endswith("/")]
+    return any(any(d in f"/{t}/" for d in dirs) or any(r in "/" + t for r in parts) for t in toks)
+
+
+def work_name(prompt, desc):
+    """The name that identifies a piece of work: the first worktree, else the first branch that is quoted or contains a slash."""
+    for text in (prompt, desc):
+        for m in WT_RE.finditer(text):
+            name = m.group(1).rstrip(".-_")
+            if name not in NO_KEY:
+                return name
+    for text in (prompt, desc):
+        for m in BR_RE.finditer(text):
+            name = (m.group(2) or m.group(3)).rstrip("./-_").removeprefix("origin/")
+            if name not in NO_KEY and (m.group(2) or "/" in name):
+                return name
+    return None
+
+
 def features(p, desc, prompt):
-    toks = path_tokens(prompt + "\n" + desc)
-    pol = p["policy"]
-    risk = "high" if any(r in t for t in toks for r in pol["risk_paths"]) else "normal"
+    norm, pol = normalised(prompt + "\n" + desc), p["policy"]
+    toks = path_tokens(norm)
     n = len(toks)
     scope = "single" if n <= pol["scope"]["single_max"] else "multi" if n <= pol["scope"]["multi_max"] else "large"
-    m = WT_RE.search(prompt) or WT_RE.search(desc) or BR_RE.search(prompt) or BR_RE.search(desc)
-    key = None
-    if m:
-        salt = task_salt()
-        if salt:
-            key = hashlib.sha256(salt.encode() + b"\0" + m.group(1).encode()).hexdigest()[:12]
-    return {"risk": risk, "scope": scope, "accept": bool(ACCEPT_RE.search(prompt)), "task_key": key,
-            "touches": []}
+    name = work_name(prompt, desc)
+    salt = task_salt() if name else None
+    return {"risk": "high" if is_risky(pol, norm, toks) else "normal", "scope": scope, "accept": bool(ACCEPT_RE.search(prompt)),
+            "task_key": hashlib.sha256(salt + b"\0" + name.encode()).hexdigest()[:12] if salt else None, "touches": []}
+
+
+def listed_class(p, typ):
+    """The class of a type that agent_classes lists, a variant counting as its base; None for any other type."""
+    ac, typ = p["agent_classes"], base_of(p, typ)
+    return ac[typ] if typ in ac and typ != "*" and not typ.startswith("_") else None
 
 
 def class_of(p, typ, kind=None):
-    ac = p["agent_classes"]
-    typ = next((b for b, v in p["effort_variants"].items() if isinstance(v, dict) and typ in v.values()), typ)   # a variant is its base
-    if typ in ac and not typ.startswith("_") and typ != "*":
-        return ac[typ]
+    known = listed_class(p, typ)
+    if known:
+        return known
     if kind in p["kinds"]:
         return "writer" if p["kinds"][kind][2] else "readonly"
-    return ac["*"]
+    return p["agent_classes"]["*"]
 
 
 # ------------------------------------------------------------------ outcomes and arms
@@ -335,7 +471,7 @@ def outcome_by_ref(rows):
     """ref -> 'pass' | 'fail'. One dispatch has one outcome: a failed row wins over an approval of the same ref."""
     out = {}
     for r in rows:
-        if r.get("ev") != "outcome" or not r.get("ref"):
+        if r["ev"] != "outcome":
             continue
         if r.get("outcome") in FAILED:
             out[r["ref"]] = "fail"
@@ -344,43 +480,82 @@ def outcome_by_ref(rows):
     return out
 
 
-def failed_auto(rows, session, key):
-    """Distinct dispatches with a failed outcome for this session and key since the latest approval of that key."""
-    mine = [r for r in rows if r.get("ev") == "outcome" and r.get("session") == session and r.get("task_key") == key]
-    last = max((i for i, r in enumerate(mine) if r.get("outcome") == "review_approve"), default=-1)
-    return len({r.get("ref") for r in mine[last + 1:] if r.get("outcome") in FAILED})
-
-
 def family(model_id):
     return next((f for f in FAMILIES if isinstance(model_id, str) and f in model_id), None)
 
 
+def failed_at(d, p):
+    """The ladder level a failed writer dispatch stood for. Its row's level; the lowest writer start when the row is gone or had no
+    kind; never below the first level of a model the call itself named, which is what really ran."""
+    lv = d.get("level") or min(v[0] for v in p["kinds"].values() if v[2])
+    call = family(d.get("model_call"))
+    return max([lv] + [i for i, (m, _) in enumerate(p["ladder"], 1) if m == call][:1])
+
+
+def standing_failures(rows, key, p):
+    """(highest failed level or None, number of failed dispatches) of the writer dispatches of one session and task key. A failure
+    stands until a review that was itself dispatched after the failure was recorded approves the key: a parallel review looked
+    at the same work, so its approval clears nothing, whichever of the two arrives first."""
+    decided, fails, cleared = {}, [], -1
+    for i, r in enumerate(rows):
+        if r["ev"] == "decide":
+            decided[r["id"]] = i, r
+        elif r["ev"] == "outcome" and r.get("task_key") == key:
+            if r.get("outcome") in FAILED:
+                fails.append((i, r["ref"]))
+            elif r.get("outcome") == "review_approve":
+                cleared = max(cleared, decided.get(r.get("by"), (-1, None))[0])
+    refs = {ref: decided.get(ref, (-1, {}))[1] for i, ref in fails if i > cleared}
+    levels = [failed_at(d, p) for d in refs.values() if d.get("class", "writer") == "writer"]
+    return max(levels, default=None), len(levels)
+
+
 def epoch_mismatches(rows, p):
-    """{(family, resolved_id)} where a start row resolved a family to an id other than policy.model_epoch."""
-    ep, bad = p["policy"]["model_epoch"], set()
+    """{family: resolved id} where the latest run of an alias that this policy applied resolved to another id than policy.model_epoch.
+    Runs whose model the caller named, and runs decided under another model_epoch, say nothing about the alias today."""
+    ep, want, last = p["policy"]["model_epoch"], {}, {}
     for r in rows:
-        if r.get("ev") == "start":
-            mid = r.get("model_resolved")
-            fam = family(mid)
-            if fam and ep.get(fam) and mid != ep[fam]:
-                bad.add((fam, mid))
-    return bad
+        if r["ev"] == "decide" and r.get("model_expected") and r["model_expected"] == ep.get(r.get("model_applied")):
+            want[r["id"]] = r["model_applied"]
+        elif r["ev"] == "start" and r.get("id") in want and r.get("model_resolved"):
+            last[want[r["id"]]] = r["model_resolved"]
+    return {fam: mid for fam, mid in last.items() if mid != ep[fam]}
+
+
+def not_counted(d, started, p, rev):
+    """Why a decide row says nothing about its level, or None. `started`: {dispatch id: resolved model} of the start rows."""
+    if d.get("feat_v") != p["policy"]["feat_v"]:
+        return "feat_v"
+    if d.get("policy_rev") != rev:
+        return "policy_rev"
+    if not started.get(d["id"]):
+        return "no_start"
+    return None if started[d["id"]] == p["policy"]["model_epoch"].get(ladder_model(p, d.get("level"))) else "model_epoch"
 
 
 def arm_state(rows, kind, arm, p, now):
-    """Whether the arm has reached its stop, from the whole ledger."""
-    by_ref = outcome_by_ref(rows)
-    fv = p["policy"]["feat_v"]
-    mine = [r for r in rows if r.get("ev") == "decide" and r.get("kind") == kind and r.get("decision") == "proceed"
-            and r.get("assign") in ("incumbent", "challenger") and r.get("feat_v") == fv]
-    n = {arm["incumbent"]: 0, arm["challenger"]: 0}
-    for r in mine:
-        if r.get("id") in by_ref and r.get("level") in n:
-            n[r["level"]] += 1
-    first = min((r["ts"] for r in mine), default=None)
-    by_count = min(n.values()) >= arm["stop_outcomes_per_level"]
-    by_age = first is not None and now - first >= arm["stop_days"] * 86400
-    return {"closed": by_count or by_age, "n": n, "first_ts": first}
+    """Whether the arm has reached its stop. `rows` is streamed: only the arm's own dispatches are kept."""
+    mine, started, outcomes, announced = {}, {}, [], False
+    for r in rows:
+        ev = r["ev"]
+        if ev == "decide" and r.get("kind") == kind and r.get("decision") == "proceed" and r.get("assign") in ("incumbent", "challenger"):
+            mine[r["id"]] = {k: r.get(k) for k in ("id", "ts", "level", "feat_v", "policy_rev")}
+        elif ev == "start" and r.get("id") in mine:
+            started[r["id"]] = r.get("model_resolved")
+        elif ev == "outcome" and r["ref"] in mine:
+            outcomes.append(r)
+        elif ev == "policy" and r.get("what") == "arm_closed" and r.get("kind") == kind:
+            announced = True
+    by_ref, rev = outcome_by_ref(outcomes), policy_rev(p)
+    n, first = {arm["incumbent"]: 0, arm["challenger"]: 0}, None
+    for d in mine.values():
+        why = not_counted(d, started, p, rev)
+        if why in (None, "no_start"):                     # a run on an older model id or policy belongs to an earlier arm
+            first = d["ts"] if first is None else min(first, d["ts"])
+        if why is None and d["id"] in by_ref and d["level"] in n:
+            n[d["level"]] += 1
+    closed = min(n.values()) >= arm["stop_outcomes_per_level"] or first is not None and now - first >= arm["stop_days"] * 86400
+    return {"closed": closed, "n": n, "first_ts": first, "announced": announced}
 
 
 # ------------------------------------------------------------------ skills (worker slice of agent-skills)
@@ -389,8 +564,8 @@ def router_paths():
     """(router cli, worker cli, revision) of the installed agent-skills plugin; F8_ROUTER_CLI and F8_WORKER_CLI override."""
     cli, worker, rev = env("F8_ROUTER_CLI"), env("F8_WORKER_CLI"), None
     if not cli and not worker:
-        ent = ((read_json(os.path.expanduser("~/.claude/plugins/installed_plugins.json")) or {}).get("plugins") or {}) \
-            .get("agent-skills@waydefu-agent-skills")
+        plugins = (read_json(os.path.expanduser("~/.claude/plugins/installed_plugins.json")) or {}).get("plugins")
+        ent = plugins.get("agent-skills@waydefu-agent-skills") if isinstance(plugins, dict) else None
         if isinstance(ent, list) and ent and isinstance(ent[0], dict) and isinstance(ent[0].get("installPath"), str):
             cli = os.path.join(ent[0]["installPath"], "router", "cli.mjs")
             rev = str(ent[0].get("gitCommitSha") or ent[0].get("version") or "")[:12] or None
@@ -405,6 +580,15 @@ def router_paths():
     return cli, worker, rev
 
 
+def good_slice(v):
+    """The parts of a slice that are used, or None if its skill ids are not usable. Also applied to what the cache gives back."""
+    if not (isinstance(v, dict) and isinstance(v.get("skills"), list)
+            and all(isinstance(s, str) and SKILL_ID_RE.fullmatch(s) for s in v["skills"])):
+        return None
+    return {"skills": v["skills"], "mode": v.get("mode") if v.get("mode") in MODES else None,
+            "source": v.get("source") if v.get("source") in ("task", "phase-default") else "phase-default"}
+
+
 def slice_for(c, session, phase, writes, risk, size):
     """(slice or None, router_rev). Cached per session and key so node starts once per distinct slice."""
     cli, worker, rev = router_paths()
@@ -416,8 +600,9 @@ def slice_for(c, session, phase, writes, risk, size):
     key = "|".join([rev or "-", phase, "w" if writes else "r", "high" if risk == "high" else "medium", size, pid or "-"])
     cache_path = os.path.join(state_dir(), "slices", sid + ".json")
     cache = read_json(cache_path) or {}
-    if isinstance(cache.get(key), dict):
-        return cache[key], rev
+    hit = good_slice(cache.get(key))
+    if hit:
+        return hit, rev
     node = node_path()
     if not node:
         say("worker slice unavailable: node missing")
@@ -428,19 +613,17 @@ def slice_for(c, session, phase, writes, risk, size):
     try:
         r = subprocess.run([node, worker, json.dumps(facts)], capture_output=True, text=True, stdin=subprocess.DEVNULL,
                            timeout=c.p["router"]["worker_timeout_s"])
-        out = json.loads(r.stdout) if r.returncode == 0 else None
+        out = loads(r.stdout) if r.returncode == 0 else None
     except subprocess.TimeoutExpired:
         say("worker slice unavailable: timeout")
         return None, rev
     except (OSError, ValueError):
         out = None
-    ok = isinstance(out, dict) and out.get("contract") == 2 and isinstance(out.get("skills"), list) \
-        and all(isinstance(s, str) and SKILL_ID_RE.fullmatch(s) for s in out["skills"])
-    if not ok:
+    got = good_slice(out) if isinstance(out, dict) and out.get("contract") == 2 else None
+    if not got:
         say("worker slice unavailable: failed or unknown contract")
         return None, rev
-    cache[key] = {"skills": out["skills"],
-                  "source": out.get("source") if out.get("source") in ("task", "phase-default") else "phase-default"}
+    cache[key] = got
     try:
         write_json_atomic(cache_path, cache)
     except OSError:
@@ -462,6 +645,8 @@ def skills_for(c, req, kind, typ, cls, feat, prompt):
     if typ in p["skills"]["apply_types"] and routed and "[f8-route]" not in prompt:
         res["applied"] = True
         line = "[f8-route] Skills for this piece: " + ", ".join("agent-skills:" + s for s in routed) + "." + SKILL_TAIL
+        if "ponytail" in routed and sl["mode"]:
+            line += f" Ponytail mode: {sl['mode']}."          # that skill has no default mode of its own
         return res, line, rev
     return res, None, rev
 
@@ -509,21 +694,26 @@ def decide(req, c):
             known = t.get("class") if isinstance(t, dict) else None       # the class `decide` gave that agent, when the mod kept it
             running[known if known in ("readonly", "writer") else class_of(p, clean(t.get("type") if isinstance(t, dict) else t, 60))] += 1
 
-    tail, ok = read_rows(2000)
+    tail, ok, bad_rows = read_rows()
     if not ok:
         limited.append("outcomes_unreadable")
         say("outcomes unreadable")
-    mine = [r for r in tail if r.get("session") == session]
-    fa = failed_auto(mine, session, feat["task_key"]) if feat and feat["task_key"] and kind else 0
-    failed_total = max(failed, fa)
+    if bad_rows:
+        say(f"{bad_rows} malformed ledger rows skipped")
+    failed_level, fa = None, 0
+    if cls == "writer" and feat and feat["task_key"]:
+        failed_level, fa = standing_failures([r for r in tail if r.get("session") == session], feat["task_key"], p)
 
     bad_epoch = epoch_mismatches(tail, p)
-    seen = {(r.get("family"), r.get("to")) for r in tail if r.get("ev") == "policy" and r.get("what") == "epoch"}
-    for fam, mid in sorted(bad_epoch - seen):
+    seen = {(r.get("family"), r.get("to")) for r in tail if r["ev"] == "policy" and r.get("what") == "epoch"}
+    for fam, mid in sorted(set(bad_epoch.items()) - seen):
         rows.append(row(c, "policy", what="epoch", family=fam, to=mid, **{"from": pol["model_epoch"][fam]}))
 
     floor = start = level = assign = assign_u = effort_target = model = None
     model_source = "call" if model_call else "definition"
+    if not kind and not model_call and feat and feat["risk"] == "high" and listed_class(p, typ) == "writer":
+        floor = start = level = pol["risk_floor"]                     # the guard needs no prefix
+        assign = "prior"
     if kind:
         base = kinds[kind][0]
         floor = base if kind in pol["floor_kinds"] else 1
@@ -531,34 +721,37 @@ def decide(req, c):
             floor = max(floor, pol["risk_floor"])
         start, assign = max(base, floor), "prior"
         arm = pol["arms"].get(kind)
-        if arm and arm["open"] and start == arm["incumbent"] and feat and feat["risk"] != "high" and failed_total == 0 \
-                and feat["task_key"] and not model_call:
-            fams = {family(ladder[arm[k] - 1][0]) for k in ("incumbent", "challenger")}
-            if not {f for f, _ in bad_epoch} & fams:
-                full, _ = read_rows()
-                st = arm_state(full, kind, arm, p, c.now)
+        if arm and arm["open"] and start == arm["incumbent"] and feat and feat["risk"] != "high" and failed == 0 \
+                and failed_level is None and feat["task_key"] and tuid and not model_call and ok:
+            if not set(bad_epoch) & {ladder[arm[k] - 1][0] for k in ("incumbent", "challenger")}:
+                try:
+                    st = arm_state(scan(ARM_BYTES, collections.Counter()), kind, arm, p, c.now)
+                except FileNotFoundError:
+                    st = arm_state([], kind, arm, p, c.now)
                 if st["closed"]:
-                    if not any(r.get("ev") == "policy" and r.get("what") == "arm_closed" and r.get("kind") == kind for r in full):
+                    if not st["announced"]:
                         rows.append(row(c, "policy", what="arm_closed", kind=kind, counts={str(k): v for k, v in st["n"].items()}))
                 else:
                     assign_u = int(hashlib.sha256((session + tuid).encode()).hexdigest()[:8], 16) / 2 ** 32
                     chal = assign_u < arm["rate"]
                     start, assign = arm["challenger"] if chal else arm["incumbent"], "challenger" if chal else "incumbent"
-        level = min(start + failed_total, top)
+        level = min(max(start + failed, (failed_level or 0) + 1), top)      # above what failed, never a blind sum
+    if level:
         effort_target = ladder[level - 1][1]
         if not model_call:
             model, model_source = ladder[level - 1][0], "policy"
 
     type_out = None
     base_effort = p["type_effort"].get(typ)
-    if kind and typ != "f8-reviewer" and base_effort and effort_target != base_effort and not model_call and not effort_call \
+    if level and typ != "f8-reviewer" and base_effort and effort_target != base_effort and not model_call and not effort_call \
             and not workflow:
         v = (p["effort_variants"].get(typ) or {}).get(effort_target)
         if v and typ in (req.get("stale_bases") or []):
             say("variant stale")
         elif v:
             type_out = v
-    effort_gap = effort_target if kind and base_effort and effort_target != base_effort and type_out is None and not effort_call else None
+    # A type without a known effort is a gap too: `learn` compares effort_target with the effort the finish row reports.
+    effort_gap = effort_target if effort_target != base_effort and type_out is None and not effort_call else None
 
     hold = None
     cap = caps[cls]
@@ -575,22 +768,24 @@ def decide(req, c):
         skills, line, rev = skills_for(c, req, kind, typ, cls, feat, prompt)
 
     note = None
-    if kind and kinds[kind][0] + failed_total > top:
+    if kind and (start + failed > top or (failed_level or 0) >= top):
         note = f"level {top} already failed: hand the whole batch to fable for one final review, or report to the user"
     resp = {"schema": req["schema"], "id": did, "decision": "hold" if hold else "proceed", "model": model, "type": type_out,
-            "effort_target": effort_target, "kind": kind, "kind_source": ksrc, "failed": failed, "failed_auto": fa, "floor": floor,
+            "effort_target": effort_target, "kind": kind, "kind_source": ksrc, "failed": failed, "failed_level": failed_level,
+            "failed_auto": fa, "floor": floor,
             "start": start, "level": level, "assign": assign, "class": cls, "model_source": model_source,
             "skills": skills, "skills_line": line, "caps": caps, "running": running, "limited_by": limited,
             "facts": {"mem_available_mb": c.mem_mb, "cpu_c": c.cpu_c, "heavy_jobs": c.jobs, "ramp_reserved_mb": c.ramp_mb,
                       "browser": c.browser},
             "note": note, "hold": hold}
     if s1:
-        for k in ("type", "failed_auto", "floor", "start", "assign", "skills", "skills_line"):
+        for k in ("type", "failed_level", "failed_auto", "floor", "start", "assign", "skills", "skills_line"):
             resp.pop(k)
     drow = row(c, "decide", session=session, id=did, tool_use_id=tuid, parent_agent=clean(req.get("parent_agent")), type=typ,
-               **{"class": cls}, kind=kind, kind_raw=kraw, kind_source=ksrc, failed=failed, failed_auto=fa,
+               **{"class": cls}, kind=kind, kind_raw=kraw, kind_source=ksrc, failed=failed, failed_level=failed_level, failed_auto=fa,
                feat=feat, floor=floor, start=start, level=level, assign=assign, assign_u=assign_u, model_call=model_call,
-               model_applied=model, model_source=model_source, effort_target=effort_target, type_applied=type_out,
+               model_applied=model, model_expected=pol["model_epoch"].get(model), model_source=model_source,
+               effort_target=effort_target, type_applied=type_out,
                type_mismatch=bool(kind and typ != kinds[kind][1]), effort_gap=effort_gap, skills=skills["routed"],
                skills_device=[], skills_source=skills["source"], skills_applied=skills["applied"], router_rev=rev,
                background=req.get("background") if isinstance(req.get("background"), bool) else None,
@@ -604,7 +799,7 @@ def decide(req, c):
     # Only a declared +N says the previous dispatch failed. The program's own count must not mark it: one BLOCK would then
     # turn every later dispatch of the worktree into a failure and climb to the top level.
     if not hold and failed >= 1 and kind and feat and feat["task_key"]:
-        prev = [r for r in tail if r.get("ev") == "decide" and r.get("decision") == "proceed" and r.get("session") == session
+        prev = [r for r in tail if r["ev"] == "decide" and r.get("decision") == "proceed" and r.get("session") == session
                 and r.get("kind") == kind and (r.get("feat") or {}).get("task_key") == feat["task_key"]]
         if prev:
             rows.append(row(c, "outcome", session=session, ref=prev[-1]["id"], outcome="redispatched", by=did,
@@ -612,11 +807,7 @@ def decide(req, c):
     return resp, rows
 
 
-def read_request(stdin_text):
-    try:
-        req = json.loads(stdin_text)
-    except ValueError:
-        req = None
+def read_request(req):
     if not isinstance(req, dict) or req.get("schema") not in SCHEMAS:
         return None
     for k in ("running", "pending", "stale_bases"):
@@ -626,11 +817,12 @@ def read_request(stdin_text):
 
 
 def cmd_decide(a, c):
-    req = read_request(sys.stdin.read())
+    req = read_request(stdin_json())
     if req is None:
         say("bad request: not JSON, or a schema other than 1 or 2")
         return 2
     resp, rows = decide(req, c)
+    rows[0]["ms"] = round((time.perf_counter() - a.t0) * 1000)      # from the start of main: the interpreter's own start is not in it
     append_rows(rows)
     print(json.dumps(resp, ensure_ascii=False))
     return 1 if resp["decision"] == "hold" else 0
@@ -639,10 +831,7 @@ def cmd_decide(a, c):
 # ------------------------------------------------------------------ note
 
 def cmd_note(a, c):
-    try:
-        obj = json.loads(sys.stdin.read())
-    except ValueError:
-        obj = None
+    obj = stdin_json()
     if not isinstance(obj, dict):
         say("bad request: note needs a JSON object on stdin")
         return 2
@@ -651,24 +840,25 @@ def cmd_note(a, c):
     if a.what == "start":
         append_rows([row(c, "start", id=did, agent_id=clean(obj.get("agent_id")), model_resolved=clean(obj.get("model_resolved"), 60))])
     elif a.what == "error":
-        detail = re.sub(r"[^A-Za-z0-9 _.:,=-]", "?", str(obj.get("detail") or ""))[:120]
-        append_rows([row(c, "error", session=sid, where=clean(obj.get("where"), 40), kind=clean(obj.get("kind"), 40), detail=detail)])
+        detail = re.sub(r"[^A-Za-z0-9 _.:,=-]", "?", no_paths(obj.get("detail")))[:120]
+        append_rows([row(c, "error", session=sid, where=clean(no_paths(obj.get("where")), 40), kind=clean(no_paths(obj.get("kind")), 40),
+                         detail=detail)])
     else:
         verdict = obj.get("verdict") if obj.get("verdict") in ("APPROVE", "BLOCK") else None
         sha = obj.get("verdict_sha") if isinstance(obj.get("verdict_sha"), str) and HEX_RE.fullmatch(obj["verdict_sha"]) else None
         tok = obj.get("tokens")
         out = [row(c, "finish", session=sid, agent_id=clean(obj.get("agent_id")), id=did, type=clean(obj.get("type"), 60),
                    status=clean(obj.get("status"), 20), model=clean(obj.get("model"), 60), effort=clean(obj.get("effort"), 10),
-                   tokens=tok if isinstance(tok, int) and not isinstance(tok, bool) else None, verdict=verdict, verdict_sha=sha)]
+                   tokens=tok if is_int(tok) else None, verdict=verdict, verdict_sha=sha)]
         if verdict and did:
-            tail, _ = read_rows(2000)
-            idx = next((i for i, r in enumerate(tail) if r.get("ev") == "decide" and r.get("id") == did), None)
+            tail = read_rows()[0]
+            idx = next((i for i, r in enumerate(tail) if r["ev"] == "decide" and r["id"] == did), None)
             phase = c.p["policy"]["kind_phase"]
             if idx is not None:
                 rv = tail[idx]
                 key = (rv.get("feat") or {}).get("task_key")
                 if phase.get(rv.get("kind")) == "review" and key:
-                    prev = [r for r in tail[:idx] if r.get("ev") == "decide" and r.get("decision") == "proceed"
+                    prev = [r for r in tail[:idx] if r["ev"] == "decide" and r.get("decision") == "proceed" and r.get("class") == "writer"
                             and r.get("session") == rv.get("session") and (r.get("feat") or {}).get("task_key") == key
                             and phase.get(r.get("kind")) != "review"]
                     if prev:
@@ -685,10 +875,7 @@ def iso(t):
 
 
 def cmd_plan(a, c):
-    try:
-        facts = json.loads(a.facts) if len(a.facts) <= 65536 else None
-    except ValueError:
-        facts = None
+    facts = loads(a.facts) if len(a.facts) <= 65536 else None
     if not isinstance(facts, dict):
         say("bad request: plan needs a JSON object of task facts")
         return 2
@@ -734,7 +921,7 @@ def cmd_plan(a, c):
                 router["status"] = "rejected"
                 say("router rejected")
             else:
-                out = json.loads(r.stdout)
+                out = loads(r.stdout)
                 if isinstance(out, dict):
                     router["status"] = "ok"
                 else:
@@ -756,7 +943,7 @@ def cmd_plan(a, c):
         if "resources" in ex:
             router["resources"] = ex["resources"]
         echo = ex.get("maxConcurrent")
-        if a.native and c.mem_kb is not None and isinstance(echo, int) and not isinstance(echo, bool) and echo != caps[cls]:
+        if a.native and c.mem_kb is not None and is_int(echo) and echo != caps[cls]:
             say(f"caps mismatch: router {echo}, local {caps[cls]}; the lower is used")
             if echo < caps[cls]:
                 caps[cls] = echo
@@ -797,15 +984,15 @@ def caps_line(c, caps, limits):
 
 
 def errors_24h(c):
-    rows, ok = read_rows(2000)
-    return sum(1 for r in rows if r.get("ev") == "error" and r.get("ts", 0) >= c.now - 86400) if ok else None
+    rows, ok, bad = read_rows()
+    return (sum(1 for r in rows if r["ev"] == "error" and r["ts"] >= c.now - 86400) if ok else None), bad
 
 
 def cmd_status(a, c):
     caps, limits = c.caps()
     cli, worker, _ = router_paths()
-    err = errors_24h(c)
-    health = {"params": "ok", "ledger": "unreadable" if err is None else "ok", "error_rows_24h": err,
+    err, bad = errors_24h(c)
+    health = {"params": "ok", "ledger": "unreadable" if err is None else "ok", "error_rows_24h": err, "malformed_rows": bad,
               "router": "present" if cli and os.path.isfile(cli) else "absent",
               "worker_slice": "present" if worker and os.path.isfile(worker) else "absent", "release": RELEASE}
     if a.json:
@@ -814,8 +1001,8 @@ def cmd_status(a, c):
         return 0
     print(caps_line(c, caps, limits))
     print(f"heavy jobs: {c.jobs} running, {c.ramp_mb} MB reserved for ramping, browser job: {'yes' if c.browser else 'no'}")
-    print(f"core: params {health['params']}, ledger {health['ledger']}, error rows in 24 h: {err}, router {health['router']}, "
-          f"worker slice {health['worker_slice']}")
+    print(f"core: params {health['params']}, ledger {health['ledger']}{f' ({bad} malformed rows)' if bad else ''}, "
+          f"error rows in 24 h: {err}, router {health['router']}, worker slice {health['worker_slice']}")
     return 0
 
 
@@ -848,8 +1035,14 @@ def cmd_status_line(a, c):
     n = owed_count()
     if n:
         text += f" Deploy owed: {n} (f8-deploy status)."
+    stale = None                                      # null: nothing was compared
+    if a.variants:
+        built = (read_json(a.variants) or {}).get("bases")
+        built = built if isinstance(built, dict) else {}
+        stale = sorted(t for t, v in p["effort_variants"].items()
+                       if isinstance(v, dict) and v and (not bases.get(t) or built.get(t) != bases[t]))
     if a.json:
-        print(json.dumps({"text": text, "bases": bases, "owed": n}))
+        print(json.dumps({"text": text, "bases": bases, "stale_bases": stale, "owed": n}))
     else:
         print(text)
     return 0
@@ -867,10 +1060,15 @@ def cmd_kind(a, c):
     if not m or m.group(1) not in c.p["kinds"]:
         say(f"unknown kind {a.kindspec}")
         return 2
+    if a.n < 1:
+        say("bad request: -n needs at least 1")
+        return 2
     kind, failed = m.group(1), int(m.group(2) or 0)
-    adv = D.advise(kind, failed, c.mem_kb if c.mem_kb is not None else 0, c.browser, c.cpu_c, c.p)
+    caps, limits = c.caps()                           # the caps `decide` uses: ramping heavy jobs count here too
+    adv = D.advise(kind, failed, c.usable_kb, c.browser, c.cpu_c, c.p)
     typ = a.type or adv["agent_type"]
-    cap = adv["caps"]["writer" if adv["writes"] else "readonly"]
+    cap = caps["writer" if adv["writes"] else "readonly"]
+    adv.update(mem_available_mb=c.mem_mb, caps=caps, limited_by=limits, may_dispatch=cap > 0)
     grant = min(a.n, cap)
     if a.json:
         print(json.dumps(dict(adv, type=typ, grant=grant, requested=a.n)))
@@ -920,40 +1118,39 @@ def ladder_model(p, lv):
 
 
 def learn(rows, p, since=None):
-    pol, ex = p["policy"], {"unknown_v": 0, "feat_v": 0, "model_epoch": 0, "before_since": 0}
+    pol, rev = p["policy"], policy_rev(p)
+    ex = {"unknown_v": 0, "malformed": 0, "feat_v": 0, "policy_rev": 0, "model_epoch": 0, "no_start": 0, "before_since": 0}
     good = []
     for r in rows:
-        if r.get("v") != LEDGER_V:
-            ex["unknown_v"] += 1
-        elif since is not None and r.get("ts", 0) < since:
+        why = row_problem(r)
+        if why:
+            ex[why] += 1
+        elif since is not None and r["ts"] < since:
             ex["before_since"] += 1
         else:
             good.append(r)
-    resolved = {r.get("id"): r.get("model_resolved") for r in good if r.get("ev") == "start"}
+    started = {r.get("id"): r.get("model_resolved") for r in good if r["ev"] == "start"}
     by_ref = outcome_by_ref(good)
     est, arms_n, spend, writer_first, writer_out = {}, {}, {}, 0, 0
     for d in good:
-        if d.get("ev") != "decide" or d.get("decision") != "proceed" or d.get("kind") not in p["kinds"]:
+        if d["ev"] != "decide" or d.get("decision") != "proceed" or d.get("kind") not in p["kinds"]:
             continue
-        if d.get("feat_v") != pol["feat_v"]:
+        why = not_counted(d, started, p, rev)
+        if why == "feat_v":
             ex["feat_v"] += 1
             continue
-        mid, lv = resolved.get(d["id"]), d.get("level")
-        fam = family(ladder_model(p, lv))
-        if mid and fam and pol["model_epoch"].get(fam) and family(mid) == fam and mid != pol["model_epoch"][fam]:
-            ex["model_epoch"] += 1
-            continue
-        arm = pol["arms"].get(d["kind"])
+        arm, lv, first = pol["arms"].get(d["kind"]), d.get("level"), not (d.get("failed") or d.get("failed_auto"))
         if arm and d.get("assign") == "challenger":
             spend[d["kind"]] = spend.get(d["kind"], 0) + 1
-        if d.get("failed") or d.get("failed_auto"):
-            continue
         feat = d.get("feat") or {}
-        if p["kinds"][d["kind"]][2] and feat.get("task_key"):
-            writer_first += 1
+        if first and p["kinds"][d["kind"]][2] and feat.get("task_key"):      # the join is measured on every run, also one that
+            writer_first += 1                                               # says nothing about a level
             writer_out += d["id"] in by_ref
+        if why:
+            ex[why] += 1
+            continue
         o = by_ref.get(d["id"])
-        if o is None:
+        if not first or o is None:
             continue
         cell = est.setdefault((d["kind"], feat.get("scope") or "unknown", lv), [0, 0])
         cell[0 if o == "pass" else 1] += 1
@@ -998,14 +1195,8 @@ def cmd_learn(a, c):
             return 2
     rows = []
     try:
-        with open(ledger_path()) as f:
-            for ln in f:
-                try:
-                    r = json.loads(ln)
-                except ValueError:
-                    continue
-                if isinstance(r, dict):
-                    rows.append(r)
+        with open(ledger_path(), "rb") as f:
+            rows = [loads(ln) for ln in f if ln.strip()]
     except FileNotFoundError:
         pass
     except OSError:
@@ -1015,7 +1206,8 @@ def cmd_learn(a, c):
         print(json.dumps(rep, sort_keys=True))
         return 0
     ex = rep["excluded"]
-    print(f"rows {rep['rows']}; excluded: unknown v {ex['unknown_v']}, older feat_v {ex['feat_v']}, other model id {ex['model_epoch']}")
+    print(f"rows {rep['rows']}; excluded: malformed {ex['malformed']}, unknown v {ex['unknown_v']}, older feat_v {ex['feat_v']}, "
+          f"other policy_rev {ex['policy_rev']}, other model id {ex['model_epoch']}, no start row {ex['no_start']}")
     at = rep["attribution"]
     print(f"attribution: {at['with_outcome']} of {at['first_attempt_writers_with_key']} first-attempt writer dispatches with a task key ({at['rate']})")
     for e in rep["estimates"]:
@@ -1042,13 +1234,17 @@ def unsafe_changes(old, new):
     pa, pb = old.get("policy", {}), new.get("policy", {})
     if pb.get("risk_floor", 0) < pa.get("risk_floor", 0):
         bad.append("risk_floor lowered")
-    for key in ("floor_kinds", "risk_paths"):
+    for key in ("floor_kinds", "risk_paths", "risk_names"):
         gone = set(pa.get(key, [])) - set(pb.get(key, []))
         if gone:
             bad.append(f"{key} entry removed: {sorted(gone)}")
-    for k, v in old["kinds"].items():
-        if k in new["kinds"] and new["kinds"][k][0] < v[0]:
+    for k in sorted(set(old["kinds"]) | set(new["kinds"])):
+        if k not in new["kinds"] or k not in old["kinds"]:
+            bad.append(f"kind {k} added or removed")
+        elif new["kinds"][k][0] < old["kinds"][k][0]:
             bad.append(f"kind {k} start lowered")
+        elif new["kinds"][k][1:] != old["kinds"][k][1:]:
+            bad.append(f"kind {k} type or writes flag changed")
     if pa.get("switch") != pb.get("switch"):
         bad.append("switch changed")
     if pa.get("model_epoch") != pb.get("model_epoch"):
@@ -1075,9 +1271,9 @@ def unsafe_changes(old, new):
     if new.get("external_min_mb", 0) < old.get("external_min_mb", 0) or \
             new.get("heavy", {}).get("floor_mb", 0) < old.get("heavy", {}).get("floor_mb", 0):
         bad.append("memory floor lowered")
-    for mem in range(0, 9001, 100):
+    for mem in cap_steps(old, new):
         for br in (False, True):
-            for cpu in (None, 50.0, 85.0, 95.0):
+            for cpu in [None] + [t + d for q in (ta, tb) for t in (q["soft_c"], q["hard_c"]) for d in (-0.1, 0)]:
                 ca = D.caps_explained(mem * 1024, br, cpu, old)[0]
                 cb = D.caps_explained(mem * 1024, br, cpu, new)[0]
                 if any(cb[k] > ca[k] for k in D.CLASSES):
@@ -1086,9 +1282,22 @@ def unsafe_changes(old, new):
     return bad
 
 
+def cap_steps(*docs):
+    """Every memory value around which a cap of either file can change (caps are constant in between), and one above them all."""
+    at = {0}
+    for p in docs:
+        at |= {t["floor_mb"] for t in p["mem_tiers"]}
+        for k in D.CLASSES:
+            per = p["per_agent_mb"][k]
+            if per > 0:
+                at |= {p["reserve_mb"] + int(per * n) for n in range(1, max(t[k] for t in p["mem_tiers"]) + 1)}
+    return sorted({max(0, v + d) for v in at for d in (-1, 0, 1)} | {max(at) + 1000})
+
+
 SAFE_PREFIXES = ("_", "expected", "policy.cost", "policy.prior", "policy._provenance")
 HANDLED = ("mem_tiers", "reserve_mb", "per_agent_mb", "thermal", "external_min_mb", "heavy.floor_mb", "policy.risk_floor",
-           "policy.floor_kinds", "policy.risk_paths", "policy.arms", "policy.switch", "policy.model_epoch", "skills", "kinds")
+           "policy.floor_kinds", "policy.risk_paths", "policy.risk_names", "policy.arms", "policy.switch", "policy.model_epoch",
+           "skills", "kinds")
 
 
 def cmd_params_diff(a, c):
@@ -1101,6 +1310,12 @@ def cmd_params_diff(a, c):
             say(f"bad parameters: {type(e).__name__}")
             return 2
     old, new = docs
+    try:
+        load_params(a.new)
+        invalid = None
+    except Exception as e:  # noqa: BLE001  (any file `decide` would refuse)
+        invalid = f"{type(e).__name__}: {e}"
+        say(f"{os.path.basename(a.new)} is not a valid parameter file: {invalid}")
     fo, fn = dict(flat(old)), dict(flat(new))
     changed = sorted(k for k in set(fo) | set(fn) if fo.get(k, "<absent>") != fn.get(k, "<absent>"))
     for k in changed:
@@ -1109,9 +1324,12 @@ def cmd_params_diff(a, c):
         print("no change")
     if not a.safe:
         return 0
+    if invalid:
+        print("UNSAFE: the new file is not valid, every `decide` would refuse it: " + invalid)
+        return 1
     try:
         bad = unsafe_changes(old, new)
-    except (KeyError, TypeError, IndexError) as e:
+    except (KeyError, TypeError, IndexError, AttributeError, ValueError) as e:
         bad = [f"parameters not comparable ({type(e).__name__})"]
     other = [k for k in changed if not k.startswith(SAFE_PREFIXES) and not any(k == h or k.startswith(h + ".") for h in HANDLED)]
     bad += [f"change outside the reviewed-safe set: {k}" for k in other]
@@ -1146,10 +1364,12 @@ def build_parser():
     s.add_argument("--safe", action="store_true")
     s = sp.add_parser("status-line", parents=[common])
     s.add_argument("--json", action="store_true")
+    s.add_argument("--variants", help="the plugin's agents/variants.json: compare its base hashes with the live agent files")
     return ap, common
 
 
 def main(argv=None):
+    t0 = time.perf_counter()
     argv = list(sys.argv[1:] if argv is None else argv)
     ap, common = build_parser()
     if argv and argv[0] in SUBS:
@@ -1163,15 +1383,26 @@ def main(argv=None):
         b.add_argument("--list", action="store_true")
         a = b.parse_args(argv)
         a.cmd = "list" if a.list else "kind" if a.kindspec else "status"
+    a.t0 = t0
     try:
+        if D_ERROR:
+            raise D_ERROR
         p = load_params(a.params)
-    except (OSError, ValueError, KeyError, TypeError) as e:
+    except Exception as e:  # noqa: BLE001  (whatever is wrong with the file, the answer is the same)
         say(f"bad parameters: {type(e).__name__}: {e}")
         return 2
-    c = Ctx(p, a.mem_kb, a.cpu_c, a.now)
     fn = {"decide": cmd_decide, "plan": cmd_plan, "note": cmd_note, "learn": cmd_learn, "params-diff": cmd_params_diff,
           "status-line": cmd_status_line, "list": cmd_list, "kind": cmd_kind, "status": cmd_status}[a.cmd]
-    return fn(a, c)
+    try:
+        return fn(a, Ctx(p, a.mem_kb, a.cpu_c, a.now))
+    except Exception as e:  # noqa: BLE001
+        if a.cmd != "decide":
+            raise
+        # Last resort: exit 1 means hold, so an unforeseen error must not end in Python's exit 1. The spawn passes through on 2.
+        say(f"decide failed: {type(e).__name__}")
+        append_rows([{"v": LEDGER_V, "ev": "error", "ts": int(time.time()), "session": "", "where": "decide", "kind": type(e).__name__,
+                      "detail": "unhandled"}])
+        return 2
 
 
 if __name__ == "__main__":

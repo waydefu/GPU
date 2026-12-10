@@ -39,9 +39,9 @@
     "_provenance": "design 5.4: the reviewer is never rewritten (the review ledger accepts only that exact type); the variant files ship with slice B"
   },
   "heavy": {
-    "floor_mb": 1500, "ramp_s": 120, "wait_s": 900, "slots": 2,
+    "floor_mb": 1500, "ramp_s": 120, "wait_s": 900, "slots": 2, "info_max_age_s": 21600,
     "need_mb": {"H1": 3000, "H2": 1500, "H3": 1500, "H4": 1500, "H5": 1500},
-    "_provenance": "core-src/f8-tools/local-bin/f8-heavy defaults (floor 1500, ramp 120, wait 900, 2 slots, need 3000 for a browser else 1500); H1 playwright, H2 npm|pnpm|yarn build|test, H3 tsc|eslint, H4 vitest, H5 cargo (design 7.3)"
+    "_provenance": "core-src/f8-tools/local-bin/f8-heavy defaults (floor 1500, ramp 120, wait 900, 2 slots, need 3000 for a browser else 1500); H1 playwright, H2 npm|pnpm|yarn build|test, H3 tsc|eslint, H4 vitest, H5 cargo (design 7.3). info_max_age_s: assumption, not measured: no job here runs for 6 hours, so an older .info file was left by a killed one"
   },
   "external_min_mb": 4100,
   "_provenance_external_min_mb": "f8-redline EXT_MIN_MB: an external agent CLI takes about 2.6 GB at cold start",
@@ -70,10 +70,10 @@
     },
     "floor_kinds": ["review", "blind-test", "root-cause", "security", "ci", "research-lead", "design"],
     "risk_paths": [
-      "core-src/claude-hooks/", "core-src/git-hooks/", ".github/workflows/", "claude-settings-hooks.json", "settings.json",
-      "settings.local.json", "f8-redline", "/.env", "secret", "credential", "auth.json", "/auth/",
-      "core-src/f8-tools/", "core-src/f8-proot-fast/", "scripts/f8_dispatch", "scripts/f8_route"
+      "claude-settings-hooks.json", "settings.json", "settings.local.json", "/.env", "secret", "credential", "auth.json", "/auth/",
+      "core-src/f8-tools/", "core-src/f8-proot-fast/"
     ],
+    "risk_names": ["claude-hooks", "git-hooks", ".github/workflows", "f8-redline", "f8_route", "f8_dispatch"],
     "risk_floor": 5,
     "scope": {"single_max": 3, "multi_max": 8},
     "arms": {

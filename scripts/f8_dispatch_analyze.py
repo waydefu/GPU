@@ -32,7 +32,7 @@ def records(path):
         for line in f:
             try:
                 yield json.loads(line)
-            except ValueError:
+            except (ValueError, RecursionError):
                 continue
 
 
@@ -151,18 +151,20 @@ def concurrency(agents):
     return {"peak": peak, "time_share_by_level": {str(k): round(v / tot, 3) for k, v in sorted(spent.items())} if tot else None}
 
 
-def skills_summary(agents, ledger=None):
+def skills_summary(agents, ledger=None, since=0):
     """Skill tool calls per agent_id, read offline. With a ledger of f8-route rows: of the dispatches that got a skills line,
-    how many loaded at least one skill (design 5.5, 14-day target). No ids, prompts or paths in the result."""
+    how many loaded at least one skill (design 5.5, 14-day target). The rows are cut at the same `since` as the agents: an older
+    dispatch has no agent here and would count as not loaded. No ids, prompts or paths in the result."""
     loaded = {a["agent_id"]: a["skills_loaded"] for a in agents}
     by_skill = collections.Counter(s for v in loaded.values() for s in v)
     out = {"agents_with_a_skill_call": sum(1 for v in loaded.values() if v), "by_skill": dict(sorted(by_skill.items())),
            "dispatches_with_line": None, "line_and_loaded": None, "line_loaded_frac": None}
     if ledger and os.path.exists(ledger):
-        rows = [r for r in records(ledger) if isinstance(r, dict)]
-        agent_of = {r.get("id"): r.get("agent_id") for r in rows if r.get("ev") == "start"}
-        lined = [r for r in rows if r.get("ev") == "decide" and r.get("skills_applied") is True]
-        hit = sum(1 for r in lined if loaded.get(agent_of.get(r["id"])) and set(loaded[agent_of[r["id"]]]) & set(r.get("skills") or []))
+        rows = [r for r in records(ledger) if isinstance(r, dict) and isinstance(r.get("id"), str)
+                and isinstance(r.get("ts"), (int, float)) and r["ts"] >= since]
+        agent_of = {r.get("id"): r.get("agent_id") for r in rows if r.get("ev") == "start" and isinstance(r.get("agent_id"), str)}
+        lined = [r for r in rows if r.get("ev") == "decide" and r.get("skills_applied") is True and isinstance(r.get("skills"), list)]
+        hit = sum(1 for r in lined if any(s in r["skills"] for s in loaded.get(agent_of.get(r["id"]), [])))
         out.update(dispatches_with_line=len(lined), line_and_loaded=hit, line_loaded_frac=round(hit / len(lined), 3) if lined else None)
     return out
 
@@ -180,7 +182,7 @@ def analyze(root, since, resources, params, ledger=None):
     per = dev["mem_mb_per_running_subagent"]
     return {"since": datetime.datetime.fromtimestamp(since, datetime.timezone.utc).strftime("%Y-%m-%d"), "subagents": len(agents),
             "handed_back_frac": round(sum(a["handed_back"] for a in agents) / len(agents), 3) if agents else None,
-            "skills": skills_summary(agents, ledger), "by_config": cfg, "concurrency": concurrency(agents), "device": dev,
+            "skills": skills_summary(agents, ledger, since), "by_config": cfg, "concurrency": concurrency(agents), "device": dev,
             "suggest": {"per_agent_mb": per["mb"] if per and per["mb"] > 0 else None,
                         "note": "per_agent_mb is one number for every agent class: samples do not say which class was running",
                         "expected": {k: {"n": r["n"], "wall_s_p50": r["wall_s_p50"], "out_tokens_p50": r["out_tokens_p50"]}
