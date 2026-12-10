@@ -1075,6 +1075,67 @@ class ReviewMajor(Base):
         self.decide("implement+1: x", prompt=BRIEF)                                   # one real failure and its repeat: still no climb to 4+1
         self.assertEqual(self.decide("design: x", prompt=BRIEF)[1]["level"], 5)
 
+    def test_m6_red_declared_failure_rises_above_what_ran(self):
+        risky = BRIEF + " in core-src/git-hooks/a.py"
+        for s, first, kw, want in (("a", risky, {}, 6), ("b", BRIEF, {"model": "opus"}, 5), ("c", BRIEF, {"model": "opus", "effort": "high"}, 6),
+                                   ("d", BRIEF, {"model": "fable"}, 6), ("e", BRIEF, {}, 3)):
+            self.decide("implement: x", prompt=first, session=s, **kw)
+            self.assertEqual(self.decide("implement+1: fix", prompt=BRIEF, session=s)[1]["level"], want, s)
+        self.assertEqual(self.decide("implement+1: again", prompt=BRIEF, session="e")[1]["level"], 4)       # 2, 3, 4: never the same level twice
+        self.put_rows([{"v": 2, "ev": "decide", "ts": NOW, "id": "d-" + "7" * 12, "session": "f", "class": "writer", "kind": "implement", "level": 4,
+                        "decision": "proceed", "type": "f8-implementer", "feat": {"task_key": self.rows()[0]["feat"]["task_key"]}}])          # an arm's challenger
+        self.assertEqual(self.decide("implement+1: fix", prompt=BRIEF, session="f")[1]["level"], 5)
+
+    def test_m4_resumed_reviewer(self):
+        self.decide("implement: x", prompt=BRIEF)
+        rev = self.decide("review: x", typ="f8-reviewer", prompt=BRIEF)[1]["id"]
+        self.finish(rev, "BLOCK")
+        fix = self.decide("implement: fix", prompt=BRIEF)[1]
+        self.assertEqual(fix["level"], 3)
+        self.finish(rev, "BLOCK")                                                    # the same reviewer, resumed, judges the fix
+        self.assertEqual(self.outcomes()[-1], (fix["id"], "review_block"))
+        self.assertEqual(self.decide("implement: fix", prompt=BRIEF)[1]["level"], 4)
+        self.finish(rev, "APPROVE")
+        self.assertEqual(self.decide("implement: next", prompt=BRIEF)[1]["level"], 2)
+
+    def test_m4_unlabelled_general_agent_is_no_work(self):
+        impl = self.decide("implement: x", prompt=BRIEF)[1]["id"]
+        for typ in ("general-purpose", "Explore"):
+            self.decide("look around", typ=typ, prompt=BRIEF)
+        rev = self.decide("review: x", typ="f8-reviewer", prompt=BRIEF)[1]["id"]
+        self.finish(rev, "BLOCK")
+        self.assertEqual(self.outcomes(), [(impl, "review_block")])
+        self.assertEqual(self.decide("look", typ="Explore", prompt=BRIEF)[1]["class"], "readonly")
+
+    def test_n3_closed_arm_stays_closed(self):
+        pf = self.with_arms()
+        self.put_rows([{"v": 2, "ev": "policy", "ts": NOW - 40 * 86400, "what": "arm_closed", "kind": "implement", "policy_rev": self.rev}])
+        for i, n in (("x", 2), ("y", 2)):                                             # said again once, because the first row is old
+            self.assertEqual(self.decide("implement: x", prompt=BRIEF, params=pf, tool_use_id=i)[1]["assign"], "prior")
+            self.assertEqual(sum(1 for r in self.rows() if r.get("what") == "arm_closed"), n)
+
+    def test_n4_params_that_break_later_are_refused(self):
+        for mut in (lambda p: p["skills"].pop("apply_types"), lambda p: p["policy"]["cost"].update(review_units=None),
+                    lambda p: p["policy"]["prior"].update(a0=None)):
+            p = copy.deepcopy(self.base)
+            mut(p)
+            self.assertEqual(self.decide("implement: x", params=self.write_params(p, "bad.json"))[0], 2)
+        self.assertEqual(dict(R.flat({"a": {}, "b": {"c": 1}})), {"a": {}, "b.c": 1})
+
+    def test_n6_switch_row_is_valid(self):
+        self.assertIsNone(R.row_problem({"v": 2, "ev": "policy", "ts": 1, "what": "switch", "kind": "implement", "from": 2, "to": 4}))
+        self.assertEqual(R.row_problem({"v": 2, "ev": "policy", "ts": 1, "what": "epoch", "to": ["x"]}), "malformed")
+
+    def test_n1_salt_of_another_process_is_kept(self):
+        real = os.urandom
+
+        def late(n):                                                                  # another process finishes between the read and the creation
+            with open(os.path.join(self.t, "state", "salt"), "w") as f:
+                f.write("theirs")
+            return real(n)
+        with mock.patch.dict(os.environ, self.env, clear=True), mock.patch.object(R.os, "urandom", late):
+            self.assertEqual(R.task_salt(), b"theirs")
+
     def test_m4_red_a_failed_reader_never_escalates_a_writer(self):
         self.decide("explore: x", typ="f8-scout", prompt=BRIEF)
         self.decide("explore+1: x", typ="f8-scout", prompt=BRIEF)

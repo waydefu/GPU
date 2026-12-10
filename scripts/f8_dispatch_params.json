@@ -23,7 +23,7 @@
   },
   "params_schema": 1,
   "agent_classes": {
-    "f8-scout": "readonly", "f8-reviewer": "readonly", "f8-visual-qa": "readonly", "f8-implementer": "writer",
+    "f8-scout": "readonly", "f8-reviewer": "readonly", "f8-visual-qa": "readonly", "Explore": "readonly", "Plan": "readonly", "claude-code-guide": "readonly", "web-fetch": "readonly", "f8-implementer": "writer",
     "*": "writer",
     "_provenance": "the agent files in ~/.claude/agents (scouts, reviewers and visual-qa do not write); an unknown type, and a workflow agent without a kind, take the lower cap (design 5.3)"
   },

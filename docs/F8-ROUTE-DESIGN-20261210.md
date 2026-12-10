@@ -219,7 +219,7 @@ tokens are found with one linear pattern without bounded repetition; nothing of 
 | `class` | Agent type, else the kind | Cap class, arm eligibility | Existing rule | Decides |
 | `risk` | Program, on normalised text (lower case, `\` as `/`, `//` and `/./` collapsed): a path token matches `policy.risk_paths` (secret, credential and auth files, settings, permission files, sources of live tools; a directory matches with or without its slash, also at the start of a token; a bare `.env` is ignored, because in real briefs it is the sentence "do not read .env"), or the text names one of `policy.risk_names` (`claude-hooks`, `git-hooks`, `.github/workflows`, `f8-redline`, `f8_route`, `f8_dispatch`). The two lists are separate so that ordinary words such as "secret" or a tool name in boilerplate do not fire outside a path | Floor for writers; router fact `risk: "high"` | The caller under-declares risk: Opus missed 11 of 14 high-risk tasks (#95). The user's rule already starts permissions, security and CI at level 5; today nothing checks that a writer on those paths gets it. Local outcomes do not show that such work fails more (3 of 12 against 14 of 31, weak labels **[M]**): this is a floor by rule, not by measured failure. | Decides, raise only |
 | `task_key` | Program: 12 hex of a salted SHA-256 of the first worktree name in the prompt, else of a branch name that contains `/` or is quoted; trailing `.`, `-` and `_` are stripped, `main` and `master` are no key; `null` if none | Joins a dispatch with its review, re-dispatch and revert; arm eligibility | Present in 141 of 162 past implementer briefs **[M]** (one writer, one worktree is already the rule) | Joins |
-| `failed_level`, `failed_auto` | Program, for writer dispatches only: the highest level, and the number, of distinct writer dispatches (`ref`) of this session and task key whose failure still stands (5.6). A failure stands until a review that was itself dispatched after the failure was recorded approves the key; an approval from a parallel review does not clear it | Escalation: one level above `failed_level`; the count is recorded only | No past description carries a prefix (0 of 791 **[M]**), so how reliably the caller will write `+N` is unknown; the program count is the guard for a forgotten marker | Decides, raise only |
+| `failed_level`, `failed_auto` | Program, for writer dispatches only: the highest level, and the number, of distinct writer dispatches (`ref`) of this session and task key whose failure still stands (5.6). With `+N` declared, the previous dispatch counts as failed at once, at the level it really ran at: its own level, or that of the model and effort its call named (a model above the ladder counts as the top). A failure stands until a review that was itself dispatched after the failure was recorded approves the key; an approval from a parallel review does not clear it. A reviewer that reports a second time was resumed: its new verdict is about everything up to its earlier report | Escalation: one level above `failed_level`; the count is recorded only | No past description carries a prefix (0 of 791 **[M]**), so how reliably the caller will write `+N` is unknown; the program count is the guard for a forgotten marker | Decides, raise only |
 | `scope` | Program: distinct path tokens; `single` ≤ 3, `multi` 4–8, `large` ≥ 9 | Router fact `size`; stratum of the estimate | First-review failure 2/8, 8/21, 7/14 **[M]**: the expected direction, n=43, not significant. E1 only covers changes up to 271 lines | Recorded, stratifies |
 | `accept` | Program: the prompt names a test file or a test command | Recorded; shown in the report | E1: 2/9 passed with the interface unstated, 9/9 with the tests visible, on every configuration alike, so a missing specification is not cured by a dearer model. Local weak labels run the other way (15 of 33 failed with a named test, 2 of 10 without) because larger briefs name tests **[M]** | Recorded only |
 | `phase` | `policy.kind_phase[kind]` | Worker slice (5.5) | Definitional: the values are the router's own phase names | Decides skills |
@@ -253,6 +253,8 @@ else:
         assign = "challenger" if u < arm.rate else "incumbent"
     elif policy.switch.auto and learned start exists for (kind, scope):     # off in S3
         start = learned start (one of the arm's two levels); assign = "learned"
+    if failed >= 1 and class == "writer" and a previous dispatch of this kind and task key exists:
+        failed_level = max(failed_level or 0, level that dispatch really ran at)      # before the level is computed
     level  = min(max(start + failed, (failed_level or 0) + 1), top)        # above what failed, never a blind sum
     model, effort_target = ladder[level - 1]; model_source = "policy"
 ```
@@ -479,7 +481,7 @@ or `null`. Unknown is `null`, never a pass.
 
 | Signal | How it is attributed without the model's help |
 |---|---|
-| Review verdict | The mod's `agent.report` passes the status and, if the report ends with `F8-REVIEW: APPROVE\|BLOCK <sha>`, that token and sha (not the text) to `note finish`. For a dispatch whose kind is in the review class, an outcome row is written for the latest earlier proceeding dispatch of class `writer` with the same session and task key. The reviewer definition (slice D) requires the line on every review that names a commit; today 25 of 219 review reports carry it **[M]**. |
+| Review verdict | The mod's `agent.report` passes the status and, if the report ends with `F8-REVIEW: APPROVE\|BLOCK <sha>`, that token and sha (not the text) to `note finish`. For a dispatch whose kind is in the review class, an outcome row is written for the latest earlier proceeding dispatch of class `writer` with the same session and task key that has a kind or is of a listed writer type (an unlabelled `general-purpose` agent may be a reader). If that reviewer already reported, it was resumed, and the row goes to the latest such dispatch up to now. A review that ends more than 2000 rows after its own `decide` row writes none. The reviewer definition (slice D) requires the line on every review that names a commit; today 25 of 219 review reports carry it **[M]**. |
 | Re-dispatch | A dispatch whose caller declared `+N` marks the latest earlier dispatch with the same session, kind and task key as `redispatched`. `failed_auto` alone marks nothing: otherwise one BLOCK would turn every later dispatch of that worktree into a failure and climb to the top level. |
 | Revert | Not joined in S3: the `f8-ship` ledger names branches and the key is mostly a worktree name. `reverted` stays a reserved value for S5. |
 | Accepted | Only `review_approve`. A dispatch that nobody reviewed or repeated stays `null`. |
@@ -509,7 +511,9 @@ attempt, a model twice the price is the cheaper start as soon as it passes first
 often. Whether it does is exactly what is not known (13.3).
 
 **The arm (S3).** `policy.arms`: `implement` and `test`, incumbent level 2, challenger level 4, rate
-0.25, closed after 94 attributed outcomes per level or 120 days, whichever comes first. One arm,
+0.25, closed after 94 attributed outcomes per level or 120 days, whichever comes first. Counting reads the
+last 16 MB of the ledger, so the `arm_closed` row itself keeps the arm closed for its `policy_rev`; it is
+written again every 30 days to stay inside that window. One arm,
 because it is the one open question with a break-even inside the plausible range and enough volume
 (111 eligible dispatches in 30 days **[M]**). Its extra spend is bounded: a quarter of eligible
 dispatches at 2.15 instead of 1.0 units, about 32 units (about 10 USD at list prices) a month at the
@@ -663,16 +667,17 @@ skills line is returned by `decide`; the mod only bounds its length).
 Rule `heavy-direct` in `f8-redline` (Rust and the Python reference), class reroute, all four clients.
 
 - Match on the first real word after the existing wrapper stripping, inherited into `bash -c`, not when
-  an `f8-heavy` or `f8-shot` wrapper was stripped, not on-device (`adb shell …`), not `--help` or
+  an `f8-heavy` or `f8-shot` wrapper was stripped (`corepack` is stripped too), not on-device (`adb shell …`), not `--help` or
   `--version`:
-  H1 `playwright test`, bare or via `npx`, `pnpm exec`, `pnpm dlx`, `yarn` (need 3000);
+  H1 `playwright test` except `--list`, bare or via `npx`, `pnpm [exec|dlx]`, `yarn` (need 3000);
   H2 `npm|pnpm|yarn [run] build|test|test:*` without 1–5 file operands (1500);
   H3 `tsc`, `eslint` (1500); H4 `vitest` without 1–5 file operands (1500);
   H5 `cargo build|test|check|clippy` (1500).
 - Deny only if `MemAvailable` is readable and below `1500 + need + ramp`, where `ramp` is the sum of
   `need` in parsable `.info` files younger than 120 s. Unreadable memory allows.
-- Message: `MemAvailable <m> MB < <thr> MB: run it as f8-heavy <cmd>. It waits for memory up to 900 s, so
-  set the Bash timeout to 600000 or use run_in_background; exit 75 = retry later. [heavy-direct sha=…]`
+- Message: `MemAvailable <m> MB < <thr> MB: run it as f8-heavy <cmd>, or f8-heavy bash -c '<cmds>' when it
+  has cd, VAR=, a pipe or &&. It waits for memory up to 900 s, so use run_in_background; exit 75 = retry
+  later. [heavy-direct sha=…]`
 - Log every match, allowed or denied, to `~/.local/state/f8-redline/heavy.jsonl`: `ts`, `client`, class
   (H1–H5), `need`, `mem_mb`, `ramp_mb`, `verdict`, 12 hex of the command hash. No command text. A write
   failure does not change the verdict.
@@ -816,7 +821,7 @@ Both entries are added to `core-src/claude-hooks/HOOK-LANGUAGE.md` as that file 
 {"v":2,"ev":"start","ts":…,"id":"d-…","agent_id":"…","model_resolved":"claude-sonnet-5-5"}
 {"v":2,"ev":"finish","ts":…,"session":"…","agent_id":"…","id":"d-…","type":"f8-implementer","status":"completed","model":"…","effort":"medium","tokens":16266,"verdict":null,"verdict_sha":null}
 {"v":2,"ev":"outcome","ts":…,"session":"…","ref":"d-3f9a1c2b7e10","outcome":"review_block","by":"d-77aa…","task_key":"9c1e07aa41b2"}
-{"v":2,"ev":"policy","ts":…,"what":"arm_closed|switch|reset|epoch","kind":"implement","from":2,"to":4,"counts":{…}}
+{"v":2,"ev":"policy","ts":…,"what":"arm_closed|switch|reset|epoch","kind":"implement","policy_rev":"…","from":2,"to":4,"counts":{…}}
 {"v":2,"ev":"plan","ts":…,"session":"…","plan":"p-…","task_kind":"feature","native":"unknown","router":"ok","skills":3}
 {"v":2,"ev":"error","ts":…,"session":"…","where":"decide","kind":"timeout","detail":"…"}
 ```
@@ -1037,8 +1042,8 @@ Tests 1–20 run with a parameter fixture whose `policy.arms` is empty and with 
 21. Cold start equals the table: empty ledger, no arm → for every kind and `failed` 0..6 the level is `min(kinds[kind].start + failed, 6)`. RED: a parameter file whose arm challenger is below its incumbent, whose arm kind is in `floor_kinds`, whose `risk_floor` is below 5, or with `switch.auto: true` → exit 2, `bad parameters` (the last case is removed only by the S5 PR).
 22. Guard: `implement:` whose brief names `core-src/claude-hooks/f8-redline.py` → level 5, `opus`, type `…-high`, `floor: 5`, `assign: "prior"`; the same brief as `read:` on `f8-scout` → level 2. RED, property test (500 generated requests, fixed seed): no request with a `floor_kinds` kind or a risk-path writer gets a level below its floor, with any ledger content and any arm.
 23. Arm open: `assign_u` below the rate → level 4, `assign: "challenger"`; above → level 2, `"incumbent"`; the same session and `tool_use_id` give the same answer twice. Not eligible: no task key, `+1`, risk high, explicit model. Over 4000 generated ids the challenger share is 0.25 ± 0.03.
-24. Arm stop: a fixture ledger with 94 outcomes per level, or a first arm row older than 120 days → `assign: "prior"` and exactly one `policy` row `arm_closed`.
-25. Escalation: RED: after one BLOCK of a level-2 `implement`, `design:`, `review:` and a risk-path `implement:` stay at level 5; after a BLOCK at level 5 the next is level 6. RED: BLOCK and APPROVE from two parallel reviews give level 3 in either order; an APPROVE by a review dispatched after the BLOCK resets. RED: a scout or an unlabelled reviewer between implementer and review does not receive the outcome. `failed_auto`: a `review_block` outcome for the same session and task key → `implement:` without `+1` gets level 3; with `+2` declared gets level 4 (maximum, not sum); another session or key → level 2. RED: a `review_block` row and a `redispatched` row with the same `ref` count as one failure (level 3, not 4). RED: after one BLOCK, four unmarked `implement:` in a row all get level 3 and write no `redispatched` row. RED: after a later `review_approve` for the key, an unmarked `implement:` is back at level 2. RED: unreadable ledger → level 2, `outcomes_unreadable`, exit 0.
+24. Arm stop: a fixture ledger with 94 outcomes per level, or a first arm row older than 120 days → `assign: "prior"` and exactly one `policy` row `arm_closed`. RED: once that row exists the arm stays closed although the counted outcomes left the window.
+25. Escalation: RED: `implement+1:` after a run at level 5, after an arm challenger at level 4 and after a run whose caller named `opus` gives 6, 5 and 5; `implement`, `+1`, `+1` gives 2, 3, 4. RED: a resumed reviewer's second BLOCK goes to the fix, and its later APPROVE clears the key. RED: after one BLOCK of a level-2 `implement`, `design:`, `review:` and a risk-path `implement:` stay at level 5; after a BLOCK at level 5 the next is level 6. RED: BLOCK and APPROVE from two parallel reviews give level 3 in either order; an APPROVE by a review dispatched after the BLOCK resets. RED: a scout or an unlabelled reviewer between implementer and review does not receive the outcome. `failed_auto`: a `review_block` outcome for the same session and task key → `implement:` without `+1` gets level 3; with `+2` declared gets level 4 (maximum, not sum); another session or key → level 2. RED: a `review_block` row and a `redispatched` row with the same `ref` count as one failure (level 3, not 4). RED: after one BLOCK, four unmarked `implement:` in a row all get level 3 and write no `redispatched` row. RED: after a later `review_approve` for the key, an unmarked `implement:` is back at level 2. RED: unreadable ledger → level 2, `outcomes_unreadable`, exit 0.
 26. Outcomes: `note finish` of a review-class dispatch with `verdict: "BLOCK"` writes one `outcome` row for the latest earlier dispatch of class `writer` of that session and key, and none when there is no such dispatch; a `+1` decide writes `redispatched` for the previous one. RED: a finish without a verdict writes no outcome row.
 27. `learn` on the fixture ledger prints the expected counts, estimates to three decimals and verdicts (one fixture arm `up`, one `keep`, one undecided), twice with identical output. RED: rows with another `model_resolved`, an unknown `v` or an older `feat_v` are excluded and reported as excluded. `learn` leaves the parameter file and the ledger byte-identical.
 28. Epoch: a `start` row resolving `sonnet` to an id other than `model_epoch.sonnet` → the next `decide` writes one `policy` row `epoch`; counters of levels on that family restart; the decision itself is the prior's.

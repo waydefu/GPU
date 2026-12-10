@@ -164,6 +164,13 @@ def validate(p):
             raise ValueError(name + " must be an integer of at least 0")
     if p["skills"]["max"] > 3:
         raise ValueError("skills.max must be 0 to 3")
+    at = p["skills"]["apply_types"]
+    if not isinstance(at, list) or not all(isinstance(x, str) for x in at):
+        raise ValueError("skills.apply_types must be a list of agent types")
+    for name, v in (("policy.cost.review_units", pol["cost"]["review_units"]), ("policy.prior.a0", pol["prior"]["a0"]),
+                    ("policy.prior.b0", pol["prior"]["b0"])):
+        if not isinstance(v, (int, float)) or isinstance(v, bool) or not (math.isfinite(v) and v > 0):
+            raise ValueError(name + " must be a positive number")
     return p
 
 
@@ -211,7 +218,7 @@ def append_rows(rows):
         os.close(fd)
 
 
-ROW_TEXT = ("session", "id", "ref", "by", "task_key", "kind", "outcome", "family", "to", "what", "class", "decision", "assign",
+ROW_TEXT = ("session", "id", "ref", "by", "task_key", "kind", "outcome", "family", "what", "effort_call", "class", "decision", "assign",
             "model_resolved", "model_call", "model_applied", "model_expected", "policy_rev", "agent_id", "type")
 ROW_INT = ("level", "failed", "failed_auto", "failed_level", "feat_v")
 
@@ -226,7 +233,7 @@ def row_problem(r):
     ts, feat, ev = r.get("ts"), r.get("feat"), r.get("ev")
     ok = isinstance(ev, str) and isinstance(ts, (int, float)) and not isinstance(ts, bool) and math.isfinite(ts) \
         and all(r.get(k) is None or isinstance(r[k], str) for k in ROW_TEXT) \
-        and all(r.get(k) is None or is_int(r[k]) for k in ROW_INT) \
+        and all(r.get(k) is None or is_int(r[k]) for k in ROW_INT) and isinstance(r.get("to"), (str, int, type(None))) \
         and (feat is None or isinstance(feat, dict)
              and all(feat.get(k) is None or isinstance(feat[k], str) for k in ("task_key", "scope"))) \
         and (ev != "decide" or bool(r.get("id"))) and (ev != "outcome" or bool(r.get("ref")))
@@ -282,15 +289,15 @@ def task_salt():
         fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
         os.write(fd, os.urandom(16).hex().encode())
         os.close(fd)
-        if os.path.exists(path):
-            say("empty salt file replaced")
-            os.replace(tmp, path)
-        else:
-            try:
-                os.link(tmp, path)
-            except FileExistsError:
-                pass
+        try:
+            os.link(tmp, path)
             os.unlink(tmp)
+        except FileExistsError:                       # another process was first, or a crash left it empty
+            if stored():
+                os.unlink(tmp)
+            else:
+                say("empty salt file replaced")
+                os.replace(tmp, path)
         v = stored()
     except OSError as e:
         say(f"no task key: salt unavailable ({type(e).__name__})")
@@ -487,17 +494,31 @@ def family(model_id):
 
 def failed_at(d, p):
     """The ladder level a failed writer dispatch stood for. Its row's level; the lowest writer start when the row is gone or had no
-    kind; never below the first level of a model the call itself named, which is what really ran."""
+    kind; never below the level of the model and effort the call itself named, which is what really ran. A model above the ladder
+    (fable) counts as its top."""
     lv = d.get("level") or min(v[0] for v in p["kinds"].values() if v[2])
     call = family(d.get("model_call"))
-    return max([lv] + [i for i, (m, _) in enumerate(p["ladder"], 1) if m == call][:1])
+    if not call:
+        return lv
+    at = [i for i, (m, e) in enumerate(p["ladder"], 1) if m == call and e == d.get("effort_call")] \
+        or [i for i, (m, _) in enumerate(p["ladder"], 1) if m == call] or [len(p["ladder"])]
+    return max(lv, at[0])
+
+
+def is_work(r, p, session, key):
+    """A decide row that a review can judge: it ran, belongs to this piece of work, and wrote something. A dispatch without a kind
+    counts only for a listed writer type: an unlabelled general-purpose agent may be a reader."""
+    return r["ev"] == "decide" and r.get("decision") == "proceed" and r.get("session") == session and r.get("class") == "writer" \
+        and (r.get("feat") or {}).get("task_key") == key and p["policy"]["kind_phase"].get(r.get("kind")) != "review" \
+        and bool(r.get("kind") or listed_class(p, r.get("type") or "") == "writer")
 
 
 def standing_failures(rows, key, p):
     """(highest failed level or None, number of failed dispatches) of the writer dispatches of one session and task key. A failure
     stands until a review that was itself dispatched after the failure was recorded approves the key: a parallel review looked
-    at the same work, so its approval clears nothing, whichever of the two arrives first."""
-    decided, fails, cleared = {}, [], -1
+    at the same work, so its approval clears nothing, whichever of the two arrives first. A reviewer that reports again was
+    resumed after its earlier report, so what it had reported counts as seen."""
+    decided, fails, cleared, reported = {}, [], -1, {}
     for i, r in enumerate(rows):
         if r["ev"] == "decide":
             decided[r["id"]] = i, r
@@ -505,7 +526,9 @@ def standing_failures(rows, key, p):
             if r.get("outcome") in FAILED:
                 fails.append((i, r["ref"]))
             elif r.get("outcome") == "review_approve":
-                cleared = max(cleared, decided.get(r.get("by"), (-1, None))[0])
+                cleared = max(cleared, reported.get(r.get("by"), decided.get(r.get("by"), (-1, None))[0]))
+            if r.get("by"):
+                reported[r["by"]] = i
     refs = {ref: decided.get(ref, (-1, {}))[1] for i, ref in fails if i > cleared}
     levels = [failed_at(d, p) for d in refs.values() if d.get("class", "writer") == "writer"]
     return max(levels, default=None), len(levels)
@@ -535,8 +558,9 @@ def not_counted(d, started, p, rev):
 
 
 def arm_state(rows, kind, arm, p, now):
-    """Whether the arm has reached its stop. `rows` is streamed: only the arm's own dispatches are kept."""
-    mine, started, outcomes, announced = {}, {}, [], False
+    """Whether the arm has reached its stop. `rows` is streamed: only the arm's own dispatches are kept. Once closed it stays closed
+    for this policy_rev: the closing row says so, and is written again every 30 days so that it stays inside the window."""
+    mine, started, outcomes, announced, rev = {}, {}, [], None, policy_rev(p)
     for r in rows:
         ev = r["ev"]
         if ev == "decide" and r.get("kind") == kind and r.get("decision") == "proceed" and r.get("assign") in ("incumbent", "challenger"):
@@ -545,9 +569,9 @@ def arm_state(rows, kind, arm, p, now):
             started[r["id"]] = r.get("model_resolved")
         elif ev == "outcome" and r["ref"] in mine:
             outcomes.append(r)
-        elif ev == "policy" and r.get("what") == "arm_closed" and r.get("kind") == kind:
-            announced = True
-    by_ref, rev = outcome_by_ref(outcomes), policy_rev(p)
+        elif ev == "policy" and r.get("what") == "arm_closed" and r.get("kind") == kind and r.get("policy_rev") == rev:
+            announced = r["ts"]
+    by_ref = outcome_by_ref(outcomes)
     n, first = {arm["incumbent"]: 0, arm["challenger"]: 0}, None
     for d in mine.values():
         why = not_counted(d, started, p, rev)
@@ -555,7 +579,7 @@ def arm_state(rows, kind, arm, p, now):
             first = d["ts"] if first is None else min(first, d["ts"])
         if why is None and d["id"] in by_ref and d["level"] in n:
             n[d["level"]] += 1
-    closed = min(n.values()) >= arm["stop_outcomes_per_level"] or first is not None and now - first >= arm["stop_days"] * 86400
+    closed = announced is not None or min(n.values()) >= arm["stop_outcomes_per_level"] or first is not None and now - first >= arm["stop_days"] * 86400
     return {"closed": closed, "n": n, "first_ts": first, "announced": announced}
 
 
@@ -704,6 +728,14 @@ def decide(req, c):
     failed_level, fa = None, 0
     if cls == "writer" and feat and feat["task_key"]:
         failed_level, fa = standing_failures([r for r in tail if r.get("session") == session], feat["task_key"], p)
+    # A declared +N says that the previous dispatch failed, and the level must rise above the level that one really ran at.
+    prev = None
+    if failed and kind and feat and feat["task_key"]:
+        prev = next((r for r in reversed(tail) if r["ev"] == "decide" and r.get("decision") == "proceed" and r.get("session") == session
+                     and (r.get("feat") or {}).get("task_key") == feat["task_key"]
+                     and (r.get("kind") == kind or cls == "writer" and not r.get("kind") and is_work(r, p, session, feat["task_key"]))), None)
+        if prev and cls == "writer":
+            failed_level = max(failed_level or 0, failed_at(prev, p))
 
     bad_epoch = epoch_mismatches(tail, p)
     seen = {(r.get("family"), r.get("to")) for r in tail if r["ev"] == "policy" and r.get("what") == "epoch"}
@@ -731,8 +763,8 @@ def decide(req, c):
                 except FileNotFoundError:
                     st = arm_state([], kind, arm, p, c.now)
                 if st["closed"]:
-                    if not st["announced"]:
-                        rows.append(row(c, "policy", what="arm_closed", kind=kind, counts={str(k): v for k, v in st["n"].items()}))
+                    if st["announced"] is None or c.now - st["announced"] > 30 * 86400:
+                        rows.append(row(c, "policy", what="arm_closed", kind=kind, policy_rev=policy_rev(p), counts={str(k): v for k, v in st["n"].items()}))
                 else:
                     assign_u = int(hashlib.sha256((session + tuid).encode()).hexdigest()[:8], 16) / 2 ** 32
                     chal = assign_u < arm["rate"]
@@ -770,7 +802,7 @@ def decide(req, c):
         skills, line, rev = skills_for(c, req, kind, typ, cls, feat, prompt)
 
     note = None
-    if kind and (start + failed > top or (failed_level or 0) >= top):
+    if level and (start + failed > top or (failed_level or 0) >= top):
         note = f"level {top} already failed: hand the whole batch to fable for one final review, or report to the user"
     resp = {"schema": req["schema"], "id": did, "decision": "hold" if hold else "proceed", "model": model, "type": type_out,
             "effort_target": effort_target, "kind": kind, "kind_source": ksrc, "failed": failed, "failed_level": failed_level,
@@ -786,7 +818,7 @@ def decide(req, c):
     drow = row(c, "decide", session=session, id=did, tool_use_id=tuid, parent_agent=clean(req.get("parent_agent")), type=typ,
                **{"class": cls}, kind=kind, kind_raw=kraw, kind_source=ksrc, failed=failed, failed_level=failed_level, failed_auto=fa,
                feat=feat, floor=floor, start=start, level=level, assign=assign, assign_u=assign_u, model_call=model_call,
-               model_applied=model, model_expected=pol["model_epoch"].get(model), model_source=model_source,
+               effort_call=effort_call, model_applied=model, model_expected=pol["model_epoch"].get(model), model_source=model_source,
                effort_target=effort_target, type_applied=type_out,
                type_mismatch=bool(kind and typ != kinds[kind][1]), effort_gap=effort_gap, skills=skills["routed"],
                skills_device=[], skills_source=skills["source"], skills_applied=skills["applied"], router_rev=rev,
@@ -800,12 +832,8 @@ def decide(req, c):
     rows.insert(0, drow)
     # Only a declared +N says the previous dispatch failed. The program's own count must not mark it: one BLOCK would then
     # turn every later dispatch of the worktree into a failure and climb to the top level.
-    if not hold and failed >= 1 and kind and feat and feat["task_key"]:
-        prev = [r for r in tail if r["ev"] == "decide" and r.get("decision") == "proceed" and r.get("session") == session
-                and r.get("kind") == kind and (r.get("feat") or {}).get("task_key") == feat["task_key"]]
-        if prev:
-            rows.append(row(c, "outcome", session=session, ref=prev[-1]["id"], outcome="redispatched", by=did,
-                            task_key=feat["task_key"]))
+    if not hold and prev:
+        rows.append(row(c, "outcome", session=session, ref=prev["id"], outcome="redispatched", by=did, task_key=feat["task_key"]))
     return resp, rows
 
 
@@ -860,9 +888,9 @@ def cmd_note(a, c):
                 rv = tail[idx]
                 key = (rv.get("feat") or {}).get("task_key")
                 if phase.get(rv.get("kind")) == "review" and key:
-                    prev = [r for r in tail[:idx] if r["ev"] == "decide" and r.get("decision") == "proceed" and r.get("class") == "writer"
-                            and r.get("session") == rv.get("session") and (r.get("feat") or {}).get("task_key") == key
-                            and phase.get(r.get("kind")) != "review"]
+                    # A reviewer that already reported was resumed: it judges the latest work, not the work before its first run.
+                    again = any(r["ev"] == "outcome" and r.get("by") == did for r in tail)
+                    prev = [r for r in (tail if again else tail[:idx]) if is_work(r, c.p, rv.get("session"), key)]
                     if prev:
                         out.append(row(c, "outcome", session=rv.get("session"), ref=prev[-1]["id"], by=did, task_key=key,
                                        outcome="review_approve" if verdict == "APPROVE" else "review_block"))
@@ -1223,7 +1251,7 @@ def cmd_learn(a, c):
 # ------------------------------------------------------------------ params-diff
 
 def flat(o, pre=""):
-    if isinstance(o, dict):
+    if isinstance(o, dict) and o:
         for k, v in o.items():
             yield from flat(v, f"{pre}{k}.")
     else:
