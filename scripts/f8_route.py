@@ -735,17 +735,19 @@ def decide(req, c):
     failed_level, fa = None, 0
     if cls == "writer" and feat and feat["task_key"]:
         failed_level, fa = standing_failures([r for r in tail if r.get("session") == session], feat["task_key"], p)
-    # +N is the number of failures of this work so far. When it names more than the ledger holds, the previous dispatch failed
-    # too, unless it was approved, and the level must rise above the level that one really ran at.
-    prev = None
-    if failed > fa and kind and feat and feat["task_key"]:
+    # +N is the number of failures of this work so far. A retry never runs below the previous dispatch. When N names more than the
+    # ledger holds, that dispatch failed too, unless it was approved, and the level must rise above the one it really ran at.
+    prev, at_least = None, 0
+    if failed and kind and feat and feat["task_key"]:
         prev = next((r for r in reversed(tail) if r["ev"] == "decide" and r.get("decision") == "proceed" and r.get("session") == session
                      and (r.get("feat") or {}).get("task_key") == feat["task_key"]
                      and (is_work(r, p, session, feat["task_key"]) if cls == "writer" else r.get("kind") == kind)), None)
-        if prev and outcome_by_ref(tail).get(prev["id"]) == "pass":
+        if prev and cls == "writer":
+            at_least = failed_at(prev, p)
+        if failed <= fa or prev and outcome_by_ref(tail).get(prev["id"]) == "pass":
             prev = None
         if prev and cls == "writer":
-            failed_level = max(failed_level or 0, failed_at(prev, p))
+            failed_level = max(failed_level or 0, at_least)
 
     bad_epoch = epoch_mismatches(tail, p)
     seen = {(r.get("family"), r.get("to")) for r in tail if r["ev"] == "policy" and r.get("what") == "epoch"}
@@ -779,7 +781,7 @@ def decide(req, c):
                     assign_u = int(hashlib.sha256((session + tuid).encode()).hexdigest()[:8], 16) / 2 ** 32
                     chal = assign_u < arm["rate"]
                     start, assign = arm["challenger"] if chal else arm["incumbent"], "challenger" if chal else "incumbent"
-        level = min(max(start + failed, (failed_level or 0) + 1), top)      # above what failed, never a blind sum
+        level = min(max(start + failed, (failed_level or 0) + 1, at_least), top)      # above what failed, never a blind sum
     if level:
         effort_target = ladder[level - 1][1]
         if not model_call:

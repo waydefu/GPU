@@ -1091,7 +1091,12 @@ class ReviewMajor(Base):
         self.decide("implement: x", prompt=BRIEF, session="h", model="opus")
         self.finish(self.decide("review: x", typ="f8-reviewer", prompt=BRIEF, session="h")[1]["id"], "APPROVE", "h")
         n = len(self.outcomes())
-        self.assertEqual((self.decide("implement+1: x", prompt=BRIEF, session="h")[1]["level"], len(self.outcomes())), (3, n))      # approved is not failed
+        self.assertEqual((self.decide("implement+1: x", prompt=BRIEF, session="h")[1]["level"], len(self.outcomes())), (4, n))      # approved is not failed, but a retry never runs lower
+        self.decide("implement: x", prompt=BRIEF, session="i")
+        self.finish(self.decide("review: x", typ="f8-reviewer", prompt=BRIEF, session="i")[1]["id"], "BLOCK", "i")
+        self.decide("implement: x", prompt=risky, session="i")
+        self.assertEqual(self.decide("implement+1: x", prompt=BRIEF, session="i")[1]["level"], 5)            # an older failure explains +1
+        self.assertEqual(self.decide("implement+2: x", prompt=BRIEF, session="i")[1]["level"], 6)
 
     def test_m6_arm_challenger_then_declared_failure(self):
         self.decide("implement: x", prompt=BRIEF)
