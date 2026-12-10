@@ -365,6 +365,61 @@ L/C 外掛更新後，開著的會話不會載入新 hook — <社群討論的�
 
 建議保留一條退路（現在凍結）：紀錄檔或審查顯示實作者照網頁內容做了說明以外的事，出現一次，就把實作者的網頁讀取縮回官方網域清單（權限規則支援 `WebFetch(domain:…)` **[V]**），其餘改由唯讀代理代查。
 
+### 5.5.2 誰在什麼時候查：流程（使用者 2026-12-10 提出，對照官方與社群做法後定稿）
+
+1. **父代理（派工的人）查證、規劃，再派工。** 說明裡寫明目標、介面、驗收測試、已查證的事實與來源。
+2. **子代理先讀說明。** 缺的是只有父代理才知道的東西（意圖、範圍、取捨）→ 立刻以 `NEEDS_CONTEXT` 結束並寫明要問什麼，不先做再說。缺的是查得到的事實 → 自己查，繼續做。
+3. **子代理實作並自己驗證**（跑說明指定的測試）。
+4. **卡住一次 → 自己查**（本機來源優先，其次網路），修正後再驗證。
+5. **同一個問題修了 3 次還不過 → 以 `BLOCKED` 結束**，回報卡在哪、試過什麼、查到什麼。
+6. **父代理回答後續派同一個子代理**（保留上下文）。不得原封不動叫同一個模型再試一次；要嘛補資訊，要嘛照 f8-route 的升級規則換高一級。
+
+子代理報告的最後狀態只有四種：`DONE`、`DONE_WITH_CONCERNS`、`NEEDS_CONTEXT`、`BLOCKED`，放在 `F8-FACTS` 那一段上方，由程式讀取。
+
+另補一條（本文件加的）：說明沒涵蓋、又不是自己這次寫的介面，用之前先讀一次本機來源，即使沒卡住。理由：3.4 那 7 條的作者都沒卡住；slice B 的測試是綠的，因為測試替身也照同一個錯的假設寫。成本是一次讀檔。要上網的才等到卡住。
+
+和外面做法的對照（2026-12-10 讀；來源在第 10 節）：
+
+| 這個流程的哪一步 | 官方 | 開源與社群 | 結論 |
+|---|---|---|---|
+| 父代理規劃後分派，說明寫明目標、格式、來源、邊界 | Anthropic 的多代理做法相同 | Aider 的 architect／editor、Cline 的 Plan／Act 都是先規劃後動手 | 有依據 |
+| 子代理不能中途發問，只能結束回報、再被續派 | Claude Code 把提問工具從子代理拿掉；續派保留完整上下文 | superpowers 用 `NEEDS_CONTEXT`／`BLOCKED` 回報，由控制者補資訊或換更強的模型 | 有依據；四種狀態借自 superpowers |
+| 開工前發現說明不清楚就先問 | — | superpowers 明寫「開工前就問」 | 併入第 2 步 |
+| 修幾次不過就停 | Anthropic：要有停止條件 | superpowers 與 12-factor-agents 都是約 3 次 | 採 3 次 |
+| **卡住一次就自己上網查** | 沒有任何來源訂這條 | 沒有一個倉庫讓 worker 先上網查；最接近的是 Cline 無人模式的「重複修不過就先驗證自己的假設」 | **這是本專案自己的規則**（既有的 `no-guess-search`），沒有外部先例，要靠 5.7 的數字驗證 |
+| 子代理自己驗證 | Anthropic 支持，但說明自己檢查比不上沒看過推理過程的獨立審查者 | — | 自己驗證不取代審查（第 4 節） |
+
+程式管得到的：狀態字、`F8-FACTS`、續派次數（f8-route 的 `+N`）。「卡住幾次」這個計數只是寫給代理的指示，程式數不到；各倉庫也都一樣。
+
+Anthropic 另有一句提醒：把同一件事交給子代理不會讓答案變好，只多花 token。委派的理由是平行、隔離雜訊與獨立審查。
+
+### 5.5.3 有人模式與無人模式（使用者 2026-12-10 提出）
+
+兩種模式只差兩件事，其餘規則（要查證、三種狀態、程式核對、審查）完全相同：
+
+| | 有人 | 無人 |
+|---|---|---|
+| 會改檔的代理讀網頁 | 不限來源 | 只限官方文件網域與釘了 commit 的開源倉庫；其他來源的事實記為 `U`，照安全退回的做法繼續，不停下來問 |
+| 停止條件與簽收 | 使用者在看 | 每次執行有回合數或花費上限；結束時留一份給使用者驗收的摘要，列出所有 `L`、`U` 與 `DONE_WITH_CONCERNS` |
+
+差異刻意只留兩項：模式之間差越多，越容易出現「某個模式下沒人驗過」的洞。
+
+切換方式：
+
+| 選項 | 做法 | 外面的先例 | 風險 |
+|---|---|---|---|
+| **A 明確切換（建議）** | 使用者下一條指令切換；排程與無介面啟動的會話一律算無人 | 讀到的工具全部如此：Claude Code `--permission-prompts none`、Codex `exec`、Aider `--yes-always`、Cline YOLO、OpenHands `--headless` | 會忘記切 |
+| B 自動偵測 | 多久沒有使用者訊息就算無人 | **沒有任何工具這樣做** | 門檻是猜的；在看但沒打字會誤判 |
+| C A 加上逾時自動轉無人 | 忘了切也安全，誤判方向永遠是比較嚴 | 無 | 多一個沒有依據的逾時參數 |
+
+建議 A。先前口頭建議過 C；查證後改為 A，因為自動偵測沒有任何先例。A 的「忘記切」用記錄補：無人模式沒開、卻連續很久沒有使用者訊息的時段，記下來，累積到有數據再決定要不要加逾時。
+
+和外面做法的差異，照實寫：
+
+- 無人時把閱讀收窄，比多數工具嚴。Aider 與 Cline 在無人模式反而自動放行網頁；Codex 是不分模式一律預設關網路、搜尋用快取。
+- Anthropic 的自動模式走另一條路：放行唯讀的網頁讀取，改擋「往外送資料」與「下載後執行」，也就是擋動作不擋閱讀。本專案的 redline 守門已經在擋動作，這裡再加一層收窄閱讀。依據是 OWASP 的最小權限與「不可信內容要隔開」，以及 Codex 文件的「網頁結果一律當不可信」。
+- 無人執行要有停止條件與最後由人簽收，來自 Anthropic 的最佳實務清單。
+
 ### 5.6 它做不到的事
 
 - 程式只能證明「引用的來源存在、引文在裡面」，不能證明事實推論正確，也不能證明沒有漏列。輕量形式更弱一點：只證明「碰過那個來源」，不證明讀懂了。漏列（不知道自己不知道）靠第 3 點的提問清單縮小，靠審查兜底。
@@ -491,6 +546,19 @@ B 的內容：
 7. **RED** `policy.facts` 缺少或格式錯 → 視為功能關閉並在狀態列警告，派工不停擺。
 8. resume、fork、審查者類型 → 不檢查、不加行。
 
+### 7.5b 變更 R7：狀態字與有人／無人模式
+
+1. 報告含 `DONE`、`DONE_WITH_CONCERNS`、`NEEDS_CONTEXT`、`BLOCKED` 其中一個整行 → 帳本記下；沒有或有兩個不同的 → `null`。
+2. **RED** `NEEDS_CONTEXT` 或 `BLOCKED` 的報告沒有寫明問題或卡點 → 觀察期記 `checked: false`；強制期退回一次。
+3. 模式檔不存在或讀不到 → 視為**無人**（較嚴的一邊），並在狀態列顯示。
+4. **RED** 無人模式下，會改檔的代理讀清單外的網域 → 被拒，訊息告訴它記為 `U` 並繼續；不跳確認框；代理沒有因此結束。
+5. 無人模式下讀官方文件網域或含完整 commit 的開源倉庫網址 → 放行。
+6. 有人模式下第 4 項的同一個請求 → 放行。
+7. **RED** 唯讀代理與主會話在兩種模式下都不受這條限制（只收窄會改檔的代理）。
+8. 排程或無介面啟動的會話 → 無人，不論模式檔寫什麼。
+9. **RED** 代理自己不能切到有人模式：切換指令由 redline 歸為只能由使用者執行的一類。
+10. 無人模式的執行結束時產生摘要，列出該次所有 `L`、`U` 與 `DONE_WITH_CONCERNS`；一項都沒有時也產生（寫「無」）。
+
 ### 7.6 變更 R6：開啟嚴格級的強制
 
 R3 與 R4 部署後的一個參數變更。測試即 7.4 第 5 項；另加一項：把嚴格路徑清單設為空時，行為回到 R4（可回退）。
@@ -511,6 +579,7 @@ R3 與 R4 部署後的一個參數變更。測試即 7.4 第 5 項；另加一�
 | 6 | R5 f8-route `facts`：觀察階段 | 是（f8-route CLI 與參數） | 步驟 1、2 | 部署 |
 | 7 | R6 嚴格級強制；R5 提示階段 | 參數變更 | 步驟 5、6 各自穩定一週；決定 2 | 開啟 |
 | 8 | R5 強制階段，或停用 | 參數變更 | 5.7 的條件達成 | 開啟 |
+| 9 | R7 狀態字（只記錄）與有人／無人模式 | 是（代理定義、hook、redline 規則） | 步驟 1b；決定 6 | 部署 |
 
 每一步是一個 PR，經 `f8-ship`，合併前審查。回退：步驟 4–8 都是加欄位或加參數，關掉參數或部署前一版即可；帳本只追加，新欄位舊版程式會忽略。
 
@@ -521,6 +590,7 @@ R3 與 R4 部署後的一個參數變更。測試即 7.4 第 5 項；另加一�
 3. **「先查證」關卡**。範圍已由使用者在 2026-12-10 決定：不只高風險，不確定的都要查；本文件據此改為所有會改檔的工作都適用（5.3）。還要決定的是起始階段：建議從「只記錄」開始，照 5.7 凍結的條件決定強制或拆掉。基準很低（約每 5 個變更 1 條），所以判定單位是 40 個變更。
 4. **超過 1000 行的變更怎麼處理**。建議先只印提醒並記錄，50 個結論後依 4.2 的門檻決定要不要改成「要附理由才放行」。
 5. **誰可以查、可以查哪裡**。已由使用者在 2026-12-10 決定：主要由派工的人查，實作者在說明不清楚時自己確認，兩邊都要查得到；開源倉庫與社群都可以查，但查到不等於對，要自己判斷（5.3 的證據強度、5.5.1）。本文件另建議審查者也補上查詢工具，並保留 5.5.1 的退路。
+6. **有人／無人模式怎麼切換（5.5.3）**。建議明確切換，排程與無介面啟動的一律算無人；不做自動偵測（沒有任何工具這樣做）。另要決定無人執行的上限（回合數或花費）訂多少，文件沒有填數字。
 
 ## 10. 來源（2026-12-10 讀）
 
@@ -551,6 +621,16 @@ GitHub：
 - `kubernetes-sigs/prow` @`4e163cf6782dc1839f736ad04735ae9411963ad2`：`pkg/plugins/size/size.go`、`pkg/plugins/lgtm/lgtm.go`、`pkg/plugins/config.go`、`pkg/plugins/approve/approve.go`
 - `obra/superpowers` @`22f0b463e7a5e579904dd6211a520321035526f7`：`skills/subagent-driven-development/`（`SKILL.md`、`references/fix-loop.md`、`scripts/review-package`）、`skills/verification-before-completion/SKILL.md`、`skills/requesting-code-review/SKILL.md`
 
+委派流程與自主模式（5.5.2、5.5.3）：
+- Anthropic：`https://www.anthropic.com/engineering/building-effective-agents`、`https://www.anthropic.com/engineering/multi-agent-research-system`；Claude Code 文件 `best-practices.md`、`sub-agents.md`、`headless.md`、`permission-modes.md`、`sandboxing.md`、`security.md`
+- OpenAI Codex：`https://learn.chatgpt.com/docs/agent-approvals-security`、`https://learn.chatgpt.com/docs/non-interactive-mode`；原始碼 `openai/codex` @`bd88bcfa05eedaa3adcfa3cf2ca6805218f5e7cb`（`codex-rs/protocol/src/protocol.rs`、`codex-rs/exec/src/approval_warning.rs`、`codex-rs/protocol/src/config_types.rs`）
+- OWASP：`https://genai.owasp.org/llmrisk/llm01-prompt-injection/`、`https://genai.owasp.org/llmrisk/llm062025-excessive-agency/`
+- `obra/superpowers` @`22f0b463e7a5e579904dd6211a520321035526f7`：`skills/subagent-driven-development/`（`implementer-prompt.md`、`references/handling-reports.md`、`references/fix-loop.md`）、`skills/systematic-debugging/SKILL.md`
+- `Aider-AI/aider` @`5dc9490bb35f9729ef2c95d00a19ccd30c26339c`：`aider/coders/architect_coder.py`、`aider/io.py`、`aider/coders/base_coder.py`
+- `cline/cline` @`271201e0432e841a32e04ed4b00ee95d75cf7624`：`docs/core-workflows/plan-and-act.mdx`、`docs/features/auto-approve.mdx`、`sdk/packages/shared/src/prompt/system/yolo.ts`
+- `OpenHands/software-agent-sdk` @`ba2d18e0116df7274451156571d9e0f638a13594`：`openhands-sdk/openhands/sdk/security/confirmation_policy.py`
+- 社群（二手）：`humanlayer/12-factor-agents` @`d20c728368bf9c189d6d7aab704744decb6ec0cc`（factor 7、9）；`https://simonwillison.net/2025/Jun/16/the-lethal-trifecta/`
+
 本機：`~/.local/state/f8-ship/ledger.jsonl`（95 行）、帳本指到的審查者紀錄檔、`~/.claude/projects/*/*/subagents/` 下 2026-12-09 10:00 UTC 之後的審查子代理報告 38 份、`core-src/git-hooks/f8-ship` 與 `README.md`、`core-src/claude-hooks/f8-review-record.py`、`docs/F8-ROUTE-DESIGN-20261210.md` 第 5.1、5.5、5.6、11、17 節（本分支 `9c600db`）。
 
 另：2026-12-03 之後有改檔的子代理紀錄檔 69 個（3.5）、`~/.claude/agents/f8-implementer.md` 的工具清單。
@@ -572,5 +652,10 @@ GitHub：
 - 事實表對第一輪審查的 MAJOR 數有沒有幫助：這是 5.7 要量的，現在不知道。
 - f8-route 的 mod 能不能讀到子代理的紀錄檔：沒查，所以報告來源核對放在 `SubagentStop` hook（它有 `agent_transcript_path`）。
 - 實作代理用 Bash `curl` 查文件的次數：沒細分。
+- 「卡住一次就自己查」有沒有效：沒有外部先例，也沒量過。
+- 無人模式要用哪個機制收窄會改檔代理的網頁讀取（權限規則、沙盒的網域清單，或 hook）：沒定，也沒實測 hook 看不看得到讀取的網址。
+- 會話是不是排程或無介面啟動的，hook 拿不拿得到這個訊號：沒查。
+- Gemini CLI 的自主模式、OpenHands 無介面模式的預設確認政策、Codex `exec` 與互動模式的預設值是否不同：沒讀到。
+- superpowers 的 3 次與 5 輪上限有沒有程式強制：沒查（讀到的是指示文字）。
 - 直接讀網頁時是哪個模型在讀、能不能指定：官方文件沒寫。它回的是摘錄而不是原文，這不當成提示注入的安全網。
 - 3.4 那 7 條的作者當時到底有沒有讀過那個來源：沒有逐一對紀錄檔確認，是從審查報告推論的。
