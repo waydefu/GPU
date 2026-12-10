@@ -6,8 +6,9 @@ Every hook run is capped at 1.5 GB of address space (lmkd kills all of Termux on
 Inputs: every case of ../f8-redline.cases.tsv, N random mutations of them (splice, quote,
 shell-operator/here-doc/non-ASCII insertion), other tools, non-string JSON values, malformed
 and edge-case JSON, invalid UTF-8 under two locales, and Agent/Task/Workflow with odd meminfo files.
-Each run gets its own decision log (compared too, ts aside); some runs get a fresh user-pass directory (the
-files left afterwards are compared too). Memory is a fixed fake meminfo unless an input sets its own.
+Each run gets its own directory for the decision log and heavy.jsonl (compared too, ts aside); some runs get a fresh
+user-pass directory (the files left afterwards are compared too). Memory is a fixed fake meminfo and f8-heavy's
+admissions (F8_HEAVY_LOCK) are absent unless an input sets its own: real ones could change between the two runs.
 """
 import atexit, hashlib, json, os, random, re, resource, shutil, subprocess, sys, tempfile, threading, time
 from concurrent.futures import ThreadPoolExecutor
@@ -125,13 +126,24 @@ ATOMS = [';', '|', '||', '&&', '&', '|&', '(', ')', '$(', '`', '>', '>>', '2>&1'
          'tee /dev/sdb ', 'cp img /dev/mmcblk0p1 ', 'codex -m gpt-6 exec ', 'codex --full-auto exec ', 'codex -c k=v exec ',
          'hermes --provider openai-codex chat ', 'hermes -m x sessions ', '-X PATCH repos/a/b ', '-f private=false ',
          '-F visibility=public ', '-fprivate=false ', '--field private=true ']
+# rule 17: package runners, their options, file and directory operands, the queue
+HEAVY_ATOMS = ['npx ', 'npm ', 'pnpm ', 'yarn ', 'corepack ', 'corepack pnpm@9 ', 'pnpm exec ', 'pnpm dlx ', 'npm run ', 'yarn run ',
+               'vitest ', 'vitest run ', 'vitest related ', 'playwright test ', 'tsc ', 'eslint ', 'cargo test ', 'cargo +nightly ',
+               'build ', 'test ', 'test:unit ', 'exec ', 'dlx ', 'run ', 'f8-heavy ', '/root/.local/bin/f8-heavy ', 'f8-shot ',
+               '--filter x ', '-C d ', '--prefix ', '-w ', '--yes ', '-t ', '--config ', '--config=x ', '--reporter ', '-- ', '--help ',
+               '-h ', '-v', '-V ', '--version ', 'a.test.ts ', 'src/b.ts:12:3 ', 'a.ts:x:1 ', 'src/ ', 'src ', '*.ts ', '{a,b}.ts ',
+               '"$f" ', '$F ', '"$@" ', 'a.1 ', '.eslintrc ', '...ts ', 'a. ', '\u00e9.t\u00e9 ', 'a.b c.d e.f g.h i.j k.l ',
+               '$(npm test)', '"$(npm test)"', '`npm test`', '"`npm test`"', 'bash -c "npm test" ', 'xargs ', 'xargs -n1 npx ',
+               'bash <<E\npnpm build\nE\n', 'f8-heavy bash <<E\npnpm build\nE\n', 'F8_MEMINFO=/x ', 'node_modules/.bin/',
+               'eslint@9 ', '@x/tsc ', 'adb -P 5038 shell ']
+ATOMS += HEAVY_ATOMS
 
-def mutate(v):
+def mutate(v, atoms=ATOMS):
     for _ in range(rnd.randint(1, 4)):
         op = rnd.random()
         i = rnd.randint(0, len(v))
         if op < 0.45:
-            v = v[:i] + rnd.choice(ATOMS) + v[i:]
+            v = v[:i] + rnd.choice(atoms) + v[i:]
         elif op < 0.6:
             o = rnd.choice(values)
             v = v[:i] + o[rnd.randint(0, len(o)):]
@@ -244,6 +256,54 @@ inputs.append(('mem', b'{"tool_name":"Agent","tool_input":{}}', {'F8_MEMINFO': o
 inputs.append(('mem', b'{"tool_name":"Agent","tool_input":"x"}', {'F8_MEMINFO': os.path.join(tmpd, 'lo')}))
 inputs.append(('mem', b'{"tool_name":"Agent","tool_input":{}}', {'F8_MEMINFO': ''}))
 inputs.append(('mem', b'{"tool_name":"Agent","tool_input":{}}', {'F8_MEMINFO': tmpd}))
+
+# ---------- rule 17 (heavy-direct): commands x memory x f8-heavy admissions x clock x clients ----------
+NOW0 = 1796900000
+MBS = (1000, 2999, 3000, 4499, 4500, 5999, 6000, 9000)
+for mb in MBS:
+    with open(os.path.join(tmpd, 'mb-%d' % mb), 'w') as f:
+        f.write('MemAvailable: %d kB\n' % (mb * 1024 + rnd.choice([0, 1023])))
+heavy_mems = ['mb-%d' % mb for mb in MBS] * 4 + sorted(mems) + ['missing', '']
+infos = [None, b'', b'%d 1500\n' % NOW0, b'%d 3000' % (NOW0 - 119), b'%d 1500\n' % (NOW0 - 120), b'%d 1500\n' % (NOW0 + 9999),
+         b'  %d\t1500 \r\n' % NOW0, b'%d 1500 x\n' % NOW0, b'%d\n1500' % NOW0, b'%d -5\n' % NOW0, b'%d 1.5\n' % NOW0,
+         b'\n%d 1500' % NOW0, b'0%d 01500' % NOW0, b'%d 999999999999' % NOW0, b'%d 1234567890123' % NOW0, b'\x00\xff 1500\n',
+         ('%d \u0661\u0665\n' % NOW0).encode(), b'%d 15\x1c00\n' % NOW0, b'%d\x0b1500\x0c' % NOW0, b' ' * 60 + b'%d 1500' % NOW0,
+         b' ' * 48 + b'%d 1500' % NOW0, 'dir', 'fifo']
+locks = []
+for k in range(2 * len(infos)):
+    locks.append(os.path.join(tmpd, 'lock-%d' % k))
+    for p, c in ((locks[-1] + '.info', infos[k % len(infos)]), (locks[-1] + '.2.info', rnd.choice(infos))):
+        if c == 'dir':
+            os.makedirs(p)
+        elif c == 'fifo':
+            os.mkfifo(p)
+        elif c is not None:
+            with open(p, 'wb') as f:
+                f.write(c)
+clocks = [str(NOW0)] * 8 + ['', '0', '-1', ' 5', '\u0663', '9' * 12, '9' * 13, 'x', '0%d' % NOW0]
+HEAVY_WORDS = re.compile(r'npm|npx|yarn|corepack|playwright|vitest|eslint|tsc|cargo')
+heavy_values = [v for t, v in cases if t == 'Bash' and HEAVY_WORDS.search(v)]
+
+def heavy_input(v):
+    env = {'F8_MEMINFO': os.path.join(tmpd, rnd.choice(heavy_mems)), 'F8_HEAVY_LOCK': rnd.choice(locks), 'F8_REDLINE_NOW': rnd.choice(clocks)}
+    c = rnd.choice(['', '', 'codex', 'hermes', 'agy'])
+    d = {'tool_name': rnd.choice(SHELL), 'tool_input': {'command': v}}
+    if c:
+        env['_argv'] = ['--client', c]
+        d = {'codex': {'tool_name': 'Bash', 'tool_input': {'command': v}}, 'hermes': {'tool_name': 'terminal', 'tool_input': {'command': v}},
+             'agy': {'toolCall': {'name': 'run_command', 'args': {'CommandLine': v}}}}[c]
+    inputs.append(('heavy', json.dumps(d).encode(), env))
+
+for v in heavy_values:
+    for _ in range(3):
+        heavy_input(v)
+for _ in range(N):
+    heavy_input(mutate(rnd.choice(heavy_values), HEAVY_ATOMS if rnd.random() < 0.8 else ATOMS))
+for _ in range(N // 3):  # word soup: option and operand scanning
+    heavy_input(''.join(rnd.choice(HEAVY_ATOMS) for _ in range(rnd.randint(1, 9))))
+for v in ('', ' ', '\n', 'npx eslint' + ' a.ts' * 60000, 'npm test; ' * 1500, 'npx ' * 5000 + 'tsc', 'npx vitest run ' + 'a' * 60000 + '.ts',
+          'npx vitest run a' + ':1' * 20000 + '.ts', 'npx vitest run a.ts' + ':1' * 20000, 'cargo ' + '-j ' * 30001 + 'test'):
+    heavy_input(v)
 
 # ---------- --client codex|hermes|agy inputs ('_argv' in the env dict is the extra argv) ----------
 PATHS = ['/x/evidence/session/gate-a-a1/R3/v.json', 'gate-a-a1/n', 'v.json', '/usr/local/bin/f8-shard', '$PREFIX/bin/f8desk',
@@ -477,7 +537,8 @@ for name, body in {'a-kill.json': {'id': 'kill', 'until': NOW + 86400}, 'b-stabl
                    'p-far.json': {'id': 'make-public', 'until': NOW + 2 * 86400},
                    'q-near.json': {'id': 'repo-delete', 'until': NOW + 86000},
                    'r-dir.json': None, 's-link.json': None,
-                   't-noid.json': {'sha': '000000000000', 'until': NOW + 999}}.items():
+                   't-noid.json': {'sha': '000000000000', 'until': NOW + 999},
+                   'u-heavy.json': {'id': 'heavy-direct', 'until': NOW + 86400}}.items():
     path = os.path.join(fixed, name)
     if name == 'r-dir.json':
         os.makedirs(path)
@@ -490,7 +551,7 @@ for name, body in {'a-kill.json': {'id': 'kill', 'until': NOW + 86400}, 'b-stabl
             f.write(body if isinstance(body, str) else json.dumps(body))
 IDS = ['kill', 'live-direct', 'delete-root', 'stable', 'frozen', 'guard-delete', 'make-public', 'repo-delete', 'adb-port',
        'guard-pass', 'mem-external', 'disk-device', 'ship', 'tty', 'code-tool', 'env-state', 'cd-state', 'big-var', 'gpu-client',
-       'internal-error', 'pgrep-loop', 'regex-bomb', 'desktop-session']
+       'internal-error', 'pgrep-loop', 'regex-bomb', 'desktop-session', 'heavy-direct']
 
 def sha12(s):
     return hashlib.sha256(s.encode('utf-8', 'surrogatepass')).hexdigest()[:12]
@@ -538,9 +599,11 @@ def run(cmd, b, extra):
     passes = extra.pop('_passes', None)
     with seq_lock:
         n = next(seq)
-    log = os.path.join(tmpd, 'log-%d.jsonl' % n)
+    logs = os.path.join(tmpd, 'log-%d' % n)
+    log = os.path.join(logs, 'decisions.jsonl')
     env = dict(os.environ, F8_REDLINE_LOG=log, F8_REDLINE_ALLOW_DIR=os.path.join(tmpd, 'no-passes'),
-               F8_MEMINFO=os.path.join(tmpd, 'mem-mid'))
+               F8_MEMINFO=os.path.join(tmpd, 'mem-mid'), F8_HEAVY_LOCK=os.path.join(tmpd, 'no-lock'))
+    env.pop('F8_REDLINE_NOW', None)
     # the binary's drift guard: compare against this tree's reference, or a stale build would hand every input to
     # an installed Python and report 0 differences
     env.setdefault('F8_REDLINE_PY', os.path.join(HERE, '..', 'f8-redline.py'))
@@ -554,12 +617,11 @@ def run(cmd, b, extra):
         env['F8_REDLINE_ALLOW_DIR'] = pdir
     env.update(extra)
     r = subprocess.run(cmd, input=b, capture_output=True, env=env, timeout=60, preexec_fn=cap)
-    try:
-        with open(log, 'rb') as f:
-            logged = re.sub(rb'^[{]"ts": [0-9]+, ', b'{"ts": 0, ', f.read(), flags=re.M)
-        os.unlink(log)
-    except FileNotFoundError:
-        logged = b''
+    logged = {}  # file name -> content: decisions.jsonl, heavy.jsonl, and anything that should not be there
+    for name in sorted(os.listdir(logs)) if os.path.isdir(logs) else []:
+        with open(os.path.join(logs, name), 'rb') as f:
+            logged[name] = re.sub(rb'^[{]"ts": [0-9]+, ', b'{"ts": 0, ', f.read(), flags=re.M)
+    shutil.rmtree(logs, True)
     left = sorted(os.listdir(env['F8_REDLINE_ALLOW_DIR'])) if passes is not None else []
     return r.stdout, r.returncode, logged, left
 
@@ -567,17 +629,21 @@ def check(item):
     label, b, extra = item
     return label, b, extra, run(PY, b, extra), run(RS, b, extra)
 
-bad, counts, decisions = [], {}, {}
+bad, counts, decisions, heavy_rows = [], {}, {}, {}
 with ThreadPoolExecutor(3) as ex:
     for label, b, extra, p, r in ex.map(check, inputs):
         counts[label] = counts.get(label, 0) + 1
         dec = p[0].split(b'ecision": "')[1].split(b'"')[0].decode() + ('/rc%d' % p[1] if p[1] else '') if p[0] else 'allow'
-        if b'allow-by-pass' in p[2]:
+        if b'allow-by-pass' in p[2].get('decisions.jsonl', b''):
             dec += '+pass'
+        for k in re.findall(rb'"class": "(H.)".*"verdict": "(.*?)"', p[2].get('heavy.jsonl', b'')):
+            k = b' '.join(k).decode()
+            heavy_rows[k] = heavy_rows.get(k, 0) + 1
         decisions[dec] = decisions.get(dec, 0) + 1
         if p != r:
             bad.append((label, b, extra, p, r))
 for label, b, extra, p, r in bad[:20]:
     print('DIFF', label, extra, repr(b[:300]), '\n  py:', p, '\n  rs:', r)
-print('seed', SEED, 'inputs', len(inputs), counts, 'python decisions', decisions, 'differences', len(bad))
+print('seed', SEED, 'inputs', len(inputs), counts, 'python decisions', decisions,
+      'heavy.jsonl rows', dict(sorted(heavy_rows.items())), 'differences', len(bad))
 sys.exit(1 if bad else 0)
