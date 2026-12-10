@@ -557,10 +557,17 @@ def not_counted(d, started, p, rev):
     return None if started[d["id"]] == p["policy"]["model_epoch"].get(ladder_model(p, d.get("level"))) else "model_epoch"
 
 
+def arm_key(kind, arm, p):
+    """Identifies one run of an arm: a change of policy, feature version, model ids or stop rule starts a new one."""
+    ids = [p["policy"]["model_epoch"].get(ladder_model(p, arm[k])) for k in ("incumbent", "challenger")]
+    blob = json.dumps([kind, policy_rev(p), p["policy"]["feat_v"], ids, arm["stop_outcomes_per_level"], arm["stop_days"]])
+    return hashlib.sha256(blob.encode()).hexdigest()[:12]
+
+
 def arm_state(rows, kind, arm, p, now):
     """Whether the arm has reached its stop. `rows` is streamed: only the arm's own dispatches are kept. Once closed it stays closed
-    for this policy_rev: the closing row says so, and is written again every 30 days so that it stays inside the window."""
-    mine, started, outcomes, announced, rev = {}, {}, [], None, policy_rev(p)
+    for this arm_key: the closing row says so, and is written again every 30 days so that it stays inside the window."""
+    mine, started, outcomes, announced, rev, key = {}, {}, [], None, policy_rev(p), arm_key(kind, arm, p)
     for r in rows:
         ev = r["ev"]
         if ev == "decide" and r.get("kind") == kind and r.get("decision") == "proceed" and r.get("assign") in ("incumbent", "challenger"):
@@ -569,7 +576,7 @@ def arm_state(rows, kind, arm, p, now):
             started[r["id"]] = r.get("model_resolved")
         elif ev == "outcome" and r["ref"] in mine:
             outcomes.append(r)
-        elif ev == "policy" and r.get("what") == "arm_closed" and r.get("kind") == kind and r.get("policy_rev") == rev:
+        elif ev == "policy" and r.get("what") == "arm_closed" and r.get("kind") == kind and r.get("arm_key") == key:
             announced = r["ts"]
     by_ref = outcome_by_ref(outcomes)
     n, first = {arm["incumbent"]: 0, arm["challenger"]: 0}, None
@@ -728,12 +735,15 @@ def decide(req, c):
     failed_level, fa = None, 0
     if cls == "writer" and feat and feat["task_key"]:
         failed_level, fa = standing_failures([r for r in tail if r.get("session") == session], feat["task_key"], p)
-    # A declared +N says that the previous dispatch failed, and the level must rise above the level that one really ran at.
+    # +N is the number of failures of this work so far. When it names more than the ledger holds, the previous dispatch failed
+    # too, unless it was approved, and the level must rise above the level that one really ran at.
     prev = None
-    if failed and kind and feat and feat["task_key"]:
+    if failed > fa and kind and feat and feat["task_key"]:
         prev = next((r for r in reversed(tail) if r["ev"] == "decide" and r.get("decision") == "proceed" and r.get("session") == session
                      and (r.get("feat") or {}).get("task_key") == feat["task_key"]
-                     and (r.get("kind") == kind or cls == "writer" and not r.get("kind") and is_work(r, p, session, feat["task_key"]))), None)
+                     and (is_work(r, p, session, feat["task_key"]) if cls == "writer" else r.get("kind") == kind)), None)
+        if prev and outcome_by_ref(tail).get(prev["id"]) == "pass":
+            prev = None
         if prev and cls == "writer":
             failed_level = max(failed_level or 0, failed_at(prev, p))
 
@@ -764,7 +774,7 @@ def decide(req, c):
                     st = arm_state([], kind, arm, p, c.now)
                 if st["closed"]:
                     if st["announced"] is None or c.now - st["announced"] > 30 * 86400:
-                        rows.append(row(c, "policy", what="arm_closed", kind=kind, policy_rev=policy_rev(p), counts={str(k): v for k, v in st["n"].items()}))
+                        rows.append(row(c, "policy", what="arm_closed", kind=kind, arm_key=arm_key(kind, arm, p), counts={str(k): v for k, v in st["n"].items()}))
                 else:
                     assign_u = int(hashlib.sha256((session + tuid).encode()).hexdigest()[:8], 16) / 2 ** 32
                     chal = assign_u < arm["rate"]
@@ -880,8 +890,10 @@ def cmd_note(a, c):
         out = [row(c, "finish", session=sid, agent_id=clean(obj.get("agent_id")), id=did, type=clean(obj.get("type"), 60),
                    status=clean(obj.get("status"), 20), model=clean(obj.get("model"), 60), effort=clean(obj.get("effort"), 10),
                    tokens=tok if is_int(tok) else None, verdict=verdict, verdict_sha=sha)]
-        if verdict and did:
-            tail = read_rows()[0]
+        tail = read_rows()[0] if verdict and did else []
+        # The same verdict on the same commit is one report that arrived twice, not a new look at later work.
+        if verdict and did and not any(r["ev"] == "finish" and (r.get("id"), r.get("verdict"), r.get("verdict_sha")) == (did, verdict, sha)
+                                       for r in tail):
             idx = next((i for i, r in enumerate(tail) if r["ev"] == "decide" and r["id"] == did), None)
             phase = c.p["policy"]["kind_phase"]
             if idx is not None:

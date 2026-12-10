@@ -144,6 +144,7 @@ class Base(unittest.TestCase):
                                       "stop_days": 120}
             p["policy"]["arms"][k].update(over)
         self.rev = R.policy_rev(p)
+        self.arm_key = R.arm_key(kinds[0], p["policy"]["arms"][kinds[0]], p)
         return self.write_params(p, "arms.json")
 
     def stub_router(self, mode="ok"):
@@ -155,9 +156,9 @@ class Base(unittest.TestCase):
         if skills is not None:
             self.env["STUB_SKILLS"] = json.dumps(skills)
 
-    def finish(self, did, verdict, session="s1"):
+    def finish(self, did, verdict, session="s1", sha="abc1234"):
         rc, _, err = self.run_cli(["note", "finish", "--params", self.pf],
-                                  json.dumps({"session": session, "id": did, "verdict": verdict, "verdict_sha": "abc1234"}))
+                                  json.dumps({"session": session, "id": did, "verdict": verdict, "verdict_sha": sha}))
         self.assertEqual(rc, 0, err)
 
     def outcomes(self):
@@ -644,8 +645,10 @@ class Policy(Base):
         _, lone, _ = self.decide("review: x", typ="f8-reviewer", prompt=".claude/worktrees/lonely", tool_use_id="c")
         fin(lone["id"], verdict="APPROVE", verdict_sha="abc1234")
         self.assertEqual(len([r for r in self.rows() if r["ev"] == "outcome"]), 1)
-        # a +1 decide marks the previous dispatch redispatched
-        _, again, _ = self.decide("implement+1: x", prompt=brief, tool_use_id="d")
+        # +1 names the failure the BLOCK already recorded; +2 names one more, so the previous dispatch is marked redispatched
+        _, impl, _ = self.decide("implement+1: x", prompt=brief, tool_use_id="d")
+        self.assertEqual(len([r for r in self.rows() if r["ev"] == "outcome"]), 1)
+        _, again, _ = self.decide("implement+2: x", prompt=brief, tool_use_id="e")
         last = self.rows()[-1]
         self.assertEqual((last["ev"], last["outcome"], last["ref"], last["by"]), ("outcome", "redispatched", impl["id"], again["id"]))
 
@@ -1081,7 +1084,17 @@ class ReviewMajor(Base):
                                    ("d", BRIEF, {"model": "fable"}, 6), ("e", BRIEF, {}, 3)):
             self.decide("implement: x", prompt=first, session=s, **kw)
             self.assertEqual(self.decide("implement+1: fix", prompt=BRIEF, session=s)[1]["level"], want, s)
-        self.assertEqual(self.decide("implement+1: again", prompt=BRIEF, session="e")[1]["level"], 4)       # 2, 3, 4: never the same level twice
+        self.assertEqual([self.decide("implement+1: again", prompt=BRIEF, session="e")[1]["level"] for _ in range(3)], [3, 3, 3])   # still one failure
+        self.assertEqual(self.decide("implement+2: again", prompt=BRIEF, session="e")[1]["level"], 4)
+        self.decide("implement: x", prompt=risky, session="g")
+        self.assertEqual(self.decide("test+1: x", prompt=BRIEF, session="g")[1]["level"], 6)                # whatever kind the failed writer had
+        self.decide("implement: x", prompt=BRIEF, session="h", model="opus")
+        self.finish(self.decide("review: x", typ="f8-reviewer", prompt=BRIEF, session="h")[1]["id"], "APPROVE", "h")
+        n = len(self.outcomes())
+        self.assertEqual((self.decide("implement+1: x", prompt=BRIEF, session="h")[1]["level"], len(self.outcomes())), (3, n))      # approved is not failed
+
+    def test_m6_arm_challenger_then_declared_failure(self):
+        self.decide("implement: x", prompt=BRIEF)
         self.put_rows([{"v": 2, "ev": "decide", "ts": NOW, "id": "d-" + "7" * 12, "session": "f", "class": "writer", "kind": "implement", "level": 4,
                         "decision": "proceed", "type": "f8-implementer", "feat": {"task_key": self.rows()[0]["feat"]["task_key"]}}])          # an arm's challenger
         self.assertEqual(self.decide("implement+1: fix", prompt=BRIEF, session="f")[1]["level"], 5)
@@ -1092,11 +1105,20 @@ class ReviewMajor(Base):
         self.finish(rev, "BLOCK")
         fix = self.decide("implement: fix", prompt=BRIEF)[1]
         self.assertEqual(fix["level"], 3)
-        self.finish(rev, "BLOCK")                                                    # the same reviewer, resumed, judges the fix
+        self.finish(rev, "BLOCK")                                                    # the same report twice
+        self.assertEqual(len(self.outcomes()), 1)
+        self.finish(rev, "BLOCK", sha="abc1235")                                     # the same reviewer, resumed, judges the fix
         self.assertEqual(self.outcomes()[-1], (fix["id"], "review_block"))
         self.assertEqual(self.decide("implement: fix", prompt=BRIEF)[1]["level"], 4)
         self.finish(rev, "APPROVE")
         self.assertEqual(self.decide("implement: next", prompt=BRIEF)[1]["level"], 2)
+
+    def test_m3_duplicate_approval_clears_nothing(self):
+        self.decide("implement: x", prompt=BRIEF)
+        a, b = (self.decide("review: x", typ="f8-reviewer", prompt=BRIEF)[1]["id"] for _ in range(2))
+        for did, v in ((b, "APPROVE"), (a, "BLOCK"), (b, "APPROVE"), (b, "APPROVE")):
+            self.finish(did, v)
+        self.assertEqual(self.decide("implement: x", prompt=BRIEF)[1]["level"], 3)
 
     def test_m4_unlabelled_general_agent_is_no_work(self):
         impl = self.decide("implement: x", prompt=BRIEF)[1]["id"]
@@ -1109,10 +1131,16 @@ class ReviewMajor(Base):
 
     def test_n3_closed_arm_stays_closed(self):
         pf = self.with_arms()
-        self.put_rows([{"v": 2, "ev": "policy", "ts": NOW - 40 * 86400, "what": "arm_closed", "kind": "implement", "policy_rev": self.rev}])
+        self.put_rows([{"v": 2, "ev": "policy", "ts": NOW - 40 * 86400, "what": "arm_closed", "kind": "implement", "arm_key": self.arm_key}])
         for i, n in (("x", 2), ("y", 2)):                                             # said again once, because the first row is old
             self.assertEqual(self.decide("implement: x", prompt=BRIEF, params=pf, tool_use_id=i)[1]["assign"], "prior")
             self.assertEqual(sum(1 for r in self.rows() if r.get("what") == "arm_closed"), n)
+        for mut in (lambda q: q["model_epoch"].update(sonnet="claude-sonnet-9"), lambda q: q["arms"]["implement"].update(stop_days=200),
+                    lambda q: q.update(feat_v=q["feat_v"] + 1)):                      # each starts a new run of the arm
+            p = json.load(open(pf))
+            mut(p["policy"])
+            self.assertIn(self.decide("implement: x", prompt=BRIEF, params=self.write_params(p, "new.json"), session="n")[1]["assign"],
+                          ("incumbent", "challenger"))
 
     def test_n4_params_that_break_later_are_refused(self):
         for mut in (lambda p: p["skills"].pop("apply_types"), lambda p: p["policy"]["cost"].update(review_units=None),
