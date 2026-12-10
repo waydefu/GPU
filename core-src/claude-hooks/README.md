@@ -156,7 +156,8 @@ What the manifest wires (S2 changes marked):
 
 | Event | Hooks |
 |---|---|
-| PreToolUse | `rtk hook claude` (third party; **timeout 10 s added**, failure passes); f8-redline with **`onFailure: "block"`** |
+| PreToolUse | f8-redline with **`onFailure: "block"`** |
+| PostToolUse (`Bash`) | `rtk hook claude` (third party; timeout 10 s, failure passes); moved here from PreToolUse on 2026-12-10, see "rtk" below |
 | UserPromptSubmit, Stop | resource sample; f8-lang-guard; Stop also **`f8-notify.py`** |
 | **SubagentStart** | resource sample (`agent_type`, `agent_id`) |
 | SubagentStop | f8-review-record.py (`f8-reviewer` only); **resource sample** |
@@ -169,6 +170,33 @@ What the manifest wires (S2 changes marked):
 that cannot start, times out, exits with a code other than 0 or 2, or prints invalid JSON counts as exit 2, so the
 tool call is blocked. It is ignored on Stop and SubagentStop. Only the redline hook has it: a broken language guard,
 sampler or notifier must not stop the session. The redline answers in JSON with exit 0, which stays a verdict.
+
+**rtk (2026-12-10, #153).** No hook may change a tool input. Auto mode reviews the call the model wrote; when a
+PreToolUse hook returns `updatedInput`, Claude Code answers "auto mode classifier gave no verdict" for that call
+and for every other call of the same response, and each one has to be issued again in a response of its own.
+`rtk hook claude` on PreToolUse did that for every command it has a filter for (`grep` -> `rtk grep`): 268 such
+answers in the session files of 2026-12-08..10 (83 in main sessions, 185 in subagents), against 122.5K to 250.5K
+tokens a day that `rtk gain -d` reports saved. `rtk-pipeline.toml` (installed as `~/.config/rtk/pipeline.toml`)
+turns the rewrite rule off and condenses the output after the command has run: PostToolUse `updatedToolOutput`,
+which Claude Code 2.1.335 and 2.1.337 accept for every tool when it has the tool's own output shape. What it does
+to an output (rtk 1.2.0, measured): under 512 bytes nothing; above that ANSI codes and progress bars go and
+repeated lines become one line and `[xN]`; past 300 lines the first 50 and the last 200 stay with
+`[N lines elided]` between them; a line longer than about 2000 characters is cut with `[+N chars]`. Whatever was
+removed is named at the end as `rtk recall <hash>`, which returns stdout and stderr in full. This now applies to
+the output of every Bash command, not only the ones rtk has a filter for (`python3 -c`, `sed`, a script). A
+command with the word `rtk` anywhere in it is not touched (`rtk recall`, `ls; rtk recall x`, also `grep -rn rtk .`).
+A result with `interrupted: true` and a failed command (PostToolUseFailure, not wired) are not touched either. A
+pipeline file rtk cannot load makes it fall back to its default silently: nothing is condensed, and nothing is
+rewritten because PreToolUse no longer runs rtk; `rtk pipeline validate` shows it. Rollback of this change: the
+settings.json backup, and delete `~/.config/rtk/pipeline.toml` (or put back its `.pre-wiring-*` copy); with the
+old wiring and this file together rtk does nothing at all. On ten everyday commands (88,021 characters, each cut at Claude Code's own 30,000) the rewrite gave
+62,139 and this pipeline 74,259; in the Bash results of those three days 1.3% were longer than 300 lines, 3.6%
+of all Bash output. Hook time, 15 runs, median: 25.7 ms before (PreToolUse, `git status`), 11.1 ms now on a
+20-line output, 29.3 ms on a 400-line one (`true` 3.6 ms). `test_install_wiring.py` runs the real binary when it
+is installed, with the default pipeline as the case that must rewrite. rtk reads the pipeline file on every
+call, so sessions already running stop rewriting as soon as it is installed and condense nothing until they are
+restarted. Not checked in a live session before the install: the first new session after it should show a
+400-line `seq` cut with the recall line.
 
 **`f8-notify.py`**: forwards a Notification to the Android shade through Termux's `termux-notification`, one
 notification per session (`--id`, replaced by the next one). Not forwarded: `auth_success`, `computer_use_enter`,

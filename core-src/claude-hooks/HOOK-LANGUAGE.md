@@ -45,7 +45,8 @@ one run.
 | f8-resource-sample.sh (S2, second session) | SubagentStart event, same method, notifier and battery paths missing | 22.4 ms (`true` 3.1 ms, `python3 -I -c pass` 27.1 ms in that run) |
 | f8-notify.py | Notification `permission_prompt`, `F8_NOTIFY_CMD` missing (the notifier itself runs detached) | 57.7 ms (same run) |
 | f8-notify.py (Stop, 2026-12-10 third session) | Stop event, notifier `/bin/true`, real ledger (256 KiB tail searched) | 66.3 ms (`python3 -I -c pass` 29.8 ms in that run) |
-| `rtk hook claude` | not measured with this method (third-party) | - |
+| `rtk hook claude` (2026-12-10, fourth session) | PreToolUse with rtk's default pipeline, `git status` (the wiring until then) | 25.7 ms (`true` 3.6 ms in that run) |
+| `rtk hook claude` (same run) | PostToolUse with `rtk-pipeline.toml`: a 20-line output; a 400-line output that is cut | 11.1 ms; 29.3 ms |
 
 ## Entries
 
@@ -82,7 +83,8 @@ Notes (judgement unless marked measured):
   are easier to review in Python.
 - **f8-resource-sample.sh.** 11.0 ms (measured) on two events per turn; a port would save little. Fold it
   into a compiled hook when it is next rewritten.
-- **rtk hook.** Third-party, runs on every Bash call; not ours to rewrite and not measured here.
+- **rtk hook.** Third-party, runs after every Bash call (PostToolUse since 2026-12-10; before that on PreToolUse,
+  where its rewrite of the command cost an auto-mode review each time, README "rtk"); not ours to rewrite.
 - **f8-resource-sample.sh, S2 events (2026-12-10).** The new events fire per subagent and on rare failures; the
   added work is a fixed `case` and anchored regexes over identifier characters, so it stays shell. Free text
   (prompts, reasons, messages) is never copied. The 22.4 ms vs 11.0 ms difference is between two runs on

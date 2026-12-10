@@ -4,7 +4,9 @@
   install-wiring.py [--dry-run]
 
 What it does, in order (any failure stops before settings.json is touched):
-  1. copies the hook scripts this repo owns into ~/.claude/hooks (and the client wrapper into ~/.claude/hooks/bin);
+  1. copies the hook scripts this repo owns into ~/.claude/hooks (and the client wrapper into ~/.claude/hooks/bin),
+     and rtk-pipeline.toml to ~/.config/rtk/pipeline.toml (rtk condenses output after a command has run and never
+     changes a tool input; a different pipeline.toml already there is kept as pipeline.toml.pre-wiring-<time>);
   2. copies claude-settings-hooks.json to ~/.claude/hooks/settings-hooks.json (the deployed manifest f8-rules checks);
   3. writes ~/.claude/hooks/DEPLOYED.sha256 for those files;
   4. backs up ~/.claude/settings.json to settings.json.pre-wiring-<YYYYMMDD-HHMMSS>, replaces only its "hooks"
@@ -14,8 +16,11 @@ What it does, in order (any failure stops before settings.json is touched):
 Binaries (f8-redline, f8-lang-guard) and f8-review-record.py are installed by their own installers; this script
 only checks that the files the manifest runs exist.
 
-Rollback: copy the printed settings.json backup back over ~/.claude/settings.json.
-Hooks take effect in sessions started after the install; running sessions keep the old wiring.
+Rollback: copy the printed settings.json backup back over ~/.claude/settings.json, and delete
+~/.config/rtk/pipeline.toml (or put its pipeline.toml.pre-wiring-<time> copy back): with the old wiring that file
+leaves rtk doing nothing.
+Hooks take effect in sessions started after the install; running sessions keep the old wiring. rtk reads its
+pipeline on every call, so in running sessions it stops rewriting commands at once.
 F8_WIRING_ROOT prefixes every path (tests only).
 """
 import hashlib
@@ -32,12 +37,14 @@ HOOKS = "/root/.claude/hooks"
 SETTINGS = "/root/.claude/settings.json"
 MANIFEST = f"{HOOKS}/settings-hooks.json"
 DEPLOYED = f"{HOOKS}/DEPLOYED.sha256"
+RTK_PIPELINE = "/root/.config/rtk/pipeline.toml"
 # repo file -> deployed path, mode
 PARAMS = os.path.join(os.path.dirname(os.path.dirname(SRC)), "scripts", "f8_dispatch_params.json")
 ENV_KEY = "CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS"
 FILES = [("f8-resource-sample.sh", f"{HOOKS}/f8-resource-sample.sh", 0o700),
          ("f8-notify.py", f"{HOOKS}/f8-notify.py", 0o700),
          ("f8-redline-client", f"{HOOKS}/bin/f8-redline-client", 0o755),
+         ("rtk-pipeline.toml", RTK_PIPELINE, 0o600),
          ("claude-settings-hooks.json", MANIFEST, 0o600)]
 
 
@@ -98,8 +105,17 @@ def main():
             if (old or {}).get(ev) != manifest.get(ev):
                 print(f"  {ev}: {len((old or {}).get(ev, []))} -> {len(manifest.get(ev, []))} matcher group(s)")
         print(f"install-wiring: env {ENV_KEY} " + (f"would change: {old_env!r} -> {env!r}" if old_env != env else "already matches"))
+        same = os.path.exists(p(RTK_PIPELINE)) and sha(p(RTK_PIPELINE)) == sha(os.path.join(SRC, "rtk-pipeline.toml"))
+        print(f"install-wiring: {RTK_PIPELINE} " + ("already matches" if same else "would be written" +
+              (" (the one there is kept as a .pre-wiring copy)" if os.path.exists(p(RTK_PIPELINE)) else "")))
         return
     os.makedirs(p(f"{HOOKS}/bin"), exist_ok=True)
+    os.makedirs(os.path.dirname(p(RTK_PIPELINE)), mode=0o700, exist_ok=True)
+    if os.path.exists(p(RTK_PIPELINE)) and sha(p(RTK_PIPELINE)) != sha(os.path.join(SRC, "rtk-pipeline.toml")):
+        keep, n = p(RTK_PIPELINE) + time.strftime(".pre-wiring-%Y%m%d-%H%M%S"), 1
+        while os.path.exists(keep):  # never over an earlier copy
+            keep, n = keep.rsplit("~", 1)[0] + f"~{n}" if n > 1 else keep + f"~{n}", n + 1
+        shutil.copy2(p(RTK_PIPELINE), keep)
     lines = []
     for name, dst, mode in FILES:
         tmp = p(dst) + ".new"
