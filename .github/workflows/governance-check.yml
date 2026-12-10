@@ -69,6 +69,7 @@ jobs:
           python3 -B core-src/claude-hooks/test_f8_notify.py
           python3 -B core-src/claude-hooks/test_install_wiring.py
           python3 -B core-src/f8-tools/test_f8_restore.py
+          F8_DEPLOY_KILL_STRIDE=7 python3 -B core-src/f8-tools/test_f8_deploy.py
           python3 -B core-src/f8-proot-fast/tests/test_autoshard_judge.py
           python3 -B core-src/f8-proot-fast/tests/test_deploy.py
 

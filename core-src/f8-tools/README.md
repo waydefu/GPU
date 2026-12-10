@@ -49,6 +49,7 @@
 | `local-bin/f8-claude-flags` | 把 F8 啟動旗標補回 Claude Desktop 的 `.desktop` 檔 |
 | `local-bin/f8-web-open` | 用桌面 Chromium（`chromium-f8`）開網址或本機 HTML |
 | `install-f8-route.sh` | 把 `scripts/` 的 f8-route CLI（`f8_route.py`、`f8_dispatch.py`、參數檔）裝進 `~/.local/share/f8-route/releases/<commit>/`，用一次 rename 切換 `current`，連結 `~/.local/bin/f8-route`（部署現役工具需使用者同意；測試只對暫時 HOME 跑）。設計：`docs/F8-ROUTE-DESIGN-20261210.md` |
+| `f8-deploy`、`release.json` | 讓本機裝的工具跟上 `waydefu/GPU` 已合併的某個 commit。`status`（唯讀）回報部署了什麼、欠部署、本機改過、變體過期、更新中斷；`apply <commit>` 先做完所有檢查並備份，再依序呼叫各自的安裝腳本、逐步驗證並寫日誌，中斷後重跑同一條即可接續；`rollback` 換回上一組（設定檔只還原自己動過的鍵）。`release.json` 列出每一項的來源與方向，`direction: local` 的項目只回報、不寫入。方向是倉庫到機器（這兩個檔案的正本在這裡，不是安裝位置）。`apply` 是部署現役工具，需使用者同意；本身第一次用手複製到 `~/.local/bin`。測試：`test_f8_deploy.py`（暫時根目錄；`F8_DEPLOY_KILL_STRIDE=N` 讓中斷測試每 N 點測一次）。設計：`docs/F8-ROUTE-DESIGN-20261210.md` 第 14 節 |
 | `local-bin/f8-r8-fixture` | 重建 Gate A P2 R8 lifecycle fixture |
 | `local-bin/chromium-f8` | 個人用 Chromium（與 Hermes profile、CDP 分開） |
 | `local-bin/chatgpt-f8`、`chatgpt-hud` | ChatGPT（Codex）桌面版；後者加用量 HUD |

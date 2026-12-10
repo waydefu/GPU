@@ -17,6 +17,7 @@ Exit: 0 ok, 2 usage/env, 3 policy refusal, 4 repo check failed, 5 leak scan bloc
 """
 import datetime
 import fcntl
+import fnmatch
 import json
 import os
 import re
@@ -385,6 +386,37 @@ def open_ledger():
         raise Exit(2, f"f8-ship: cannot open the review ledger {ledger}: {error}")
 
 
+def note_deploy_owed(gh, top, number, pr, remote_url, paths, hits):
+    """After a merge into the default branch: if it changes what this machine runs, append one row to f8-deploy's owed
+    file and say so (docs/F8-ROUTE-DESIGN-20261210.md, 14.3). Whatever goes wrong here, the merge stays as it is."""
+    try:
+        head = run(["git", "symbolic-ref", "-q", "refs/remotes/origin/HEAD"], cwd=top).stdout.strip()
+        if pr["baseRefName"] != (head.removeprefix("refs/remotes/origin/") or "main"):
+            return
+        repo = same_repo(remote_url)
+        if repo.rsplit("/", 1)[-1] == "agent-skills":  # the whole repository is the plugin
+            owed = ["agent-skills"] if hits else []
+        else:
+            release = run(["git", "show", f"{pr['headRefOid']}:core-src/f8-tools/release.json"], cwd=top)
+            if release.returncode:
+                return  # not a repository f8-deploy deploys from
+            owed = [a["id"] for a in json.loads(release.stdout)["artefacts"] if a["direction"] == "repo"
+                    and any(fnmatch.fnmatchcase(p, pattern) for p in paths for pattern in a["src"])]
+        if not owed:
+            return
+        view = subprocess.run([gh, "pr", "view", number, "--json", "mergeCommit"], cwd=top, text=True, capture_output=True,
+                              stdin=subprocess.DEVNULL, timeout=30)
+        merged = ((json.loads(view.stdout) if not view.returncode else {}).get("mergeCommit") or {}).get("oid")
+        state = os.environ.get("F8_DEPLOY_STATE_DIR") or os.path.expanduser("~/.local/state/f8-deploy")
+        os.makedirs(state, mode=0o700, exist_ok=True)
+        with open(os.path.join(state, "owed.jsonl"), "a", encoding="utf-8") as fh:
+            fh.write(json.dumps({"ts": now(), "repo": repo, "merge_sha": merged or pr["headRefOid"], "artefacts": owed}) + "\n")
+        print(f"f8-ship: deploy owed for {', '.join(owed)} (f8-deploy status)")
+    except Exception as error:  # noqa: BLE001
+        print(f"f8-ship: merged, but the owed deployment was not noted ({type(error).__name__}: {error}); f8-deploy status "
+              "--fetch still finds it", file=sys.stderr)
+
+
 def do_merge(args):
     top = toplevel()
     method, delete, auto, number = "merge", False, False, None
@@ -480,6 +512,8 @@ def do_merge(args):
     if ledger_fh:
         with ledger_fh:
             ledger_fh.write("".join(json.dumps(r) + "\n" for r in records))
+    if not auto:  # a queued merge has not happened: f8-deploy status finds it on origin/main once it has
+        note_deploy_owed(gh, top, number, pr, remote_url, paths, hits)
     if not review:
         if not reverting:
             print("f8-ship: review exempt (docs/evidence data only)")
