@@ -5,7 +5,7 @@ Reads Claude Code subagent logs and the resource samples of f8-resource-sample.s
 It reports measured values and the numbers they suggest for f8_dispatch_params.json; it changes nothing.
 Unmeasurable values are null, never 0. Output holds no prompts, paths or session ids.
 
-usage: f8_dispatch_analyze.py [--root DIR] [--since YYYY-MM-DD] [--resources FILE] [--params FILE] [--json]
+usage: f8_dispatch_analyze.py [--root DIR] [--since YYYY-MM-DD] [--resources FILE] [--ledger FILE] [--params FILE] [--json]
 """
 import argparse
 import collections

@@ -1,0 +1,312 @@
+// f8-route: asks the `f8-route` CLI about every agent about to start and applies the answer (docs/F8-ROUTE-DESIGN-20261210.md,
+// 5.3 to 5.8 and 8.3). It moves JSON between the host and the CLI: no policy lives here. It fails open: whatever goes wrong,
+// the agent starts exactly as the caller wrote it. Only a valid `hold` answer refuses one.
+import type { AgentSpawnInput, EngineInterface, ProcessRunResult, Register, TurnCompleteReason } from 'claude-code'
+
+// DECIDE_TIMEOUT_MS and WORKFLOW_WAIT_S mirror decide.timeout_ms and hold.workflow_wait_s in scripts/f8_dispatch_params.json;
+// test_f8_route_mod_static.py compares them.
+const DECIDE_TIMEOUT_MS = 3_000
+// A workflow agent without a `turn.complete` for two hours: its event was missed, and it must not hold a slot for ever.
+const WORKFLOW_STALE_MS = 7_200_000
+// Asked once per session. A slow start costs a few seconds; a lost status line costs the whole session.
+const STATUS_TIMEOUT_MS = 5_000
+const PROMPT_BYTES = 65_536
+const LINE_PREFIX = '[f8-route] '
+const LINE_MAX = 400
+// Seconds a held workflow agent waits inside the hook for a free slot before it is refused: a refusal would lose its piece,
+// because `agent()` throws. 90 s is what probe P6 tested; 0 turns the wait off, and a hold is then a plain hold.
+const WORKFLOW_WAIT_S: number = 90
+const WORKFLOW_WAIT_STEP_S = 15
+const AGENTS_MAX = 500
+// Spawns in a row that failed after this module set the same model, before it stops setting that model.
+const MODEL_FAILS_MAX = 3
+
+type Slot = { type: string; class?: string; agentId?: string }
+// isFinishOwed: a workflow agent raises no `agent.report`, so its finish is taken from its `turn.complete`.
+type Agent = Slot & { agentId: string; dispatch: string | null; at: number; isFinishOwed: boolean }
+type Decision = { id: string | null; class?: string; hold?: string; model?: string; type?: string; line?: string; badLine: boolean }
+
+class Fault extends Error {
+  constructor(readonly kind: string) {
+    super(kind)
+  }
+}
+
+const REPORT_STATUS: Record<TurnCompleteReason, string> = { answer: 'completed', aborted: 'stopped', refusal: 'failed', error: 'failed' }
+
+const text = (v: unknown) => (typeof v === 'string' && v !== '' ? v : undefined)
+
+/** The first 64 kB of the brief, in bytes. */
+const head = (prompt: string) =>
+  new TextDecoder().decode(new TextEncoder().encode(prompt.slice(0, PROMPT_BYTES)).subarray(0, PROMPT_BYTES))
+
+/** Exit 0 with `proceed` or exit 1 with a `hold` that has a text; anything else is a fault (a crash of Python also exits 1). */
+const parse = ({ exitCode, stdout }: ProcessRunResult): Decision => {
+  if (exitCode !== 0 && exitCode !== 1) throw new Fault(`exit_${exitCode}`)
+  let d
+  try {
+    d = JSON.parse(stdout)
+  } catch {
+    throw new Fault('bad_json')
+  }
+  const hold = exitCode === 1 && d?.decision === 'hold' ? text(d.hold?.text) : undefined
+  if (d?.schema !== 2 || (hold === undefined && !(exitCode === 0 && d.decision === 'proceed'))) throw new Fault('bad_answer')
+  const line = text(d.skills_line)
+  const badLine = line !== undefined && !(line.startsWith(LINE_PREFIX) && line.length <= LINE_MAX && !line.includes('\n'))
+  return { id: text(d.id) ?? null, class: text(d.class), hold, model: text(d.model), type: text(d.type), line: badLine ? undefined : line, badLine }
+}
+
+// This module is loaded once a session, so its state is the session's. The host follows `$` only into top-level functions.
+const pending = new Set<Slot>() // spawns on their way: five parallel calls reach the hook before any agent is listed (probe P3)
+const agents = new Map<string, Agent>() // the last AGENTS_MAX agents this module saw start, also after their first finish
+const workflow = new Map<string, Agent>() // running workflow agents: the host does not list them
+let status: string | undefined
+let staleBases: string[] = []
+let isBaseKnown = false // status-line has compared the variants with the live base files
+// The host settles a spawn once and does not say why one failed: a variant it does not know, a model it cannot use, but also
+// its own agent limit, a worktree that cannot be made, a stop. So one failure never switches the policy off.
+const refusedBases = new Set<string>() // a spawn sent as a variant of this base failed: that base gets no variant again
+const modelFails = new Map<string, number>() // failures in a row of spawns sent with a model of ours
+let isToasted = false
+// The agent types this session can start. A spawn rewritten to a type it does not know is lost: the host refuses it and takes
+// no second answer. So a variant is only named after the host has offered it (an older plugin or an allowlist may lack it).
+const offered = new Set<string>()
+
+const cli = async ($: EngineInterface, args: string[], input: unknown, timeoutMs: number) => {
+  const home = await $.env.get('HOME')
+  // cwd: the session's own directory may be a worktree that is gone, and then nothing would start.
+  return $.process.run([`${home}/.local/bin/f8-route`, ...args], { stdin: JSON.stringify(input), timeoutMs, cwd: home })
+}
+
+/** One ledger row, never awaited by a hook: a lost row costs nothing but the row. */
+const note = async ($: EngineInterface, what: 'start' | 'finish' | 'error', row: Record<string, unknown>) => {
+  try {
+    await cli($, ['note', what], { session: await $.session.id(), ...row }, DECIDE_TIMEOUT_MS)
+  } catch {
+    // the CLI is missing or stuck; the spawn and the report do not depend on it
+  }
+}
+
+/** An error row and one toast a session. Only a fixed word is logged, never an error's own message: it could hold the brief. */
+const fault = ($: EngineInterface, where: string, err: unknown) => {
+  const kind = err instanceof Fault ? err.kind : 'failed'
+  void note($, 'error', { where, kind })
+  if (isToasted) return
+  isToasted = true
+  $.ui.toast(`f8-route 出錯（${where}：${kind}），這次沒有套用；代理照原本的寫法啟動`)
+}
+
+/** The agents that count against the caps now: the host's list, and the workflow agents it does not list. */
+const running = async ($: EngineInterface, now: number) => {
+  const listed = await $.agent.list().catch(() => {
+    void note($, 'error', { where: 'agent.list', kind: 'failed' })
+    return []
+  })
+  for (const a of workflow.values()) {
+    if (now - a.at <= WORKFLOW_STALE_MS) continue
+    workflow.delete(a.agentId)
+    void note($, 'error', { where: 'workflow', kind: 'stale_id' })
+  }
+  return [
+    ...listed
+      .filter(a => a.kind === 'local_agent' && ['pending', 'running', 'waiting'].includes(a.status))
+      .map(a => ({ type: a.type, class: agents.get(a.id)?.class, agentId: a.id })),
+    ...workflow.values(),
+  ]
+}
+
+/** The bases whose variants must not be used: those status-line found changed, and this one while nothing vouches for its variant. */
+const stale = (e: AgentSpawnInput) => {
+  // An offer is the main loop's: an agent with its own allowlist may not be able to dispatch what the session can.
+  const isUsable = isBaseKnown && e.parentAgentId === undefined && !refusedBases.has(e.subagentType)
+    && [...offered].some(t => t.startsWith(`f8-route:${e.subagentType}-`))
+  return isUsable || e.workflow || staleBases.includes(e.subagentType) ? staleBases : [...staleBases, e.subagentType]
+}
+
+const ask = async ($: EngineInterface, e: AgentSpawnInput, earlier: Slot[], now: number) => {
+  const ahead = earlier.filter(s => pending.has(s)) // a waiting spawn asks again: those that started since are in `run`
+  const [session, version, run] = await Promise.all([$.session.id(), $.session.version().catch(() => undefined), running($, now)])
+  const ids = new Set(run.map(a => a.agentId))
+  const slot = ({ type, class: cls }: Slot) => ({ type, class: cls })
+  return parse(
+    await cli(
+      $,
+      ['decide'],
+      {
+        schema: 2,
+        session,
+        tool_use_id: e.tool_use_id,
+        type: e.subagentType,
+        description: e.description,
+        prompt: head(e.prompt),
+        model: e.model ?? null,
+        effort: null, // the event does not carry the call's effort
+        parent_model: e.parentModel,
+        parent_agent: e.parentAgentId ?? null,
+        background: e.background,
+        workflow: e.workflow ? { run: e.workflow.runId, index: e.workflow.agentIndex } : null,
+        running: run.map(slot),
+        // One that started while the list was on its way is in one of the two, not in both and not in neither.
+        pending: ahead.filter(s => (s.agentId === undefined ? pending.has(s) : !ids.has(s.agentId))).map(slot),
+        stale_bases: stale(e),
+        host_version: version?.version ?? null,
+      },
+      DECIDE_TIMEOUT_MS,
+    ),
+  )
+}
+
+/** `ask` within the 3 s of design 10, the host calls included. */
+const decide = async ($: EngineInterface, e: AgentSpawnInput, earlier: Slot[], now: number) => {
+  const done = new AbortController()
+  const late = $.clock.sleep(DECIDE_TIMEOUT_MS, { signal: done.signal }).then(
+    () => Promise.reject(new Fault('timeout')),
+    () => new Promise<never>(() => {}), // ended early, or no clock: the timeout of $.process.run still stands
+  )
+  try {
+    return await Promise.race([ask($, e, earlier, now), late])
+  } finally {
+    done.abort()
+  }
+}
+
+/** Exactly one row per report: status, usage, and the review verdict if the text ends with one; nothing else of the text. */
+const finish = async ($: EngineInterface, agentId: string, report: string, row: Record<string, unknown>) => {
+  const verdict = /(?:^|\n)F8-REVIEW: (APPROVE|BLOCK) ([0-9a-f]{7,40})\s*$/.exec(report)
+  const agent = agents.get(agentId) // a resumed agent keeps its id, so its second report has the dispatch of the first
+  if (agent) agent.isFinishOwed = false
+  await note($, 'finish', {
+    agent_id: agentId,
+    id: agent?.dispatch ?? null,
+    type: agent?.type ?? null,
+    ...row,
+    verdict: verdict?.[1] ?? null,
+    verdict_sha: verdict?.[2] ?? null,
+  })
+}
+
+export const register: Register = on => {
+  on('agent.spawn', async ($, e, next) => {
+    if (e.resume || e.fork || e.isTeammate) return next(e)
+    // Before any await, so that of two spawns sent together the second one sees the first.
+    const earlier = [...pending]
+    const mine: Slot = { type: e.subagentType }
+    pending.add(mine)
+    try {
+      const now = await $.clock.now().catch(() => Date.now())
+      let d: Decision | undefined
+      try {
+        d = await decide($, e, earlier, now)
+        mine.class = d.class
+        // While it waits it stays in `pending`, so a later spawn cannot take the slot it waits for; it never counts itself.
+        for (let waited = 0; d.hold && e.workflow && waited < WORKFLOW_WAIT_S; waited += WORKFLOW_WAIT_STEP_S) {
+          // Not $.clock.sleep, which spends the hook's 10 s budget.
+          const isSlept = await $.process.run(['sleep', String(WORKFLOW_WAIT_STEP_S)], { cwd: await $.env.get('HOME') }).then(() => true, () => false)
+          if (!isSlept || next.signal.aborted) break // aborted: the run was stopped, nobody waits for this agent any more
+          try {
+            d = await decide($, e, earlier, await $.clock.now())
+          } catch (err) {
+            // The last answer was a hold, most likely for want of memory: a question without an answer does not lift it.
+            void note($, 'error', { where: 'decide_again', kind: err instanceof Fault ? err.kind : 'failed' })
+          }
+        }
+      } catch (err) {
+        d = undefined
+        fault($, 'decide', err)
+      }
+      if (d?.hold) return { deny: d.hold }
+      if (d?.badLine) void note($, 'error', { where: 'skills_line', kind: 'bad_line' })
+      const isOurs = e.model === undefined
+      const model = isOurs && d?.model !== undefined && (modelFails.get(d.model) ?? 0) < MODEL_FAILS_MAX ? d.model : undefined
+      const isVariantOk = isOurs && !e.workflow && d?.type !== undefined && !stale(e).includes(e.subagentType)
+      const type = isVariantOk && offered.has(d!.type!) ? d!.type : undefined
+      // The CLI was told this base has a variant, and named one the session does not offer: its row says more than was done.
+      if (isVariantOk && type === undefined) void note($, 'error', { where: 'variant', kind: 'not_offered' })
+      const line = d?.line
+      const out = await next({
+        ...e,
+        ...(model !== undefined && { model }),
+        ...(type !== undefined && { subagentType: type }),
+        ...(line !== undefined && { prompt: e.prompt + '\n\n' + line }),
+      }).catch(err => {
+        // This spawn cannot be saved; the caller gets the host's refusal and may send it again. A stopped run is nobody's fault.
+        if (next.signal.aborted) throw err
+        if (type !== undefined) {
+          refusedBases.add(e.subagentType)
+          void note($, 'error', { where: 'spawn', kind: 'variant_failed' })
+          $.ui.toast(`f8-route：${e.subagentType} 以較高思考程度的版本啟動失敗，請重派；這個會話之後對它不再換版本`)
+        } else if (model !== undefined) {
+          const fails = (modelFails.get(model) ?? 0) + 1
+          modelFails.set(model, fails)
+          if (fails === MODEL_FAILS_MAX) {
+            void note($, 'error', { where: 'spawn', kind: 'model_failed' })
+            $.ui.toast(`f8-route：指定 ${model} 的派工連續 ${fails} 次啟動失敗，這個會話之後不再指定它`)
+          }
+        }
+        throw err
+      })
+      if (model !== undefined && out.agentId !== undefined) modelFails.delete(model)
+      if (out.agentId !== undefined) {
+        mine.agentId = out.agentId
+        const agent = { ...mine, agentId: out.agentId, dispatch: d?.id ?? null, at: now, isFinishOwed: !!e.workflow }
+        agents.set(agent.agentId, agent)
+        if (agents.size > AGENTS_MAX) agents.delete(agents.keys().next().value!)
+        if (e.workflow) workflow.set(agent.agentId, agent)
+        void note($, 'start', { id: agent.dispatch, agent_id: agent.agentId, model_resolved: out.model })
+      }
+      return out
+    } finally {
+      pending.delete(mine)
+    }
+  }).catch(($, e, next) => next(e))
+
+  on('agent.offer', async ($, e, next) => {
+    const out = await next(e)
+    if (out.isOffered) offered.add(e.agent)
+    else offered.delete(e.agent)
+    return out
+  }).catch(($, e, next) => next(e))
+
+  on('agent.report', async ($, e, next) => {
+    const out = await next(e)
+    const row = async () => {
+      const a = (await $.agent.list().catch(() => [])).find(a => a.id === e.agentId)
+      const effort = a?.effort === undefined ? null : String(a.effort)
+      await finish($, e.agentId, e.text, { type: e.subagentType, status: e.status, model: a?.model ?? null, effort, tokens: a?.tokenCount ?? null })
+    }
+    void row()
+    return out
+  }).catch(($, e, next) => next(e))
+
+  on('turn.complete', ($, e, next) => {
+    const agent = e.agentId === undefined ? undefined : agents.get(e.agentId)
+    if (e.agentId !== undefined) workflow.delete(e.agentId)
+    if (agent?.isFinishOwed) {
+      const u = e.usage
+      // Each token that entered the context once, plus the output: close to what the host's list shows for other agents.
+      const tokens = u ? u.input_tokens + u.cache_creation_input_tokens + u.output_tokens : null
+      void finish($, agent.agentId, e.answer, { status: REPORT_STATUS[e.reason], model: u?.model ?? null, effort: null, tokens })
+    }
+    return next(e)
+  }).catch(($, e, next) => next(e))
+
+  on('session.start', async ($, e, next) => {
+    try {
+      const run = await cli($, ['status-line', '--json', '--variants', `${$.plugin.root}/agents/variants.json`], null, STATUS_TIMEOUT_MS)
+      if (run.exitCode !== 0) throw new Fault(`exit_${run.exitCode}`)
+      const answer = JSON.parse(run.stdout)
+      status = text(answer?.text)
+      isBaseKnown = Array.isArray(answer?.stale_bases)
+      staleBases = Array.isArray(answer?.stale_bases) ? answer.stale_bases.filter((b: unknown) => typeof b === 'string') : []
+    } catch (err) {
+      fault($, 'status-line', err)
+    }
+    return next(e)
+  }).catch(($, e, next) => next(e))
+
+  on('prompt.compose', async ($, e, next) => {
+    const out = await next(e)
+    if (status === undefined) return out
+    return { ...out, sections: [...out.sections, { id: 'f8-route:status', text: status, scope: 'session' as const }] }
+  }).catch(($, e, next) => next(e))
+}

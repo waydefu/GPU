@@ -162,6 +162,9 @@ def validate(p):
                     ("heavy.info_max_age_s", p["heavy"]["info_max_age_s"]), ("skills.max", p["skills"]["max"])):
         if not is_int(v) or v < 0:
             raise ValueError(name + " must be an integer of at least 0")
+    wait = p["hold"]["workflow_wait_s"]
+    if not is_int(wait) or not 0 <= wait <= 600:
+        raise ValueError("hold.workflow_wait_s must be an integer from 0 to 600")
     if p["skills"]["max"] > 3:
         raise ValueError("skills.max must be 0 to 3")
     at = p["skills"]["apply_types"]
@@ -352,7 +355,16 @@ class Ctx:
     def caps(self):
         """(caps, limits) from usable memory, the browser flag and temperature."""
         c, more = D.caps_explained(self.usable_kb, self.browser, self.cpu_c, self.p)
-        return c, (["mem_unreadable"] if self.mem_kb is None else []) + more
+        if self.mem_kb is None:
+            return c, ["mem_unreadable"] + more
+        is_ramp = self.ramp_mb and D.caps_explained(self.mem_kb, self.browser, self.cpu_c, self.p)[0] != c
+        return c, (["heavy_ramp"] if is_ramp else []) + more
+
+    @property
+    def mem_text(self):
+        """The reading as a person needs it: with the part that is already promised, or the caps look wrong."""
+        kept = f" ({self.ramp_mb} MB of it reserved for a heavy job that just started)" if self.ramp_mb and self.mem_kb is not None else ""
+        return f"MemAvailable {self.mem_mb} MB{kept}"
 
     @property
     def mem_mb(self):
@@ -778,7 +790,10 @@ def decide(req, c):
                     if st["announced"] is None or c.now - st["announced"] > 30 * 86400:
                         rows.append(row(c, "policy", what="arm_closed", kind=kind, arm_key=arm_key(kind, arm, p), counts={str(k): v for k, v in st["n"].items()}))
                 else:
-                    assign_u = int(hashlib.sha256((session + tuid).encode()).hexdigest()[:8], 16) / 2 ** 32
+                    # The agents of one workflow run share the tool_use_id: the index gives each its own draw.
+                    index = workflow.get("index") if workflow else None
+                    draw = session + tuid + (f":{index}" if is_int(index) else "")
+                    assign_u = int(hashlib.sha256(draw.encode()).hexdigest()[:8], 16) / 2 ** 32
                     chal = assign_u < arm["rate"]
                     start, assign = arm["challenger"] if chal else arm["incumbent"], "challenger" if chal else "incumbent"
         level = min(max(start + failed, (failed_level or 0) + 1, at_least), top)      # above what failed, never a blind sum
@@ -803,8 +818,9 @@ def decide(req, c):
     cap = caps[cls]
     reason = "thermal_hard" if "thermal_hard" in limits else "mem_floor" if cap == 0 else "cap" if running[cls] >= cap else None
     if reason:
-        detail = {"cap": f"{running[cls]} {cls} agents running, cap {cap} at MemAvailable {c.mem_mb} MB.",
-                  "mem_floor": f"MemAvailable {c.mem_mb} MB leaves no room for a {cls} agent.",
+        detail = {"cap": f"{running[cls]} {cls} agents running, cap {cap} at {c.mem_text}"
+                         + (f", CPU {c.cpu_c} C" if "thermal_soft" in limits else "") + ".",
+                  "mem_floor": f"{c.mem_text} leaves no room for a {cls} agent.",
                   "thermal_hard": f"CPU at {c.cpu_c} C, at or above {p['thermal']['hard_c']} C."}[reason]
         hold = {"reason": reason, "text": hold_text(reason, did, p["hold"], detail), "retry_after_s": p["hold"]["retry_after_s"],
                 "max_retries": p["hold"]["max_retries"]}
@@ -1023,7 +1039,7 @@ def cmd_plan(a, c):
 # ------------------------------------------------------------------ status, status-line, list, degraded path
 
 def caps_line(c, caps, limits):
-    return (f"MemAvailable {c.mem_mb} MB, CPU {c.cpu_c} C: caps readonly {caps['readonly']} writer {caps['writer']} "
+    return (f"{c.mem_text}, CPU {c.cpu_c} C: caps readonly {caps['readonly']} writer {caps['writer']} "
             f"external {caps['external']}" + (f" (limited by {', '.join(limits)})" if limits else ""))
 
 

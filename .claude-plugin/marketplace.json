@@ -1,0 +1,14 @@
+{
+  "name": "waydefu-gpu",
+  "description": "Claude Code mods of the F8 workstation (core-src/claude-mods).",
+  "owner": {
+    "name": "waydefu"
+  },
+  "plugins": [
+    {
+      "name": "f8-route",
+      "description": "Applies `f8-route decide` (model, effort variant, skills line, caps) to every agent at the moment it is spawned. Fails open.",
+      "source": "./core-src/claude-mods/f8-route"
+    }
+  ]
+}
