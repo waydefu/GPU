@@ -416,12 +416,13 @@ def path_tokens(text):
 
 def is_risky(pol, norm, toks):
     """The text names one of policy.risk_names, or a path token matches policy.risk_paths: an entry that ends in a slash is a whole
-    directory (written with or without that slash), any other entry a part of the path."""
+    directory (written with or without that slash), any other entry a part of the path. A bare `.env` does not count: in real briefs
+    it is the sentence "do not read .env"."""
     if any(n in norm for n in pol["risk_names"]):
         return True
     dirs = ["/" + r.strip("/") + "/" for r in pol["risk_paths"] if r.endswith("/")]
     parts = [r for r in pol["risk_paths"] if not r.endswith("/")]
-    return any(any(d in f"/{t}/" for d in dirs) or any(r in "/" + t for r in parts) for t in toks)
+    return any(any(d in f"/{t}/" for d in dirs) or any(r in "/" + t for r in parts) for t in toks if t != ".env")
 
 
 def work_name(prompt, desc):
@@ -712,7 +713,8 @@ def decide(req, c):
     floor = start = level = assign = assign_u = effort_target = model = None
     model_source = "call" if model_call else "definition"
     if not kind and not model_call and feat and feat["risk"] == "high" and listed_class(p, typ) == "writer":
-        floor = start = level = pol["risk_floor"]                     # the guard needs no prefix
+        floor = start = pol["risk_floor"]                             # the guard needs no prefix
+        level = min(max(start, (failed_level or 0) + 1), top)
         assign = "prior"
     if kind:
         base = kinds[kind][0]

@@ -937,7 +937,7 @@ class ReviewMajor(Base):
     def test_m1_red_path_forms(self):
         for text in ("in core-src/claude-hooks, edit install-wiring.py", "cd .github/workflows && edit ci", "core-src/{claude-hooks,git-hooks}/x.py",
                      "scripts/{f8_route,f8_dispatch}.py", "f8_route.py", "f8_dispatch_params.json", "tighten the f8-redline heavy-direct rule",
-                     ".env", "set it in .env.local", "auth/login.ts", "src/auth and tests", "config/SECRETS.md", "Credentials.json",
+                     "config/.env", "set it in .env.local", "auth/login.ts", "src/auth and tests", "config/SECRETS.md", "Credentials.json",
                      "src/Auth/Login.ts", "core-src\\claude-hooks\\a.py", "core-src//claude-hooks/a.py", "core-src/./claude-hooks/a.py",
                      ".github/.//workflows/a.yml", "a" * 250 + "/secret/x.py", "edit core-src/f8-tools", ".claude/settings.json"):
             d = self.decide("implement: x", prompt=text)[1]
@@ -957,6 +957,17 @@ class ReviewMajor(Base):
             self.assertEqual((d["model"], d["model_source"], d["level"]), (None, "definition", None), typ)
         self.assertEqual(self.decide("harden it", prompt=RISK_BRIEF, model="haiku")[1]["model_source"], "call")
         self.assertEqual(self.decide("harden it", prompt="src/a.py")[1]["model_source"], "definition")
+
+    def test_m1_bare_env_is_boilerplate(self):
+        for brief, level in (("edit src/a.py; do not read `.env`.", 2), ("edit config/.env", 5), ("edit .env.local", 5)):
+            self.assertEqual(self.decide("implement: x", prompt=brief)[1]["level"], level, brief)
+
+    def test_m6_kindless_guard_escalates(self):
+        brief = RISK_BRIEF + " in .claude/worktrees/wt1"
+        _, first, _ = self.decide("harden it", prompt=brief, tool_use_id="a")
+        _, rev, _ = self.decide("review: x", typ="f8-reviewer", prompt=brief, tool_use_id="b")
+        self.run_cli(["note", "finish", "--params", self.pf], json.dumps({"session": "s1", "id": rev["id"], "verdict": "BLOCK", "verdict_sha": "abc1234"}))
+        self.assertEqual((first["level"], self.decide("harden it", prompt=brief, tool_use_id="c")[1]["level"]), (5, 6))
 
     BAD_ROWS = {"list as family": '{"v":2,"ev":"policy","ts":1,"what":"epoch","family":["sonnet"],"to":"x"}',
                 "deep nesting": "[" * 100000,
