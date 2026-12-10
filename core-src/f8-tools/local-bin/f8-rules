@@ -511,8 +511,11 @@ def route_params():
     if canon == render_table(params):
         state, why = True, ""
     else:
-        # apply does not run sync: a table rendered from an earlier release's parameters is due, not wrong (design 14.8).
-        old = any(canon == render_table(q) for q in earlier_params() if isinstance(q, dict) and "mem_tiers" in q)
+        # apply does not run sync: a table rendered from an earlier release's parameters is due, not wrong (design 14.8). Only for
+        # a day after the deployment: old releases are never removed, and an old table may allow more than the parameters do now.
+        since = deployed_at()
+        old = since is not None and time.time() - since <= 86400 and \
+            any(canon == render_table(q) for q in earlier_params() if isinstance(q, dict) and "mem_tiers" in q)
         state, why = (WARN, "rendered from an earlier release's parameters: run f8-rules sync") if old else \
             (False, f"{SHARED_DIR}/dispatch-table.md differs from the deployed parameters (run: f8-rules sync)")
     env = settings_obj("env").get("CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS")
@@ -733,7 +736,9 @@ def selftest_route(root):
         ("model chosen per call", dict(claude="# rules\n\n- " + ROUTE_RULE + "\n- 逐次指定 `model`／`effort`\n"), [(claude_rule, "FAIL")]),
         ("model passed on every dispatch", dict(claude="# rules\n\n- " + ROUTE_RULE + "\n- 每次派工明確帶 `effort`\n"), [(claude_rule, "FAIL")]),
         ("ladder back", dict(claude="# rules\n\n- " + ROUTE_RULE + "\n\n  | 2 | `sonnet`／`medium` | x |\n"), [(claude_rule, "FAIL")]),
-        ("table of an earlier release", dict(table=render_table(SELF_OLD), old_release=SELF_OLD), [(table_check, "WARN")]),
+        ("table of an earlier release", dict(table=render_table(SELF_OLD), old_release=SELF_OLD, deployed=now - 3600), [(table_check, "WARN")]),
+        ("table of an earlier release, a day on", dict(table=render_table(SELF_OLD), old_release=SELF_OLD, deployed=now - 90000, link_at=now - 90000),
+         [(table_check, "FAIL")]),
         ("table edited", dict(table=render_table(SELF_PARAMS).replace("| 12 |", "| 10 |")), [(table_check, "FAIL")]),
         ("odd settings and plugins", dict(settings={"enabledPlugins": [MOD_PLUGIN], "env": "17"}, plugins={"plugins": "x"}),
          [(env_check, "FAIL"), ("agent-skills plugin has router/worker-cli.mjs", "WARN"), ("f8-route plugin enabled at the deployed commit", "FAIL")]),

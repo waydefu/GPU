@@ -21,7 +21,7 @@ Claude subagents (user 2026-12-05): f8-route starts the level by task class and 
 - 子代理數量依當下資源**動態調整**，數字是**硬上限**，不得超過：Claude Code 由 f8-route 在派出當下套用，其他客戶端照 `dispatch-table` 段的表。在上限內，再依檔案歸屬、審查量與工作量取最少夠用的數量：
 
   - 每個 writer 各用一個 linked worktree，派工前先分好檔案歸屬；檔案會重疊時不並行，不論檔位多高。
-  - Claude Code workflow 同時最多 1 個，裡面的 agent 也算進上限。**workflow 腳本一定要自己設並行上限**（工具預設同時開 min(16, CPU 數−2) 個，這台 8 核所以是 6）：把 `parallel()`／`pipeline()` 分批，每批不超過當下檔位。
+  - Claude Code workflow 同時最多 1 個，裡面的 agent 也算進上限。**workflow 腳本一定要自己設並行上限**（工具預設同時開 min(16, CPU 數−2) 個，這台 8 核所以是 6）：把 `parallel()`／`pipeline()` 分批，每批不超過當下的上限（Claude Code：`f8-route <類別>` 印的上限；其他客戶端：`dispatch-table` 的檔位）。
   - 降檔時不再開新的子代理，已在跑的讓它跑完，不要殺掉。升檔要等下一次判定：Claude Code 由 f8-route 在派出當下重新判定，其他客戶端重新量過才算。
   - 任何模式都適用，包括 ultracode 或其他「不計成本」的指示：它們只放寬輪數與模型選擇（Claude Code 的模型仍由 f8-route 套用），不放寬上限。
 - build／整套測試／瀏覽器等重指令，以及中量指令（`eslint`、`tsc`、指到目錄或超過 5 個檔的測試）一律經 `f8-heavy` 排隊；只有指定 5 個檔以內的單元測試可以直接跑（2026-12-06 實測：單檔 vitest 約 150 MB，`eslint` 兩個檔約 670 MB，`tsc` 一個專案 440 MB 以上，72 個測試檔約 640 MB，整套約 870 MB）。（截圖用 `f8-shot`）：同時最多 2 個，且 `MemAvailable` 要夠（一般 3000 MB、瀏覽器 e2e 4500 MB 起）；exit 75 表示沒排到或記憶體不足，過一陣再試，不要繞過。

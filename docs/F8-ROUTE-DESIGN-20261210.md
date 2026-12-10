@@ -1204,7 +1204,7 @@ steps above that install from the repository (1, 2, 3, 5, 6) become `f8-deploy a
 runs the same installers in the order of 14.4 and writes the journal; `f8-deploy rollback` replaces
 their per-step rollbacks. Step 4 stays by hand: `apply` edits no rule file and runs no `f8-rules
 sync`; it only runs `f8-rules check` as its last verification. After a release that changes
-`mem_tiers`, that check reports the `dispatch-table` block as a WARN ("run f8-rules sync") until
+`mem_tiers`, that check reports the `dispatch-table` block as a WARN ("run f8-rules sync") for a day after the deployment, and as a FAIL after that, until
 `f8-rules sync` is run by hand (14.8 item 2). The shared export for Codex, Hermes
 and AGY is not moved by `apply` at all (14.7). Decisions put to the user at that point, separately:
 
@@ -1549,7 +1549,7 @@ sections 8.4, 11 and 12, and why:
    test 16. The begin marker of this block points at `scripts/f8_dispatch_params.json` and `sync`, not at
    the canonical file, which is rendered. `apply` runs no `sync`, so after a release that changes
    `mem_tiers` the canonical still holds the table of an earlier release: `check` reports that as a WARN
-   ("run f8-rules sync") when the canonical equals the rendering of another release's parameters under
+   ("run f8-rules sync") for one day after the deployment when the canonical equals the rendering of another release's parameters under
    `~/.local/share/f8-route/releases/` (the previously deployed one among them), and as a FAIL otherwise;
    so a change of the tiers does not stop the last step of `apply`. Before the first `sync`, step 4 adds an empty marker pair for `dispatch-table` to the Codex,
    AGY (both files) and Hermes rule files and to the roster by hand, as for any new block.
