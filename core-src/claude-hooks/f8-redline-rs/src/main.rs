@@ -299,7 +299,7 @@ const ZH: &[(&str, &str)] = &[
 const RULE_IDS: &[&str] = &[
     "repo-delete", "make-public", "delete-root", "disk-device", "guard-delete", "live-direct", "mem-external", "mem-floor",
     "kill", "desktop-session", "stable", "display", "gpu-client", "frozen", "guard-pass", "adb-port", "ship", "pgrep-loop",
-    "regex-bomb", "cd-state", "env-state", "big-var", "tty", "code-tool", "internal-error", "unknown-client",
+    "regex-bomb", "heavy-direct", "cd-state", "env-state", "big-var", "tty", "code-tool", "internal-error", "unknown-client",
 ];
 const NO_HINT: &str = "這一類不能放行。"; // the guard-pass hint when the agent's f8-allow names an id f8-allow refuses
 const ZH_ASK: &str ="給使用者（請用繁體中文白話轉述；不要重試，也不要自己放行）：";
@@ -1806,6 +1806,8 @@ struct Judge<'a> {
     cwd0: String, // the session's cwd from the hook input; commands without a `cd` run there
     seg_end: String, // separator after the current segment: a word cut by a backtick continues with unknown output
     client: String, // set for Codex/Hermes/AGY input (see to_claude)
+    queued: bool, // inside the `bash -c`/eval text or here-doc of an f8-heavy/f8-shot command
+    heavy: Vec<(usize, String)>, // (class 0-4 = H1-H5, word) of the heavy commands not run through f8-heavy
 }
 
 impl Judge<'_> {
@@ -1820,6 +1822,49 @@ impl Judge<'_> {
         } else {
             Err(Denial { rid, msg, zh, hint })
         }
+    }
+
+    /// Rule 17, after every other rule has let the command through (a catastrophic deny must not hide behind a
+    /// reroute). The neediest match decides for the whole command; memory is read only when there is one.
+    fn heavy_direct(&mut self) -> R {
+        // the first of the neediest (max_by_key would give the last)
+        let Some(top) = self.heavy.iter().map(|(c, _)| HEAVY_NEED_MB[*c]).max() else { return Ok(()) };
+        let Some(word) = self.heavy.iter().find(|(c, _)| HEAVY_NEED_MB[*c] == top).map(|(_, w)| w.clone()) else { return Ok(()) };
+        let (mb, now) = (mem_kb().map(|kb| kb / 1024), heavy_now());
+        let ramp = heavy_ramp(now);
+        let thr = HEAVY_FLOOR_MB + top + ramp;
+        let mut res = Ok(());
+        if let Some(mb) = mb.filter(|&mb| mb < thr) {
+            self.word = word;
+            res = self.deny("heavy-direct", format!("MemAvailable {mb} MB < {thr} MB{R_HEAVY}"));
+        }
+        let client = if self.client.is_empty() { "claude" } else { &self.client };
+        let rows: String = self
+            .heavy
+            .iter()
+            .map(|(c, _)| {
+                format!(
+                    "{{\"ts\": {now}, \"client\": {}, \"class\": \"H{}\", \"need\": {}, \"mem_mb\": {}, \"ramp_mb\": {ramp}, \"verdict\": \"{}\", \"cmd_sha\": \"{}\"}}\n",
+                    json_str(client),
+                    c + 1,
+                    HEAVY_NEED_MB[*c],
+                    mb.map_or("null".into(), |m| m.to_string()),
+                    if res.is_err() { "deny" } else { "pass" },
+                    self.sha
+                )
+            })
+            .collect();
+        heavy_log(&rows);
+        res
+    }
+
+    /// evaluate text that an f8-heavy/f8-shot command runs (queued) or that inherits the caller's state.
+    fn nested(&mut self, text: &str, on_device: bool, depth: u32, queued: bool) -> R {
+        let old = self.queued;
+        self.queued |= queued;
+        let r = self.evaluate(text, on_device, depth);
+        self.queued = old;
+        r
     }
 
     fn evaluate(&mut self, text: &str, on_device: bool, depth: u32) -> R {
@@ -1927,7 +1972,7 @@ impl Judge<'_> {
                 self.deny("guard-pass", R_PASS)?;
             }
             if words.iter().any(|w| has(SHELLS, w) || *w == "su" || *w == "eval") {
-                self.evaluate(&body, on_device, depth + 1)?;
+                self.nested(&body, on_device, depth + 1, heredoc_queued(&ptoks))?;
             } else if (words.contains(&"adb") || words.contains(&"f8-adb")) && ptoks.iter().any(|t| t == "shell") {
                 self.evaluate(&body, true, depth + 1)?;
             }
@@ -2045,10 +2090,13 @@ impl Judge<'_> {
             return Ok(());
         }
         let cut = self.seg_end.contains('`'); // read before the substitutions below evaluate (and reset it)
+        let wrapped = toks.iter().any(|t| has(HEAVY_QUEUE, basename(t)));
         for t in toks {
             // $(...) / `...` inside quoted tokens still run
             for inner in substs(t) {
-                self.evaluate(&inner, on_device, depth + 1)?;
+                // rule 17 skips them when f8-heavy may run them (`f8-heavy bash -c '… $(npm test)'`), and quoted
+                // backticks: here they look the same as Markdown in a message (`--body "\`npm test\` passes"`)
+                self.nested(&inner, on_device, depth + 1, wrapped || t.contains('`'))?;
             }
         }
         self.head = None; // the command word once wrappers are stripped ("" when none): see evaluate
@@ -2104,6 +2152,7 @@ impl Judge<'_> {
         // keywords, assignments, wrappers
         let mut env: HashMap<String, String> = HashMap::new();
         let mut in_xargs = false;
+        let mut queued = false;
         let mut a: &[String] = &args;
         let skip_opts = |mut a: &[String], two: &[&str]| -> usize {
             let len0 = a.len();
@@ -2145,6 +2194,7 @@ impl Judge<'_> {
             } else if b == "unset" {
                 return Ok(());
             } else if matches!(b, "command" | "exec" | "nohup" | "time" | "f8-heavy" | "f8-shot" | "builtin") {
+                queued |= has(HEAVY_QUEUE, b);
                 a = &a[1..];
             } else if b == "rtk" {
                 a = &a[if a.len() > 1 && a[1] == "bypass" { 2 } else { 1 }..];
@@ -2165,7 +2215,7 @@ impl Judge<'_> {
                             };
                             let mut parts: Vec<String> = if head.is_empty() { Vec::new() } else { vec![head] };
                             parts.extend(a[k + 1..].iter().cloned());
-                            return self.evaluate(&parts.join(" "), on_device, depth + 1);
+                            return self.nested(&parts.join(" "), on_device, depth + 1, queued);
                         }
                         k += if ["-u", "-n", "-g", "-c", "-C", "-p"].contains(&o) { 2 } else { 1 };
                     }
@@ -2180,11 +2230,11 @@ impl Judge<'_> {
                 a = &a[1..];
                 a = &a[skip_opts(a, &["-n", "-I", "-P", "-L", "-d", "-s", "-a", "-E"])..];
             } else if b == "eval" {
-                return self.evaluate(&a[1..].join(" "), on_device, depth + 1);
+                return self.nested(&a[1..].join(" "), on_device, depth + 1, queued);
             } else if has(SHELLS, b) || b == "su" {
                 for k in 1..a.len() {
                     if dash_letters(&a[k], 'c', false) && k + 1 < a.len() {
-                        return self.evaluate(&a[k + 1], on_device, depth + 1);
+                        return self.nested(&a[k + 1], on_device, depth + 1, queued);
                     }
                 }
                 break;
@@ -2208,6 +2258,15 @@ impl Judge<'_> {
             w = "adb".into();
             rest.insert(0, "5038".to_string());
             rest.insert(0, "-P".to_string());
+        }
+        if !(on_device || queued || self.queued) {
+            let mut words = rest.clone();
+            if in_xargs {
+                words.push("$".into()); // xargs adds words the guard cannot see
+            }
+            if let Some(c) = heavy_class(&w, &words) {
+                self.heavy.push((c, w.clone()));
+            }
         }
         // allv = {**self.vars, **env}; only these two keys are ever read
         let allv = |k: &str| env.get(k).or_else(|| self.vars.get(k)).cloned();
@@ -3021,6 +3080,218 @@ fn write_targets(w: &str, rest: &[String], dest_only: bool) -> Vec<String> {
     }
 }
 
+// rule 17 (heavy-direct): memory each class H1-H5 needs, in MB; mirrors HEAVY_NEED_MB in f8-redline.py (a test checks)
+const HEAVY_NEED_MB: [u64; 5] = [3000, 1500, 1500, 1500, 1500];
+const HEAVY_FLOOR_MB: u64 = 1500;
+const HEAVY_RAMP_S: i64 = 120; // a job f8-heavy admitted less than this long ago is not visible in MemAvailable yet
+const HEAVY_LOCK: &str = "/tmp/f8-heavy.lock"; // admissions are in <lock>.info and <lock>.2.info: "<epoch> <need MB>"
+const HEAVY_QUEUE: &[&str] = &["f8-heavy", "f8-shot"];
+const R_HEAVY: &str = ": run it as f8-heavy <cmd>, or f8-heavy bash -c '<cmds>' when it has cd, VAR=, a pipe or &&. It waits for memory up to 900 s, so use run_in_background; exit 75 = retry later.";
+const CARGO_VALUED: &[&str] = &["-C", "--config", "-Z", "--color", "--manifest-path", "--target-dir", "-j", "--jobs"];
+const TEST_VALUED: &[&str] = &["-t", "--testNamePattern", "-c", "--config", "-r", "--root", "--dir", "--project", "--outputFile"];
+
+/// The package runners and their options that take a value (Python JS_RUN).
+fn js_run(w: &str) -> Option<&'static [&'static str]> {
+    Some(match w {
+        "npx" => &["-p", "--package", "-w", "--workspace", "-c", "--call"],
+        "npm" => &["-w", "--workspace", "--prefix", "-C", "--loglevel"],
+        "pnpm" => &["-C", "--dir", "-F", "--filter", "--filter-prod", "--reporter", "--loglevel", "--workspace-concurrency"],
+        "yarn" => &["--cwd"],
+        _ => return None,
+    })
+}
+
+/// The index of the first word of rest[k..] that is not an option or the value of one in `valued`.
+fn operand(rest: &[String], mut k: usize, valued: &[&str]) -> Option<usize> {
+    while k < rest.len() {
+        if !rest[k].starts_with('-') {
+            return Some(k);
+        }
+        k += if has(valued, &rest[k]) { 2 } else { 1 };
+    }
+    None
+}
+
+/// A word that names one file: its last component is `name.ext` (also `name.ext:12`) without a glob, or holds a
+/// variable the guard cannot see (`"$f"`, `"$@"`; nearly always a short list in practice).
+fn file_operand(a: &str) -> bool {
+    let mut b = basename(a);
+    if a.contains(['*', '?', '[']) {
+        return false;
+    }
+    if b.contains('$') {
+        return true;
+    }
+    while let Some((l, _)) = b.rsplit_once(':').filter(|(_, r)| !r.is_empty() && r.bytes().all(|c| c.is_ascii_digit())) {
+        b = l;
+    }
+    let Some((stem, ext)) = b.rsplit_once('.') else { return false };
+    !a.contains('{')
+        && !stem.trim_matches('.').is_empty()
+        && ext.starts_with(|c: char| c.is_ascii_alphabetic())
+        && ext.bytes().all(|c| c.is_ascii_alphanumeric())
+}
+
+/// A test or build narrowed to 1-5 files. A word right after an option may be its value, so it counts only when it
+/// names a file; any other word (a directory, a glob, a name filter) can stand for many files.
+fn few_files(rest: &[String]) -> bool {
+    let (mut n, mut k, mut opt) = (0, 0, false);
+    while k < rest.len() {
+        let a = &rest[k];
+        if a.starts_with('-') {
+            opt = a != "--" && !a.contains('=') && !has(TEST_VALUED, a); // the value of one in TEST_VALUED is skipped here
+            k += if has(TEST_VALUED, a) { 2 } else { 1 };
+            continue;
+        }
+        if file_operand(a) {
+            n += 1;
+        } else if !opt {
+            return false;
+        }
+        opt = false;
+        k += 1;
+    }
+    (1..=5).contains(&n)
+}
+
+/// The class (0-4 = H1-H5) of a simple command (w = its real first word's basename), as Python heavy_class.
+fn heavy_class(w: &str, rest: &[String]) -> Option<usize> {
+    if rest.iter().any(|a| a == "--help" || a == "-h" || a == "--version") {
+        return None;
+    }
+    let (mut w, mut rest) = (w, rest);
+    if w == "corepack" {
+        // `corepack pnpm@9 build` runs pnpm; only here, so no other rule sees a different command word
+        let k = operand(rest, 0, &[])?;
+        w = rest[k].split('@').next().unwrap_or("");
+        js_run(w)?; // corepack enable, prepare, use, ...
+        rest = &rest[k + 1..];
+    }
+    if w == "cargo" {
+        let k = operand(rest, usize::from(rest.first().is_some_and(|a| a.starts_with('+'))), CARGO_VALUED)?;
+        return matches!(rest[k].as_str(), "build" | "test" | "check" | "clippy").then_some(4);
+    }
+    if let Some(valued) = js_run(w) {
+        let mut k = operand(rest, 0, valued)?;
+        if w != "npx" {
+            let sub = rest[k].as_str();
+            let exec = sub == "exec" || sub == "dlx";
+            if sub == "run" || (w == "pnpm" && exec) {
+                k = operand(rest, k + 1, valued)?;
+            }
+            if !exec && (rest[k] == "build" || rest[k] == "test" || rest[k].starts_with("test:")) {
+                return (!few_files(&rest[k + 1..])).then_some(1);
+            }
+            if w == "npm" || (w == "pnpm" && !exec && sub != "playwright") {
+                return None;
+            }
+        }
+        w = basename(&rest[k]).split('@').next().unwrap_or(""); // `npx eslint@9 .`
+        rest = &rest[k + 1..];
+    }
+    if matches!(rest, [v] if v == "-v" || v == "-V") {
+        return None; // --version
+    }
+    let k = operand(rest, 0, &[]);
+    let opt = |o: &str| rest.iter().take_while(|a| *a != "--").any(|a| a == o);
+    match w {
+        "playwright" => k.filter(|&k| rest[k] == "test" && !opt("--list")).map(|_| 0),
+        "tsc" => (!opt("--init")).then_some(2),
+        "eslint" => (!opt("--print-config")).then_some(2),
+        "vitest" if rest.first().is_some_and(|a| a == "list") => None, // elsewhere: an option's value or a name filter
+        "vitest" => {
+            let mut args = rest.to_vec();
+            if let Some(k) = k.filter(|&k| has(&["run", "watch", "dev", "related", "bench"], &args[k])) {
+                args.remove(k);
+            }
+            (!few_files(&args)).then_some(3)
+        }
+        _ => None,
+    }
+}
+
+/// Only f8-heavy/f8-shot runs the here-doc on this line (lexed): it runs the shell that is the here-doc's own command, or,
+/// when that command is no shell (`cat <<E | f8-heavy bash`, `cat >x <<E && f8-heavy bash x`), every shell on the line. A
+/// shell is run by the queue when the queue comes first in its simple command.
+fn heredoc_queued(toks: &[String]) -> bool {
+    let shell = |x: &str| has(SHELLS, x) || x == "su" || x == "eval";
+    // for each simple command with a shell: is it queued
+    let (mut seg, mut shells, mut own): (Vec<&str>, Vec<bool>, Option<bool>) = (Vec::new(), Vec::new(), None);
+    for t in toks.iter().map(String::as_str).chain([";"]) {
+        if (!t.is_empty() && all_punct(t) && !t.contains(['<', '>'])) || t == "<(" || t == ">(" {
+            if seg.iter().any(|x| shell(basename(x))) {
+                let queued = seg.iter().map(|x| basename(x)).find(|x| has(HEAVY_QUEUE, x) || shell(x)).is_some_and(|x| has(HEAVY_QUEUE, x));
+                shells.push(queued);
+                if own.is_none() && seg.iter().any(|x| x.starts_with("<<") && *x != "<<<") {
+                    own = Some(queued);
+                }
+            }
+            seg.clear();
+        } else {
+            seg.push(t);
+        }
+    }
+    own.unwrap_or_else(|| shells.iter().all(|&q| q))
+}
+
+/// A test override of rule 17. Only read when F8_MEMINFO is set too, so it can switch nothing off that F8_MEMINFO
+/// (which the older memory rules read) does not already decide.
+fn heavy_env(k: &str) -> Option<std::ffi::OsString> {
+    std::env::var_os("F8_MEMINFO").and_then(|_| std::env::var_os(k))
+}
+
+/// An ASCII number of at most 12 digits.
+fn small_num(b: &[u8]) -> Option<i64> {
+    ((1..=12).contains(&b.len()) && b.iter().all(u8::is_ascii_digit)).then(|| b.iter().fold(0, |n, d| n * 10 + i64::from(d - b'0')))
+}
+
+fn heavy_now() -> i64 {
+    heavy_env("F8_REDLINE_NOW").and_then(|v| v.to_str().and_then(|v| small_num(v.as_bytes()))).unwrap_or(now_f64() as i64)
+}
+
+/// The need of the jobs f8-heavy admitted less than HEAVY_RAMP_S ago (f8-heavy reserves the same).
+fn heavy_ramp(now: i64) -> u64 {
+    let lock = heavy_env("F8_HEAVY_LOCK").filter(|l| !l.is_empty()).unwrap_or_else(|| HEAVY_LOCK.into());
+    let need = |suffix: &str| -> Option<i64> {
+        let mut p = lock.clone();
+        p.push(suffix);
+        if !std::fs::metadata(&p).ok()?.is_file() {
+            return None; // reading a fifo would block
+        }
+        let mut b = Vec::new();
+        std::fs::File::open(&p).ok()?.take(64).read_to_end(&mut b).ok()?;
+        let line = b.split(|&c| c == b'\n').next()?;
+        let x: Vec<&[u8]> = line.split(|c| b" \t\r\x0b\x0c".contains(c)).filter(|x| !x.is_empty()).collect();
+        let [t, n] = x[..] else { return None };
+        let (t, n) = (small_num(t)?, small_num(n)?);
+        (now - t < HEAVY_RAMP_S).then_some(n)
+    };
+    [".info", ".2.info"].iter().filter_map(|s| need(s)).sum::<i64>() as u64
+}
+
+/// The rows of one command in heavy.jsonl, next to the decision log (an empty F8_REDLINE_LOG turns it off too); never
+/// the command text; a failure to write changes nothing. Only a regular file is written: opening a fifo would block.
+fn heavy_log(rows: &str) {
+    use std::os::unix::ffi::{OsStrExt, OsStringExt};
+    use std::os::unix::fs::OpenOptionsExt;
+    const O_NONBLOCK: i32 = 0o4000; // Linux, aarch64 and x86_64
+    let path = log_path();
+    if path.is_empty() {
+        return;
+    }
+    let mut b = path.as_bytes()[..path.as_bytes().iter().rposition(|&c| c == b'/').map_or(0, |i| i + 1)].to_vec();
+    if !b.is_empty() {
+        let _ = std::fs::create_dir_all(std::ffi::OsStr::from_bytes(&b));
+    }
+    b.extend(b"heavy.jsonl");
+    let f = std::fs::OpenOptions::new().append(true).create(true).custom_flags(O_NONBLOCK).open(std::ffi::OsString::from_vec(b));
+    if let Ok(mut f) = f {
+        if f.metadata().is_ok_and(|m| m.is_file()) {
+            let _ = f.write_all(rows.as_bytes());
+        }
+    }
+}
+
 /// Positional words, skipping the values of options in `valued`.
 fn positional(rest: &[String], valued: &[&str]) -> Vec<String> {
     let (mut pos, mut k) = (Vec::new(), 0);
@@ -3778,6 +4049,8 @@ fn decide(d: &[(String, J)], client: &str, ps: &mut Passes) -> Option<Denied> {
         cwd0,
         seg_end: String::new(),
         client: client.to_string(),
+        queued: false,
+        heavy: Vec::new(),
     };
     match judge(&mut j, tool, &judged) {
         Ok(()) => None,
@@ -3817,6 +4090,7 @@ fn judge(j: &mut Judge, tool: &str, judged: &str) -> R {
                 j.deny("regex-bomb", R_REGEX)?;
             }
             j.evaluate(judged, false, 0)?;
+            j.heavy_direct()?;
         }
         "F8Code" => code_check(j, judged)?,
         _ => {}
@@ -4319,11 +4593,14 @@ fn render(rid: &str, msg: &str, sha: &str, zh: &str, hint: &str) -> String {
     out.join("\n")
 }
 
+fn log_path() -> std::ffi::OsString {
+    std::env::var_os("F8_REDLINE_LOG").unwrap_or_else(|| format!("{}{STATE_REL}/decisions.jsonl", home()).into())
+}
+
 /// One decision-log line (never the command text); a failure to write changes nothing.
 #[allow(clippy::too_many_arguments)]
 fn log(client: &str, tool: &str, rid: &str, sha: &str, word: &str, decision: &str, pass: Option<&str>) {
-    let path = std::env::var_os("F8_REDLINE_LOG")
-        .unwrap_or_else(|| format!("{}{STATE_REL}/decisions.jsonl", home()).into());
+    let path = log_path();
     if path.is_empty() {
         return;
     }
@@ -4497,6 +4774,14 @@ mod tests {
             .filter_map(|l| l.strip_prefix("    \"").and_then(|r| r.split_once("\": (")).map(|(k, _)| k))
             .collect();
         assert_eq!(keys, RULE_IDS);
+    }
+
+    /// The H1-H5 needs are the Python reference's table.
+    #[test]
+    fn heavy_needs_match_python() {
+        let want: Vec<String> = HEAVY_NEED_MB.iter().enumerate().map(|(i, n)| format!("\"H{}\": {n}", i + 1)).collect();
+        let py = std::str::from_utf8(PY_REFERENCE).unwrap();
+        assert!(py.contains(&format!("\nHEAVY_NEED_MB = {{{}}}\n", want.join(", "))));
     }
 
     /// internal-error is never lifted by a rule pass, but a one-time sha pass naming it works (same as
