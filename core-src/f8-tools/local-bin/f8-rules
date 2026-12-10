@@ -66,6 +66,9 @@ def read(path):
 
 def markers(name):
     # The begin marker tells any agent reading the file where the source of truth is.
+    if name == "dispatch-table":  # rendered, not written by hand
+        return ("<!-- f8-shared:dispatch-table:begin 自動同步段：不要直接改，改 waydefu/GPU 的 scripts/f8_dispatch_params.json，"
+                "部署後執行 f8-rules sync 重新產生 -->\n", "<!-- f8-shared:dispatch-table:end -->\n")
     return (f"<!-- f8-shared:{name}:begin 自動同步段：不要直接改，改 {SHARED_DIR}/{name}.md 後執行 f8-rules sync -->\n",
             f"<!-- f8-shared:{name}:end -->\n")
 
@@ -260,8 +263,9 @@ def load_params():
 
 
 def params_max(params):
-    """The largest cap of any memory tier: the static backstop CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS (design 1, item 7)."""
-    return max(max(t["readonly"], t["writer"]) for t in params["mem_tiers"])
+    """The largest read-only plus writer cap of any memory tier: the static backstop CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS
+    (design 1, item 7, and section 6: a spawn the host refuses counts in the mod as a failed start, so it must not bind first)."""
+    return max(t["readonly"] + t["writer"] for t in params["mem_tiers"])
 
 
 def render_table(params):
@@ -292,8 +296,15 @@ def read_json_or(path, default):
     return got if isinstance(got, type(default)) else default
 
 
+def settings_obj(key):
+    """An object-valued key of ~/.claude/settings.json, {} when it is missing or not an object."""
+    got = read_json_or("/root/.claude/settings.json", {}).get(key)
+    return got if isinstance(got, dict) else {}
+
+
 def plugin_entry(name):
-    entry = (read_json_or(PLUGINS, {}).get("plugins") or {}).get(name) or [{}]
+    plugins = read_json_or(PLUGINS, {}).get("plugins")
+    entry = (plugins if isinstance(plugins, dict) else {}).get(name) or [{}]
     return entry[0] if isinstance(entry, list) and entry and isinstance(entry[0], dict) else {}
 
 
@@ -312,9 +323,8 @@ def deploy_status():
     return s, r.returncode
 
 
-def check_deploy():
+def deploy_set(s, rc):
     out = []
-    s, rc = deploy_status()
     if s is None:
         out.append((False, "f8-deploy status", rc))
     elif rc == 4 or s.get("in_progress"):
@@ -339,13 +349,20 @@ def check_deploy():
                     f"plugin {str(k.get('plugin'))[:12]}, shared export {str(k.get('shared_export'))[:12]} (the export moves only by hand)"))
         big = {n: c.get("versions") for n, c in (s.get("cache") or {}).items() if (c.get("versions") or 0) > CACHE_MAX}
         out.append((WARN if big else True, f"plugin cache at most {CACHE_MAX} versions", f"{big} (f8-deploy apply --prune)"))
+    return out
+
+
+def deploy_plugins(s):
+    out = []
+    s = s if isinstance(s, dict) else {}
     # The mod's version is the GPU commit it was installed from: the deployed one, or before any f8-deploy run the CLI's release.
     try:
-        commit = (s or {}).get("deployed") or os.path.basename(os.readlink(p(ROUTE_CURRENT)))
+        commit = s.get("deployed") if isinstance(s.get("deployed"), str) else None
+        commit = commit or os.path.basename(os.readlink(p(ROUTE_CURRENT)))
     except OSError:
         commit = None
     mod = plugin_entry(MOD_PLUGIN)
-    on = (read_json_or("/root/.claude/settings.json", {}).get("enabledPlugins") or {}).get(MOD_PLUGIN) is True
+    on = settings_obj("enabledPlugins").get(MOD_PLUGIN) is True
     out.append((bool(commit) and on and mod.get("version") == commit[:12], "f8-route plugin enabled at the deployed commit",
                 f"plugin {mod.get('version')} {'on' if on else 'off'}, deployed {str(commit)[:12]}"))
     skills = plugin_entry(SKILLS_PLUGIN).get("installPath") or ""
@@ -354,8 +371,23 @@ def check_deploy():
     return out
 
 
+def check_deploy():
+    s, rc = deploy_status()  # one run of f8-deploy for both
+
+    def deploy_set_status():
+        return deploy_set(s, rc)
+
+    def deploy_plugin_versions():
+        return deploy_plugins(s)
+    return guarded(deploy_set_status, deploy_plugin_versions)
+
+
+LEDGER_TEXT = ("id", "model_applied", "model_expected", "model_resolved", "where", "kind")
+
+
 def ledger_rows():
-    """Usable rows of the last 16 MB of the dispatch ledger; a missing ledger has none. Raises OSError."""
+    """Usable rows of the last 16 MB of the dispatch ledger; a missing ledger has none. Raises OSError. A row whose fields read
+    here are of another type is skipped, as scripts/f8_route.py skips it."""
     try:
         with open(p(LEDGER), "rb") as fh:
             start = max(0, fh.seek(0, 2) - LEDGER_TAIL)
@@ -369,28 +401,44 @@ def ledger_rows():
     for line in data.splitlines():
         try:
             r = json.loads(line)
-        except ValueError:
+        except (ValueError, RecursionError):
             continue
-        if isinstance(r, dict) and isinstance(r.get("ev"), str) and isinstance(r.get("ts"), (int, float)):
+        if isinstance(r, dict) and isinstance(r.get("ev"), str) and isinstance(r.get("ts"), (int, float)) \
+                and not isinstance(r.get("ts"), bool) and all(r.get(k) is None or isinstance(r[k], str) for k in LEDGER_TEXT):
             out.append(r)
     return out
 
 
-DEPLOYED_JSON = "/root/.local/state/f8-deploy/DEPLOYED.json"
+DEPLOY_STATE = "/root/.local/state/f8-deploy"
+DEPLOYED_JSON, DEPLOY_JOURNAL = f"{DEPLOY_STATE}/DEPLOYED.json", f"{DEPLOY_STATE}/journal.jsonl"
 
 
 def deployed_at():
-    """When the deployed set was written: `ts` of DEPLOYED.json (its mtime without one), else the mtime of the f8-route
-    `current` link; None when neither is there."""
+    """When the set now deployed was put in place: the later of `ts` of DEPLOYED.json (its mtime without one; without the
+    file, the mtime of the f8-route `current` link) and the end of the last rollback in f8-deploy's journal, so that rows the
+    withdrawn release wrote do not count as written since. None when nothing says."""
+    times = []
     try:
         ts = json.loads(read(DEPLOYED_JSON)).get("ts")
-        return ts if isinstance(ts, (int, float)) and not isinstance(ts, bool) else os.stat(p(DEPLOYED_JSON)).st_mtime
+        times.append(ts if isinstance(ts, (int, float)) and not isinstance(ts, bool) else os.stat(p(DEPLOYED_JSON)).st_mtime)
     except (OSError, ValueError, AttributeError):
-        pass
+        try:
+            times.append(os.lstat(p(ROUTE_CURRENT)).st_mtime)
+        except OSError:
+            pass
     try:
-        return os.lstat(p(ROUTE_CURRENT)).st_mtime
+        lines = read(DEPLOY_JOURNAL).splitlines()
     except OSError:
-        return None
+        lines = []
+    for line in lines:
+        try:
+            r = json.loads(line)
+        except (ValueError, RecursionError):
+            continue
+        if isinstance(r, dict) and r.get("ev") == "end" and r.get("result") == "rolled back" \
+                and isinstance(r.get("ts"), (int, float)) and not isinstance(r.get("ts"), bool):
+            times.append(r["ts"])
+    return max(times) if times else None
 
 
 def epoch_mismatches(rows, epoch):
@@ -405,47 +453,95 @@ def epoch_mismatches(rows, epoch):
     return {fam: mid for fam, mid in last.items() if mid != epoch.get(fam)}
 
 
-def check_route():
+def guarded(*checks):
+    """Every check's results; a check that raises becomes one FAIL line naming it, and the others still run."""
     out = []
+    for check in checks:
+        try:
+            out += check()
+        except Exception as e:  # noqa: BLE001 - odd data must not hide every other result
+            out.append((False, f"{check.__name__} (crashed)", f"{e.__class__.__name__}: {e}"))
+    return out
+
+
+def route_rule():
+    text = read(CLAUDE)
+    lines = text.splitlines()
+    table_rows = [x for x in lines if x.strip().startswith("|")]
+    ladder = [x for x in table_rows if any(m in x for m in ("haiku", "sonnet", "opus")) and any(e in x for e in ("medium", "high"))]
+    memory = [x for x in table_rows if "MemAvailable" in x or " MB" in x]
+    # Sentences that have the model choose a model or effort itself, against the rule (design 8.4).
+    choose = [x for x in lines if "逐次指定" in x and "model" in x] + [x for x in lines if "每次派工明確帶" in x]
+    miss = ([] if squash(ROUTE_RULE) in squash(text) else ["the f8-route rule line (design 8.4) is missing"]) \
+        + (["the ladder table is still there"] if ladder else []) + (["the memory table is still there"] if memory else []) \
+        + (["f8_dispatch.py is still named"] if "f8_dispatch.py" in text else []) \
+        + ([f"a line still has the model choose model or effort: {choose[0][:60]!r}"] if choose else [])
+    return [(not miss, f"claude rule line, no dispatch tables {CLAUDE}", "; ".join(miss))]
+
+
+def earlier_params():
+    """The parameters of every other f8-route release on the machine (the previously deployed one among them)."""
+    out = []
+    try:
+        here = os.path.basename(os.readlink(p(ROUTE_CURRENT)))
+        names = os.listdir(p(os.path.dirname(ROUTE_CURRENT) + "/releases"))
+    except OSError:
+        return out
+    for name in sorted(names):
+        if name != here:
+            try:
+                out.append(json.loads(read(f"{os.path.dirname(ROUTE_CURRENT)}/releases/{name}/f8_dispatch_params.json")))
+            except (OSError, ValueError):
+                pass
+    return out
+
+
+def route_params():
+    table, env_check = "dispatch-table rendered from the deployed parameters", "CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS equals the parameters' maximum"
     try:
         params = load_params()
         top = params_max(params)
     except (OSError, ValueError, KeyError, TypeError) as e:
-        params, why = None, f"deployed parameters {PARAMS} unreadable ({e.__class__.__name__})"
-    text = read(CLAUDE)
-    table_rows = [x for x in text.splitlines() if x.strip().startswith("|")]
-    ladder = [x for x in table_rows if any(m in x for m in ("haiku", "sonnet", "opus")) and any(e in x for e in ("medium", "high"))]
-    memory = [x for x in table_rows if "MemAvailable" in x or " MB" in x]
-    miss = ([] if squash(ROUTE_RULE) in squash(text) else ["the f8-route rule line (design 8.4) is missing"]) \
-        + (["the ladder table is still there"] if ladder else []) + (["the memory table is still there"] if memory else []) \
-        + (["f8_dispatch.py is still named"] if "f8_dispatch.py" in text else [])
-    out.append((not miss, f"claude rule line, no dispatch tables {CLAUDE}", "; ".join(miss)))
-    if params is None:
-        out += [(False, "dispatch-table rendered from the deployed parameters", why),
-                (False, "CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS equals the parameters' maximum", why)]
+        why = f"deployed parameters {PARAMS} unreadable ({e.__class__.__name__})"
+        return [(False, table, why), (False, env_check, why)]
+    try:
+        canon = read(f"{SHARED_DIR}/dispatch-table.md")
+    except OSError:
+        canon = None
+    if canon == render_table(params):
+        state, why = True, ""
     else:
-        try:
-            same = read(f"{SHARED_DIR}/dispatch-table.md") == render_table(params)
-        except OSError:
-            same = False
-        out.append((same, "dispatch-table rendered from the deployed parameters", f"{SHARED_DIR}/dispatch-table.md differs (run: f8-rules sync)"))
-        env = (read_json_or("/root/.claude/settings.json", {}).get("env") or {}).get("CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS")
-        out.append((env == str(top), "CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS equals the parameters' maximum",
-                    f"settings.json env has {env!r}, the parameters say {top} (core-src/claude-hooks/install-wiring.py)"))
+        # apply does not run sync: a table rendered from an earlier release's parameters is due, not wrong (design 14.8).
+        old = any(canon == render_table(q) for q in earlier_params() if isinstance(q, dict) and "mem_tiers" in q)
+        state, why = (WARN, "rendered from an earlier release's parameters: run f8-rules sync") if old else \
+            (False, f"{SHARED_DIR}/dispatch-table.md differs from the deployed parameters (run: f8-rules sync)")
+    env = settings_obj("env").get("CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS")
+    return [(state, table, why),
+            (env == str(top), env_check, f"settings.json env has {env!r}, the parameters say {top} (core-src/claude-hooks/install-wiring.py)")]
+
+
+TIMEOUT_WHERE = ("decide", "decide_again")
+
+
+def is_timeout(r):
+    return r["ev"] == "error" and r.get("where") in TIMEOUT_WHERE and r.get("kind") == "timeout"
+
+
+def route_ledger():
     try:
         rows = ledger_rows()
     except OSError as e:
-        return out + [(False, "dispatch ledger", f"{LEDGER} unreadable ({e.__class__.__name__})")]
-    now = time.time()
+        return [(False, "dispatch ledger", f"{LEDGER} unreadable ({e.__class__.__name__})")]
+    out, now = [], time.time()
     day = [r for r in rows if r["ts"] >= now - DAY]
-    # A decide that ran past the mod's limit under a heavy job is expected now and then: graded by rate (design 14.8).
-    slow = [r for r in day if r["ev"] == "error" and r.get("where") == "decide" and r.get("kind") == "timeout"]
+    # A decide that ran past the mod's limit is expected now and then: graded by rate (design 14.8).
+    slow = [r for r in day if is_timeout(r)]
     decides = sum(r["ev"] == "decide" for r in day)
     fine = len(slow) < 3 if decides < 30 else len(slow) <= 0.1 * decides
     out.append((True if not slow else WARN if fine else False, "dispatch ledger: decide timeouts at most 10% (24 h)",
                 f"{len(slow)} decide timeout(s) against {decides} decide row(s) in 24 h"
                 f"{'' if fine else ': the policy is dropped too often (decide.timeout_ms, or what loads the CPU)'}"))
-    errors = [r for r in day if r["ev"] == "error" and not (r.get("where") == "decide" and r.get("kind") == "timeout")]
+    errors = [r for r in day if r["ev"] == "error" and not is_timeout(r)]
     # An error the deployed release may have fixed is a WARN: a FAIL would also stop the last step of f8-deploy apply.
     since = deployed_at()
     newer = [r for r in errors if since is None or r["ts"] >= since]
@@ -454,20 +550,27 @@ def check_route():
                 f"{len(newer)} error row(s) since the deployment, {len(errors) - len(newer)} older in 24 h; the last: "
                 f"where={last.get('where')} kind={last.get('kind')}"))
     decided = {r.get("id") for r in rows if r["ev"] == "decide" and r.get("id")}
-    starts = [r for r in rows if r["ev"] == "start" and r["ts"] >= now - DAY]
+    starts = [r for r in day if r["ev"] == "start"]
     have = sum(r.get("id") in decided for r in starts)
     out.append((len(starts) < 10 or have >= 0.9 * len(starts), "dispatch ledger: start rows with a decide row (24 h, from 10 on)",
                 f"{have} of {len(starts)} start rows have a decide row (needed 90%): the mod passes spawns through undecided"))
-    if params is not None:
-        epoch = (params.get("policy") or {}).get("model_epoch") or {}
-        off = epoch_mismatches(rows, {k: v for k, v in epoch.items() if not k.startswith("_")})
-        out.append((WARN if off else True, "model aliases resolve to policy.model_epoch",
-                    f"{off}: rows of those families stop counting until a PR updates model_epoch (design 5.6)"))
+    try:
+        params = load_params()
+    except (OSError, ValueError):
+        return out
+    epoch = ((params.get("policy") or {}).get("model_epoch") or {}) if isinstance(params, dict) else {}
+    off = epoch_mismatches(rows, {k: v for k, v in epoch.items() if not k.startswith("_")} if isinstance(epoch, dict) else {})
+    out.append((WARN if off else True, "model aliases resolve to policy.model_epoch",
+                f"{off}: rows of those families stop counting until a PR updates model_epoch (design 5.6)"))
     return out
 
 
+def check_route():
+    return guarded(route_rule, route_params, route_ledger)
+
+
 def run_checks(groups):
-    results = [r for g in groups for r in g()]
+    results = guarded(*groups)
     for ok, name, detail in results:
         print(("WARN " if ok is WARN else "PASS " if ok else "FAIL ") + name + ("" if ok is True else f": {detail}"))
     return all(ok for ok, _, _ in results)
@@ -518,6 +621,9 @@ SELF_PARAMS = {"mem_tiers": [{"floor_mb": 4500, "readonly": 12, "writer": 5, "ex
                                           "_provenance": "made up"}}}
 
 
+SELF_OLD = dict(SELF_PARAMS, mem_tiers=[dict(t, readonly=t["readonly"] // 2) for t in SELF_PARAMS["mem_tiers"]])
+
+
 def put(path, data):
     os.makedirs(os.path.dirname(p(path)), exist_ok=True)
     with open(p(path), "w", encoding="utf-8") as fh:
@@ -546,7 +652,7 @@ def selftest_route(root):
     stub = root + "/deploy-stub.py"
 
     def build(status=None, rc=0, settings=None, plugins=None, claude=None, table=None, rows=None, params=True, worker=True,
-              deployed=None, link_at=None):
+              deployed=None, link_at=None, journal=None, old_release=None):
         shutil.rmtree(root, ignore_errors=True)
         s = {"deployed": gpu, "in_progress": False, "running": None, "interrupted": None, "edits": [], "owed": [], "installer_running": None,
              "behind": [], "stale_variants": [], "agent_skills": {"plugin": skills, "shared_export": skills, "release_pin": skills},
@@ -557,7 +663,7 @@ def selftest_route(root):
             json.dump(s, fh)
         with open(stub, "w", encoding="utf-8") as fh:
             fh.write(f"import sys\nsys.stdout.write(open({root + '/status.json'!r}).read())\nsys.exit({rc})\n")
-        put("/root/.claude/settings.json", settings or {"enabledPlugins": {MOD_PLUGIN: True}, "env": {"CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS": "12"}})
+        put("/root/.claude/settings.json", settings or {"enabledPlugins": {MOD_PLUGIN: True}, "env": {"CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS": "17"}})
         put(PLUGINS, plugins or {"plugins": {MOD_PLUGIN: [{"version": gpu[:12]}], SKILLS_PLUGIN: [{"version": skills[:12], "installPath": skills_dir}]}})
         if worker:
             put(f"{skills_dir}/router/worker-cli.mjs", "")
@@ -567,6 +673,10 @@ def selftest_route(root):
             os.utime(p(ROUTE_CURRENT), (link_at, link_at), follow_symlinks=False)
         if deployed is not None:
             put(DEPLOYED_JSON, {"commit": gpu, "ts": deployed})
+        if journal is not None:
+            put(DEPLOY_JOURNAL, "".join(json.dumps(r) + "\n" for r in journal))
+        if old_release is not None:
+            put("/root/.local/share/f8-route/releases/cccccccccccc/f8_dispatch_params.json", json.dumps(old_release))
         put(CLAUDE, claude if claude is not None else "# rules\n\n- " + ROUTE_RULE + "\n")
         put(f"{SHARED_DIR}/dispatch-table.md", table if table is not None else render_table(SELF_PARAMS))
         if rows is None:
@@ -576,7 +686,7 @@ def selftest_route(root):
         put(LEDGER, "".join(json.dumps(r) + "\n" for r in rows))
 
     def seen():
-        return sorted((n, "FAIL" if ok is False else "WARN") for g in (check_deploy, check_route) for ok, n, _ in g() if ok is not True)
+        return sorted((n, "FAIL" if ok is False else "WARN") for ok, n, _ in guarded(check_deploy, check_route) if ok is not True)
 
     good = [r for i in range(10) for r in ({"ev": "decide", "ts": now - 60, "id": f"d-{i}", "model_applied": "sonnet", "model_expected": "claude-sonnet-t"},
                                           {"ev": "start", "ts": now - 60, "id": f"d-{i}", "model_resolved": "claude-sonnet-t"})]
@@ -591,6 +701,14 @@ def selftest_route(root):
         ("green", {}, []),
         # Design 14.7: exit 4 with in_progress true is not a failure, whatever else the answer holds.
         ("apply running", dict(status={"in_progress": True, "edits": [["wiring", "x"]], "stale_variants": ["f8-scout"]}, rc=4), []),
+        ("running, by the exit code alone", dict(status={"edits": [["wiring", "x"]], "stale_variants": ["f8-scout"]}, rc=4), []),
+        ("running, by the flag alone", dict(status={"in_progress": True, "edits": [["wiring", "x"]], "stale_variants": ["f8-scout"]}, rc=1), []),
+        ("old undecided starts", dict(rows=good + [{"ev": "start", "ts": now - 2 * DAY, "id": None} for _ in range(3)]), []),
+        ("rows of odd types", dict(rows=good + [{"ev": "error", "ts": now, "id": 5}, {"ev": "decide", "ts": now, "id": "d-o", "model_applied": ["x"]},
+                                                {"ev": "error", "ts": True}, {"ev": "start", "ts": now, "id": "d-0", "model_resolved": {}}]), []),
+        ("a _provenance key of model_epoch", dict(rows=good + [{"ev": "decide", "ts": now, "id": "d-p", "model_applied": "_provenance",
+                                                               "model_expected": "made up"},
+                                                              {"ev": "start", "ts": now, "id": "d-p", "model_resolved": "x"}]), []),
         ("an old error row", dict(rows=good + [{"ev": "error", "ts": now - 2 * DAY, "where": "decide"}]), []),
         ("9 undecided starts", dict(rows=[{"ev": "start", "ts": now - 60, "id": None} for _ in range(9)]), []),
         ("local edit", dict(status={"edits": [["wiring", "~/.claude/settings.json#hooks"]], "ok": False}, rc=1), [(deploy_set, "FAIL")]),
@@ -601,7 +719,7 @@ def selftest_route(root):
         ("stale variant", dict(status={"stale_variants": ["f8-scout"]}, rc=1), [("f8-route variants match the live base agent files", "FAIL")]),
         ("export behind", dict(status={"agent_skills": {"plugin": skills, "shared_export": "c" * 40}}), [("agent-skills plugin and shared export at one commit", "WARN")]),
         ("big cache", dict(status={"cache": {SKILLS_PLUGIN: {"versions": 6, "mb": 9}}}), [(f"plugin cache at most {CACHE_MAX} versions", "WARN")]),
-        ("mod disabled", dict(settings={"enabledPlugins": {MOD_PLUGIN: False}, "env": {"CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS": "12"}}),
+        ("mod disabled", dict(settings={"enabledPlugins": {MOD_PLUGIN: False}, "env": {"CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS": "17"}}),
          [("f8-route plugin enabled at the deployed commit", "FAIL")]),
         ("mod at another commit", dict(plugins={"plugins": {MOD_PLUGIN: [{"version": "c" * 12}], SKILLS_PLUGIN: [{"installPath": skills_dir}]}}),
          [("f8-route plugin enabled at the deployed commit", "FAIL")]),
@@ -611,18 +729,34 @@ def selftest_route(root):
          [("model aliases resolve to policy.model_epoch", "WARN")]),
         ("rule line missing", dict(claude="# rules\n"), [(claude_rule, "FAIL")]),
         ("memory table back", dict(claude="# rules\n\n- " + ROUTE_RULE + "\n\n  | 1500–3000 MB | 4 | 1 | 0 |\n"), [(claude_rule, "FAIL")]),
+        ("f8_dispatch.py still named", dict(claude="# rules\n\n- " + ROUTE_RULE + "\n- 拿不準時跑 f8_dispatch.py\n"), [(claude_rule, "FAIL")]),
+        ("model chosen per call", dict(claude="# rules\n\n- " + ROUTE_RULE + "\n- 逐次指定 `model`／`effort`\n"), [(claude_rule, "FAIL")]),
+        ("model passed on every dispatch", dict(claude="# rules\n\n- " + ROUTE_RULE + "\n- 每次派工明確帶 `effort`\n"), [(claude_rule, "FAIL")]),
         ("ladder back", dict(claude="# rules\n\n- " + ROUTE_RULE + "\n\n  | 2 | `sonnet`／`medium` | x |\n"), [(claude_rule, "FAIL")]),
+        ("table of an earlier release", dict(table=render_table(SELF_OLD), old_release=SELF_OLD), [(table_check, "WARN")]),
         ("table edited", dict(table=render_table(SELF_PARAMS).replace("| 12 |", "| 10 |")), [(table_check, "FAIL")]),
+        ("odd settings and plugins", dict(settings={"enabledPlugins": [MOD_PLUGIN], "env": "17"}, plugins={"plugins": "x"}),
+         [(env_check, "FAIL"), ("agent-skills plugin has router/worker-cli.mjs", "WARN"), ("f8-route plugin enabled at the deployed commit", "FAIL")]),
+        ("a check that crashes", dict(status={"interrupted": "yes"}, rc=1), [("deploy_set_status (crashed)", "FAIL")]),
         ("env off", dict(settings={"enabledPlugins": {MOD_PLUGIN: True}, "env": {"CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS": "8"}}), [(env_check, "FAIL")]),
         ("params unreadable", dict(params=False), [(env_check, "FAIL"), (table_check, "FAIL")]),
         ("error row", dict(rows=good + [{"ev": "error", "ts": now - 10, "where": "decide", "kind": "ValueError"}], deployed=now - 3600),
          [(error_check, "FAIL")]),
+        ("error at the deployment time", dict(rows=good + [{"ev": "error", "ts": now - 100}], deployed=now - 100), [(error_check, "FAIL")]),
+        ("a timeout of another kind of call", dict(rows=good + [dict(timeout, where="spawn")], deployed=now - 3600), [(error_check, "FAIL")]),
+        ("a timeout of a question asked again", dict(rows=good + [dict(timeout, where="decide_again")], deployed=now - 3600), [(timeout_check, "WARN")]),
         ("one decide timeout", dict(rows=good + [timeout], deployed=now - 3600), [(timeout_check, "WARN")]),
         ("two timeouts, under 30 decides", dict(rows=good + [timeout] * 2, deployed=now - 3600), [(timeout_check, "WARN")]),  # 20%, few
         ("three timeouts, under 30 decides", dict(rows=good + [timeout] * 3, deployed=now - 3600), [(timeout_check, "FAIL")]),
         ("10% of 30 decides", dict(rows=good + more + [timeout] * 3, deployed=now - 3600), [(timeout_check, "WARN")]),
         ("over 10% of 30 decides", dict(rows=good + more + [timeout] * 4, deployed=now - 3600), [(timeout_check, "FAIL")]),
         ("a timeout of another day", dict(rows=good + [dict(timeout, ts=now - 2 * DAY)] * 5, deployed=now - 3600), []),
+        ("error of a release rolled back", dict(rows=good + [{"ev": "error", "ts": now - 1000}], deployed=now - 3600,
+                                                journal=[{"ts": now - 100, "run": "r", "ev": "end", "result": "rolled back"}]), [(error_check, "WARN")]),
+        ("error after the rollback", dict(rows=good + [{"ev": "error", "ts": now - 50}], deployed=now - 3600,
+                                          journal=[{"ts": now - 100, "run": "r", "ev": "end", "result": "rolled back"}]), [(error_check, "FAIL")]),
+        ("error before an apply", dict(rows=good + [{"ev": "error", "ts": now - 1000}], deployed=now - 3600,
+                                       journal=[{"ts": now - 100, "run": "r", "ev": "end", "result": "applied"}]), [(error_check, "FAIL")]),
         ("error before the deployment", dict(rows=good + [{"ev": "error", "ts": now - 7200}], deployed=now - 3600), [(error_check, "WARN")]),
         ("error before the current link", dict(rows=good + [{"ev": "error", "ts": now - 600}], link_at=now - 60), [(error_check, "WARN")]),
         ("error after the current link", dict(rows=good + [{"ev": "error", "ts": now - 10}], link_at=now - 60), [(error_check, "FAIL")]),

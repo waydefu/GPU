@@ -990,15 +990,19 @@ Also seen: a workflow's `label` arrives as `description`, so the kind prefix wor
 permission dialog and no auto-mode denial occurred. Spawn overhead with the list call and one process
 call was about 180–210 ms (94 ms for the workflow agent).
 
-**Observed on 2026-12-10, after slices A to C were deployed: `decide` under CPU contention.** At 19:21:16 a
-session sent three agents at once while a full test suite was running under `f8-heavy`. Their `decide`
-answers took 1668 ms, 2996 ms and more than 3000 ms; the third was dropped by the mod's 3 s limit (an
-`error` row of kind `timeout` at 19:21:20) and that agent started without the policy. Measured afterwards on
-the idle machine with a temporary ledger: 280 ms cold, 220 ms warm, 290 to 400 ms for four at once, cold
-or warm. The cause is CPU contention from the heavy job, not the worker slice or its cache. Heavy jobs are
-routine here, so `decide.timeout_ms` (and the mod's `DECIDE_TIMEOUT_MS`) went from 3000 to 6000 ms, twice the
-slowest answer observed under a full suite; `router.worker_timeout_s` stays 1.5 s. The host's 10 s own-time
-budget of a hook (section 10) still leaves room.
+**Observed on 2026-12-10, after slices A to C were deployed: a `decide` dropped by the mod's clock.** At
+19:21:16 session `40aa68e7` sent two agents at once. The CLI measured 1668 ms and 2996 ms for their `decide`
+(the `ms` of the two rows). The second exceeded 3 s on the mod's clock, which also counts the process start
+and the host calls: the mod wrote an `error` row of kind `timeout` at 19:21:20 and passed that spawn through,
+so it ran on its definition's model (`haiku`) instead of the policy's `sonnet`. Both `decide` rows have
+`heavy_jobs: 0`; a full test suite had entered the `f8-heavy` queue at 19:12:36 for about 7 minutes, so a heavy
+job is not shown to be the cause, and the source of the load is not established. Measured afterwards on the
+idle machine with a temporary ledger: 280 ms cold, 220 ms warm, 290 to 400 ms for four at once, cold or warm.
+`decide.timeout_ms` (and the mod's `DECIDE_TIMEOUT_MS`) went from 3000 to 6000 ms, twice the slowest CLI time
+observed, chosen on this one event; `router.worker_timeout_s` stays 1.5 s. The CLI's `$.process.run` does not
+count against a hook's own 10 s budget, but a `$.clock` wait does, and the race in `decide` arms one; so a held
+workflow agent, which asks again every 15 s, stops waiting with its last hold when less than
+`DECIDE_TIMEOUT_MS` plus one second of that budget is left (`next.budget.remainingMs`).
 
 ## 10. Failure behaviour
 
@@ -1187,7 +1191,7 @@ Frozen tests (temporary root through `F8_DEPLOY_ROOT`; installers replaced by st
 | 1 | `bash core-src/f8-tools/install-f8-route.sh`: copies the CLI files into `~/.local/share/f8-route/releases/<commit>/`, points `current` at it by one rename, links `~/.local/bin/f8-route`, records the hashes | `f8-route`, `f8-route explore`, `f8-route learn`, `f8-route plan '{"kind":"lookup","risk":"low","size":"single","budget":"normal"}'` | point `current` back at the previous release; on a first install remove the directory and the link (nothing is replaced) |
 | 2 | `bash core-src/claude-mods/install-claude.sh`: installs plugin `f8-route` pinned to a full commit, enables it | new session shows `F8-ROUTE on`; one dispatch produces `decide`, `start`, `finish` rows | disable the plugin (script `--off`); sessions fall back by themselves |
 | 3 | `install-wiring.py`: adds `CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS` to the user settings `env` | `f8-rules check` | restore the settings backup it writes |
-| 4 | Only after 2 is verified: back up `~/.claude/CLAUDE.md` and `shared-rules/dispatch-limits.md` as `.pre-route-<date>`, edit, `f8-rules sync`, `f8-rules check`; update `~/.claude/agents/f8-reviewer.md` | check passes | restore the backups, sync |
+| 4 | Only after 2 is verified: back up `~/.claude/CLAUDE.md` and `shared-rules/dispatch-limits.md` as `.pre-route-<date>`, edit, `f8-rules sync`, `f8-rules check`; `~/.claude/agents/f8-reviewer.md` is now repository-owned (`agents`, 14.8 item 7): the first `f8-deploy apply` stops on it because it was edited on this machine, and is run again with `--discard-local agents` | check passes | restore the backups, sync; `f8-deploy rollback` for the agents |
 | 5 | `f8-redline-rs/install.sh` | cases and `diff.py` in its output | the `.pre-*` binary and `.py` |
 | 6 | Update the agent-skills plugin pin after slices E and F merge | `f8-route plan '{"kind":"review",…}'` lists the new check; one `implement:` dispatch gets a skills line | previous pin |
 
@@ -1199,7 +1203,9 @@ which `release.json` marks `local`, so the owed step after a merge goes live onl
 steps above that install from the repository (1, 2, 3, 5, 6) become `f8-deploy apply <commit>`, which
 runs the same installers in the order of 14.4 and writes the journal; `f8-deploy rollback` replaces
 their per-step rollbacks. Step 4 stays by hand: `apply` edits no rule file and runs no `f8-rules
-sync`; it only runs `f8-rules check` as its last verification. The shared export for Codex, Hermes
+sync`; it only runs `f8-rules check` as its last verification. After a release that changes
+`mem_tiers`, that check reports the `dispatch-table` block as a WARN ("run f8-rules sync") until
+`f8-rules sync` is run by hand (14.8 item 2). The shared export for Codex, Hermes
 and AGY is not moved by `apply` at all (14.7). Decisions put to the user at that point, separately:
 
 | Decision | Default if not decided |
@@ -1527,8 +1533,10 @@ sections 8.4, 11 and 12, and why:
    `f8-rules check` compares it whole with `settings.json`'s `hooks`, and `f8-deploy` with
    `~/.claude/settings.json#hooks`. A key that is not an event would break both. `install-wiring.py`
    computes `CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS` from `scripts/f8_dispatch_params.json` of the same
-   checkout when it installs (the largest single cap of any memory tier, 12 today; not read-only plus
-   writer) and keeps every other `env` entry. `release.json` names the key
+   checkout when it installs (the largest read-only plus writer cap of any memory tier, 17 today: per
+   section 6 a spawn the host refuses counts in the mod as a failed start, so the backstop must not bind
+   before the mod's own caps) and keeps every other `env` entry; an `env` that is not an object makes it
+   stop before it writes anything. `release.json` names the key
    (`~/.claude/settings.json#env.CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS`, presence only; `DEPLOYED.json`
    records its value) and lists the parameters in the wiring artefact's `src`, so a change of the tiers
    makes the wiring owed.
@@ -1538,7 +1546,12 @@ sections 8.4, 11 and 12, and why:
    the canonical. The block also carries the other clients' own caps (4 read-only, 1 writer), moved out
    of `dispatch-limits`: they are the user's rules for those clients, not parameters. The rendering of
    the repository's parameters is kept in `docs/local-context/subagent/dispatch-table.md` and compared by
-   test 16. Before the first `sync`, step 4 adds an empty marker pair for `dispatch-table` to the Codex,
+   test 16. The begin marker of this block points at `scripts/f8_dispatch_params.json` and `sync`, not at
+   the canonical file, which is rendered. `apply` runs no `sync`, so after a release that changes
+   `mem_tiers` the canonical still holds the table of an earlier release: `check` reports that as a WARN
+   ("run f8-rules sync") when the canonical equals the rendering of another release's parameters under
+   `~/.local/share/f8-route/releases/` (the previously deployed one among them), and as a FAIL otherwise;
+   so a change of the tiers does not stop the last step of `apply`. Before the first `sync`, step 4 adds an empty marker pair for `dispatch-table` to the Codex,
    AGY (both files) and Hermes rule files and to the roster by hand, as for any new block.
 3. **"The deployed commit" of the plugin check** is the commit in `DEPLOYED.json`; before the first
    `f8-deploy apply` (the state of this machine on 2026-12-10) it is the release the `current` link of
@@ -1550,11 +1563,15 @@ sections 8.4, 11 and 12, and why:
    installer are FAIL.
 5. **Ledger checks** read the last 16 MB of `dispatch.jsonl`. The error check and the share of `start` rows
    with a `decide` row both count the last 24 h (the design gives no window for the share); a `start` row
-   is decided when its `id` names a `decide` row. An `error` row newer than the latest deployment (`ts` of
-   `DEPLOYED.json`, else the time the `current` link of `f8-route` was set) is a FAIL; one of the last 24 h
+   is decided when its `id` names a `decide` row. An `error` row at or after the latest deployment (the later
+   of `ts` of `DEPLOYED.json`, else the time the `current` link of `f8-route` was set, and the end of the last
+   rollback in f8-deploy's `journal.jsonl`, so that rows of a withdrawn release do not count) is a FAIL; one of the last 24 h
    that is older is a WARN, so an error the release being applied may fix does not stop the last step of
    `f8-deploy apply` for a day. The model-release WARN repeats the rule of
-   `epoch_mismatches` in `scripts/f8_route.py` (f8-rules does not import the CLI).
+   `epoch_mismatches` in `scripts/f8_route.py` (f8-rules does not import the CLI). A row whose `ts` is not a
+   number, or whose `id`, `model_*`, `where` or `kind` is neither a string nor null, is skipped; an
+   object-valued setting (`env`, `enabledPlugins`, `plugins`) that is not an object reads as empty; and a
+   check that still raises becomes one FAIL line naming it, the others still running.
 6. **Claude's rule file:** the lead of the bullet that introduced the ladder table ("依工作類別定起點，失敗才升一級
    …每次派工明確帶 `model` 與 `effort`") went with the table, because it tells the model to pass `model`,
    which the rule of 8.4 forbids. The sub-bullets after it are kept as they were.
@@ -1562,16 +1579,20 @@ sections 8.4, 11 and 12, and why:
    verdict-line rule for merge reviews. The new `core-src/claude-agents/f8-reviewer.md` starts from the
    live file, widens that rule to every review that names a commit, and asks for the list of what was not
    checked before the verdict line (ruling 9). The mod reads only the last line, so the list cannot come
-   after it.
+   after it; the verdict is one line, for the head commit of what was reviewed, also when it spans several.
 8. **The one change to the mod in this slice:** `DECIDE_TIMEOUT_MS` in `register.ts` and
-   `decide.timeout_ms` went from 3000 to 6000 ms, for the contention observed in section 9; the mod's
+   `decide.timeout_ms` went from 3000 to 6000 ms, for the dropped `decide` observed in section 9 (one event,
+   load source not established); and a held workflow agent stops waiting with its last hold when less than
+   `DECIDE_TIMEOUT_MS` plus one second of the hook's own budget is left before a question (not testable
+   under `claude plugin test`, which meters that budget in real time; the mod's README says so). The mod's
    tests take the limit from a constant that the static test compares with the parameters. Nothing in
    `scripts/f8_route.py` checks the range of `decide.timeout_ms`; slice A's test keeps
    `router.worker_timeout_s` at most half of it (1.5 s against 6 s).
 9. **A `decide` timeout is graded by rate** in `f8-rules check`, on a line of its own: a WARN while
    timeouts are at most 10% of the `decide` rows of the last 24 h, or, while there are under 30 `decide`
-   rows, fewer than 3 whatever their share; a FAIL above that. A few slow answers under a heavy job are expected; many mean the limit or the machine is
-   wrong. Every other error row keeps the rule of item 5.
+   rows, fewer than 3 whatever their share; a FAIL above that. A timeout of a held workflow agent's
+   repeated question (`where: "decide_again"`) counts as one too. A few slow answers are expected; many mean
+   the limit or the machine is wrong. Every other error row keeps the rule of item 5.
 10. **`f8-rules` is `local`** (14.7): the new checks run on the machine only once it is copied by hand at
    step 4. Until steps 3 and 4 are done, the copy in the repository reports FAIL there for the rule line,
    the `dispatch-table` block and the environment key, which is expected.

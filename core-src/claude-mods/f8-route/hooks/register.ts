@@ -203,6 +203,9 @@ export const register: Register = on => {
           // Not $.clock.sleep, which spends the hook's 10 s budget.
           const isSlept = await $.process.run(['sleep', String(WORKFLOW_WAIT_STEP_S)], { cwd: await $.env.get('HOME') }).then(() => true, () => false)
           if (!isSlept || next.signal.aborted) break // aborted: the run was stopped, nobody waits for this agent any more
+          // The decide race waits on $.clock, which spends the hook's own budget: a question that could outrun it ends the wait
+          // with the last hold instead of leaving the spawn to the host's overrun handling.
+          if (next.budget.remainingMs < DECIDE_TIMEOUT_MS + 1_000) break
           try {
             d = await decide($, e, earlier, await $.clock.now())
           } catch (err) {

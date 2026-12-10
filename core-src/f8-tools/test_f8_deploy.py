@@ -745,7 +745,11 @@ class Deploy(unittest.TestCase):
         self.assertIn(rules.squash(rules.ROUTE_RULE), rules.squash(claude))
         self.assertNotIn("MemAvailable` |", claude)
         self.assertNotIn("f8-shared:dispatch-table", claude)
-        self.assertEqual(rules.params_max(params), 12)
+        self.assertEqual(rules.params_max(params), 17)
+        # The rule f8-rules checks for is the one quoted in design 8.4, whitespace aside.
+        design = read(REPO + "/docs/F8-ROUTE-DESIGN-20261210.md")
+        quote = re.search(r"^### 8\.4 [^\n]*\n(?:[^>\n][^\n]*\n|\n)*((?:> [^\n]*\n)+)", design, re.M).group(1)
+        self.assertEqual(rules.squash(rules.ROUTE_RULE), rules.squash(quote.replace("> ", "")))
         route = read(REPO + "/scripts/f8_route.py")
         schemas, params = re.search(r"^SCHEMAS = \((.*)\)", route, re.M), re.search(r"^PARAMS_SCHEMA = (\d+)", route, re.M)
         self.assertEqual((rel["contracts"]["decide"], rel["contracts"]["params"]), (json.loads(f"[{schemas.group(1)}]"), int(params.group(1))))

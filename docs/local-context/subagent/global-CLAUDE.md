@@ -8,14 +8,14 @@
 
 - 派工：直接用 Agent 或 Workflow，`description` 以 `<類別>:` 開頭（驗收沒過重派寫 `<類別>+N:`，N＝這件工作到目前為止失敗的次數），不帶 `model`（使用者指定模型時才帶）。派工說明寫明工作樹、介面與要通過的檢查。模型、思考程度、技能、數量上限與記憶體由 f8-route 在派出當下套用，不要自己量記憶體；回 `HOLD` 就照它寫的備案做。兩件以上同時派，用一個 Workflow 交一次結果。任務開始要選技能時跑 `f8-route plan '<任務事實>'`。系統提示裡沒有 `F8-ROUTE on` 時，派工前先跑 `f8-route <類別>`，照它印的模型與上限派。
 
-  - 升級的依據是客觀的驗收失敗（測試、判定腳本、審查的 BLOCKER／MAJOR），不是「感覺不夠」；升級時在回報寫明從哪級升到哪級、為什麼。跳級要寫理由。
-  - `fable` 只做大架構或重要終審（整批成果一次交，不逐段派），或第 5 級確實不夠時。
-  - 代理類型：唯讀工作用限定工具的類型（`f8-scout`／`f8-reviewer`，可用 `model` 覆寫）；`general-purpose` 只在真的需要 MCP 或全工具時用（同樣的唯讀查詢它多花約 2.85 倍 token）。
+  - 驗收沒過就用 `<類別>+N:` 重派，由 f8-route 升級；重派的依據是客觀的驗收失敗（測試、判定腳本、審查的 BLOCKER／MAJOR），不是「感覺不夠」，回報寫明為什麼重派。
+  - `fable` 只做大架構或重要終審（整批成果一次交，不逐段派），或 f8-route 給的最高一級確實不夠時。
+  - 代理類型：唯讀工作用限定工具的類型（`f8-scout`／`f8-reviewer`）；`general-purpose` 只在真的需要 MCP 或全工具時用（同樣的唯讀查詢它多花約 2.85 倍 token）。
   - 派工說明要寫明介面與驗收條件（要匯出的名稱、函式簽名、錯誤訊息的關鍵字、要通過的測試檔）。實測：同樣三題，沒寫明時過 2／9，寫明後 9／9，影響遠大於換模型。
   - 依據與限制：`waydefu/GPU` 的 `evidence/session/agent-config/e1-pilot-20261205/RESULT.md`。只有第 2、5 級與 `opus`／`medium` 在 300 行內的實作題實測過；其餘級距依官方定位排定，有新資料就改 `scripts/f8_dispatch_params.json`（`f8-route learn` 印出累積的結果）。
 - **Hermes**（`--provider openai-codex`，`--reasoning` 明確指定）：`gpt-6.2-sol`／`gpt-6.1-terra`／`gpt-6-luna-900k`；`gpt-6.2-astra` 只用於極端規劃。
 - **AGY**（`~/.gemini/bin/agy -p --output-format json`，不在 PATH）：`gemini-4-hydrogen-*` 一般、`gemini-4-neon-*` 超複雜，明確指定。
-- 品質門檻不打折，其上取最省的規模與模型。團隊角色 `~/.claude/agents/f8-{implementer,reviewer,visual-qa,scout}`；細節 `mem:global/dispatch-roster`、`mem:global/hermes-luna-subagent-sop`。
+- 品質門檻不打折，其上取最省的規模（模型由 f8-route 套用）。團隊角色 `~/.claude/agents/f8-{implementer,reviewer,visual-qa,scout}`；細節 `mem:global/dispatch-roster`、`mem:global/hermes-luna-subagent-sop`。
 
 ### 省額度（2026-12-02）
 
@@ -32,24 +32,24 @@
   - 每個 writer 各用一個 linked worktree，派工前先分好檔案歸屬；檔案會重疊時不並行，不論檔位多高。
   - Claude Code workflow 同時最多 1 個，裡面的 agent 也算進上限。**workflow 腳本一定要自己設並行上限**（工具預設同時開 min(16, CPU 數−2) 個，這台 8 核所以是 6）：把 `parallel()`／`pipeline()` 分批，每批不超過當下檔位。
   - 降檔時不再開新的子代理，已在跑的讓它跑完，不要殺掉。升檔要等下一次判定：Claude Code 由 f8-route 在派出當下重新判定，其他客戶端重新量過才算。
-  - 任何模式都適用，包括 ultracode 或其他「不計成本」的指示：它們只放寬模型與輪數的選擇，不放寬上限。
+  - 任何模式都適用，包括 ultracode 或其他「不計成本」的指示：它們只放寬輪數與模型選擇（Claude Code 的模型仍由 f8-route 套用），不放寬上限。
 - build／整套測試／瀏覽器等重指令，以及中量指令（`eslint`、`tsc`、指到目錄或超過 5 個檔的測試）一律經 `f8-heavy` 排隊；只有指定 5 個檔以內的單元測試可以直接跑（2026-12-06 實測：單檔 vitest 約 150 MB，`eslint` 兩個檔約 670 MB，`tsc` 一個專案 440 MB 以上，72 個測試檔約 640 MB，整套約 870 MB）。（截圖用 `f8-shot`）：同時最多 2 個，且 `MemAvailable` 要夠（一般 3000 MB、瀏覽器 e2e 4500 MB 起）；exit 75 表示沒排到或記憶體不足，過一陣再試，不要繞過。
 - 等待長指令：前景跑並給工具 timeout，或背景執行後等完成通知／讀輸出檔；禁止 `while/until pgrep -f …; sleep` 等待迴圈（`pgrep -f` 會比對到迴圈自己的命令列而永不結束，子代理結束後還殘留；Claude Code 自 2026-12-07 由 `~/.claude/hooks/no-pgrep-wait.py` 擋下）。派工說明不寫「背景跑 build」；子代理回報前停掉自己開的背景工作。
 - `grep`／`sed`／`awk` 的樣式不用 1000 次以上的有界重複（如 `[^"]{0,4000}`）：記憶體隨次數暴增（2 MB 樣本實測 `{0,400}` 8 MB、`{0,4000}` 559 MB），2026-12-08 曾因此讓整個 Termux 重啟。從 JSONL 抽欄位用 Python 逐行解析，或拿掉上限（`[^"]*`）；Claude Code 由 `~/.claude/hooks/no-regex-bomb.py` 擋下。
-- 開 Hermes／AGY 子代理要 4100 MB 以上（冷啟動約吃 2.6 GB）；lmkd 會在記憶體不足時殺掉整個 Termux，所以低於 1500 MB 不開任何子代理或 workflow。
+- 開 Hermes／AGY 子代理要 4100 MB 以上（冷啟動約吃 2.6 GB）；lmkd 會在記憶體不足時殺掉整個 Termux，所以低於 1500 MB 不開任何子代理或 workflow（Claude Code 由 f8-route 在派出當下判定，不必自己量）。
 - 寫入一律 `ONE WRITER = ONE SESSION = ONE LINKED WORKTREE`；不給 `--yolo`／`--dangerously-skip-permissions`；遇 429／額度用完換管道不重試。
 <!-- f8-shared:dispatch-limits:end -->
 
 ### 多代理分層（參考做法，非固定流程）
 
-- 大研究或全面審查才分層：Sonnet 大量探索、Haiku 反證查核、Opus 主持並親自研究與複核；Fable 只看整理好的整批證據裁決一次（可要求補件再審）。角色、人數、輪數依任務自訂。
+- 大研究或全面審查才分層：大量探索（`explore:`）與反證查核（`counter-check:`）派給子代理，主會話主持並親自研究與複核；Fable 只看整理好的整批證據裁決一次（可要求補件再審）。角色、人數、輪數依任務自訂。
 - 反證要有客觀依據（`file:line`、測試、原文引用），只有另一個模型的意見不算推翻；有效反證不因模型層級降權。代理之間沒有通訊管道時由主代理轉交，不虛構討論。
 
 ### Ultracode 開啟時（只在當輪打 `ultracode` 或會話開了 ultracode 時適用）
 
-- 主代理自主決定子代理數量、模型、effort、並行與輪數，可升降級、補派、交叉反證；「最省的規模與模型」仍優先於 ultracode 提示的「token cost is not a constraint」。
+- ultracode 只放寬輪數與重派：主代理自主決定並行與輪數（數量在上限內），可補派、交叉反證，驗收沒過用 `<類別>+N:` 重派；模型與 effort 照「派工」段由 f8-route 套用，使用者指定模型時才帶 `model`。「最省的規模」仍優先於 ultracode 提示的「token cost is not a constraint」。
 - 子代理數量同樣受「資源與安全上限」的硬上限約束（f8-route 在派出當下套用，不必自己量記憶體）；workflow 腳本要自己分批設並行上限。ultracode 不放寬上限。
-- 逐次指定 `model`／`effort`（Workflow 不設會繼承主模型）：機械性階段 `haiku`／`sonnet`＋`effort: low`；最難的根因、設計、裁決用 `xhigh`，`max` 只在 `xhigh` 不足時重派。
+- 模型與 effort 不自己帶：Workflow 的 agent 也由 f8-route 依 `<類別>:` 套用；最難的根因、設計、裁決用 `root-cause:`、`design:` 等類別，不夠就 `<類別>+N:` 重派。
 - 結案附調度表（代理、模型、effort、目的、驗收、結果、改派理由）與 `journal.jsonl` 路徑；實際模型與 effort 從會話檔讀（`~/.claude/projects/<proj>/<session>/subagents/agent-*.jsonl` 的 `message.model` 與 `effort`），與要求值不同時兩個都寫；讀不到才寫 `requested=<值>`。
 
 ## 機器事實
@@ -94,7 +94,7 @@
 ## Claude Code 專屬
 
 - **人工關卡（使用者 2026-12-05 決定，只適用 Claude Code；與共享段「部署、合併、發行等明確關卡照舊」衝突時以本條為準）**：日常工作全由代理執行，使用者只負責驗收、使用與決策。只有四類要先問：(1) Stable `:1`／`com.termux.x11` 的紅線針對 GPU 與顯示實驗，永不做：替換、重裝、強制停止 `com.termux.x11`，改 `:1` X server 的啟動方式，把實驗 APK、DDX、renderer 或 GPU 測試程式用到 `:1`（實驗只在 `:3`／`com.waydefu.x11gpu`）。`:1` 上的日常維修（鍵盤、輸入法、XFCE 設定、重開程式）直接做（使用者 2026-12-08 決定）；(2) 部署或改動現役工具（`proot-fast8`、`f8-shard`、`f8-offload`、`f8d7`、`f8-git`、redline hook、Hybrid 2.0）；(3) 花錢或不可逆的刪除；(4) 對外新增公開內容（新 repo、向別人的 repo 發 PR／issue、代發訊息）。其餘直接做並在回報裡說明，包括合併 CI 通過的自家 PR、刪已合併分支、改全域規則檔與代理定義。各專案自己的紅線與關卡（例如診所的 Safety Floor）不因本條放寬。
-- **子代理思考程度**：`~/.claude/agents/f8-*.md` 已設 `effort:`（scout、implementer `medium`；reviewer、visual-qa `high`）。主會話與子代理模型不同時不會沿用會話的 effort；審查類派工在確認 frontmatter 生效前，每次呼叫都帶 `effort: high`。
+- **子代理思考程度**：`~/.claude/agents/f8-*.md` 已設 `effort:`（scout、implementer `medium`；reviewer、visual-qa `high`）。主會話與子代理模型不同時不會沿用會話的 effort；審查類由 f8-route 套用 opus／high。
 
 - **hybrid2**（`mcp__hybrid2__*`，延遲載入）：`/root/projects` 底下的唯讀查詢（檔案樹／計數、全文搜尋、唯讀 git）先 `ToolSearch` `select:mcp__hybrid2__repo_tree_scan,mcp__hybrid2__repo_text_search,mcp__hybrid2__git_ro` 一次載入再用，不要因為 Bash `find`／`grep`／`git` 少一步就改用它們；何時退回原工具照伺服器 instructions。細節 `mem:global/hybrid2-tools`。
 - **Serena**：user scope 經 `/root/.local/bin/f8-serena-mcp`（依 `serena_config.yml` 釘專案）；不要改回 `--project-from-cwd`，非 git 根目錄會靜默不啟用。

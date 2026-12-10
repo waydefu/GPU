@@ -49,7 +49,7 @@
     "retry_after_s": 120, "max_retries": 7, "total_s": 900, "workflow_wait_s": 90,
     "_provenance": "borrowed from f8-heavy: retry every 120 s, 900 s in total (900 // 120 = 7); workflow_wait_s: how long the mod lets a held workflow agent wait for a slot (0 = off); 90 s is what probe P6 tested on 2026-12-10. The mod mirrors it as WORKFLOW_WAIT_S, so the two change together"
   },
-  "decide": {"timeout_ms": 6000, "_provenance": "design 10: the mod stops waiting and lets the spawn through. 3000 until 2026-12-10, when three agents sent at once during a full test suite under f8-heavy waited 1668 ms, 2996 ms and over 3000 ms (CPU contention; idle: 220 to 400 ms, design 9); 6000 is twice the slowest answer observed under a full suite"},
+  "decide": {"timeout_ms": 6000, "_provenance": "design 9 and 10: the mod stops waiting and lets the spawn through. 3000 until 2026-12-10, when session 40aa68e7 sent two agents at once: the CLI measured 1668 ms and 2996 ms, and the second exceeded 3 s on the mod's clock (CLI time plus process start and host calls) and ran on its definition's model; both rows say heavy_jobs 0, so the source of the load is not established. Idle re-measurement: 220 to 400 ms. 6000 is twice the slowest CLI time observed, chosen on this one event"},
   "router": {
     "timeout_s": 5, "worker_timeout_s": 1.5, "max_age_s": 60,
     "_provenance": "timeout_s: design 7.5. worker_timeout_s: must leave decide time to answer inside decide.timeout_ms, or a hanging worker slice would lose the model decision too; node takes 75 to 150 ms. max_age_s: assumption, plan runs once per task so a memory reading older than a minute is stale; not measured"
