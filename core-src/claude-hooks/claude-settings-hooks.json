@@ -1,16 +1,6 @@
 {
   "PreToolUse": [
     {
-      "matcher": "Bash",
-      "hooks": [
-        {
-          "type": "command",
-          "command": "rtk hook claude",
-          "timeout": 10
-        }
-      ]
-    },
-    {
       "matcher": "Bash|Write|Edit|MultiEdit|NotebookEdit|Agent|Task|Workflow|Monitor|mcp__terminal__run_in_terminal",
       "hooks": [
         {
@@ -18,6 +8,18 @@
           "command": "b=/root/.claude/hooks/bin/f8-redline; if [ -x \"$b\" ]; then \"$b\"; rc=$?; [ $rc -ne 126 ] && [ $rc -ne 127 ] && exit $rc; fi; exec python3 -I /root/.claude/hooks/f8-redline.py",
           "timeout": 5,
           "onFailure": "block"
+        }
+      ]
+    }
+  ],
+  "PostToolUse": [
+    {
+      "matcher": "Bash",
+      "hooks": [
+        {
+          "type": "command",
+          "command": "rtk hook claude",
+          "timeout": 10
         }
       ]
     }

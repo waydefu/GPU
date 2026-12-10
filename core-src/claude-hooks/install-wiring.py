@@ -4,7 +4,9 @@
   install-wiring.py [--dry-run]
 
 What it does, in order (any failure stops before settings.json is touched):
-  1. copies the hook scripts this repo owns into ~/.claude/hooks (and the client wrapper into ~/.claude/hooks/bin);
+  1. copies the hook scripts this repo owns into ~/.claude/hooks (and the client wrapper into ~/.claude/hooks/bin),
+     and rtk-pipeline.toml to ~/.config/rtk/pipeline.toml (rtk condenses output after a command has run and never
+     changes a tool input; a different pipeline.toml already there is kept as pipeline.toml.pre-wiring-<time>);
   2. copies claude-settings-hooks.json to ~/.claude/hooks/settings-hooks.json (the deployed manifest f8-rules checks);
   3. writes ~/.claude/hooks/DEPLOYED.sha256 for those files;
   4. backs up ~/.claude/settings.json to settings.json.pre-wiring-<YYYYMMDD-HHMMSS>, replaces only its "hooks"
@@ -32,12 +34,14 @@ HOOKS = "/root/.claude/hooks"
 SETTINGS = "/root/.claude/settings.json"
 MANIFEST = f"{HOOKS}/settings-hooks.json"
 DEPLOYED = f"{HOOKS}/DEPLOYED.sha256"
+RTK_PIPELINE = "/root/.config/rtk/pipeline.toml"
 # repo file -> deployed path, mode
 PARAMS = os.path.join(os.path.dirname(os.path.dirname(SRC)), "scripts", "f8_dispatch_params.json")
 ENV_KEY = "CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS"
 FILES = [("f8-resource-sample.sh", f"{HOOKS}/f8-resource-sample.sh", 0o700),
          ("f8-notify.py", f"{HOOKS}/f8-notify.py", 0o700),
          ("f8-redline-client", f"{HOOKS}/bin/f8-redline-client", 0o755),
+         ("rtk-pipeline.toml", RTK_PIPELINE, 0o600),
          ("claude-settings-hooks.json", MANIFEST, 0o600)]
 
 
@@ -100,6 +104,9 @@ def main():
         print(f"install-wiring: env {ENV_KEY} " + (f"would change: {old_env!r} -> {env!r}" if old_env != env else "already matches"))
         return
     os.makedirs(p(f"{HOOKS}/bin"), exist_ok=True)
+    os.makedirs(os.path.dirname(p(RTK_PIPELINE)), mode=0o700, exist_ok=True)
+    if os.path.exists(p(RTK_PIPELINE)) and sha(p(RTK_PIPELINE)) != sha(os.path.join(SRC, "rtk-pipeline.toml")):
+        shutil.copy2(p(RTK_PIPELINE), p(RTK_PIPELINE) + time.strftime(".pre-wiring-%Y%m%d-%H%M%S"))
     lines = []
     for name, dst, mode in FILES:
         tmp = p(dst) + ".new"

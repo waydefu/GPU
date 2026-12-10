@@ -1,0 +1,24 @@
+# rtk pipeline for Claude Code on this box (waydefu/GPU#153). Installed by install-wiring.py as
+# ~/.config/rtk/pipeline.toml. Format: rtk docs/guide/pipelines/ (writing-pipelines.md, reference-pipelines.md).
+#
+# rtk never changes a tool input here. Auto mode reviews the command the model wrote; when a PreToolUse hook
+# returns another one (`grep` -> `rtk grep`), Claude Code drops the review ("gave no verdict") for that call and
+# for every other call of the same response, and each has to be sent again: 268 times in three days
+# (2026-12-08..10, main sessions and subagents). So the rewrite rule is off and output is condensed after the
+# command has run (PostToolUse `updatedToolOutput`, the tool's own output shape).
+schema_version = 1
+
+[pipeline]
+name    = "f8-posthook"
+extends = "rtk:default"
+
+[override.rtk-rewrite]
+enabled = false
+
+# `term` = ansi, progress, dedup, base64-elide, cap. cap keeps the first and last 126 lines of an output longer
+# than 300 lines and names `rtk recall <hash>` for the rest (measured with rtk 1.2.0). A command the model
+# itself runs through rtk (`rtk recall`, `rtk bypass`, `rtk grep`) is left as it is, so a recall is never cut again.
+[[hook.after_tool.shell]]
+name = "shell-term"
+when = { is_rtk_command = false }
+use  = ["term"]
