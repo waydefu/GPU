@@ -142,9 +142,15 @@ python3 - "$inst" <<'PY'
 import json, sys
 d = json.load(open(sys.argv[1])); d["plugins"]["second@waydefu-gpu"] = d["plugins"]["f8-route@waydefu-gpu"]; json.dump(d, open(sys.argv[1], "w"))
 PY
-! run --uninstall || no "RED another plugin of the marketplace"
-grep -q 'second@waydefu-gpu also came from' "$tmp/out" || no "RED another plugin of the marketplace: reason"
-cp "$tmp/inst" "$inst"
+run --uninstall || no "uninstall beside another plugin"
+grep -q 'the marketplace stays: second@waydefu-gpu' "$tmp/out" || no "uninstall beside another plugin: reason"
+[ -z "$(listed)" ] && [ -d "$HOME/.claude/plugins/marketplaces/waydefu-gpu" ] || no "uninstall beside another plugin: state"
+! run --commit "$first" || no "RED a first install over a marketplace another plugin uses"
+grep -q 'would be removed with it' "$tmp/out" || no "RED a first install over a marketplace another plugin uses: reason"
+python3 - "$inst" <<'PY'
+import json, sys
+d = json.load(open(sys.argv[1])); del d["plugins"]["second@waydefu-gpu"]; json.dump(d, open(sys.argv[1], "w"))
+PY
 ok "RED another plugin of the marketplace is not removed with it"
 
 run --uninstall || no "uninstall"

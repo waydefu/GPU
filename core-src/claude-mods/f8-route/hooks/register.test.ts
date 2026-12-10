@@ -168,19 +168,62 @@ test('4 RED fail-open: no answer within 3 s', async ($, on) => {
   expect(w.noted('error')).toEqual([{ session: 's-1', where: 'decide', kind: 'timeout' }])
 })
 
-test('4b RED a rewrite the host refuses is lost once, is said, and is the last of the session', async ($, on) => {
+const tried = ($: any, e = input()) => $.agent.spawn(e).then(() => 'started', () => 'refused')
+
+test('4b RED a spawn sent as a variant that fails is lost once, is said, and that base gets no variant again', async ($, on) => {
   const w = world(on, () => proceed({ model: 'sonnet', type: HIGH, skills_line: LINE }), {
-    spawn: e => (e.model === 'sonnet' ? Promise.reject(new Error('names no agent')) : undefined),
+    spawn: e => (e.subagentType === HIGH ? Promise.reject(new Error('names no agent')) : undefined),
   })
   await ready($)
   // The test host reports a failed hook beneath in its own words; what counts is that the spawn is refused and not sent twice.
-  expect(await $.agent.spawn(input()).then(() => 'started', () => 'refused')).toBe('refused')
+  expect(await tried($)).toBe('refused')
   expect(w.spawned).toHaveLength(1)
   await w.clock.settle()
-  expect(w.noted('error')).toEqual([{ session: 's-1', where: 'spawn', kind: 'rewrite_refused' }])
+  expect(w.noted('error')).toEqual([{ session: 's-1', where: 'spawn', kind: 'variant_failed' }])
   expect(w.seen.toasts).toBe(1)
-  expect((await $.agent.spawn(input())).agentId).toBeDefined()
-  expect(w.spawned.at(-1)).toEqual(input({ prompt: `${input().prompt}\n\n${LINE}` }))
+  expect(await tried($)).toBe('started')
+  expect(w.asked[1]!.stale_bases).toEqual(['f8-implementer'])
+  expect(w.spawned.at(-1)).toEqual(input({ model: 'sonnet', prompt: `${input().prompt}\n\n${LINE}` }))
+})
+
+test('4g RED one failed start does not turn the policy off; three in a row with our model stop that model', async ($, on) => {
+  let isBroken = true
+  const w = world(on, req => proceed({ model: req.description.startsWith('find') ? 'haiku' : 'sonnet' }), {
+    spawn: e => (isBroken && e.model === 'sonnet' ? Promise.reject(new Error('Agent worktree could not be created')) : undefined),
+  })
+  expect([await tried($), await tried($)]).toEqual(['refused', 'refused'])
+  isBroken = false
+  expect(await tried($)).toBe('started') // a start in between: the count begins again
+  isBroken = true
+  expect([await tried($), await tried($)]).toEqual(['refused', 'refused'])
+  await w.clock.settle()
+  expect([w.spawned.every(e => e.model === 'sonnet'), w.notes.filter(n => n.what === 'error').length, w.seen.toasts]).toEqual([true, 0, 0])
+  expect(await tried($)).toBe('refused')
+  await w.clock.settle()
+  expect(w.noted('error')).toEqual([{ session: 's-1', where: 'spawn', kind: 'model_failed' }])
+  expect(w.seen.toasts).toBe(1)
+  expect(await tried($)).toBe('started')
+  expect(w.spawned.at(-1)!.model).toBeUndefined()
+  await $.agent.spawn(input({ description: 'find: x' }))
+  expect(w.spawned.at(-1)!.model).toBe('haiku') // another model is still set
+})
+
+test('4h RED an agent started by another agent gets the model, not a variant', async ($, on) => {
+  const w = world(on, () => proceed({ model: 'sonnet', type: HIGH }))
+  await ready($)
+  await $.agent.spawn(input({ parentAgentId: 'p1' }))
+  expect(w.asked[0]!.stale_bases).toEqual(['f8-implementer'])
+  expect(w.spawned).toEqual([input({ parentAgentId: 'p1', model: 'sonnet' })])
+})
+
+test('4j RED a variant other than the one offered is not named, and that is logged', async ($, on) => {
+  const w = world(on, () => proceed({ model: 'sonnet', type: HIGH }))
+  await $.session.start(start)
+  await $.agent.offer(offer('f8-route:f8-implementer-xhigh'))
+  await $.agent.spawn(input())
+  await w.clock.settle()
+  expect(w.spawned).toEqual([input({ model: 'sonnet' })])
+  expect(w.noted('error')).toEqual([{ session: 's-1', where: 'variant', kind: 'not_offered' }])
 })
 
 test('4c RED a variant is not named unless the session offers it and its base is known to be unchanged', async ($, on) => {
@@ -546,3 +589,40 @@ test('C8 RED a skills line of two lines is not appended', async ($, on) => {
   await $.agent.spawn(input())
   expect(w.spawned).toEqual([input()])
 })
+
+test(
+  'C9 RED a spawn that fails because its run was stopped counts against nothing',
+  {
+    plugins: [
+      {
+        name: 'stopper',
+        tier: 'prepend',
+        register(on) {
+          on('agent.spawn', { description: 'stop: me' }, async ($, e, next) => {
+            void next(e).catch(() => {})
+            await $.clock.sleep(1_000)
+            return { deny: 'stopped' }
+          })
+        },
+      },
+    ],
+  },
+  async ($, on) => {
+    const w = world(on, () => proceed({ model: 'sonnet', type: HIGH }), {
+      spawn: async e => {
+        if (e.description !== 'stop: me') return { model: 'claude-sonnet-5-5', agentId: 'a9' }
+        await w.clock.sleep(2_000)
+        throw new Error('stopped while this spawn started')
+      },
+    })
+    await ready($)
+    const out = $.agent.spawn(input({ description: 'stop: me' }))
+    await w.clock.advance(1_000)
+    expect(await out).toEqual({ deny: 'stopped' })
+    await w.clock.advance(2_000)
+    await w.clock.settle()
+    expect([w.notes.filter(n => n.what === 'error').length, w.seen.toasts]).toEqual([0, 0])
+    await $.agent.spawn(input())
+    expect([w.spawned.at(-1)!.subagentType, w.spawned.at(-1)!.model]).toEqual([HIGH, 'sonnet'])
+  },
+)

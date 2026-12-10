@@ -925,7 +925,8 @@ on('agent.spawn', async ($, e, next) => {
   // running = (await $.agent.list()) filtered as in section 6
   // r = await $.process.run([CLI, 'decide'], { stdin: JSON.stringify(req), timeoutMs })
   // d.type only when this session was offered it (agent.offer): the host settles a spawn once, so a refused rewrite is lost.
-  // Refused all the same: error row, toast, no model or type of ours for the rest of the session, and the refusal is passed on.
+  // No variant for an agent started by another agent. A failed start does not say why (the host's own limit, a worktree, a stop):
+  // one sent as a variant stops variants for that base, three in a row with one model of ours stop that model; the refusal is passed on.
   // exit 0/1 and valid JSON: hold → { deny: d.hold.text };
   //   else out = await next({ ...e,
   //     ...(e.model === undefined && d.model && {model: d.model}),

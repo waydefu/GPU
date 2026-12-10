@@ -42,8 +42,8 @@ for p in json.load(sys.stdin):
         print(p["version"], int(p["enabled"]))' "$PLUGIN"
 }
 
-# The host keeps marketplaces by name. One of this name from elsewhere is not ours to replace or remove, and removing ours would
-# silently uninstall any other plugin that came from it.
+# The host keeps marketplaces by name. One of this name from elsewhere is not ours to replace or remove. Prints the other plugins
+# installed from ours: removing the marketplace would silently uninstall them, so it is then kept.
 check_market() {
   python3 -I - "$CLAUDE_HOME/plugins" "$MARKET" "$REPO" "$PLUGIN" <<'PY' || exit 1
 import json, os, sys
@@ -58,9 +58,7 @@ entry = load("known_marketplaces.json").get(market)
 src = (entry or {}).get("source") or {}
 if entry is not None and (src.get("source"), src.get("repo")) != ("github", repo):
     sys.exit(f"install-claude: a marketplace named {market} from another source is already there; nothing changed")
-others = sorted(p for p in load("installed_plugins.json").get("plugins", {}) if p.endswith("@" + market) and p != plugin)
-if others:
-    sys.exit(f"install-claude: {', '.join(others)} also came from {market} and would be removed with it; nothing changed")
+print(*sorted(p for p in load("installed_plugins.json").get("plugins", {}) if p.endswith("@" + market) and p != plugin))
 PY
 }
 
@@ -75,9 +73,10 @@ case $mode in
     say "$PLUGIN is $mode; sessions opened from now on follow it."
     exit 0 ;;
   uninstall)
-    check_market
+    others=$(check_market)
     if [ -n "$(installed)" ]; then claude plugin uninstall "$PLUGIN" >/dev/null; fi
-    [ ! -d "$MARKET_DIR" ] || claude plugin marketplace remove "$MARKET" >/dev/null
+    if [ -n "$others" ]; then say "the marketplace stays: $others came from it"
+    elif [ -d "$MARKET_DIR" ]; then claude plugin marketplace remove "$MARKET" >/dev/null; fi
     [ -z "$(installed)" ] || die "$PLUGIN is still installed"
     say "$PLUGIN is removed; sessions fall back to the f8-route command line."
     exit 0 ;;
@@ -90,7 +89,7 @@ sha=$(git -C "$top" rev-parse -q --verify "$commit^{commit}") || die "no commit 
 ver=${sha:0:12}
 git -C "$top" merge-base --is-ancestor "$sha" refs/remotes/origin/main 2>/dev/null \
   || die "$ver is not in origin/main as last fetched; merge it (or run git fetch) first, nothing installed"
-check_market
+others=$(check_market)
 
 tmp=$(mktemp -d)
 is_touched= is_done=
@@ -172,6 +171,9 @@ check heavy claude plugin test "$stage/f8-route"
 cache=$CLAUDE_HOME/plugins/cache/$MARKET/f8-route/$ver
 same() { diff -rq --exclude=.in_use "$stage/f8-route" "$cache" >/dev/null 2>&1; }
 was=$(installed)
+# A first install replaces a marketplace directory that is there; an update moves its pin in place.
+[ -n "$was" ] || [ ! -d "$MARKET_DIR" ] || [ -z "$others" ] \
+  || die "$others came from $MARKET and would be removed with it; uninstall them first, nothing installed"
 if [ "${was%% *}" = "$ver" ]; then
   same || die "$ver is installed but its files were changed on this machine ($cache); run --uninstall, then install again"
 else

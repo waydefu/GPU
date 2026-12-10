@@ -18,6 +18,8 @@ const LINE_MAX = 400
 const WORKFLOW_WAIT_S: number = 90
 const WORKFLOW_WAIT_STEP_S = 15
 const AGENTS_MAX = 500
+// Spawns in a row that failed after this module set the same model, before it stops setting that model.
+const MODEL_FAILS_MAX = 3
 
 type Slot = { type: string; class?: string; agentId?: string }
 // isFinishOwed: a workflow agent raises no `agent.report`, so its finish is taken from its `turn.complete`.
@@ -61,7 +63,10 @@ const workflow = new Map<string, Agent>() // running workflow agents: the host d
 let status: string | undefined
 let staleBases: string[] = []
 let isBaseKnown = false // status-line has compared the variants with the live base files
-let isRewriteOff = false // the host refused a model or type of ours: none is set for the rest of the session
+// The host settles a spawn once and does not say why one failed: a variant it does not know, a model it cannot use, but also
+// its own agent limit, a worktree that cannot be made, a stop. So one failure never switches the policy off.
+const refusedBases = new Set<string>() // a spawn sent as a variant of this base failed: that base gets no variant again
+const modelFails = new Map<string, number>() // failures in a row of spawns sent with a model of ours
 let isToasted = false
 // The agent types this session can start. A spawn rewritten to a type it does not know is lost: the host refuses it and takes
 // no second answer. So a variant is only named after the host has offered it (an older plugin or an allowlist may lack it).
@@ -112,7 +117,9 @@ const running = async ($: EngineInterface, now: number) => {
 
 /** The bases whose variants must not be used: those status-line found changed, and this one while nothing vouches for its variant. */
 const stale = (e: AgentSpawnInput) => {
-  const isUsable = isBaseKnown && [...offered].some(t => t.startsWith(`f8-route:${e.subagentType}-`))
+  // An offer is the main loop's: an agent with its own allowlist may not be able to dispatch what the session can.
+  const isUsable = isBaseKnown && e.parentAgentId === undefined && !refusedBases.has(e.subagentType)
+    && [...offered].some(t => t.startsWith(`f8-route:${e.subagentType}-`))
   return isUsable || e.workflow || staleBases.includes(e.subagentType) ? staleBases : [...staleBases, e.subagentType]
 }
 
@@ -209,9 +216,12 @@ export const register: Register = on => {
       }
       if (d?.hold) return { deny: d.hold }
       if (d?.badLine) void note($, 'error', { where: 'skills_line', kind: 'bad_line' })
-      const isOurs = e.model === undefined && !isRewriteOff
-      const model = isOurs ? d?.model : undefined
-      const type = isOurs && !e.workflow && d?.type !== undefined && offered.has(d.type) ? d.type : undefined
+      const isOurs = e.model === undefined
+      const model = isOurs && d?.model !== undefined && (modelFails.get(d.model) ?? 0) < MODEL_FAILS_MAX ? d.model : undefined
+      const isVariantOk = isOurs && !e.workflow && d?.type !== undefined && !stale(e).includes(e.subagentType)
+      const type = isVariantOk && offered.has(d!.type!) ? d!.type : undefined
+      // The CLI was told this base has a variant, and named one the session does not offer: its row says more than was done.
+      if (isVariantOk && type === undefined) void note($, 'error', { where: 'variant', kind: 'not_offered' })
       const line = d?.line
       const out = await next({
         ...e,
@@ -219,15 +229,23 @@ export const register: Register = on => {
         ...(type !== undefined && { subagentType: type }),
         ...(line !== undefined && { prompt: e.prompt + '\n\n' + line }),
       }).catch(err => {
-        // The host settles a spawn once, so this one cannot be saved. The caller gets the refusal and may send it again;
-        // from now on its own model and type stand.
-        if (model !== undefined || type !== undefined) {
-          isRewriteOff = true
-          void note($, 'error', { where: 'spawn', kind: 'rewrite_refused' })
-          $.ui.toast('f8-route 改的模型或代理類型被拒絕，這次派工沒有啟動，請重派；這個會話之後不再改模型與類型')
+        // This spawn cannot be saved; the caller gets the host's refusal and may send it again. A stopped run is nobody's fault.
+        if (next.signal.aborted) throw err
+        if (type !== undefined) {
+          refusedBases.add(e.subagentType)
+          void note($, 'error', { where: 'spawn', kind: 'variant_failed' })
+          $.ui.toast(`f8-route：${e.subagentType} 以較高思考程度的版本啟動失敗，請重派；這個會話之後對它不再換版本`)
+        } else if (model !== undefined) {
+          const fails = (modelFails.get(model) ?? 0) + 1
+          modelFails.set(model, fails)
+          if (fails === MODEL_FAILS_MAX) {
+            void note($, 'error', { where: 'spawn', kind: 'model_failed' })
+            $.ui.toast(`f8-route：指定 ${model} 的派工連續 ${fails} 次啟動失敗，這個會話之後不再指定它`)
+          }
         }
         throw err
       })
+      if (model !== undefined && out.agentId !== undefined) modelFails.delete(model)
       if (out.agentId !== undefined) {
         mine.agentId = out.agentId
         const agent = { ...mine, agentId: out.agentId, dispatch: d?.id ?? null, at: now, isFinishOwed: !!e.workflow }

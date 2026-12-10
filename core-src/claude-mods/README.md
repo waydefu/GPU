@@ -13,8 +13,8 @@ Design: [`docs/F8-ROUTE-DESIGN-20261210.md`](../../docs/F8-ROUTE-DESIGN-20261210
 ## Install, update, roll back, turn off
 
 Deploying is the user's decision. Install the CLI first. The commit must be merged into `main`, and the checkout clean.
-The installer refuses, and changes nothing, when a marketplace named `waydefu-gpu` from another source is there, or when
-another plugin came from this one (removing the marketplace would uninstall it).
+The installer refuses, and changes nothing, when a marketplace named `waydefu-gpu` from another source is there. While
+another plugin from this marketplace is installed, `--uninstall` removes only f8-route and keeps the marketplace.
 
 ```bash
 bash core-src/claude-mods/install-claude.sh                  # install or update to HEAD, and enable

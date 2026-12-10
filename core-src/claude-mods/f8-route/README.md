@@ -15,9 +15,11 @@ agent starts exactly as the caller wrote it, an `error` row is noted, and one to
 refuses an agent.
 
 **A refused rewrite loses the spawn**, because the host settles a spawn once. So an effort variant is named only after the host
-has offered that type in this session (`agent.offer`) and `status-line` has compared the variants with the live base files. If
-the host still refuses a model or type of ours, the caller sees the refusal and can send the piece again, a toast says so, and
-the mod sets neither for the rest of the session.
+has offered that type in this session (`agent.offer`) and `status-line` has compared the variants with the live base files. An
+agent started by another agent gets no variant (the offers seen are the main loop's). The host does not say why a spawn failed
+(its own agent limit, a worktree, a stop look the same), so one failure never turns the policy off: a failed spawn sent as a
+variant stops variants for that base, and three failures in a row with the same model of ours stop that model, each for the
+rest of the session and with a toast. The caller always sees the host's own refusal and can send the piece again.
 
 **A held workflow agent waits** up to 90 s inside the hook, asking again every 15 s (an unanswered question keeps the last hold), because a refusal makes `agent()` throw
 and loses the piece. The number is `hold.workflow_wait_s` in the parameters and `WORKFLOW_WAIT_S` in `hooks/register.ts`, which
