@@ -37,6 +37,7 @@ LABELS = {
     "ship": "不經 f8-ship 的發布",
     "pgrep-loop": "pgrep -f 等待迴圈",
     "regex-bomb": "重複次數過大的正規表示式",
+    "heavy-direct": "不經 f8-heavy 的重指令",
     "cd-state": "把 shell 留在受保護的目錄",
     "env-state": "把受保護的路徑存進變數",
     "big-var": "超過 64 KiB 的變數",
