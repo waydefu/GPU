@@ -1,0 +1,8 @@
+{
+  "name": "f8-route",
+  "description": "Applies `f8-route decide` (model, effort variant, skills line, caps) to every agent at the moment it is spawned. Fails open.",
+  "author": {
+    "name": "waydefu"
+  },
+  "repository": "https://github.com/waydefu/GPU"
+}

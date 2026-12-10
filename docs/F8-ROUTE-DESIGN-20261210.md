@@ -332,6 +332,9 @@ Fallback: do this piece inline, or dispatch it after a running agent reports.
 Retry no sooner than 120 s; after 7 tries report it as not done. [d-3f9a1c2b7e10]
 ```
 
+When a heavy job is still ramping, the first line says how much is kept for it (`at MemAvailable 3312 MB (1500 MB of it reserved for
+a heavy job that just started)`), and `limited_by` has `heavy_ramp` if that lowered a cap; when the CPU is hot it gives the temperature.
+
 It never contains a question, and there is no pass for it (caps are not a redline rule). `retry_after_s`
 and `max_retries` are `hold.*` in params, borrowed from `f8-heavy` (120 s, 900 s total); S6 owns the
 wait design. Resumes, forks and teammates are never sent to `decide`: refusing a resume strands work,
@@ -620,10 +623,10 @@ model what to do when it is missing.
 | CPU temperature | hottest `cpu*` zone, per call | no gate, `status: "missing"` | `thermal.soft_c` 85, `hard_c` 95 |
 | Heavy jobs | `/tmp/f8-heavy.lock{,.2}.info` (`epoch need`), read-only | unparsable: counted as a ramping browser job (can only lower caps) | `ramp_reserved_mb`, `browser` |
 | Running agents | `$.agent.list()` in the spawning session: `kind == "local_agent"` and status `pending`, `running` or `waiting`; plus the mod's in-flight reservations | list call fails: `running: []`, flagged | caps |
-| Workflow agents | not in the host list **[V]**; the mod keeps the `agentId` of each spawn result and drops it on that agent's `turn.complete` **[V, P4]**, or when its run ends | an id older than 2 hours without an event is dropped and logged as `stale_id` (a missed event; agents often run longer than `hold.total_s`) | caps |
+| Workflow agents | not in the host list **[V]**; the mod keeps the `agentId` of each spawn result and drops it on that agent's `turn.complete` **[V, P4]** (also raised when a run is stopped; a stalled agent the host restarts gets an id the mod never sees) | an id older than 2 hours without an event is dropped and logged as `stale_id` (a missed event; agents often run longer than `hold.total_s`) | caps |
 | Outcomes of this session | the last 2000 rows of `dispatch.jsonl`, filtered by session | unreadable: `failed_auto` 0, flagged | escalation (5.2) |
 | Worker slice | per-session cache, else `worker-cli.mjs` of the installed plugin | missing, failing, slower than `router.worker_timeout_s` (1.5 s, inside the 3 s of `decide`) or unknown contract: no skills line, `skills_source: "unavailable"` | skills (5.5) |
-| Live base agent files | sha256 at `status-line` (session start), kept by the mod | differs from the variant's recorded base: no type rewrite for that base this session | effort (5.4, 14.2) |
+| Live base agent files | sha256 at `status-line` (session start), kept by the mod | differs from the variant's recorded base, or `status-line` failed, or the host has not offered the variant (`agent.offer`): no type rewrite for that base | effort (5.4, 14.2) |
 | Battery | last non-null `battery` row of `resources.jsonl` | `null` | reported only; no threshold has evidence |
 | Model quota | not available | — | not handled (S6) |
 
@@ -921,6 +924,9 @@ on('agent.spawn', async ($, e, next) => {
   // pending.push(type) … finally remove
   // running = (await $.agent.list()) filtered as in section 6
   // r = await $.process.run([CLI, 'decide'], { stdin: JSON.stringify(req), timeoutMs })
+  // d.type only when this session was offered it (agent.offer): the host settles a spawn once, so a refused rewrite is lost.
+  // No variant for an agent started by another agent. A failed start does not say why (the host's own limit, a worktree, a stop):
+  // one sent as a variant stops variants for that base, three in a row with one model of ours stop that model; the refusal is passed on.
   // exit 0/1 and valid JSON: hold → { deny: d.hold.text };
   //   else out = await next({ ...e,
   //     ...(e.model === undefined && d.model && {model: d.model}),
@@ -930,7 +936,8 @@ on('agent.spawn', async ($, e, next) => {
 })
 on('agent.report', async ($, e, next) => { const out = await next(e);
   /* note finish, not awaited: status, usage, and the F8-REVIEW token and sha if e.text ends with that line */ return out })
-on('turn.complete', …)    // drop a finished workflow agent's id
+on('agent.offer', …)      // remember which agent types the session offers; the answer is passed on unchanged
+on('turn.complete', …)    // drop a finished workflow agent's id; note its finish
 on('session.start', …)    // f8-route status-line → keep text and the list of stale variant bases
 on('prompt.compose', …)   // append { id: 'f8-route:status', text, scope: 'session' } when text is set
 ```
@@ -994,7 +1001,7 @@ call was about 180–210 ms (94 ms for the workflow agent).
 | Ledger not writable | Decision unaffected; outcomes are lost, so the estimate stops moving | stderr `f8-route:` line; `f8-rules check` |
 | Ledger tail unreadable at `decide` | `failed_auto` 0; the caller's `+N` still counts | `limited_by: ["outcomes_unreadable"]` |
 | Worker slice missing, failing, slower than `router.worker_timeout_s`, or of an unknown contract | No skills line; model, effort and caps unaffected | `skills_source: "unavailable"`; `f8-rules check` WARN |
-| Variant stale against the live base agent file | No type rewrite for that base in this session; model still applied | `effort_gap` rows; `f8-rules check` FAIL |
+| Variant stale against the live base agent file, not offered in the session, or not checked (`status-line` failed) | No type rewrite for that base in this session; model still applied | `effort_gap` rows; `f8-rules check` FAIL |
 | Mod and CLI of different releases | Previous schema: answered in its shape. Any other: exit 2 → pass-through | `error` row `bad request`; toast |
 | Outcome attribution low or wrong | Nothing switches (`switch.auto` off); the arm keeps assigning until its stop | `f8-route learn` shows the attribution rate; target below |
 | A model alias resolves to a new model | Old rows stop counting, learned level returns to the incumbent | `policy` row `epoch`; `f8-rules check` WARN |
