@@ -48,6 +48,7 @@
 | `local-bin/f8-serena-mcp` | Serena MCP 啟動器（Claude Code、Antigravity、Cursor） |
 | `local-bin/f8-claude-flags` | 把 F8 啟動旗標補回 Claude Desktop 的 `.desktop` 檔 |
 | `local-bin/f8-web-open` | 用桌面 Chromium（`chromium-f8`）開網址或本機 HTML |
+| `install-f8-route.sh` | 把 `scripts/` 的 f8-route CLI（`f8_route.py`、`f8_dispatch.py`、參數檔）裝進 `~/.local/share/f8-route/releases/<commit>/`，用一次 rename 切換 `current`，連結 `~/.local/bin/f8-route`（部署現役工具需使用者同意；測試只對暫時 HOME 跑）。設計：`docs/F8-ROUTE-DESIGN-20261210.md` |
 | `local-bin/f8-r8-fixture` | 重建 Gate A P2 R8 lifecycle fixture |
 | `local-bin/chromium-f8` | 個人用 Chromium（與 Hermes profile、CDP 分開） |
 | `local-bin/chatgpt-f8`、`chatgpt-hud` | ChatGPT（Codex）桌面版；後者加用量 HUD |
