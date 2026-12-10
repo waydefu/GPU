@@ -32,7 +32,7 @@ def records(path):
         for line in f:
             try:
                 yield json.loads(line)
-            except ValueError:
+            except (ValueError, RecursionError):
                 continue
 
 
@@ -44,12 +44,13 @@ def read_agent(log):
     except (OSError, ValueError):
         kind = None
     t0 = t1 = model = effort = None
-    out, tools, errs, handed = {}, 0, 0, False
+    out, tools, errs, handed, skills, aid = {}, 0, 0, False, [], None
     for r in records(log):
         t = epoch(r.get("timestamp"))
         if t is None:
             continue
         t0, t1 = t0 or t, t
+        aid = aid or r.get("agentId")
         m = r.get("message") if isinstance(r.get("message"), dict) else {}
         blocks = m.get("content") if isinstance(m.get("content"), list) else []
         if r.get("type") == "assistant":
@@ -62,12 +63,17 @@ def read_agent(log):
                 if isinstance(b, dict) and b.get("type") == "tool_use":
                     tools += 1
                     handed = handed or b.get("name") == "SubagentHandback"
+                    if b.get("name") == "Skill" and isinstance(b.get("input"), dict):
+                        sk = b["input"].get("skill") or b["input"].get("name")
+                        if isinstance(sk, str):
+                            skills.append(sk.rsplit(":", 1)[-1])
         elif r.get("type") == "user":
             errs += sum(1 for b in blocks if isinstance(b, dict) and b.get("type") == "tool_result" and b.get("is_error"))
     if not out:
         return None
     return {"type": kind, "model": model, "effort": effort, "t0": t0, "t1": t1, "wall_s": t1 - t0, "calls": len(out),
-            "out_tokens": sum(out.values()), "tools": tools, "tool_errors": errs, "handed_back": handed}
+            "out_tokens": sum(out.values()), "tools": tools, "tool_errors": errs, "handed_back": handed,
+            "agent_id": aid or os.path.basename(log)[:-6].replace("agent-", "", 1), "skills_loaded": skills}
 
 
 def pct(xs, q):
@@ -145,7 +151,25 @@ def concurrency(agents):
     return {"peak": peak, "time_share_by_level": {str(k): round(v / tot, 3) for k, v in sorted(spent.items())} if tot else None}
 
 
-def analyze(root, since, resources, params):
+def skills_summary(agents, ledger=None, since=0):
+    """Skill tool calls per agent_id, read offline. With a ledger of f8-route rows: of the dispatches that got a skills line,
+    how many loaded at least one skill (design 5.5, 14-day target). The rows are cut at the same `since` as the agents: an older
+    dispatch has no agent here and would count as not loaded. No ids, prompts or paths in the result."""
+    loaded = {a["agent_id"]: a["skills_loaded"] for a in agents}
+    by_skill = collections.Counter(s for v in loaded.values() for s in v)
+    out = {"agents_with_a_skill_call": sum(1 for v in loaded.values() if v), "by_skill": dict(sorted(by_skill.items())),
+           "dispatches_with_line": None, "line_and_loaded": None, "line_loaded_frac": None}
+    if ledger and os.path.exists(ledger):
+        rows = [r for r in records(ledger) if isinstance(r, dict) and isinstance(r.get("id"), str)
+                and isinstance(r.get("ts"), (int, float)) and r["ts"] >= since]
+        agent_of = {r.get("id"): r.get("agent_id") for r in rows if r.get("ev") == "start" and isinstance(r.get("agent_id"), str)}
+        lined = [r for r in rows if r.get("ev") == "decide" and r.get("skills_applied") is True and isinstance(r.get("skills"), list)]
+        hit = sum(1 for r in lined if any(s in r["skills"] for s in loaded.get(agent_of.get(r["id"]), [])))
+        out.update(dispatches_with_line=len(lined), line_and_loaded=hit, line_loaded_frac=round(hit / len(lined), 3) if lined else None)
+    return out
+
+
+def analyze(root, since, resources, params, ledger=None):
     agents = []
     for log in glob.glob(os.path.join(root, "*", "*", "subagents", "**", "*.jsonl"), recursive=True):
         a = read_agent(log)
@@ -158,7 +182,7 @@ def analyze(root, since, resources, params):
     per = dev["mem_mb_per_running_subagent"]
     return {"since": datetime.datetime.fromtimestamp(since, datetime.timezone.utc).strftime("%Y-%m-%d"), "subagents": len(agents),
             "handed_back_frac": round(sum(a["handed_back"] for a in agents) / len(agents), 3) if agents else None,
-            "by_config": cfg, "concurrency": concurrency(agents), "device": dev,
+            "skills": skills_summary(agents, ledger, since), "by_config": cfg, "concurrency": concurrency(agents), "device": dev,
             "suggest": {"per_agent_mb": per["mb"] if per and per["mb"] > 0 else None,
                         "note": "per_agent_mb is one number for every agent class: samples do not say which class was running",
                         "expected": {k: {"n": r["n"], "wall_s_p50": r["wall_s_p50"], "out_tokens_p50": r["out_tokens_p50"]}
@@ -171,6 +195,8 @@ def main(argv=None):
     ap.add_argument("--since", default="2026-12-05")
     ap.add_argument("--resources", default=os.path.expanduser("~/.local/share/f8-ledger/resources.jsonl"))
     ap.add_argument("--params", default=os.path.join(HERE, "f8_dispatch_params.json"))
+    ap.add_argument("--ledger", default=os.path.expanduser("~/.local/share/f8-ledger/dispatch.jsonl"),
+                    help="f8-route ledger, to join skills lines with the skills the agents loaded")
     ap.add_argument("--json", action="store_true")
     a = ap.parse_args(argv)
     try:
@@ -180,7 +206,7 @@ def main(argv=None):
     except (OSError, ValueError) as e:
         print(f"f8_dispatch_analyze: {e}", file=sys.stderr)
         return 2
-    out = analyze(a.root, since, a.resources, params)
+    out = analyze(a.root, since, a.resources, params, a.ledger)
     if a.json:
         print(json.dumps(out, ensure_ascii=False, indent=1))
         return 0
@@ -197,6 +223,9 @@ def main(argv=None):
     print(f"MB per running subagent: {d['mem_mb_per_running_subagent']}; min MemAvailable {d['mem_mb_min']} MB; "
           f"cpu max {d['cpu_c_max']} C; >= soft {d['frac_at_or_above_soft']}, >= hard {d['frac_at_or_above_hard']}")
     print(f"time share by concurrency: {out['concurrency']['time_share_by_level']}")
+    sk = out["skills"]
+    print(f"skills: {sk['agents_with_a_skill_call']} agents called Skill {sk['by_skill']}; dispatches with a line {sk['dispatches_with_line']}, "
+          f"loaded {sk['line_and_loaded']} ({sk['line_loaded_frac']})")
     print(f"suggest per_agent_mb: {out['suggest']['per_agent_mb']} ({out['suggest']['note']})")
     print("suggest expected (paste into f8_dispatch_params.json): " + json.dumps(out["suggest"]["expected"]))
     return 0

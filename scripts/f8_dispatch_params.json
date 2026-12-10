@@ -1,6 +1,6 @@
 {
-  "_doc": "Tunable numbers of scripts/f8_dispatch.py. ladder, kinds and mem_tiers mirror the global dispatch rules: change them there first, then here. per_agent_mb (0 = off) and thermal can only lower a cap, never raise it. expected holds measured medians per 'agent type|model|effort'; refresh it from scripts/f8_dispatch_analyze.py.",
-  "ladder": [["haiku", "medium"], ["sonnet", "medium"], ["sonnet", "high"], ["opus", "medium"], ["opus", "high"]],
+  "_doc": "Tunable numbers of scripts/f8_dispatch.py. ladder, kinds and mem_tiers mirror the global dispatch rules: change them there first, then here. Level 6 (opus/xhigh) is reached only after level 5 failed, or when the caller names it (docs/F8-ROUTE-DESIGN-20261210.md 5.4). The keys from agent_classes on belong to scripts/f8_route.py; every number there carries provenance or null. per_agent_mb (0 = off) and thermal can only lower a cap, never raise it. expected holds measured medians per 'agent type|model|effort'; refresh it from scripts/f8_dispatch_analyze.py.",
+  "ladder": [["haiku", "medium"], ["sonnet", "medium"], ["sonnet", "high"], ["opus", "medium"], ["opus", "high"], ["opus", "xhigh"]],
   "kinds": {
     "find": [1, "f8-scout", false],
     "inventory": [1, "f8-scout", false],
@@ -21,6 +21,84 @@
     "research-lead": [5, "f8-reviewer", false],
     "design": [5, "f8-implementer", true]
   },
+  "params_schema": 1,
+  "agent_classes": {
+    "f8-scout": "readonly", "f8-reviewer": "readonly", "f8-visual-qa": "readonly", "Explore": "readonly", "Plan": "readonly", "claude-code-guide": "readonly", "web-fetch": "readonly", "f8-implementer": "writer",
+    "*": "writer",
+    "_provenance": "the agent files in ~/.claude/agents (scouts, reviewers and visual-qa do not write); an unknown type, and a workflow agent without a kind, take the lower cap (design 5.3)"
+  },
+  "type_effort": {
+    "f8-implementer": "medium", "f8-scout": "medium", "f8-reviewer": "high", "f8-visual-qa": "high",
+    "_provenance": "effort: of docs/local-context/subagent/agent-f8-*.md; a drift test compares them (test 15)"
+  },
+  "effort_variants": {
+    "f8-implementer": {"high": "f8-route:f8-implementer-high", "xhigh": "f8-route:f8-implementer-xhigh"},
+    "f8-scout": {"high": "f8-route:f8-scout-high", "xhigh": "f8-route:f8-scout-xhigh"},
+    "f8-visual-qa": {"xhigh": "f8-route:f8-visual-qa-xhigh"},
+    "f8-reviewer": {},
+    "_provenance": "design 5.4: the reviewer is never rewritten (the review ledger accepts only that exact type); the variant files ship with slice B"
+  },
+  "heavy": {
+    "floor_mb": 1500, "ramp_s": 120, "wait_s": 900, "slots": 2, "info_max_age_s": 21600,
+    "need_mb": {"H1": 3000, "H2": 1500, "H3": 1500, "H4": 1500, "H5": 1500},
+    "_provenance": "core-src/f8-tools/local-bin/f8-heavy defaults (floor 1500, ramp 120, wait 900, 2 slots, need 3000 for a browser else 1500); H1 playwright, H2 npm|pnpm|yarn build|test, H3 tsc|eslint, H4 vitest, H5 cargo (design 7.3). info_max_age_s: assumption, not measured: no job here runs for 6 hours, so an older .info file was left by a killed one"
+  },
+  "external_min_mb": 4100,
+  "_provenance_external_min_mb": "f8-redline EXT_MIN_MB: an external agent CLI takes about 2.6 GB at cold start",
+  "hold": {
+    "retry_after_s": 120, "max_retries": 7, "total_s": 900, "workflow_wait_s": null,
+    "_provenance": "borrowed from f8-heavy: retry every 120 s, 900 s in total (900 // 120 = 7); workflow_wait_s is null until probe P6 (slice B)"
+  },
+  "decide": {"timeout_ms": 3000, "_provenance": "design 10: the mod stops waiting after 3 s and lets the spawn through"},
+  "router": {
+    "timeout_s": 5, "worker_timeout_s": 1.5, "max_age_s": 60,
+    "_provenance": "timeout_s: design 7.5. worker_timeout_s: must leave decide time to answer inside decide.timeout_ms, or a hanging worker slice would lose the model decision too; node takes 75 to 150 ms. max_age_s: assumption, plan runs once per task so a memory reading older than a minute is stale; not measured"
+  },
+  "targets": {
+    "decide_rows_min_frac": 0.95, "kind_marked_min_frac": 0.8, "manual_mem_reads_max_per_week": 86, "error_rows_max_frac": 0.01,
+    "outcome_min_frac": 0.6, "task_key_min_frac": 0.8, "skill_loaded_min_frac": 0.5,
+    "_provenance": "design section 10, frozen 2026-12-10 (86 = 10% of 859 reads in 7 days)"
+  },
+  "policy": {
+    "rev": 1, "feat_v": 1,
+    "_provenance": "design 5.1 to 5.6; the numbers below that carry no measurement say so",
+    "kind_phase": {
+      "find": "discover", "inventory": "discover", "log": "discover", "checklist": "discover", "read": "discover",
+      "doc-compare": "discover", "git-trace": "discover", "explore": "discover", "research-lead": "discover",
+      "design": "design", "root-cause": "diagnose", "ci": "diagnose", "implement": "implement", "test": "implement",
+      "review": "review", "security": "review", "counter-check": "verify", "blind-test": "verify"
+    },
+    "floor_kinds": ["review", "blind-test", "root-cause", "security", "ci", "research-lead", "design"],
+    "risk_paths": [
+      "claude-settings-hooks.json", "settings.json", "settings.local.json", "/.env", "secret", "credential", "auth.json", "/auth/",
+      "core-src/f8-tools/", "core-src/f8-proot-fast/"
+    ],
+    "risk_names": ["claude-hooks", "git-hooks", ".github/workflows", "f8-redline", "f8_route", "f8_dispatch"],
+    "risk_floor": 5,
+    "scope": {"single_max": 3, "multi_max": 8},
+    "arms": {
+      "implement": {"open": false, "incumbent": 2, "challenger": 4, "rate": 0.25, "stop_outcomes_per_level": 94, "stop_days": 120},
+      "test": {"open": false, "incumbent": 2, "challenger": 4, "rate": 0.25, "stop_outcomes_per_level": 94, "stop_days": 120},
+      "_provenance": "design 5.6: rate 0.25 and the stop of 94 outcomes per level or 120 days come from the simulation of 13.4; both ship closed, opening is the user's decision (design 12)"
+    },
+    "prior": {"a0": 3, "b0": 2, "_provenance": "Beta(3, 2): pooled past first-review pass rate 26 of 43 (design 13.3), weight 5"},
+    "cost": {
+      "level_units": [0.05, 1.0, 1.3, 2.15, 2.3, 64.0],
+      "review_units": 5.2,
+      "prior_mean": 0.6,
+      "_provenance": "design 13.2, list prices as relative weights: level 2 = 1.0 (0.32 USD median); level 4 2.15 and level 5 2.3 from E1; level 6 about 64 (median 20.63 USD); level 1 0.05 and level 3 1.3 are assumptions; review_units 5.2 = median opus/high review; prior_mean 0.6 from 26 of 43"
+    },
+    "switch": {"auto": false, "_provenance": "design 5.6: stays false until the S5 PR shows attribution works; a parameter file with true is refused"},
+    "model_epoch": {
+      "haiku": "claude-haiku-5-5", "sonnet": "claude-sonnet-5-5", "opus": "claude-opus-5-5",
+      "_provenance": "haiku and sonnet: resolved ids seen in the 2026-12-10 probe (P1a, P1c); opus: resolved id in the subagent transcripts of 2026-12-10"
+    },
+    "touch_rules": [],
+    "_touch_rules_provenance": "S4 seam: empty in S3 (design 5.5)"
+  },
+  "skills": {"apply_types": ["f8-implementer", "general-purpose", "workflow-subagent"], "max": 3,
+             "_provenance": "design 5.5: the population the worker bootstrap already addresses; three names at most"},
+  "device_skills": {},
   "mem_tiers": [
     {"floor_mb": 4500, "readonly": 12, "writer": 5, "external": 2, "no_browser": true},
     {"floor_mb": 4100, "readonly": 8, "writer": 3, "external": 2},
