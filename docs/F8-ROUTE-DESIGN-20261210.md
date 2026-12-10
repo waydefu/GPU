@@ -1183,10 +1183,14 @@ Frozen tests (temporary root through `F8_DEPLOY_ROOT`; installers replaced by st
 
 Steps 5 and 6 are independent of 1–4.
 
-Once slice G is deployed (by hand: copy `f8-deploy`, run its tests, `f8-deploy status`), the steps
-above become `f8-deploy apply <commit>`, which runs the same installers in the order of 14.4 and
-writes the journal; `f8-deploy rollback` replaces the per-step rollbacks. Decisions put to the user
-at that point, separately:
+Once slice G is deployed (by hand: copy `core-src/f8-tools/f8-deploy` to `~/.local/bin/f8-deploy`,
+run its tests, `f8-deploy status`; and copy `core-src/git-hooks/f8-ship` to `~/.local/bin/f8-ship`,
+which `release.json` marks `local`, so the owed step after a merge goes live only by this copy), the
+steps above that install from the repository (1, 2, 3, 5, 6) become `f8-deploy apply <commit>`, which
+runs the same installers in the order of 14.4 and writes the journal; `f8-deploy rollback` replaces
+their per-step rollbacks. Step 4 stays by hand: `apply` edits no rule file and runs no `f8-rules
+sync`; it only runs `f8-rules check` as its last verification. The shared export for Codex, Hermes
+and AGY is not moved by `apply` at all (14.7). Decisions put to the user at that point, separately:
 
 | Decision | Default if not decided |
 |---|---|
@@ -1344,7 +1348,7 @@ sides disagree. No rule stops dispatching.
 | Plan | CLI ↔ `router/cli.mjs` | Behaviour (exit 2 on an unknown fact) | As today | `router.status`; caps still printed |
 | Ledger | Writers ↔ `learn`, analysers | `v`, `feat_v` | Readers skip and count rows they do not know | — |
 | Constants | Parameters ↔ redline, `f8-heavy` | Drift test in CI; `f8-rules check` on the machine | — | Check FAIL; no effect on a dispatch |
-| Release | All of the above | `release.json`: GPU commit, pinned agent-skills commit, `contracts`, `min_engine` | — | `f8-deploy status` |
+| Release | All of the above | `release.json`: pinned agent-skills commit, `contracts`, `min_engine`; the GPU commit is the argument of `f8-deploy apply` and is recorded in `DEPLOYED.json` (a file cannot name the commit that contains it) | — | `f8-deploy status` |
 
 A schema is removed from the CLI no sooner than two releases after its successor shipped.
 
@@ -1369,8 +1373,9 @@ Nothing is checked per dispatch and nothing leaves the machine.
    match it appends `{ts, repo, merge_sha, artefacts}` to `~/.local/state/f8-deploy/owed.jsonl` and
    prints `f8-ship: deploy owed for <artefacts> (f8-deploy status)`. The same step recognises
    agent-skills by its remote. A failure to write changes nothing about the merge.
-2. **At session start.** `f8-route status-line` reads the owed file and `DEPLOYED.json` (two small
-   local files, no git, no network) and adds `Deploy owed: N` to the status line.
+2. **At session start.** `f8-route status-line` reads the owed file (one small local file, no git,
+   no network) and adds `Deploy owed: N` to the status line. `apply` clears the rows it covers, so the
+   owed file alone is enough; `DEPLOYED.json` is read only by `f8-deploy status`.
 3. **On demand.** `f8-deploy status`, also called by `f8-rules check`: the deployed set against the
    owed rows, against the local clone's `origin/main` as last fetched, against the live files'
    hashes (local edits), the plugin commit against the shared export pin, the journal (an
@@ -1398,16 +1403,18 @@ Then, each step verified before the next and written to `journal.jsonl`:
 | 2 | CLI and parameters into a new release directory; `f8-route --json` and the fixture replay there; one rename of `current` | A newer CLI with an older mod is the supported skew |
 | 3 | Base agent files if repository-owned, then the mod plugin with its variants | Takes effect in new sessions; old sessions keep working by step 2 |
 | 4 | Redline binary and Python (`f8-redline-rs/install.sh`), wiring and environment (`install-wiring.py`) | Independent of 1–3 |
-| 5 | Rule files: backups, blocks, `f8-rules sync`, `f8-rules check` | Only after the status line is proven in a new session, as in section 12 |
-| 6 | Shared export pin, only with `--export` | Affects three other clients; the user's separate decision |
-| 7 | `DEPLOYED.json` (the previous one kept as `DEPLOYED.prev.json`), owed rows cleared; cache pruned only with `--prune` | — |
+| 5 | Rule files: not written by `apply` (`local`, 14.7); edited by hand as in section 12, step 4 | Only after the status line is proven in a new session |
+| 6 | Shared export pin: not moved by `apply` (`local`, no `--export`, 14.7) | Affects three other clients; the user's separate decision |
+| 7 | `f8-deploy` itself, then `DEPLOYED.json` (the previous one kept as `DEPLOYED.prev.json`), owed rows cleared; cache pruned only with `--prune` | — |
+| 8 | `f8-rules check`, last (14.7) | It asks `f8-deploy status` about the set just recorded |
 
-It is not atomic: a plugin install, a link rename and a rule sync cannot be one transaction. The
-order and the skew rules make every intermediate state a working one, and the journal makes an
-interrupted run resumable (`apply` again) or reversible. `f8-deploy rollback` returns to
-`DEPLOYED.prev.json` in one command: the previous release directory is still there, the previous
-plugin commit is still in the cache (which is why pruning keeps two), and the existing installers
-leave `.pre-*` backups.
+It is not atomic: a plugin install and a link rename cannot be one transaction. The order and the
+skew rules make every intermediate state a working one, and the journal makes an interrupted run
+resumable (`apply` again) or reversible. `f8-deploy rollback` returns to the previous set in one
+command: the previous release directory is still there, the previous plugin commit is still in the
+cache (which is why pruning keeps two), and every file, link and settings key the run replaces is
+first copied into `f8-deploy`'s own backup (`~/.local/state/f8-deploy/backup/<run>/`), because the
+existing installers do not all keep one (14.7).
 
 **What could be automatic, as a separate decision.** Recommendation: allow it for one case only,
 after three clean manual releases: a release whose difference from the deployed commit is
@@ -1451,6 +1458,47 @@ of 14.2 covers the gap.
   reviewed incumbent, the arm restarts.
 - Learned values live nowhere but in what `learn` computes, so there is no learned state to
   migrate, back up or lose.
+
+### 14.7 Implemented differently (slice G)
+
+Where `f8-deploy` (`core-src/f8-tools/f8-deploy`, `release.json`) departs from 14.1–14.5, and why:
+
+1. **The GPU commit is not in `release.json`.** A file cannot hold the hash of the commit that
+   contains it. The commit is the argument of `apply` and is recorded in `DEPLOYED.json`.
+2. **`f8-deploy` keeps its own backups.** `f8-redline-rs/install.sh` keeps no `.pre-*` copy, and
+   `install-wiring.py` backs up only `settings.json`. Before the first change, `apply` copies every
+   file, link and settings key it may replace into `backup/<run>/`. `rollback` restores those byte
+   for byte, and in `settings.json` only the keys `release.json` names, so the user's other keys
+   survive. Plugins go back through their own installers.
+3. **`f8-rules check` runs last, after `DEPLOYED.json` is written.** Slice D makes the check ask
+   `f8-deploy status`. Run before the set is recorded, the check would see a half-deployed set and
+   fail, so `apply` could never finish. Contract for slice D: while `apply` or `rollback` holds the
+   lock, `f8-deploy status` exits **4** with `in_progress: true` and judges nothing (`running` names
+   the op and step). Exit 4 is not drift. A red check stops the run at step `f8-rules check`, and
+   `apply` can be run again to resume.
+4. **No `--export`.** The shared export has no installer, and moving it is the user's separate
+   decision (section 12). It is the artefact `shared-export`, marked `local`. `status` reports its
+   pin next to the plugin's.
+5. **Rule files are `local`.** Their sources (`shared-rules/`, `~/.claude/CLAUDE.md`) live on the
+   machine, not in this repository, so `apply` writes no rule file and runs no `f8-rules sync`.
+   `status` reports their difference from the snapshots in `docs/local-context/subagent/`.
+6. **`f8-route status-line` reads only the owed file** (14.3.2).
+
+Also:
+- `~/.local/bin/f8-ship`, `f8-rules` and `f8-heavy` are `local`, so a change to them, including the
+  owed step of slice G, goes live only by a manual copy (section 12).
+- `f8-ship merge` records nothing for a queued `--auto` merge, because that merge has not happened;
+  `status --fetch` sees it on `origin/main`.
+- When `f8-ship` cannot read the merge commit it records `merge_sha: null`. `apply` clears such a
+  row once the first `origin/main` fetched after the row (from the clone's reflog) is part of the
+  deployed commit.
+- An installer's pid is recorded while it runs (`installer.json`). The lock is not handed to it, so
+  a process an installer leaves behind blocks nothing. An installer that outlives a killed
+  `f8-deploy` makes the next `apply` or `rollback` wait.
+- `--prune` keeps a cached plugin version that a live process marks in its `.in_use` directory.
+  Stale marks are ignored: on this machine every version carries some.
+- A destination path belongs to exactly one artefact. A `release.json` that names a path under a
+  repository artefact and under any other artefact is refused (exit 2).
 
 ## 15. Community and open-source comparison
 

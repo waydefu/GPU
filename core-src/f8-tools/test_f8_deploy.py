@@ -19,6 +19,7 @@ import subprocess
 import sys
 import tempfile
 import textwrap
+import time
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -43,7 +44,7 @@ PLUGIN_STUB = textwrap.dedent('''
     if sha == "-":
         for d in (pins, ):
             d.pop(market, None)
-        settings["enabledPlugins"].pop(name, None); installed["plugins"].pop(name, None)
+        settings.setdefault("enabledPlugins", {}).pop(name, None); installed["plugins"].pop(name, None)
         save(s, settings); save(i, installed); sys.exit()
     if sha:
         pins[market] = {"source": {"source": "github", "repo": "x/y", "ref": sha}}
@@ -55,7 +56,7 @@ PLUGIN_STUB = textwrap.dedent('''
         installed["plugins"][name] = [{"version": sha[:12], "gitCommitSha": sha}]
         save(i, installed)
     if on != "keep":
-        settings["enabledPlugins"][name] = on == "1"
+        settings.setdefault("enabledPlugins", {})[name] = on == "1"
         save(s, settings)
 ''')
 CALL = 'echo "%s $*" >>"$CALLS"\n'
@@ -71,13 +72,13 @@ MOD_INSTALLER = "#!/bin/bash\nset -e\n" + CALL % "mod" + \
     ' --off) $p "" "" 0 ;; --uninstall) $p - "" keep ;; esac\n[ "$FAIL" != f8-route-mod ]\n'
 REDLINE_INSTALLER = "#!/bin/bash\nset -e\n" + CALL % "redline" + \
     'd=$(cd "$(dirname "$0")" && pwd); h=$HOME/.claude/hooks\ncp "$d/../f8-redline.py" "$h/f8-redline.py"\n' \
-    '[ "$HALF" != redline ]\n(echo BIN; cat "$d/src/main.rs") >"$h/bin/f8-redline"\n' \
+    '[ -z "$DAEMON" ] || (sleep 20 </dev/null >/dev/null 2>&1 &)\n[ "$HALF" != redline ]\n(echo BIN; cat "$d/src/main.rs") >"$h/bin/f8-redline"\n' \
     'install -m 755 "$d/../f8-allow" "$HOME/.local/bin/f8-allow"\n[ "$FAIL" != redline ]\n'
 BIN = {"claude": '#!/bin/bash\n' + CALL % "claude" + '[ "$1" != --version ] || echo "${ENGINE:-2.1.337} (Claude Code)"\n[ "$2" != validate ] || [ -z "$EDIT" ] || echo mine >"$EDIT"\n',
        "f8-heavy": '#!/bin/bash\n[ -z "$BUSY" ] || exit 75\nexec "$@"\n',
        "f8-ship": '#!/bin/bash\n[ -z "$REVIEW_OWED" ] || { echo "review of x is pending"; exit 7; }\n',
        # as slice D will have it: the check asks f8-deploy, while apply still runs
-       "f8-rules": '#!/bin/bash\n' + CALL % "f8-rules" + 'HOME=/root "$PYTHON" "$TOOL" status --json >"$TMPDIR/seen.json"\n[ -z "$RED_RULES" ]\n'}
+       "f8-rules": '#!/bin/bash\n' + CALL % "f8-rules" + 'HOME=/root "$PYTHON" "$TOOL" status --json >"$TMPDIR/seen.json"; echo $? >"$TMPDIR/seen.rc"\n[ -z "$RED_RULES" ]\n'}
 KILLER = textwrap.dedent('''
     import importlib.machinery, importlib.util, os, signal, sys
     target, n = int(os.environ["KILL_AT"]), 0
@@ -194,8 +195,11 @@ class Deploy(unittest.TestCase):
         files["core-src/f8-tools/release.json"] = (cls.release(agent_skills_commit=SKILLS_A), 0o644)
         cls.A = cls.commit(files)
         params = read(REPO + "/scripts/f8_dispatch_params.json")
+        manifest = json.loads(read(f"{REPO}/{HOOKS}/claude-settings-hooks.json"))
+        manifest["PreToolUse"][0]["hooks"][0]["timeout"] += 1
         cls.B = cls.commit({
             "scripts/f8_dispatch_params.json": (params.rstrip()[:-1].rstrip() + ',\n  "_note": "B"\n}\n', 0o755),
+            HOOKS + "/claude-settings-hooks.json": (manifest, 0o644),
             HOOKS + "/f8-notify.py": ("f8-notify.py B\n", 0o755), HOOKS + "/f8-redline-rs/src/main.rs": ("main.rs B\n", 0o755),
             MOD + "/hooks/register.ts": ("mod B\n", 0o644), "core-src/f8-tools/f8-deploy": ("#!/bin/sh\n# B\n", 0o755),
             "core-src/f8-tools/release.json": (cls.release(agent_skills_commit=SKILLS_B), 0o644)})
@@ -292,7 +296,10 @@ class Deploy(unittest.TestCase):
     def decide(self, schema):
         req = {"schema": schema, "session": "s", "tool_use_id": "t", "type": "f8-scout", "description": "find: x", "prompt": "p", "model": None,
                "running": [], "pending": []}
-        env = dict(self.env, HOME=self.home, F8_LEDGER_DIR=self.t + "/ledger", F8_STATE_DIR=self.t + "/route-state")
+        put(self.t + "/meminfo", "MemAvailable: 8000000 kB\n")  # the machine's memory and queue must not decide this
+        os.makedirs(self.t + "/thermal", exist_ok=True)
+        env = dict(self.env, HOME=self.home, F8_LEDGER_DIR=self.t + "/ledger", F8_STATE_DIR=self.t + "/route-state", F8_MEMINFO=self.t + "/meminfo",
+                   F8_HEAVY_LOCK=self.t + "/heavy.lock", F8_THERMAL_DIR=self.t + "/thermal")
         return subprocess.run([self.home + "/.local/bin/f8-route", "decide"], env=env, input=json.dumps(req), capture_output=True, text=True).returncode
 
     def refused(self, *args, code=3, says="", **extra):
@@ -342,7 +349,8 @@ class Deploy(unittest.TestCase):
         """New CLI with the old mod, and the other way round; slice A test 31 and slice B test 4 show both ends in full."""
         self.load("B")
         self.assertEqual([self.decide(1), self.decide(2), self.decide(3)], [0, 0, 2])
-        self.assertEqual(json.loads(read(self.t + "/tmp/seen.json"))["in_progress"], True)  # f8-rules check inside apply sees no false alarm
+        seen = json.loads(read(self.t + "/tmp/seen.json"))  # f8-rules check inside apply: running, not drift
+        self.assertEqual((seen["in_progress"], seen["running"]["step"], read(self.t + "/tmp/seen.rc")), (True, "f8-rules check", "4\n"))
 
     def test_04_interrupted_update(self):
         """RED: step 3 fails half way; the earlier steps stand and work; apply finishes, rollback restores."""
@@ -410,8 +418,12 @@ class Deploy(unittest.TestCase):
         settings = json.loads(read(self.home + "/.claude/settings.json"))
         settings["permissions"] = {"allow": ["x"]}                  # set by the user after the deployment: not ours to undo
         put(self.home + "/.claude/settings.json", settings, 0o600)
+        for left in ("/.claude/settings.json.new", "/.claude/hooks/f8-redline.py.new"):  # a killed write leaves these, also next to a file the rollback need not touch
+            put(self.home + left, "half\n")
         self.f8("rollback")
+        self.assertFalse(any(os.path.exists(self.home + left) for left in ("/.claude/settings.json.new", "/.claude/hooks/f8-redline.py.new")))
         settings = json.loads(read(self.home + "/.claude/settings.json"))
+        self.assertEqual(settings["hooks"], json.loads(read(f"{REPO}/{HOOKS}/claude-settings-hooks.json")))  # A's hooks are back
         self.assertEqual(settings.pop("permissions"), {"allow": ["x"]})
         put(self.home + "/.claude/settings.json", settings, 0o600)
         self.same(self.tree(), self.tree_a)
@@ -455,13 +467,17 @@ class Deploy(unittest.TestCase):
         cache = self.home + "/.claude/plugins/cache/waydefu-agent-skills/agent-skills/"
         for v in ("1" * 12, "2" * 12):
             put(f"{cache}{v}/x", "old\n")
+        with open(f"/proc/{os.getpid()}/stat") as fh:
+            mine = fh.read().rpartition(")")[2].split()[19]
+        put(f"{cache}{'1' * 12}/.in_use/{os.getpid()}", {"pid": os.getpid(), "procStart": mine})   # a running session
+        put(f"{cache}{'2' * 12}/.in_use/1", {"pid": 4194304, "procStart": "1"})                    # one that ended
         self.f8("apply", self.B)
         self.assertEqual(len(os.listdir(cache)), 5)                  # the two above, d (before any deployment), A and B
         self.assertEqual(self.status()["cache"]["agent-skills@waydefu-agent-skills"]["versions"], 5)
         self.f8("apply", self.B, "--prune")
-        self.assertEqual(sorted(os.listdir(cache)), [SKILLS_A[:12], SKILLS_B[:12]])
+        self.assertEqual(sorted(os.listdir(cache)), ["1" * 12, SKILLS_A[:12], SKILLS_B[:12]])
         self.f8("rollback")
-        self.same(self.tree(), {k: v for k, v in self.tree_a.items() if "/dddddddddddd/" not in k})
+        self.same({k: v for k, v in self.tree().items() if "/111111111111/" not in k}, {k: v for k, v in self.tree_a.items() if "/dddddddddddd/" not in k})
 
     def test_11_local_artefacts_are_never_written(self):
         """RED: with every option, and also when a later release turns an artefact it used to write into a local one."""
@@ -517,6 +533,15 @@ class Deploy(unittest.TestCase):
         p = subprocess.run([sys.executable, self.t + "/stubs/killer.py", *args], env=dict(self.env, KILL_AT=str(at)), capture_output=True, text=True)
         if at:
             self.assertEqual(p.returncode, -9, p.stdout + p.stderr)
+            left = os.path.exists(self.state + "/installer.json") and json.loads(read(self.state + "/installer.json"))["pid"]
+            for _ in range(600):  # killed while an installer ran: it runs on, and the next run waits for it; so does the test
+                try:
+                    with open(f"/proc/{left}/stat") as fh:
+                        if fh.read().rpartition(")")[2].split()[0] == "Z":
+                            break
+                except (OSError, TypeError):
+                    break
+                time.sleep(0.05)
         else:
             self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
             return int(p.stdout.split("steps ")[1])
@@ -570,9 +595,90 @@ class Deploy(unittest.TestCase):
         try:
             self.refused("apply", self.B, says="still running")
             self.refused("rollback", says="still running")
-            self.assertTrue(self.status()["in_progress"])
+            self.assertTrue(self.status(want=4)["in_progress"])
         finally:
             os.close(fd)
+
+    def test_15b_a_leftover_installer_child_blocks_nothing(self):
+        """An installer that leaves a process behind: the next run is not refused, status shows no run in progress."""
+        self.f8("apply", self.B, DAEMON="1")
+        self.assertFalse(self.status(want=1)["in_progress"])
+        self.f8("rollback")
+        self.same(self.tree(), self.tree_a)
+
+    def test_15c_an_installer_of_a_killed_run_still_running(self):
+        """f8-deploy killed while its installer runs: the next apply waits for that installer, status names it."""
+        p = subprocess.Popen(["sleep", "30"])
+        try:
+            with open(f"/proc/{p.pid}/stat") as fh:
+                start = fh.read().rpartition(")")[2].split()[19]
+            put(self.state + "/installer.json", {"pid": p.pid, "start": start, "cmd": ["bash", "x"]})
+            self.refused("apply", self.B, says=f"still running (pid {p.pid})")
+            self.refused("rollback", says=f"still running (pid {p.pid})")
+            self.assertEqual(self.status()["installer_running"], p.pid)
+        finally:
+            p.kill()
+            p.wait()
+        self.f8("apply", self.B)
+        self.assertFalse(os.path.exists(self.state + "/installer.json"))
+
+    def test_17_one_owner_per_installed_path(self):
+        """RED: a release that names a local file again under a repository artefact is refused before anything happens."""
+        for victim, src in (("~/.local/bin/f8-rules", "core-src/f8-tools/local-bin/f8-rules"), ("~/.local/bin/", "scripts/f8_route.py"),
+                            ("~/.claude/settings.json#hooks.Stop", "scripts/f8_dispatch_params.json")):
+            with self.subTest(victim=victim):
+                rel = self.release(agent_skills_commit=SKILLS_B)
+                rel["artefacts"][-1]["files"][victim] = src
+                self.git("checkout", "-q", "-B", "two", self.B)
+                new = self.commit({"core-src/f8-tools/release.json": (rel, 0o644)})
+                self.git("update-ref", "refs/remotes/origin/main", new)
+                try:
+                    put(self.t + "/calls", "")
+                    self.refused("apply", new, "--discard-local", "f8-deploy", code=2, says="belongs to both")
+                finally:
+                    self.git("update-ref", "refs/remotes/origin/main", self.B)
+
+    def test_18_an_artefact_turned_local_is_not_guarded(self):
+        """A release that makes wiring local: an edit of its files no longer stops the deployment of the rest."""
+        rel = self.release(agent_skills_commit=SKILLS_B)
+        for a in rel["artefacts"]:
+            if a["id"] == "wiring":
+                a["direction"] = "local"
+        self.git("checkout", "-q", "-B", "turned", self.B)
+        new = self.commit({"core-src/f8-tools/release.json": (rel, 0o644)})
+        self.git("update-ref", "refs/remotes/origin/main", new)
+        try:
+            put(self.home + "/.claude/hooks/f8-notify.py", "mine\n", 0o700)
+            self.f8("apply", new)
+            self.assertEqual(read(self.home + "/.claude/hooks/f8-notify.py"), "mine\n")
+        finally:
+            self.git("update-ref", "refs/remotes/origin/main", self.B)
+
+    def test_19_unusual_machine_states(self):
+        """Malformed JSON is named, a disabled plugin is named, a missing settings.json is written again by a rollback."""
+        put(self.home + "/.claude/plugins/installed_plugins.json", "{oops")
+        p = self.f8("status", want=2)
+        self.assertIn("installed_plugins.json is not valid JSON", p.stderr)
+        self.assertNotIn("Traceback", p.stderr)
+        self.load("A")
+        settings = json.loads(read(self.home + "/.claude/settings.json"))
+        settings["enabledPlugins"]["agent-skills@waydefu-agent-skills"] = False
+        put(self.home + "/.claude/settings.json", settings, 0o600)
+        self.refused("apply", self.B, "--discard-local", "agent-skills", says="the agent-skills plugin is disabled")
+        self.load("A")
+        os.unlink(self.home + "/.claude/settings.json")
+        saved = dict(os.environ)
+        os.environ.update(F8_DEPLOY_ROOT=self.root, HOME="/root", F8_DEPLOY_CLONE=self.clone)
+        try:
+            loader = importlib.machinery.SourceFileLoader("f8_deploy_restore", TOOL)
+            M = importlib.util.module_from_spec(importlib.util.spec_from_loader("f8_deploy_restore", loader))
+            loader.exec_module(M)
+        finally:
+            os.environ.clear()
+            os.environ.update(saved)
+        M.restore("r", "~/.claude/settings.json#hooks", {"state": "x", "json": {"Stop": []}})
+        self.assertEqual(json.loads(read(self.home + "/.claude/settings.json")), {"hooks": {"Stop": []}})
+        self.assertEqual(os.stat(self.home + "/.claude/settings.json").st_mode & 0o777, 0o600)
 
     def test_16_the_real_release_file(self):
         """The file f8-deploy reads, against this repository: paths exist, versions equal the code."""

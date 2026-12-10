@@ -406,11 +406,13 @@ def note_deploy_owed(gh, top, number, pr, remote_url, paths, hits):
             return
         view = subprocess.run([gh, "pr", "view", number, "--json", "mergeCommit"], cwd=top, text=True, capture_output=True,
                               stdin=subprocess.DEVNULL, timeout=30)
+        # null when unreadable: after a squash or rebase the head is never on the base, so it could not stand in for it;
+        # f8-deploy then clears the row by the first origin/main fetched after it
         merged = ((json.loads(view.stdout) if not view.returncode else {}).get("mergeCommit") or {}).get("oid")
         state = os.environ.get("F8_DEPLOY_STATE_DIR") or os.path.expanduser("~/.local/state/f8-deploy")
         os.makedirs(state, mode=0o700, exist_ok=True)
         with open(os.path.join(state, "owed.jsonl"), "a", encoding="utf-8") as fh:
-            fh.write(json.dumps({"ts": now(), "repo": repo, "merge_sha": merged or pr["headRefOid"], "artefacts": owed}) + "\n")
+            fh.write(json.dumps({"ts": now(), "repo": repo, "merge_sha": merged, "artefacts": owed}) + "\n")
         print(f"f8-ship: deploy owed for {', '.join(owed)} (f8-deploy status)")
     except Exception as error:  # noqa: BLE001
         print(f"f8-ship: merged, but the owed deployment was not noted ({type(error).__name__}: {error}); f8-deploy status "
@@ -512,19 +514,19 @@ def do_merge(args):
     if ledger_fh:
         with ledger_fh:
             ledger_fh.write("".join(json.dumps(r) + "\n" for r in records))
-    if not auto:  # a queued merge has not happened: f8-deploy status finds it on origin/main once it has
-        note_deploy_owed(gh, top, number, pr, remote_url, paths, hits)
     if not review:
         if not reverting:
             print("f8-ship: review exempt (docs/evidence data only)")
-        return 0
-    blocked = ", ".join(e["url"] for e in reverting)
-    also = f" It replaces the blocked {blocked}: check that it undoes each of them." if reverting else ""
-    print(f"f8-ship: review required: dispatch f8-reviewer in the background (run_in_background) to review "
-          f"{pr['url']} at {sha} (git diff {mb}..{sha} in {top}).{also} Its report must end with the line "
-          f"'F8-REVIEW: APPROVE {sha}' or 'F8-REVIEW: BLOCK {sha}'. Outside Claude Code (Codex, Hermes, AGY) run "
-          f"f8-ship review {sha} instead: it runs the reviewer and records its verdict. Until a verdict is recorded, "
-          "f8-ship merge in this repository and deploying live tools are refused.")
+    else:
+        blocked = ", ".join(e["url"] for e in reverting)
+        also = f" It replaces the blocked {blocked}: check that it undoes each of them." if reverting else ""
+        print(f"f8-ship: review required: dispatch f8-reviewer in the background (run_in_background) to review "
+              f"{pr['url']} at {sha} (git diff {mb}..{sha} in {top}).{also} Its report must end with the line "
+              f"'F8-REVIEW: APPROVE {sha}' or 'F8-REVIEW: BLOCK {sha}'. Outside Claude Code (Codex, Hermes, AGY) run "
+              f"f8-ship review {sha} instead: it runs the reviewer and records its verdict. Until a verdict is recorded, "
+              "f8-ship merge in this repository and deploying live tools are refused.", flush=True)
+    if not auto:  # last, so a slow gh call cannot hold back the line above; a queued merge has not happened yet
+        note_deploy_owed(gh, top, number, pr, remote_url, paths, hits)
     return 0
 
 

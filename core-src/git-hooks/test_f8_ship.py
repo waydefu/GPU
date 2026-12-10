@@ -1037,7 +1037,7 @@ print(rc, signal.getsignal(signal.SIGTERM) is old, pid[0] if pid else None)
         head = self.pr_setup({"router/route.mjs": "1\n"})
         self.assertEqual(self.ship("merge", "7")[0], 0)
         row, = self.deploy_rows()
-        self.assertEqual((row["artefacts"], row["merge_sha"]), (["agent-skills"], head))  # gh named no merge commit: the head
+        self.assertEqual((row["artefacts"], row["merge_sha"]), (["agent-skills"], None))  # gh named no merge commit: unknown, not the head
 
     def test_deploy_owed_failure_leaves_the_merge_alone(self):
         """RED: an owed file that cannot be written, and a release.json nobody can read, change neither result nor exit code."""
@@ -1053,6 +1053,16 @@ print(rc, signal.getsignal(signal.SIGTERM) is old, pid[0] if pid else None)
                 self.assertNotIn("deploy owed for", out)
                 self.assertIn("f8-ship: review required", out)
                 self.assertEqual(json.loads(self.ledger_lines()[-1])["head_sha"], head)
+
+    def test_deploy_owed_comes_after_the_review_instruction(self):
+        """The instruction to dispatch the reviewer is printed before the owed step's gh call, which may be slow or interrupted."""
+        head = self.owed_setup({"scripts/f8_route.py": "1\n"})
+        self.write_view(head, mergeCommit={"oid": "c" * 40})
+        code, out, _ = self.ship("merge", "7")
+        self.assertEqual(code, 0)
+        self.assertLess(out.index("f8-ship: review required"), out.index("f8-ship: deploy owed for f8-route"))
+        self.assertLess(self.gh_calls().index(next(c for c in self.gh_calls() if "pr merge" in c)),
+                        self.gh_calls().index("pr view 7 --json mergeCommit"))
 
     # 8
     def test_pr(self):
