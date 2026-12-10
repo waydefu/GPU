@@ -1,0 +1,391 @@
+// Frozen tests of slice B (docs/F8-ROUTE-DESIGN-20261210.md, section 11), run by `claude plugin test`. The numbers are those of
+// the document; W1 to W5 cover what the probes of 2026-12-10 added (the bounded wait, and the finish of workflow agents).
+import type { AgentInfo, AgentSpawnInput, On, TurnCompleteInput } from 'claude-code'
+import { expect, mock, test } from 'claude-code/testing'
+
+type Json = Record<string, any>
+type Reply = { exitCode: number; stdout: string } | Promise<{ exitCode: number; stdout: string }>
+
+const LINE = '[f8-route] Skills for this piece: agent-skills:ponytail. Load each with the Skill tool when you reach the step it covers; skip one that does not apply.'
+const HOLD = 'f8-route HOLD cap: 3 writer agents running, cap 3 at MemAvailable 3421 MB. Not now.'
+const origin = { plugin: 'engine', tier: 'core' } as const
+
+const proceed = (over: Json = {}): Reply => ({
+  exitCode: 0,
+  stdout: JSON.stringify({ schema: 2, id: 'd-3f9a1c2b7e10', decision: 'proceed', class: 'writer', model: null, type: null, skills_line: null, hold: null, ...over }),
+})
+const held = (over: Json = {}): Reply => ({
+  exitCode: 1,
+  stdout: JSON.stringify({ schema: 2, id: 'd-aaaaaaaaaaaa', decision: 'hold', class: 'writer', model: 'sonnet', type: null, skills_line: LINE, hold: { reason: 'cap', text: HOLD }, ...over }),
+})
+
+const input = (over: Partial<AgentSpawnInput> = {}): AgentSpawnInput => ({
+  tool_use_id: 'toolu_1',
+  prompt: 'Work in .claude/worktrees/x. 驗收：scripts/test_x.py',
+  description: 'implement: add a flag',
+  subagentType: 'f8-implementer',
+  provider: origin,
+  parentModel: 'claude-opus-5-5',
+  background: true,
+  fork: false,
+  ...over,
+})
+const inWorkflow = (agentIndex: number, over: Partial<AgentSpawnInput> = {}) =>
+  input({ subagentType: 'workflow-subagent', workflow: { runId: 'wf_1', agentIndex }, ...over })
+
+const listed = (id: string, over: Partial<AgentInfo> = {}) =>
+  ({ id, type: 'f8-implementer', description: 'x', status: 'running', kind: 'local_agent', taskStatus: 'running', label: 'x', startTime: 0, cwd: '/', tokenCount: 7, tokenSamples: [], ...over }) as AgentInfo
+
+const ended = (agentId: string, answer = 'done', over: Json = {}) =>
+  ({ answer, durationMs: 1, isAborted: false, turnId: 't', agentId, reason: 'answer', ...over }) as TurnCompleteInput
+
+/** The world beneath the plugin: the CLI (`decide` answers each request), the host's agents and the engine's own spawn. */
+const world = (on: On, decide: (req: Json, n: number) => Reply = () => proceed(), over: { status?: () => Reply; notes?: () => Reply; list?: () => AgentInfo[]; spawn?: (e: AgentSpawnInput) => any; sleepFails?: number } = {}) => {
+  const clock = mock.clock(on)
+  mock.env(on, { HOME: '/home/u' })
+  const seen = { asked: [] as Json[], notes: [] as { what: string; row: Json }[], spawned: [] as AgentSpawnInput[], slept: 0, argv: [] as string[][], toasts: 0 }
+  on('session.id', () => ({ value: 's-1' }) as any)
+  on('session.version', () => ({ value: { version: '2.1.335' } }) as any)
+  on('agent.list', () => ({ value: (over.list ?? (() => []))() }) as any)
+  on('ui.toast', () => {
+    seen.toasts++
+    return { value: undefined } as any
+  })
+  on('process.run', async (_$, e: any) => {
+    const argv = e.argv as string[]
+    const stdin = e.init?.stdin
+    seen.argv.push([...argv])
+    if (argv[0] === 'sleep') {
+      seen.slept += Number(argv[1])
+      if (over.sleepFails) {
+        await clock.sleep(over.sleepFails)
+        throw new Error('aborted')
+      }
+      await clock.sleep(Number(argv[1]) * 1000)
+      return { value: { exitCode: 0, stdout: '', stderr: '' } } as any
+    }
+    const base = { stderr: '', isStdoutTruncated: false, isStderrTruncated: false }
+    if (argv[1] === 'note') {
+      seen.notes.push({ what: argv[2]!, row: JSON.parse(stdin) })
+      return { value: { ...base, ...(await (over.notes ?? (() => ({ exitCode: 0, stdout: '' })))()) } } as any
+    }
+    if (argv[1] === 'status-line') return { value: { ...base, ...(await (over.status ?? (() => ({ exitCode: 0, stdout: JSON.stringify({ text: 'F8-ROUTE on.', stale_bases: [] }) })))()) } } as any
+    seen.asked.push(JSON.parse(stdin))
+    return { value: { ...base, ...(await decide(seen.asked.at(-1)!, seen.asked.length)) } } as any
+  })
+  on('agent.spawn', (_$, e) => {
+    seen.spawned.push(e as AgentSpawnInput)
+    return over.spawn?.(e as AgentSpawnInput) ?? { model: 'claude-sonnet-5-5', agentId: `a${seen.spawned.length}` }
+  })
+  on('agent.report', (_$, e) => ({ text: e.text }))
+  on('turn.complete', (_$, e) => ({ text: e.answer }))
+  on('session.start', (_$, e) => ({ cwd: e.cwd }))
+  on('prompt.compose', () => ({ sections: [{ id: 'intro', text: 'x', scope: 'shared' }, { id: 'memory', text: 'y', scope: 'session' }] }) as any)
+  const noted = (what: string) => seen.notes.filter(n => n.what === what).map(n => n.row)
+  return { ...seen, seen, clock, noted }
+}
+const start = { cwd: '/', surface: null, isInteractive: false }
+
+test('1 the model of the answer reaches the host, and a start row follows', async ($, on) => {
+  const w = world(on, () => proceed({ model: 'haiku' }))
+  const out = await $.agent.spawn(input())
+  await w.clock.settle()
+  expect(w.spawned[0]!.model).toBe('haiku')
+  expect(out.agentId).toBe('a1')
+  expect(w.argv[0]).toEqual(['/home/u/.local/bin/f8-route', 'decide'])
+  expect(w.noted('start')).toEqual([{ session: 's-1', id: 'd-3f9a1c2b7e10', agent_id: 'a1', model_resolved: 'claude-sonnet-5-5' }])
+})
+
+test('1b the request is the one of section 8.2, with the brief cut at 64 kB and on stdin only', async ($, on) => {
+  const w = world(on, () => proceed(), { list: () => [listed('b1', { type: 'f8-reviewer' }), listed('b2', { status: 'completed' }), listed('b3', { kind: 'in_process_teammate' })] })
+  await $.agent.spawn(inWorkflow(3, { prompt: '字'.repeat(70_000), parentAgentId: 'p1' }))
+  const { prompt, ...rest } = w.asked[0]!
+  expect(rest).toEqual({
+    schema: 2, session: 's-1', tool_use_id: 'toolu_1', type: 'workflow-subagent', description: 'implement: add a flag', model: null, effort: null,
+    parent_model: 'claude-opus-5-5', parent_agent: 'p1', background: true, workflow: { run: 'wf_1', index: 3 }, running: [{ type: 'f8-reviewer' }],
+    pending: [], stale_bases: [], host_version: '2.1.335',
+  })
+  expect(new TextEncoder().encode(prompt).length).toBeLessThanOrEqual(65_538) // a character cut in half reads as U+FFFD, 3 bytes
+  expect(prompt.length).toBeGreaterThan(21_000)
+  expect(JSON.stringify(w.argv)).not.toContain('字')
+})
+
+test('2 an explicit model is left alone', async ($, on) => {
+  const w = world(on, () => proceed({ model: 'haiku', type: 'f8-route:f8-implementer-high' }))
+  await $.agent.spawn(input({ model: 'opus' }))
+  expect(w.spawned[0]!.model).toBe('opus')
+  expect(w.spawned[0]!.subagentType).toBe('f8-implementer')
+  expect(w.asked[0]!.model).toBe('opus')
+})
+
+test('3 RED a hold refuses the spawn with its text', async ($, on) => {
+  const w = world(on, () => held())
+  expect(await $.agent.spawn(input())).toEqual({ deny: HOLD })
+  expect(w.spawned).toHaveLength(0)
+  expect(w.seen.slept).toBe(0)
+})
+
+const faults: [string, () => Reply, string][] = [
+  ['the CLI is missing', () => Promise.reject(new Error('ENOENT')), 'failed'],
+  ['exit 2', () => ({ exitCode: 2, stdout: '' }), 'exit_2'],
+  ['not JSON', () => ({ exitCode: 0, stdout: 'Traceback' }), 'bad_json'],
+  ['a crash that exits 1', () => ({ exitCode: 1, stdout: '' }), 'bad_json'],
+  ['a hold with exit 0', () => ({ exitCode: 0, stdout: (held() as Json).stdout }), 'bad_answer'],
+  ['a hold without a text', () => held({ hold: { reason: 'cap' } }), 'bad_answer'],
+  ['another schema', () => proceed({ schema: 3 }), 'bad_answer'],
+]
+for (const [name, reply, kind] of faults)
+  test(`4 RED fail-open: ${name}`, async ($, on) => {
+    const w = world(on, reply)
+    const e = input()
+    expect((await $.agent.spawn(e)).agentId).toBe('a1')
+    await w.clock.settle()
+    expect(w.spawned).toEqual([e])
+    expect(w.noted('error')).toEqual([{ session: 's-1', where: 'decide', kind }])
+    expect(w.seen.toasts).toBe(1)
+  })
+
+test('4 RED fail-open: no answer within 3 s', async ($, on) => {
+  const w = world(on, () => new Promise<never>(() => {}))
+  const e = input()
+  const out = $.agent.spawn(e)
+  await w.clock.advance(2_999)
+  expect(w.spawned).toHaveLength(0)
+  await w.clock.advance(1)
+  expect((await out).agentId).toBe('a1')
+  await w.clock.settle()
+  expect(w.spawned).toEqual([e])
+  expect(w.noted('error')).toEqual([{ session: 's-1', where: 'decide', kind: 'timeout' }])
+})
+
+test('4b a rewrite the host refuses: the spawn the caller wrote gets its turn', async ($, on) => {
+  const w = world(on, () => proceed({ model: 'sonnet', type: 'f8-route:f8-implementer-high' }), {
+    spawn: e => (e.subagentType.startsWith('f8-route:') ? { deny: 'no such agent' } : undefined),
+  })
+  const e = input()
+  expect((await $.agent.spawn(e)).agentId).toBe('a2')
+  await w.clock.settle()
+  expect(w.spawned[1]).toEqual(e)
+  expect(w.noted('error')[0]).toMatchObject({ where: 'spawn', kind: 'rewrite_refused' })
+})
+
+test('5 a resume, a fork and a teammate are not sent to the CLI', async ($, on) => {
+  const w = world(on, () => held())
+  for (const over of [{ resume: { agentId: 'a9' } }, { fork: true }, { isTeammate: true as const }]) await $.agent.spawn(input(over))
+  await w.clock.settle()
+  expect(w.argv).toHaveLength(0)
+  expect(w.spawned).toHaveLength(3)
+})
+
+const report = (over: Json = {}) => ({ agentId: 'a1', subagentType: 'f8-reviewer', provider: origin, status: 'completed' as const, text: 'the report', ...over })
+
+test('6 RED a report is delivered unchanged, also when the note fails', async ($, on) => {
+  const w = world(on, () => proceed(), { notes: () => Promise.reject(new Error('gone')) })
+  expect(await $.agent.report(report())).toEqual({ text: 'the report' })
+  await w.clock.settle()
+  expect(w.noted('finish')).toHaveLength(1)
+})
+
+test('6 RED a report does not wait for a note that hangs', async ($, on) => {
+  let release = () => {}
+  const w = world(on, () => proceed(), { notes: () => new Promise(r => (release = () => r({ exitCode: 0, stdout: '' }))) })
+  expect(await $.agent.report(report())).toEqual({ text: 'the report' })
+  await w.clock.settle()
+  release() // the runner would wait for it
+})
+
+test('7 RED of two spawns sent together the second sees the first', async ($, on) => {
+  const w = world(on, req => (req.pending.length ? held() : proceed()))
+  const [a, b] = await Promise.all([$.agent.spawn(input()), $.agent.spawn(input({ tool_use_id: 'toolu_2' }))])
+  expect([a.deny, b.deny]).toEqual([undefined, HOLD])
+  expect(w.spawned).toHaveLength(1)
+  expect((await $.agent.spawn(input())).deny).toBeUndefined() // both reservations are gone
+})
+
+test('8 the status section is last and session-scoped, and absent when status-line failed', async ($, on) => {
+  let isBroken = false
+  const w = world(on, () => proceed(), { status: () => (isBroken ? { exitCode: 2, stdout: '' } : { exitCode: 0, stdout: JSON.stringify({ text: 'F8-ROUTE on.', stale_bases: null }) }) })
+  const facts = { model: 'm', promptModel: 'm', surfaces: [], tools: [], outputStyle: null, traits: [] }
+  expect((await $.prompt.compose(facts)).sections).toHaveLength(2)
+  await $.session.start(start)
+  expect((await $.prompt.compose(facts)).sections.at(-1)).toEqual({ id: 'f8-route:status', text: 'F8-ROUTE on.', scope: 'session' })
+  expect(w.argv[0]!.slice(0, 4)).toEqual(['/home/u/.local/bin/f8-route', 'status-line', '--json', '--variants'])
+  expect(w.argv[0]![4]).toEndWith('/agents/variants.json')
+})
+
+test('8b no status section when status-line failed', async ($, on) => {
+  const w = world(on, () => proceed(), { status: () => ({ exitCode: 2, stdout: '' }) })
+  expect(await $.session.start(start)).toEqual({ cwd: '/' })
+  expect((await $.prompt.compose({ model: 'm', promptModel: 'm', surfaces: [], tools: [], outputStyle: null, traits: [] })).sections).toHaveLength(2)
+  await w.clock.settle()
+  expect(w.noted('error')).toEqual([{ session: 's-1', where: 'status-line', kind: 'exit_2' }])
+})
+
+test('9 the variant of the answer is applied, but not to a workflow agent', async ($, on) => {
+  const w = world(on, () => proceed({ model: 'sonnet', type: 'f8-route:f8-implementer-high' }))
+  await $.agent.spawn(input())
+  await $.agent.spawn(inWorkflow(1))
+  expect(w.spawned.map(e => [e.subagentType, e.model])).toEqual([['f8-route:f8-implementer-high', 'sonnet'], ['workflow-subagent', 'sonnet']])
+})
+
+test('10 RED a workflow agent counts as running, with its class, until its turn.complete', async ($, on) => {
+  const w = world(on, () => proceed({ class: 'readonly' }))
+  await $.agent.spawn(inWorkflow(1))
+  await $.agent.spawn(input())
+  await $.turn.complete(ended('a1'))
+  await $.agent.spawn(input())
+  expect(w.asked.map(r => r.running)).toEqual([[], [{ type: 'workflow-subagent', class: 'readonly' }], []])
+})
+
+test('10b a workflow agent without an event for 900 s is dropped and logged', async ($, on) => {
+  const w = world(on)
+  await $.agent.spawn(inWorkflow(1))
+  await w.clock.advance(900_000)
+  await $.agent.spawn(input())
+  await w.clock.advance(1)
+  await $.agent.spawn(input())
+  await w.clock.settle()
+  expect(w.asked.map(r => r.running.length)).toEqual([0, 1, 0])
+  expect(w.noted('error')).toEqual([{ session: 's-1', where: 'workflow', kind: 'stale_id' }])
+})
+
+test('11 the line follows the brief after one empty line, for a workflow agent too', async ($, on) => {
+  const w = world(on, () => proceed({ skills_line: LINE }))
+  await $.agent.spawn(input())
+  await $.agent.spawn(inWorkflow(1))
+  for (const e of w.spawned) expect(e.prompt).toBe(`${input().prompt}\n\n${LINE}`)
+})
+
+for (const [name, line] of [['no line', null], ['a line of another form', 'Skills: x'], ['a line over 400 characters', '[f8-route] '.padEnd(401, 'x')]] as const)
+  test(`11 RED ${name}: the brief is untouched`, async ($, on) => {
+    const w = world(on, () => proceed({ skills_line: line, model: 'sonnet' }))
+    await $.agent.spawn(input())
+    await w.clock.settle()
+    expect(w.spawned).toEqual([input({ model: 'sonnet' })])
+    expect(w.noted('error')).toEqual(line === null ? [] : [{ session: 's-1', where: 'skills_line', kind: 'bad_line' }])
+  })
+
+test('12 only the verdict, its sha and the usage of a report are noted', async ($, on) => {
+  const w = world(on, () => proceed(), { list: () => [listed('a1', { type: 'f8-reviewer', status: 'completed', model: 'claude-opus-5-5', effort: 'high' })] })
+  await $.agent.spawn(input({ subagentType: 'f8-reviewer' }))
+  await $.agent.report(report({ text: 'SECRET finding\nF8-REVIEW: BLOCK abc1234' }))
+  await $.agent.report(report({ text: 'F8-REVIEW: BLOCK abc1234\nnot the end', status: 'failed' }))
+  await w.clock.settle()
+  const row = { session: 's-1', agent_id: 'a1', id: 'd-3f9a1c2b7e10', type: 'f8-reviewer', model: 'claude-opus-5-5', effort: 'high', tokens: 7 }
+  expect(w.noted('finish')).toEqual([
+    { ...row, status: 'completed', verdict: 'BLOCK', verdict_sha: 'abc1234' },
+    { ...row, status: 'failed', verdict: null, verdict_sha: null },
+  ])
+  expect(JSON.stringify(w.notes)).not.toContain('SECRET')
+})
+
+test('13 stale_bases of status-line go with every later request', async ($, on) => {
+  const w = world(on, () => proceed(), { status: () => ({ exitCode: 0, stdout: JSON.stringify({ text: 'F8-ROUTE on.', stale_bases: ['f8-scout'] }) }) })
+  await $.session.start(start)
+  await $.agent.spawn(input())
+  await $.agent.spawn(input())
+  expect(w.asked.map(r => r.stale_bases)).toEqual([['f8-scout'], ['f8-scout']])
+})
+
+test('W1 a held workflow agent asks again every 15 s, never counts itself, and starts when a slot is free', async ($, on) => {
+  const w = world(on, (_req, n) => (n < 3 ? held() : proceed()))
+  const out = $.agent.spawn(inWorkflow(1))
+  await w.clock.advance(15_000)
+  expect(w.spawned).toHaveLength(0)
+  await w.clock.advance(15_000)
+  expect((await out).agentId).toBe('a1')
+  expect(w.asked.map(r => r.pending)).toEqual([[], [], []])
+  expect(w.asked.map(r => r.running)).toEqual([[], [], []])
+})
+
+test('W2 the wait is bounded at 90 s and then a plain hold', async ($, on) => {
+  const w = world(on, () => held())
+  const out = $.agent.spawn(inWorkflow(1))
+  for (let i = 0; i < 6; i++) await w.clock.advance(15_000)
+  expect(await out).toEqual({ deny: HOLD })
+  expect([w.seen.slept, w.asked.length, w.spawned.length]).toEqual([90, 7, 0])
+})
+
+test('W3 RED two waiting spawns do not both take the last slot', async ($, on) => {
+  let isFull = true
+  const w = world(on, async req => {
+    await w.clock.sleep(200) // both questions are open at the same time
+    return isFull || req.pending.length + req.running.length > 0 ? held({ class: 'readonly' }) : proceed({ class: 'readonly' })
+  })
+  const first = $.agent.spawn(inWorkflow(1))
+  const second = $.agent.spawn(inWorkflow(2))
+  await w.clock.advance(200)
+  isFull = false
+  await w.clock.advance(15_200)
+  expect((await first).agentId).toBe('a1')
+  expect(w.spawned).toHaveLength(1)
+  const last = () => w.asked.filter(r => r.workflow.index === 2).at(-1)!
+  expect([...last().pending, ...last().running]).toEqual([{ type: 'workflow-subagent', class: 'readonly' }])
+  await $.turn.complete(ended('a1'))
+  await w.clock.advance(15_200)
+  expect((await second).agentId).toBe('a2')
+})
+
+for (const sleepFails of [0, 6_000])
+  test(
+    `W4 a wait whose run is stopped starts nothing and frees its place${sleepFails ? ', also when its sleep is cut' : ''}`,
+    {
+      plugins: [
+        {
+          name: 'stopper',
+          tier: 'prepend',
+          register(on) {
+            // A hook above that answers while the one beneath is still at work aborts it, as a stopped run does.
+            on('agent.spawn', { description: 'stop: me' }, async ($, e, next) => {
+              void next(e).catch(() => {})
+              await $.clock.sleep(5_000)
+              return { deny: 'stopped' }
+            })
+          },
+        },
+      ],
+    },
+    async ($, on) => {
+      const w = world(on, req => (req.workflow ? held() : proceed()), { sleepFails })
+      const out = $.agent.spawn(inWorkflow(1, { description: 'stop: me' }))
+      await w.clock.advance(5_000)
+      expect(await out).toEqual({ deny: 'stopped' })
+      for (let i = 0; i < 7; i++) await w.clock.advance(15_000)
+      expect([w.asked.length, w.spawned.length, w.noted('error').length]).toEqual([1, 0, 0])
+      await $.agent.spawn(input())
+      expect(w.asked.at(-1)!.pending).toEqual([])
+    },
+  )
+
+test('W5 RED exactly one finish per review: from turn.complete in a workflow, from agent.report elsewhere', async ($, on) => {
+  const w = world(on)
+  const answer = 'fine\nF8-REVIEW: APPROVE abc1234'
+  const usage = { input_tokens: 1, output_tokens: 20, cache_read_input_tokens: 4_000, cache_creation_input_tokens: 300, model: 'claude-opus-5-5' }
+  await $.agent.spawn(inWorkflow(1))
+  await $.turn.complete(ended('a1', answer, { usage }))
+  await $.agent.spawn(input({ subagentType: 'f8-reviewer' }))
+  await $.agent.report(report({ agentId: 'a2', text: answer }))
+  await $.turn.complete(ended('a2', answer, { usage }))
+  await $.turn.complete({ ...ended('x'), agentId: undefined } as TurnCompleteInput)
+  await w.clock.settle()
+  expect(w.noted('finish').map(r => [r.agent_id, r.status, r.verdict, r.verdict_sha])).toEqual([
+    ['a1', 'completed', 'APPROVE', 'abc1234'],
+    ['a2', 'completed', 'APPROVE', 'abc1234'],
+  ])
+  expect(w.noted('finish')[0]).toMatchObject({ id: 'd-3f9a1c2b7e10', type: 'workflow-subagent', model: 'claude-opus-5-5', tokens: 321 })
+})
+
+test('W6 a resumed reviewer keeps its dispatch id; the table is bounded', async ($, on) => {
+  const w = world(on, (_req, n) => proceed({ id: `d-${String(n).padStart(12, '0')}` }))
+  await $.agent.spawn(input({ subagentType: 'f8-reviewer' }))
+  await $.agent.report(report({ text: 'F8-REVIEW: BLOCK abc1234' }))
+  await $.agent.spawn(input({ subagentType: 'f8-reviewer', resume: { agentId: 'a1' } }))
+  await $.agent.report(report({ text: 'F8-REVIEW: APPROVE abc1235' }))
+  await w.clock.settle()
+  expect(w.noted('finish').map(r => [r.id, r.verdict])).toEqual([['d-000000000001', 'BLOCK'], ['d-000000000001', 'APPROVE']])
+  for (let i = 0; i < 500; i++) await $.agent.spawn(input())
+  await $.agent.report(report())
+  await $.agent.report(report({ agentId: 'a3' })) // a2 was the resume
+  await w.clock.settle()
+  expect(w.noted('finish').slice(2).map(r => r.id)).toEqual([null, 'd-000000000002'])
+})
