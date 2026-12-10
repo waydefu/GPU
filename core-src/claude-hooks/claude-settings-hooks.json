@@ -60,6 +60,15 @@
           "timeout": 5
         }
       ]
+    },
+    {
+      "hooks": [
+        {
+          "type": "command",
+          "command": "python3 -I /root/.claude/hooks/f8-notify.py",
+          "timeout": 5
+        }
+      ]
     }
   ],
   "SubagentStop": [
@@ -124,6 +133,15 @@
           "type": "command",
           "command": "/root/.claude/hooks/f8-resource-sample.sh",
           "timeout": 3
+        }
+      ]
+    },
+    {
+      "hooks": [
+        {
+          "type": "command",
+          "command": "python3 -I /root/.claude/hooks/f8-notify.py",
+          "timeout": 5
         }
       ]
     }
