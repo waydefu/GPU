@@ -137,7 +137,7 @@ HEAVY_ATOMS = ['npx ', 'npm ', 'pnpm ', 'yarn ', 'corepack ', 'corepack pnpm@9 '
                'bash <<E\npnpm build\nE\n', 'f8-heavy bash <<E\npnpm build\nE\n', 'F8_MEMINFO=/x ', 'node_modules/.bin/',
                'eslint@9 ', '@x/tsc ', 'adb -P 5038 shell ', 'playwright ', '--list ', 'list ', '--init ', '--print-config ',
                'f8-heavy true; ', 'f8-heavy true | ', ' | f8-heavy bash', ' |& ', "bash <<'E'", "cat <<'E'", '<<<x ', '\nnpm test\nE\n',
-               'f8-heavy eval ', "env -S 'npm test' ", '(', ')']
+               'f8-heavy eval ', ' && f8-heavy bash run.sh', ' && bash run.sh', 'cat > run.sh ', "<<'E'", '{ ', '; } ', ' # f8-heavy', "env -S 'npm test' ", '(', ')']
 ATOMS += HEAVY_ATOMS
 
 def mutate(v, atoms=ATOMS):

@@ -746,13 +746,13 @@ def heavy_class(w, rest):
         w, rest = os.path.basename(rest[k]).split('@')[0], rest[k + 1:]  # `npx eslint@9 .`
     if rest in (["-v"], ["-V"]):  # --version
         return None
-    k = operand(rest, 0)
+    k, opts = operand(rest, 0), rest[:rest.index("--")] if "--" in rest else rest
     if w == "playwright":
-        return "H1" if k is not None and rest[k] == "test" and "--list" not in rest else None
+        return "H1" if k is not None and rest[k] == "test" and "--list" not in opts else None
     if w in ("tsc", "eslint"):
-        return None if ("--init" if w == "tsc" else "--print-config") in rest else "H3"
+        return None if ("--init" if w == "tsc" else "--print-config") in opts else "H3"
     if w == "vitest":
-        if k is not None and rest[k] == "list":
+        if rest[:1] == ["list"]:  # anywhere else it may be an option's value or a name filter
             return None
         if k is not None and rest[k] in ("run", "watch", "dev", "related", "bench"):
             rest = rest[:k] + rest[k + 1:]
@@ -761,19 +761,22 @@ def heavy_class(w, rest):
 
 
 def heredoc_queued(toks):
-    """The here-doc on this line (lexed) is the input of a command run by f8-heavy/f8-shot: the shell that reads it, in the
-    simple command with the `<<` or later in its pipeline (`cat <<E | f8-heavy bash`), is in one that names the queue."""
-    seg, fed = [], False
+    """Only f8-heavy/f8-shot runs the here-doc on this line (lexed): it runs the shell that is the here-doc's own command,
+    or, when that command is no shell (`cat <<E | f8-heavy bash`, `cat >x <<E && f8-heavy bash x`), every shell on the
+    line. A shell is run by the queue when the queue comes first in its simple command."""
+    seg, shells, own = [], [], None  # for each simple command with a shell: is it queued
     for t in toks + [';']:
         if t and all(c in PUNCT for c in t) and not ('<' in t or '>' in t) or t in ('<(', '>('):
-            fed = fed or any(x.startswith('<<') and x != '<<<' for x in seg)
-            words = {os.path.basename(x) for x in seg}
-            if fed and (words & (SHELLS | {"su", "eval"}) or t.replace('\n', '') not in ('|', '|&')):
-                return bool(words & HEAVY_QUEUE)
+            names = [os.path.basename(x) for x in seg]
+            first = next((x for x in names if x in HEAVY_QUEUE or x in SHELLS | {"su", "eval"}), None)
+            if any(x in SHELLS | {"su", "eval"} for x in names):
+                shells.append(first in HEAVY_QUEUE)
+                if own is None and any(x.startswith('<<') and x != '<<<' for x in seg):
+                    own = shells[-1]
             seg = []
         else:
             seg.append(t)
-    return False
+    return all(shells) if own is None else own
 
 
 def heavy_env(k):

@@ -3193,11 +3193,12 @@ fn heavy_class(w: &str, rest: &[String]) -> Option<usize> {
         return None; // --version
     }
     let k = operand(rest, 0, &[]);
+    let opt = |o: &str| rest.iter().take_while(|a| *a != "--").any(|a| a == o);
     match w {
-        "playwright" => k.filter(|&k| rest[k] == "test" && !rest.iter().any(|a| a == "--list")).map(|_| 0),
-        "tsc" => (!rest.iter().any(|a| a == "--init")).then_some(2),
-        "eslint" => (!rest.iter().any(|a| a == "--print-config")).then_some(2),
-        "vitest" if k.is_some_and(|k| rest[k] == "list") => None,
+        "playwright" => k.filter(|&k| rest[k] == "test" && !opt("--list")).map(|_| 0),
+        "tsc" => (!opt("--init")).then_some(2),
+        "eslint" => (!opt("--print-config")).then_some(2),
+        "vitest" if rest.first().is_some_and(|a| a == "list") => None, // elsewhere: an option's value or a name filter
         "vitest" => {
             let mut args = rest.to_vec();
             if let Some(k) = k.filter(|&k| has(&["run", "watch", "dev", "related", "bench"], &args[k])) {
@@ -3209,23 +3210,28 @@ fn heavy_class(w: &str, rest: &[String]) -> Option<usize> {
     }
 }
 
-/// The here-doc on this line (lexed) is the input of a command run by f8-heavy/f8-shot: the shell that reads it, in the
-/// simple command with the `<<` or later in its pipeline (`cat <<E | f8-heavy bash`), is in one that names the queue.
+/// Only f8-heavy/f8-shot runs the here-doc on this line (lexed): it runs the shell that is the here-doc's own command, or,
+/// when that command is no shell (`cat <<E | f8-heavy bash`, `cat >x <<E && f8-heavy bash x`), every shell on the line. A
+/// shell is run by the queue when the queue comes first in its simple command.
 fn heredoc_queued(toks: &[String]) -> bool {
-    let (mut seg, mut fed): (Vec<&str>, bool) = (Vec::new(), false);
+    let shell = |x: &str| has(SHELLS, x) || x == "su" || x == "eval";
+    // for each simple command with a shell: is it queued
+    let (mut seg, mut shells, mut own): (Vec<&str>, Vec<bool>, Option<bool>) = (Vec::new(), Vec::new(), None);
     for t in toks.iter().map(String::as_str).chain([";"]) {
         if (!t.is_empty() && all_punct(t) && !t.contains(['<', '>'])) || t == "<(" || t == ">(" {
-            fed |= seg.iter().any(|x| x.starts_with("<<") && *x != "<<<");
-            let shell = seg.iter().any(|x| has(SHELLS, basename(x)) || matches!(basename(x), "su" | "eval"));
-            if fed && (shell || !matches!(t.replace('\n', "").as_str(), "|" | "|&")) {
-                return seg.iter().any(|x| has(HEAVY_QUEUE, basename(x)));
+            if seg.iter().any(|x| shell(basename(x))) {
+                let queued = seg.iter().map(|x| basename(x)).find(|x| has(HEAVY_QUEUE, x) || shell(x)).is_some_and(|x| has(HEAVY_QUEUE, x));
+                shells.push(queued);
+                if own.is_none() && seg.iter().any(|x| x.starts_with("<<") && *x != "<<<") {
+                    own = Some(queued);
+                }
             }
             seg.clear();
         } else {
             seg.push(t);
         }
     }
-    false
+    own.unwrap_or_else(|| shells.iter().all(|&q| q))
 }
 
 /// A test override of rule 17. Only read when F8_MEMINFO is set too, so it can switch nothing off that F8_MEMINFO

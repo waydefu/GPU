@@ -1320,3 +1320,29 @@ allow	Bash	vitest run a.ts b.ts c.ts d.ts e.ts
 allow	Bash	vitest run a.ts -- src
 allow	Bash	vitest run a.ts --coverage=x src
 allow	Bash	vitest run -t a.ts
+allow	Bash	npx vitest -t list
+allow	Bash	npx vitest --project list
+allow	Bash	npx vitest --run list
+allow	Bash	npx vitest --coverage list
+allow	Bash	npx playwright test -- --list
+allow	Bash	npx tsc -- --init
+allow	Bash	npx eslint -- --print-config
+allow	Bash	cat > run.sh <<'E' && bash run.sh\npnpm build\nE
+allow	Bash	cat > run.sh <<'E' && f8-heavy true && bash run.sh\npnpm build\nE
+allow	Bash	cat > run.sh <<'E' && f8-heavy bash run.sh && bash run.sh\npnpm build\nE
+allow	Bash	f8-heavy cat > run.sh <<'E'; bash run.sh\npnpm build\nE
+allow	Bash	bash <<'E' && f8-heavy bash x.sh\npnpm build\nE
+allow	Bash	(bash) <<'E'\npnpm build\nE
+allow	Bash	bash <<'E' # f8-heavy\npnpm build\nE
+allow	Bash	bash -s f8-heavy <<'E'\npnpm build\nE
+allow	Bash	bash <<'E' > f8-heavy\npnpm build\nE
+allow	Bash	cat > run.sh <<'E' && f8-heavy bash run.sh\npnpm build\nE
+allow	Bash	tee run.sh <<'E' > /dev/null && chmod +x run.sh && f8-heavy bash -c ./run.sh\npnpm build\nE
+allow	Bash	(f8-heavy bash) <<'E'\npnpm build\nE
+allow	Bash	{ f8-heavy bash; } <<'E'\npnpm build\nE
+allow	Bash	CI=1 timeout 900 f8-heavy nice bash <<'E'\npnpm build\nE
+allow	Bash	f8-heavy bash <<'E'; bash other.sh\npnpm build\nE
+allow	Bash	cat > run.sh <<'E'\npnpm build\nE\nf8-heavy bash run.sh
+allow	Bash	vitest list -t x
+allow	Bash	npx playwright test --list -- a
+allow	Bash	bash <<'E'; f8-heavy bash <<'F'\npnpm build\nE\ntrue\nF

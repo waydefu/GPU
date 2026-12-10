@@ -472,6 +472,23 @@ H4|vitest run -- src
 H4|vitest run a.ts -- src
 H4|vitest run a.ts --coverage=x src
 H4|vitest run -t a.ts
+H4|npx vitest -t list
+H4|npx vitest --project list
+H4|npx vitest --run list
+H4|npx vitest --coverage list
+H1|npx playwright test -- --list
+H3|npx tsc -- --init
+H3|npx eslint -- --print-config
+H2|cat > run.sh <<'E' && bash run.sh\npnpm build\nE
+H2|cat > run.sh <<'E' && f8-heavy true && bash run.sh\npnpm build\nE
+H2|cat > run.sh <<'E' && f8-heavy bash run.sh && bash run.sh\npnpm build\nE
+H2|f8-heavy cat > run.sh <<'E'; bash run.sh\npnpm build\nE
+H2|bash <<'E' && f8-heavy bash x.sh\npnpm build\nE
+H2|(bash) <<'E'\npnpm build\nE
+H2|bash <<'E'; f8-heavy bash <<'F'\npnpm build\nE\ntrue\nF
+H2|bash <<'E' # f8-heavy\npnpm build\nE
+H2|bash -s f8-heavy <<'E'\npnpm build\nE
+H2|bash <<'E' > f8-heavy\npnpm build\nE
 H3|npx -p x tsc
 H3|npx --package x tsc
 H3|npx -w x tsc
@@ -586,6 +603,15 @@ pnpm playwright install
 pnpm playwright test --list
 vitest list
 npx vitest list src/
+cat > run.sh <<'E' && f8-heavy bash run.sh\npnpm build\nE
+tee run.sh <<'E' > /dev/null && chmod +x run.sh && f8-heavy bash -c ./run.sh\npnpm build\nE
+(f8-heavy bash) <<'E'\npnpm build\nE
+{ f8-heavy bash; } <<'E'\npnpm build\nE
+CI=1 timeout 900 f8-heavy nice bash <<'E'\npnpm build\nE
+f8-heavy bash <<'E'; bash other.sh\npnpm build\nE
+cat > run.sh <<'E'\npnpm build\nE\nf8-heavy bash run.sh
+vitest list -t x
+npx playwright test --list -- a
 npx tsc --init
 npx eslint --print-config a.js
 npx eslint -h
