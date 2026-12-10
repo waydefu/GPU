@@ -25,6 +25,8 @@ class NotifyTest(unittest.TestCase):
     def run_hook(self, payload, **env):
         e = dict(os.environ, F8_NOTIFY_CMD=self.fake)
         e.pop("F8_NOTIFY_SKIP", None)
+        e.pop("F8_NOTIFY_MIN_TURN_S", None)
+        e["F8_LEDGER_DIR"] = self.t
         e.update(env)
         raw = payload if isinstance(payload, str) else json.dumps(payload)
         if os.path.exists(self.out):
@@ -38,6 +40,63 @@ class NotifyTest(unittest.TestCase):
                     return json.load(fh)
             time.sleep(0.05)
         return None
+
+    def ledger(self, *rows):
+        with open(os.path.join(self.t, "resources.jsonl"), "w") as fh:
+            for r in rows:
+                fh.write(r if isinstance(r, str) else json.dumps(r))
+                fh.write("\n")
+
+    def prompt_row(self, sid, age):
+        return {"ts": int(time.time() - age), "session": sid, "event": "UserPromptSubmit"}
+
+    STOP = {"session_id": "abc-123-def", "cwd": "/root/projects/waydefu-GPU/", "hook_event_name": "Stop",
+            "stop_hook_active": False, "last_assistant_message": "SECRET reply text", "transcript_path": "/nonexistent"}
+
+    def test_stop_long_turn_is_reported_with_fixed_text(self):
+        self.ledger(self.prompt_row("abc-123-def", 120))
+        a = self.run_hook(self.STOP)
+        self.assertEqual(a, ["--id", "f8-claude-abc123def", "--group", "f8-claude", "--title",
+                             "Claude Code · waydefu-GPU", "--content", "這一輪結束了"])
+        self.assertNotIn("SECRET", json.dumps(a))
+
+    def test_stop_short_turn_is_not_reported(self):
+        self.ledger(self.prompt_row("abc-123-def", 120), self.prompt_row("abc-123-def", 3))
+        self.assertIsNone(self.run_hook(self.STOP))
+        # the threshold is adjustable, and 0 turns the check off
+        self.assertIsNotNone(self.run_hook(self.STOP, F8_NOTIFY_MIN_TURN_S="2"))
+        self.assertIsNotNone(self.run_hook(self.STOP, F8_NOTIFY_MIN_TURN_S="0"))
+        self.assertIsNone(self.run_hook(self.STOP, F8_NOTIFY_MIN_TURN_S="junk"))  # falls back to the default
+
+    def test_stop_uses_only_its_own_sessions_prompt(self):
+        # another session's fresh prompt must not silence this one; this session's last prompt is old
+        self.ledger(self.prompt_row("abc-123-def", 300), self.prompt_row("other", 1),
+                    {"ts": int(time.time()), "session": "abc-123-def", "event": "Stop"})
+        self.assertIsNotNone(self.run_hook(self.STOP))
+
+    def test_stop_without_usable_ledger_is_reported(self):
+        self.assertIsNotNone(self.run_hook(self.STOP))  # no ledger file
+        self.ledger("not json UserPromptSubmit", '["UserPromptSubmit"]',
+                    {"ts": "soon", "session": "abc-123-def", "event": "UserPromptSubmit"},
+                    {"ts": True, "session": "abc-123-def", "event": "UserPromptSubmit"})
+        self.assertIsNotNone(self.run_hook(self.STOP))
+        self.ledger(self.prompt_row("abc-123-def", -600))  # clock went backwards: unknown, so report
+        self.assertIsNotNone(self.run_hook(self.STOP))
+
+    def test_stop_counts_background_tasks(self):
+        a = self.run_hook(dict(self.STOP, background_tasks=[{"id": "x; rm"}, {"id": "y"}]))
+        self.assertEqual(a[a.index("--content") + 1], "這一輪結束了（背景還有 2 項在跑）")
+        a = self.run_hook(dict(self.STOP, background_tasks="many"))
+        self.assertEqual(a[a.index("--content") + 1], "這一輪結束了")
+
+    def test_stop_failure_reports_the_error_type_even_after_a_short_turn(self):
+        self.ledger(self.prompt_row("abc-123-def", 1))
+        a = self.run_hook({"session_id": "abc-123-def", "hook_event_name": "StopFailure", "error": "rate_limit"})
+        self.assertEqual(a[a.index("--content") + 1], "這一輪因錯誤中斷（rate_limit）")
+        a = self.run_hook({"hook_event_name": "StopFailure", "error": "a b;$(c)\n" + "x" * 100})
+        self.assertEqual(a[a.index("--content") + 1], "這一輪因錯誤中斷（abc" + "x" * 37 + "）")
+        a = self.run_hook({"hook_event_name": "StopFailure", "error": 5})
+        self.assertEqual(a[a.index("--content") + 1], "這一輪因錯誤中斷")
 
     def test_forwards_permission_prompt(self):
         a = self.run_hook({"session_id": "abc-123-def", "cwd": "/root/projects/waydefu-GPU",
