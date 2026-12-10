@@ -187,15 +187,30 @@ flagged (the tested behaviour today).
 runs with that definition's `effort` **[P]**: a call for a `low` agent, rewritten to its `high` twin, ran
 at `high`. So `decide` returns `type` when the ladder's effort differs from the definition's:
 
-- `effort_variants` in params maps `(type, effort)` to a variant. Today two are needed:
-  `f8-implementer` at `high` (levels 3 and 5, `design`) and `f8-scout` at `high` (level 3 and up).
-  Reviewer and visual-qa are already `high`.
+- `effort_variants` in params maps `(type, effort)` to a variant. At `high` two are needed:
+  `f8-implementer` (levels 3 and 5, `design`) and `f8-scout` (levels 3 and 5); reviewer and visual-qa are
+  already `high`. At `xhigh` (level 6): all but the reviewer.
 - The variants ship in the mod's plugin (`agents/`, addressed as `f8-route:<name>`). Each is its base file
   with only `name` and `effort` changed; a drift test enforces that.
 - No rewrite when the call named a model (explicit values win), when the type has no variant, or for
   workflow agents (only `prompt` and `model` are rewritable there **[V]**). Those cases are recorded as
   `effort_gap` (`effort_target` against the effort that ran) for S5.
 - An `effort` given in the call still wins over any definition (host precedence **[V]**).
+
+**Effort range (user decision, 2026-12-10): `medium`, `high` and `xhigh` may all be used.** `low` and
+`max` are never chosen by the core. Applied as follows:
+
+- The ladder gains level 6, `opus`/`xhigh`, reached only after `opus`/`high` failed an acceptance; the
+  fable-or-report note moves behind it. No kind starts at level 6: `xhigh` has no measured gain here yet.
+- The caller may pass `effort: "xhigh"` itself for the hardest root-cause, security or design piece.
+- `sonnet`/`xhigh` is not a rung: `sonnet`/`high` already has the weakest local figures (median wall
+  time 2338 s, n=10).
+- Variants at `xhigh` are added for `f8-implementer`, `f8-scout` and `f8-visual-qa`. **`f8-reviewer` is never
+  rewritten**: the review ledger and its hook matcher accept only that exact type
+  (`f8-review-record.py:31,173`, `claude-settings-hooks.json:67`), so a variant's APPROVE would not be
+  recorded. A reviewer kind at level 6 keeps its type; the caller passes `effort: "xhigh"`, which the
+  status line states.
+- The global rule's ladder is updated in deployment step 4, together with the params.
 
 ### 5.5 Status line
 
@@ -206,7 +221,7 @@ system prompt section (`id: "f8-route:status"`), for example:
 F8-ROUTE on. Dispatch with Agent or Workflow; start description with <kind>: (after a failed acceptance <kind>+N:).
 Kinds: find inventory log checklist counter-check read doc-compare git-trace explore implement test review
 blind-test root-cause security ci research-lead design. Model, effort and caps are applied at spawn: do not pass
-model or effort unless the user named one. Do not read MemAvailable; a HOLD states the fallback.
+model or effort unless the user named one (effort xhigh: allowed for the hardest root-cause, security, design; required on f8-reviewer after +1). Do not read MemAvailable; a HOLD states the fallback.
 ```
 
 Its presence is the in-context proof that the core is active; the rule line in section 8.4 tells the
@@ -552,13 +567,13 @@ Files are disjoint. Each slice is one pull request through `f8-ship` with pre-me
 
 **A. Core CLI** — implementer `sonnet`/`medium` (specified implementation); reviewer `opus`/`high`.
 Files: `scripts/f8_route.py` (new), `scripts/test_f8_route.py` (new), `scripts/f8_dispatch_params.json`
-(new keys only), `core-src/f8-tools/install-f8-route.sh` (new), one row in `core-src/f8-tools/README.md`,
+(new keys, and ladder level 6), `scripts/test_f8_dispatch.py` (ladder assertions), `core-src/f8-tools/install-f8-route.sh` (new), one row in `core-src/f8-tools/README.md`,
 and the only edit to `.github/workflows/governance-check.yml`: run `scripts/test_f8_route.py`, then every
 `core-src/claude-mods/test_*.py` that exists (a loop, so slice B adds its test without touching the workflow).
 Frozen tests (RED = must fail closed or must be caught):
 
 1. `implement: x`, type `f8-implementer`, 5000 MB, 50 °C, nothing running → proceed, `sonnet`, level 2, `effort_target` `medium`, class `writer`.
-2. `implement+1:` → `sonnet`/`high`, level 3; `+9` → level 5 with the note.
+2. `implement+1:` → `sonnet`/`high`, level 3; `implement+4:` → `opus`/`xhigh`, level 6, no note; `+9` → level 6 with the note.
 3. Call model `opus` with `find:` → response `model: null`, `model_source: "call"`, row has `model_call: "opus"`.
 4. No prefix → `model: null`, `kind_source: "none"`. Prefix `fix:` → `kind: null`, `kind_raw: "fix"`.
 5. Prefix only in `prompt_head` → `kind_source: "prompt"`.
@@ -573,16 +588,16 @@ Frozen tests (RED = must fail closed or must be caught):
 14. RED: stub echoes a lower `maxConcurrent` → lower value used, `router_caps` in `limited_by`.
 15. RED on drift: params equal the redline constants (`4100`, `1536000 // 1024`), the `f8-heavy` defaults (1500, 120, 900, 3000, 2 slots), the H1–H5 needs in `f8-redline.py`, and `type_effort` equals the `effort:` of the four snapshot agent files. The H1–H5 comparison runs once `f8-redline.py` defines the table; slice C's acceptance requires it to run unskipped.
 16. RED privacy: a sentinel string placed in `description` and `prompt_head` does not occur in the ledger file.
-17. Bare `f8-route` prints at most 3 lines; `--json` one line; `status-line` at most 600 characters and names every kind.
+17. Bare `f8-route` prints at most 3 lines; `--json` one line; `status-line` at most 700 characters and names every kind.
 18. `note finish` and `note error` each append exactly one valid row; unwritable ledger → exit 0 and a stderr line.
 19. Live, skipped without plugin or node: the real router returns `ok` for `plan` with and without `--native off`.
-20. `implement+1:` on `f8-implementer` → `type: "f8-route:f8-implementer-high"`; `implement:` → `type: null`; with a call model or `workflow` set → `type: null` and `effort_target` still reported.
+20. `implement+1:` on `f8-implementer` → `type: "f8-route:f8-implementer-high"`; `implement:` → `type: null`; with a call model or `workflow` set → `type: null` and `effort_target` still reported. RED: no input ever yields a `type` for `f8-reviewer`.
 
-PR acceptance outside the test file: `git diff main -- scripts/f8_dispatch.py scripts/test_f8_dispatch.py`
-is empty; median of 15 `decide` runs on the device is recorded (expected under 400 ms).
+PR acceptance outside the test file: `git diff main -- scripts/f8_dispatch.py`
+is empty (`scripts/test_f8_dispatch.py` changes only where it asserts the five-level ladder); median of 15 `decide` runs on the device is recorded (expected under 400 ms).
 
 **B. Mod** — implementer `opus`/`high` (spawn gate, host API); reviewer `opus`/`high`. Starts with probe P6.
-Files: `core-src/claude-mods/f8-route/**` (the five files of 8.3 plus `agents/f8-implementer-high.md`, `agents/f8-scout-high.md`), `core-src/claude-mods/install-claude.sh`,
+Files: `core-src/claude-mods/f8-route/**` (the five files of 8.3 plus `agents/f8-{implementer,scout}-high.md`, `agents/f8-{implementer,scout,visual-qa}-xhigh.md`), `core-src/claude-mods/install-claude.sh`,
 `core-src/claude-mods/README.md`, `.claude-plugin/marketplace.json` (repository root),
 `core-src/claude-mods/test_f8_route_mod_static.py` (picked up by slice A's loop).
 Tests in `hooks/register.test.ts` (`claude plugin test`, run on the device; output attached to the PR),
