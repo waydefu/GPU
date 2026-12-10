@@ -201,8 +201,8 @@ Division of authority:
 level, effort, cap class, worker skills, router facts and the ledger row. The model writes only the
 prefix.
 
-`kind` and `failed` are parsed with one anchored pattern, `^\s*([a-z][a-z-]{1,24})(\+([0-9]))?:\s`,
-from `description`, then from the first line of the prompt (first 200 characters only).
+`kind` and `failed` are parsed with one anchored pattern, `^\s*([a-z][a-z-]{1,24})(\+([0-9]))?(:\s|：)`,
+ignoring case, from `description`, then from the first line of the prompt (first 200 characters only).
 `kind_source` is `description`, `prompt` or `none`. A token that is not in `kinds` gives `kind: null`
 and is stored as `kind_raw` (so S5 can see what the model writes).
 
@@ -217,9 +217,9 @@ tokens are found with one linear pattern without bounded repetition; nothing of 
 |---|---|---|---|---|
 | `kind`, `failed` | Prefix, written by the caller | Floor, prior start, phase | The user's ladder; E1 for `implement` at level 2 (9/9 with visible tests) | Decides |
 | `class` | Agent type, else the kind | Cap class, arm eligibility | Existing rule | Decides |
-| `risk` | Program: a path token matches `policy.risk_paths` (hook and guard sources, git hooks, CI workflows, settings and permission files, secret and auth rules, sources of live tools) | Floor for writers; router fact `risk: "high"` | The caller under-declares risk: Opus missed 11 of 14 high-risk tasks (#95). The user's rule already starts permissions, security and CI at level 5; today nothing checks that a writer on those paths gets it. Local outcomes do not show that such work fails more (3 of 12 against 14 of 31, weak labels **[M]**): this is a floor by rule, not by measured failure. | Decides, raise only |
-| `task_key` | Program: 12 hex of a salted SHA-256 of the first worktree name or branch named in the prompt; `null` if none | Joins a dispatch with its review, re-dispatch and revert; arm eligibility | Present in 141 of 162 past implementer briefs **[M]** (one writer, one worktree is already the rule) | Joins |
-| `failed_auto` | Program: the number of distinct dispatches (`ref`) with a failed outcome for this session and task key since the latest `review_approve` of that key (5.6). Two rows about one dispatch count once; an approval resets the count | Escalation: `failed_total = max(failed, failed_auto)` | No past description carries a prefix (0 of 791 **[M]**), so how reliably the caller will write `+N` is unknown; the program count is the guard for a forgotten marker | Decides, raise only |
+| `risk` | Program, on normalised text (lower case, `\` as `/`, `//` and `/./` collapsed): a path token matches `policy.risk_paths` (secret, credential and auth files, settings, permission files; a directory matches with or without its slash, also at the start of a token), or the text names one of `policy.risk_names` (`claude-hooks`, `git-hooks`, `.github/workflows`, `f8-redline`, `f8_route`, `f8_dispatch`). The two lists are separate so that ordinary words such as "secret" or a tool name in boilerplate do not fire outside a path | Floor for writers; router fact `risk: "high"` | The caller under-declares risk: Opus missed 11 of 14 high-risk tasks (#95). The user's rule already starts permissions, security and CI at level 5; today nothing checks that a writer on those paths gets it. Local outcomes do not show that such work fails more (3 of 12 against 14 of 31, weak labels **[M]**): this is a floor by rule, not by measured failure. | Decides, raise only |
+| `task_key` | Program: 12 hex of a salted SHA-256 of the first worktree name in the prompt, else of a branch name that contains `/` or is quoted; trailing `.`, `-` and `_` are stripped, `main` and `master` are no key; `null` if none | Joins a dispatch with its review, re-dispatch and revert; arm eligibility | Present in 141 of 162 past implementer briefs **[M]** (one writer, one worktree is already the rule) | Joins |
+| `failed_level`, `failed_auto` | Program, for writer dispatches only: the highest level, and the number, of distinct writer dispatches (`ref`) of this session and task key whose failure still stands (5.6). A failure stands until a review that was itself dispatched after the failure was recorded approves the key; an approval from a parallel review does not clear it | Escalation: one level above `failed_level`; the count is recorded only | No past description carries a prefix (0 of 791 **[M]**), so how reliably the caller will write `+N` is unknown; the program count is the guard for a forgotten marker | Decides, raise only |
 | `scope` | Program: distinct path tokens; `single` ≤ 3, `multi` 4–8, `large` ≥ 9 | Router fact `size`; stratum of the estimate | First-review failure 2/8, 8/21, 7/14 **[M]**: the expected direction, n=43, not significant. E1 only covers changes up to 271 lines | Recorded, stratifies |
 | `accept` | Program: the prompt names a test file or a test command | Recorded; shown in the report | E1: 2/9 passed with the interface unstated, 9/9 with the tests visible, on every configuration alike, so a missing specification is not cured by a dearer model. Local weak labels run the other way (15 of 33 failed with a named test, 2 of 10 without) because larger briefs name tests **[M]** | Recorded only |
 | `phase` | `policy.kind_phase[kind]` | Worker slice (5.5) | Definitional: the values are the router's own phase names | Decides skills |
@@ -235,6 +235,8 @@ quota (no threshold has evidence; S6).
 
 ```
 if request.model is not null:   model = null (leave the call alone); model_source = "call"
+elif kind is null and type is a listed writer and risk == "high":
+                                level = policy.risk_floor; model_source = "policy"   # the guard needs no prefix
 elif kind is null:              model = null; model_source = "definition"        # agent file or inheritance
 else:
     base   = kinds[kind].start                              # reviewed prior = today's ladder
@@ -245,13 +247,13 @@ else:
     start  = max(base, floor); assign = "prior"
     arm    = policy.arms.get(kind)                          # S3: implement and test only (5.6)
     if arm and arm.open and start == arm.incumbent and risk != "high" \
-           and failed_total == 0 and task_key is not null:
+           and failed == 0 and failed_level is null and task_key and tool_use_id are not null:
         u      = first 8 hex of sha256(session + tool_use_id) / 2^32      # recorded, so replayable
         start  = arm.challenger if u < arm.rate else arm.incumbent
         assign = "challenger" if u < arm.rate else "incumbent"
     elif policy.switch.auto and learned start exists for (kind, scope):     # off in S3
         start = learned start (one of the arm's two levels); assign = "learned"
-    level  = min(start + failed_total, top)
+    level  = min(max(start + failed, (failed_level or 0) + 1), top)        # above what failed, never a blind sum
     model, effort_target = ladder[level - 1]; model_source = "policy"
 ```
 
@@ -266,7 +268,9 @@ What each line is for:
 - **Arm.** Both levels of an arm are at or above today's level for that kind, so the assignment can
   cost tokens but not quality. It applies only where an outcome can be attributed (a task key) and
   only on a first attempt.
-- **Escalation.** `start + failed_total > top` picks the top level and sets the existing note ("hand
+- **Escalation.** One level above the level that failed, or `start + N` if the caller declared more. A
+  failed `sonnet`/`medium` run therefore never sends a kind that starts at level 5 to level 6: that
+  needs a failure at level 5. A failure at the top level, or `start + N > top`, keeps the top level and sets the existing note ("hand
   the batch to fable or report"). Level 6 is `opus`/`xhigh`. No kind starts there: the 13 past
   implementer runs at `xhigh` cost a median 64 times a `sonnet`/`medium` run and 5 of 9 labelled ones
   still failed their first review **[M]**, so it is reached only after `opus`/`high` failed, or when
@@ -295,7 +299,7 @@ Two worked examples (5000 MB, 50 °C, nothing running, no model in the call):
    Floor 1, prior 2, arm open, `u = 0.61 ≥ 0.25` → incumbent: `sonnet`/`medium`, no type rewrite,
    skills line from the implement slice. Later an `f8-reviewer` on the same worktree ends with
    `F8-REVIEW: BLOCK …`: the outcome row marks the first dispatch failed. The caller dispatches
-   `implement: fix review findings in route-json` and forgets `+1`: `failed_auto = 1`, level 3,
+   `implement: fix review findings in route-json` and forgets `+1`: `failed_level = 2`, level 3,
    `sonnet`/`high` through the variant `f8-route:f8-implementer-high`.
 2. `implement: tighten the heavy-direct match`, same type; the brief names
    `core-src/claude-hooks/f8-redline.py`. F: risk high. Floor 5 → `opus`/`high` (model `opus`,
@@ -406,8 +410,11 @@ a plan the slice uses agent-skills' own per-phase default. So the task is descri
 The line, appended after two newlines, exactly:
 
 ```
-[f8-route] Skills for this piece: agent-skills:ponytail, agent-skills:verification-integrity. Load each with the Skill tool when you reach the step it covers; skip one that does not apply.
+[f8-route] Skills for this piece: agent-skills:ponytail, agent-skills:verification-integrity. Load each with the Skill tool when you reach the step it covers; skip one that does not apply. Ponytail mode: lite.
 ```
+
+The last sentence appears only when `ponytail` is named and the slice gave a mode (`lite`, `full` or
+`ultra`): that skill has no default of its own, and the mode is where risk and size show in the skills.
 
 Rules for it:
 
@@ -438,7 +445,7 @@ are measured; nothing is forced on it.
 
 ```
 node <plugin>/router/worker-cli.mjs '{"phase":"implement","writes":true,"risk":"high","size":"single","task":{…router task facts, optional…}}'
-→ {"contract":2,"skills":["ponytail","verification-integrity"],"checks":["claim-bound-evidence"],"source":"task|phase-default","advisoryOnly":true}
+→ {"contract":2,"skills":["ponytail","verification-integrity"],"mode":"full","checks":["claim-bound-evidence"],"source":"task|phase-default","advisoryOnly":true}
 ```
 
 With `task`, the skills are those `route(task)` selected, restricted to the given phase (plus the
@@ -472,13 +479,15 @@ or `null`. Unknown is `null`, never a pass.
 
 | Signal | How it is attributed without the model's help |
 |---|---|
-| Review verdict | The mod's `agent.report` passes the status and, if the report ends with `F8-REVIEW: APPROVE\|BLOCK <sha>`, that token and sha (not the text) to `note finish`. For a dispatch whose kind is in the review class, an outcome row is written for the latest earlier non-review dispatch with the same session and task key. The reviewer definition (slice D) requires the line on every review that names a commit; today 25 of 219 review reports carry it **[M]**. |
+| Review verdict | The mod's `agent.report` passes the status and, if the report ends with `F8-REVIEW: APPROVE\|BLOCK <sha>`, that token and sha (not the text) to `note finish`. For a dispatch whose kind is in the review class, an outcome row is written for the latest earlier proceeding dispatch of class `writer` with the same session and task key. The reviewer definition (slice D) requires the line on every review that names a commit; today 25 of 219 review reports carry it **[M]**. |
 | Re-dispatch | A dispatch whose caller declared `+N` marks the latest earlier dispatch with the same session, kind and task key as `redispatched`. `failed_auto` alone marks nothing: otherwise one BLOCK would turn every later dispatch of that worktree into a failure and climb to the top level. |
-| Revert | `f8-route learn` joins `reverted` rows of the `f8-ship` ledger to dispatches by the branch's task key. Read-only; `f8-ship` is not changed. |
+| Revert | Not joined in S3: the `f8-ship` ledger names branches and the key is mostly a worktree name. `reverted` stays a reserved value for S5. |
 | Accepted | Only `review_approve`. A dispatch that nobody reviewed or repeated stays `null`. |
 
 A dispatch has one outcome, however many rows name it: readers (`decide` and `learn`) group rows by `ref`,
-and a failed outcome wins over an approval of the same `ref`, since the estimate is about the first pass.
+and for the estimate a failed outcome wins over an approval of the same `ref`, since it is about the first pass.
+A row counts for a level only if its run resolved to exactly `model_epoch` of that level's family and
+its `policy_rev` is the current one; a run on another model, or without a `start` row, is excluded and counted.
 
 Attribution was reconstructed for the past with weaker joins (commit ids in briefs): 43 of 162
 implementer dispatches in 30 days got a label, 31 of them eligible for the arm **[M]**. The
@@ -565,8 +574,8 @@ What the verified mod API allows (types of 2.1.335 **[V]**, none of it probed li
 
 Ruling. Re-dispatch is done at boundaries, where it is reliable:
 
-1. After a failed outcome the next dispatch of the same work is escalated by the program
-   (`failed_auto`), whether or not the caller marks it.
+1. After a failed outcome the next writer dispatch of the same work is escalated by the program
+   (`failed_level`), whether or not the caller marks it.
 2. A hold is itself a re-plan: the piece is done inline or dispatched later (5.3).
 3. A resume passes through unchanged. Refusing it to force a fresh, higher dispatch is possible but
    strands the agent's context; S5 decides from `resume_after_fail` counts, which are recorded now.
@@ -970,7 +979,7 @@ call was about 180–210 ms (94 ms for the workflow agent).
 | CLI missing | `status-line` fails → no status line → same as above | same |
 | Ledger not writable | Decision unaffected; outcomes are lost, so the estimate stops moving | stderr `f8-route:` line; `f8-rules check` |
 | Ledger tail unreadable at `decide` | `failed_auto` 0; the caller's `+N` still counts | `limited_by: ["outcomes_unreadable"]` |
-| Worker slice missing, failing, slower than 5 s, or of an unknown contract | No skills line; model, effort and caps unaffected | `skills_source: "unavailable"`; `f8-rules check` WARN |
+| Worker slice missing, failing, slower than `router.worker_timeout_s`, or of an unknown contract | No skills line; model, effort and caps unaffected | `skills_source: "unavailable"`; `f8-rules check` WARN |
 | Variant stale against the live base agent file | No type rewrite for that base in this session; model still applied | `effort_gap` rows; status line clause; `f8-rules check` FAIL |
 | Mod and CLI of different releases | Previous schema: answered in its shape. Any other: exit 2 → pass-through | `error` row `bad request`; toast |
 | Outcome attribution low or wrong | Nothing switches (`switch.auto` off); the arm keeps assigning until its stop | `f8-route learn` shows the attribution rate; target below |
@@ -1029,11 +1038,11 @@ Tests 1–20 run with a parameter fixture whose `policy.arms` is empty and with 
 22. Guard: `implement:` whose brief names `core-src/claude-hooks/f8-redline.py` → level 5, `opus`, type `…-high`, `floor: 5`, `assign: "prior"`; the same brief as `read:` on `f8-scout` → level 2. RED, property test (500 generated requests, fixed seed): no request with a `floor_kinds` kind or a risk-path writer gets a level below its floor, with any ledger content and any arm.
 23. Arm open: `assign_u` below the rate → level 4, `assign: "challenger"`; above → level 2, `"incumbent"`; the same session and `tool_use_id` give the same answer twice. Not eligible: no task key, `+1`, risk high, explicit model. Over 4000 generated ids the challenger share is 0.25 ± 0.03.
 24. Arm stop: a fixture ledger with 94 outcomes per level, or a first arm row older than 120 days → `assign: "prior"` and exactly one `policy` row `arm_closed`.
-25. `failed_auto`: a `review_block` outcome for the same session and task key → `implement:` without `+1` gets level 3; with `+2` declared gets level 4 (maximum, not sum); another session or key → level 2. RED: a `review_block` row and a `redispatched` row with the same `ref` count as one failure (level 3, not 4). RED: after one BLOCK, four unmarked `implement:` in a row all get level 3 and write no `redispatched` row. RED: after a later `review_approve` for the key, an unmarked `implement:` is back at level 2. RED: unreadable ledger → level 2, `outcomes_unreadable`, exit 0.
+25. Escalation: RED: after one BLOCK of a level-2 `implement`, `design:`, `review:` and a risk-path `implement:` stay at level 5; after a BLOCK at level 5 the next is level 6. RED: BLOCK and APPROVE from two parallel reviews give level 3 in either order; an APPROVE by a review dispatched after the BLOCK resets. RED: a scout or an unlabelled reviewer between implementer and review does not receive the outcome. `failed_auto`: a `review_block` outcome for the same session and task key → `implement:` without `+1` gets level 3; with `+2` declared gets level 4 (maximum, not sum); another session or key → level 2. RED: a `review_block` row and a `redispatched` row with the same `ref` count as one failure (level 3, not 4). RED: after one BLOCK, four unmarked `implement:` in a row all get level 3 and write no `redispatched` row. RED: after a later `review_approve` for the key, an unmarked `implement:` is back at level 2. RED: unreadable ledger → level 2, `outcomes_unreadable`, exit 0.
 26. Outcomes: `note finish` of a review-class dispatch with `verdict: "BLOCK"` writes one `outcome` row for the latest earlier non-review dispatch of that session and key, and none when there is no such dispatch; a `+1` decide writes `redispatched` for the previous one. RED: a finish without a verdict writes no outcome row.
 27. `learn` on the fixture ledger prints the expected counts, estimates to three decimals and verdicts (one fixture arm `up`, one `keep`, one undecided), twice with identical output. RED: rows with another `model_resolved`, an unknown `v` or an older `feat_v` are excluded and reported as excluded. `learn` leaves the parameter file and the ledger byte-identical.
 28. Epoch: a `start` row resolving `sonnet` to an id other than `model_epoch.sonnet` → the next `decide` writes one `policy` row `epoch`; counters of levels on that family restart; the decision itself is the prior's.
-29. Skills: with a stub worker CLI, `skills.routed` is its answer cut to `skills.max`; a second identical request does not start the stub; type `f8-reviewer` → `applied: false`, `skills_line: null`; an id the brief already names is dropped; a brief holding `[f8-route]` gets no line. RED: stub missing, exit 2, slower than 5 s, `contract: 3`, or an id with a space or over 64 characters → `skills_line: null`, `source: "unavailable"`, and every other field equal to the run without skills. The line matches `^\[f8-route\] Skills for this piece: agent-skills:[a-z0-9-]+(, agent-skills:[a-z0-9-]+){0,2}\. Load each with the Skill tool when you reach the step it covers; skip one that does not apply\.$`.
+29. Skills: with a stub worker CLI, `skills.routed` is its answer cut to `skills.max`; a second identical request does not start the stub; type `f8-reviewer` → `applied: false`, `skills_line: null`; an id the brief already names is dropped; a brief holding `[f8-route]` gets no line. RED: stub missing, exit 2, slower than `router.worker_timeout_s`, `contract: 3`, or an id with a space or over 64 characters → `skills_line: null`, `source: "unavailable"`, and every other field equal to the run without skills. The line matches `^\[f8-route\] Skills for this piece: agent-skills:[a-z0-9-]+(, agent-skills:[a-z0-9-]+){0,2}\. Load each with the Skill tool when you reach the step it covers; skip one that does not apply\.( Ponytail mode: (lite|full|ultra)\.)?$`.
 30. Device seam: with empty `touch_rules` and `device_skills`, `skills.device == []` and no device sentence for 500 generated briefs.
 31. Schema: a schema-1 request → schema-1 answer, no guard, no arm, no line; `schema: 3` → exit 2, `bad request`.
 32. Stale variant: `stale_bases: ["f8-implementer"]` → `type: null` at `implement+1`, `effort_target: "high"` still reported, stderr `variant stale`.
@@ -1060,7 +1069,7 @@ with `process.run` and `agent.spawn` hooked beneath the plugin:
 8. `prompt.compose`: section `f8-route:status` is last and `session`; absent when `status-line` failed.
 9. Stub answers `type` → beneath sees that `subagentType`; with an explicit model or `workflow` it does not.
 10. RED: a workflow agent's id counts as running until its `turn.complete`, then no longer.
-11. Stub answers `skills_line` → beneath, `prompt` is exactly the original, two newlines and the line; the same with `workflow` set. RED: without a line the prompt is identical; RED: a line that does not start with `[f8-route] ` or is longer than 300 characters is not appended and a `note error` call is observed.
+11. Stub answers `skills_line` → beneath, `prompt` is exactly the original, two newlines and the line; the same with `workflow` set. RED: without a line the prompt is identical; RED: a line that does not start with `[f8-route] ` or is longer than 400 characters is not appended and a `note error` call is observed.
 12. `agent.report` whose text ends with `F8-REVIEW: BLOCK abc1234` → `note finish` receives `verdict: "BLOCK"`, `verdict_sha: "abc1234"` and no other part of the text; a report without the line → `verdict: null`.
 13. `session.start` keeps `stale_bases` from `status-line`; every later request carries them.
 
@@ -1309,7 +1318,7 @@ sides disagree. No rule stops dispatching.
 |---|---|---|---|---|
 | `decide` | Mod ↔ CLI | `schema` in request and answer | The CLI answers the current and the previous schema; the mod ignores unknown answer keys | CLI sees another schema → exit 2 → the mod passes the spawn through, `error` row, toast |
 | Parameters | CLI ↔ parameter file | `params_schema` | None needed: both are in one release directory | Mismatch → exit 2 → pass-through |
-| Variant | Mod plugin ↔ base agent files | `agents/variants.json`: sha256 of each base at build | — | `status-line` hashes the live base files at session start → no type rewrite for a stale base, `effort_gap` rows, check FAIL; the model is still applied |
+| Variant | Mod plugin ↔ base agent files | `agents/variants.json`: sha256 of each base at build | — | `status-line --variants <file>` compares the live base files with the recorded hashes at session start and returns `stale_bases` → no type rewrite for a stale base, `effort_gap` rows, check FAIL; the model is still applied |
 | Worker slice | CLI ↔ agent-skills plugin | `contract` in the answer; presence of `router/worker-cli.mjs` | Contract 2 | File absent, failing or another contract → no skills line |
 | Plan | CLI ↔ `router/cli.mjs` | Behaviour (exit 2 on an unknown fact) | As today | `router.status`; caps still printed |
 | Ledger | Writers ↔ `learn`, analysers | `v`, `feat_v` | Readers skip and count rows they do not know | — |
