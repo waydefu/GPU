@@ -7,8 +7,10 @@ What it does, in order (any failure stops before settings.json is touched):
   1. copies the hook scripts this repo owns into ~/.claude/hooks (and the client wrapper into ~/.claude/hooks/bin);
   2. copies claude-settings-hooks.json to ~/.claude/hooks/settings-hooks.json (the deployed manifest f8-rules checks);
   3. writes ~/.claude/hooks/DEPLOYED.sha256 for those files;
-  4. backs up ~/.claude/settings.json to settings.json.pre-wiring-<YYYYMMDD-HHMMSS> and replaces only its "hooks"
-     key with the manifest (atomic rename; every other key and its order kept).
+  4. backs up ~/.claude/settings.json to settings.json.pre-wiring-<YYYYMMDD-HHMMSS>, replaces only its "hooks"
+     key with the manifest and sets the one "env" key CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS to the largest read-only plus
+     writer cap of the memory tiers in scripts/f8_dispatch_params.json, a static backstop under f8-route
+     (docs/F8-ROUTE-DESIGN-20261210.md, section 1, item 7, and section 6); an "env" that is not an object is refused; atomic rename, every other key, every other env entry and their order kept.
 Binaries (f8-redline, f8-lang-guard) and f8-review-record.py are installed by their own installers; this script
 only checks that the files the manifest runs exist.
 
@@ -31,6 +33,8 @@ SETTINGS = "/root/.claude/settings.json"
 MANIFEST = f"{HOOKS}/settings-hooks.json"
 DEPLOYED = f"{HOOKS}/DEPLOYED.sha256"
 # repo file -> deployed path, mode
+PARAMS = os.path.join(os.path.dirname(os.path.dirname(SRC)), "scripts", "f8_dispatch_params.json")
+ENV_KEY = "CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS"
 FILES = [("f8-resource-sample.sh", f"{HOOKS}/f8-resource-sample.sh", 0o700),
          ("f8-notify.py", f"{HOOKS}/f8-notify.py", 0o700),
          ("f8-redline-client", f"{HOOKS}/bin/f8-redline-client", 0o755),
@@ -61,6 +65,14 @@ def hook_files(hooks):
     return sorted(out)
 
 
+def env_value():
+    """CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS: the largest read-only plus writer cap of any memory tier, as a string. Not the
+    largest single cap: the host refuses a spawn past it, and the mod counts that as a failed start (design 6)."""
+    with open(PARAMS, encoding="utf-8") as fh:
+        tiers = json.load(fh)["mem_tiers"]
+    return str(max(t["readonly"] + t["writer"] for t in tiers))
+
+
 def main():
     dry = "--dry-run" in sys.argv[1:]
     with open(os.path.join(SRC, "claude-settings-hooks.json"), encoding="utf-8") as fh:
@@ -73,12 +85,19 @@ def main():
     # the inline redline command falls back to the .py when the binary is missing; both missing is an error
     if missing:
         sys.exit(f"install-wiring: the manifest runs files that are not installed: {missing}")
-    old = settings.get("hooks")
+    try:
+        env = env_value()
+    except (OSError, ValueError, KeyError, TypeError) as e:
+        sys.exit(f"install-wiring: cannot read the memory tiers of {PARAMS} ({e.__class__.__name__})")
+    if not isinstance(settings, dict) or not isinstance(settings.get("env", {}), dict):
+        sys.exit(f"install-wiring: {SETTINGS} has an \"env\" that is not an object; repair it by hand first")
+    old, old_env = settings.get("hooks"), settings.get("env", {}).get(ENV_KEY)
     if dry:
         print("install-wiring: dry run; hooks would change:" if old != manifest else "install-wiring: hooks already match")
         for ev in sorted(set(manifest) | set(old or {})):
             if (old or {}).get(ev) != manifest.get(ev):
                 print(f"  {ev}: {len((old or {}).get(ev, []))} -> {len(manifest.get(ev, []))} matcher group(s)")
+        print(f"install-wiring: env {ENV_KEY} " + (f"would change: {old_env!r} -> {env!r}" if old_env != env else "already matches"))
         return
     os.makedirs(p(f"{HOOKS}/bin"), exist_ok=True)
     lines = []
@@ -96,6 +115,7 @@ def main():
         backup, n = backup.rsplit("~", 1)[0] + f"~{n}" if n > 1 else backup + f"~{n}", n + 1
     shutil.copy2(p(SETTINGS), backup)
     settings["hooks"] = manifest  # same key position when it existed
+    settings.setdefault("env", {})[ENV_KEY] = env
     with os.fdopen(os.open(p(SETTINGS) + ".new", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as fh:
         json.dump(settings, fh, ensure_ascii=False, indent=2)
         fh.write("\n")

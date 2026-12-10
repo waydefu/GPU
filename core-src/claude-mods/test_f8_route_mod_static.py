@@ -105,6 +105,8 @@ class Static(unittest.TestCase):
 
     def test_numbers_mirror_the_parameters(self):
         self.assertEqual(self.number("DECIDE_TIMEOUT_MS"), PARAMS["decide"]["timeout_ms"])
+        tests = re.search(r"^const DECIDE_TIMEOUT_MS = ([0-9_]+)$", read(PLUGIN, "hooks", "register.test.ts"), re.M)
+        self.assertEqual(int(tests.group(1).replace("_", "")), PARAMS["decide"]["timeout_ms"])  # the mod's tests follow it
         self.assertEqual(self.number("WORKFLOW_WAIT_S"), PARAMS["hold"]["workflow_wait_s"])
 
     def test_variants(self):

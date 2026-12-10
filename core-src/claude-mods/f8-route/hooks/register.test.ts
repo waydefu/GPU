@@ -9,6 +9,8 @@ type Reply = { exitCode: number; stdout: string } | Promise<{ exitCode: number; 
 const LINE = '[f8-route] Skills for this piece: agent-skills:ponytail. Load each with the Skill tool when you reach the step it covers; skip one that does not apply.'
 const HOLD = 'f8-route HOLD cap: 3 writer agents running, cap 3 at MemAvailable 3421 MB. Not now.'
 const origin = { plugin: 'engine', tier: 'core' } as const
+// Mirrors DECIDE_TIMEOUT_MS of register.ts and decide.timeout_ms of the parameters; test_f8_route_mod_static.py compares the three.
+const DECIDE_TIMEOUT_MS = 6_000
 
 const proceed = (over: Json = {}): Reply => ({
   exitCode: 0,
@@ -155,11 +157,11 @@ for (const [name, reply, kind] of faults)
     expect(w.seen.toasts).toBe(1)
   })
 
-test('4 RED fail-open: no answer within 3 s', async ($, on) => {
+test('4 RED fail-open: no answer within DECIDE_TIMEOUT_MS', async ($, on) => {
   const w = world(on, () => new Promise<never>(() => {}))
   const e = input()
   const out = $.agent.spawn(e)
-  await w.clock.advance(2_999)
+  await w.clock.advance(DECIDE_TIMEOUT_MS - 1)
   expect(w.spawned).toHaveLength(0)
   await w.clock.advance(1)
   expect((await out).agentId).toBe('a1')
@@ -405,7 +407,7 @@ test('W2b RED a question without an answer keeps the last hold', async ($, on) =
   const out = $.agent.spawn(inWorkflow(1))
   await w.clock.advance(15_000)
   expect(w.spawned).toHaveLength(0)
-  for (const ms of [15_000, 3_000, 15_000, 15_000]) await w.clock.advance(ms)
+  for (const ms of [15_000, DECIDE_TIMEOUT_MS, 15_000, 15_000]) await w.clock.advance(ms)
   expect((await out).agentId).toBe('a1')
   await w.clock.settle()
   expect(w.noted('error').map(r => [r.where, r.kind])).toEqual([['decide_again', 'failed'], ['decide_again', 'timeout']])
@@ -511,7 +513,8 @@ test('C1 every call of the CLI runs in HOME and within its time', async ($, on) 
   await out
   await w.clock.settle()
   expect(w.argv.map((a, i) => [a[1], w.inits[i]!.cwd, w.inits[i]!.timeoutMs])).toEqual([
-    ['status-line', '/home/u', 5_000], ['decide', '/home/u', 3_000], ['15', '/home/u', undefined], ['decide', '/home/u', 3_000], ['note', '/home/u', 3_000],
+    ['status-line', '/home/u', 5_000], ['decide', '/home/u', DECIDE_TIMEOUT_MS], ['15', '/home/u', undefined], ['decide', '/home/u', DECIDE_TIMEOUT_MS],
+    ['note', '/home/u', DECIDE_TIMEOUT_MS],
   ])
 })
 

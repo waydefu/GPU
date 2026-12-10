@@ -5,7 +5,7 @@ import type { AgentSpawnInput, EngineInterface, ProcessRunResult, Register, Turn
 
 // DECIDE_TIMEOUT_MS and WORKFLOW_WAIT_S mirror decide.timeout_ms and hold.workflow_wait_s in scripts/f8_dispatch_params.json;
 // test_f8_route_mod_static.py compares them.
-const DECIDE_TIMEOUT_MS = 3_000
+const DECIDE_TIMEOUT_MS = 6_000
 // A workflow agent without a `turn.complete` for two hours: its event was missed, and it must not hold a slot for ever.
 const WORKFLOW_STALE_MS = 7_200_000
 // Asked once per session. A slow start costs a few seconds; a lost status line costs the whole session.
@@ -156,7 +156,7 @@ const ask = async ($: EngineInterface, e: AgentSpawnInput, earlier: Slot[], now:
   )
 }
 
-/** `ask` within the 3 s of design 10, the host calls included. */
+/** `ask` within the limit of design 10 (DECIDE_TIMEOUT_MS), the host calls included. */
 const decide = async ($: EngineInterface, e: AgentSpawnInput, earlier: Slot[], now: number) => {
   const done = new AbortController()
   const late = $.clock.sleep(DECIDE_TIMEOUT_MS, { signal: done.signal }).then(
@@ -203,6 +203,9 @@ export const register: Register = on => {
           // Not $.clock.sleep, which spends the hook's 10 s budget.
           const isSlept = await $.process.run(['sleep', String(WORKFLOW_WAIT_STEP_S)], { cwd: await $.env.get('HOME') }).then(() => true, () => false)
           if (!isSlept || next.signal.aborted) break // aborted: the run was stopped, nobody waits for this agent any more
+          // The decide race waits on $.clock, which spends the hook's own budget: a question that could outrun it ends the wait
+          // with the last hold instead of leaving the spawn to the host's overrun handling.
+          if (next.budget.remainingMs < DECIDE_TIMEOUT_MS + 1_000) break
           try {
             d = await decide($, e, earlier, await $.clock.now())
           } catch (err) {

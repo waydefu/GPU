@@ -10,7 +10,7 @@ turning it off: [`../README.md`](../README.md).
 | `turn.complete` | A workflow agent raises no `agent.report`, so its finish is noted here; its slot is free again |
 | `session.start`, `prompt.compose` | `f8-route status-line` once; its text becomes the last section of the system prompt |
 
-**It fails open.** A missing CLI, exit 2, an answer that is not valid, no answer within 3 s or an exception of the mod: the
+**It fails open.** A missing CLI, exit 2, an answer that is not valid, no answer within 6 s (`decide.timeout_ms`) or an exception of the mod: the
 agent starts exactly as the caller wrote it, an `error` row is noted, and one toast a session says so. Only a valid `hold`
 refuses an agent.
 
@@ -42,6 +42,9 @@ base that changed on the machine gets no variant until they are rebuilt.
 - A workflow agent without a `turn.complete` for two hours stops being counted and writes a `stale_id` error row.
 - The event does not carry the `effort` of the call. The call's effort still wins; the ledger cannot see it.
 - Each question of a waiting workflow agent writes its own `decide` row with `hold`.
+- A waiting workflow agent stops waiting, with its last hold, when less than `DECIDE_TIMEOUT_MS` plus one second of the hook's
+  own budget (`next.budget.remainingMs`) is left before a question. `claude plugin test` meters that budget in real time
+  and gives a test no way to shorten it, so this stop is not covered by `register.test.ts`.
 - Tokens of a workflow agent are summed from its turn and are close to, not equal to, the count the host shows for others.
 - The variants appear in the model's list of agent types. The model should name the base type.
 - Nothing is written when the CLI is missing: the toast, and the missing `F8-ROUTE on`, are the only signs.

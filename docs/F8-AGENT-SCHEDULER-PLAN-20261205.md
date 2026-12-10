@@ -155,3 +155,10 @@ L1、L2 最大，但都要實驗才知道能動多少；L3、L4 小一些，但�
 - **並行很少用到上限**：子代理存活時間的 91% 落在同時 3 個以內，峰值 8。
 - **溫度**：CPU 最高 96.1 °C；取樣中 2% 在 85 °C 以上、0.2% 在 95 °C 以上。新門檻：85 °C 起上限減半，95 °C 起不派（依據寫在參數檔的 `_provenance`）。
 - **沒量到的**：每次派工的驗收結果（通過或失敗）不在紀錄裡，所以「哪一級開始失敗」仍然沒有資料；`handed_back`（82.5%）只表示子代理有正常交回，不代表成果通過。
+
+## 2026-12-10 補記：S3 已實作
+
+- **S3（#153 的調度決策核心）已實作，名稱 `f8-route`**。設計與裁決：`docs/F8-ROUTE-DESIGN-20261210.md`。程式在：`scripts/f8_route.py`（決策程式，`f8_dispatch.py` 照舊被它引用）、`scripts/f8_dispatch_params.json`（所有數值）、`core-src/claude-mods/f8-route/`（在派出當下套用決策的 Claude Code mod 與思考程度變體）、`core-src/claude-hooks/f8-redline.py` 與 `f8-redline-rs/`（規則 17 `heavy-direct`）、`core-src/f8-tools/f8-deploy` 與 `release.json`（部署與版本同步）、`core-src/f8-tools/local-bin/f8-rules`（新檢查）、`core-src/claude-agents/`（四個基礎代理檔，改由倉庫管理）。
+- 切片 A、B、C、G 已合併，A、B、C 已部署在本機；切片 D（規則段落、`dispatch-table` 共用段、審查者結論行、`CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS`、`f8-rules check` 的新檢查）在分支 `feat/f8-route-rules`，部署依設計第 12 節第 3、4 步由使用者決定。
+- M3 的查表（`f8_dispatch.py --kind`）在 Claude Code 上改由 mod 在派出當下套用，不再要模型自己查；Codex、Hermes、AGY 照 `dispatch-table` 共用段的表。
+- 使用者 2026-12-10 決定打開 `implement`、`test` 兩個隨機分派（第 2 級對第 4 級，四分之一）；`policy.switch.auto` 仍是 `false`，歷史資料還不會改變起始級別（S5 才開）。

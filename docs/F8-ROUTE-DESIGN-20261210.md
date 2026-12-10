@@ -625,7 +625,7 @@ model what to do when it is missing.
 | Running agents | `$.agent.list()` in the spawning session: `kind == "local_agent"` and status `pending`, `running` or `waiting`; plus the mod's in-flight reservations | list call fails: `running: []`, flagged | caps |
 | Workflow agents | not in the host list **[V]**; the mod keeps the `agentId` of each spawn result and drops it on that agent's `turn.complete` **[V, P4]** (also raised when a run is stopped; a stalled agent the host restarts gets an id the mod never sees) | an id older than 2 hours without an event is dropped and logged as `stale_id` (a missed event; agents often run longer than `hold.total_s`) | caps |
 | Outcomes of this session | the last 2000 rows of `dispatch.jsonl`, filtered by session | unreadable: `failed_auto` 0, flagged | escalation (5.2) |
-| Worker slice | per-session cache, else `worker-cli.mjs` of the installed plugin | missing, failing, slower than `router.worker_timeout_s` (1.5 s, inside the 3 s of `decide`) or unknown contract: no skills line, `skills_source: "unavailable"` | skills (5.5) |
+| Worker slice | per-session cache, else `worker-cli.mjs` of the installed plugin | missing, failing, slower than `router.worker_timeout_s` (1.5 s, inside the 6 s of `decide`) or unknown contract: no skills line, `skills_source: "unavailable"` | skills (5.5) |
 | Live base agent files | sha256 at `status-line` (session start), kept by the mod | differs from the variant's recorded base, or `status-line` failed, or the host has not offered the variant (`agent.offer`): no type rewrite for that base | effort (5.4, 14.2) |
 | Battery | last non-null `battery` row of `resources.jsonl` | `null` | reported only; no threshold has evidence |
 | Model quota | not available | — | not handled (S6) |
@@ -990,11 +990,25 @@ Also seen: a workflow's `label` arrives as `description`, so the kind prefix wor
 permission dialog and no auto-mode denial occurred. Spawn overhead with the list call and one process
 call was about 180–210 ms (94 ms for the workflow agent).
 
+**Observed on 2026-12-10, after slices A to C were deployed: a `decide` dropped by the mod's clock.** At
+19:21:16 session `40aa68e7` sent two agents at once. The CLI measured 1668 ms and 2996 ms for their `decide`
+(the `ms` of the two rows). The second exceeded 3 s on the mod's clock, which also counts the process start
+and the host calls: the mod wrote an `error` row of kind `timeout` at 19:21:20 and passed that spawn through,
+so it ran on its definition's model (`haiku`) instead of the policy's `sonnet`. Both `decide` rows have
+`heavy_jobs: 0`; a full test suite had entered the `f8-heavy` queue at 19:12:36 for about 7 minutes, so a heavy
+job is not shown to be the cause, and the source of the load is not established. Measured afterwards on the
+idle machine with a temporary ledger: 280 ms cold, 220 ms warm, 290 to 400 ms for four at once, cold or warm.
+`decide.timeout_ms` (and the mod's `DECIDE_TIMEOUT_MS`) went from 3000 to 6000 ms, twice the slowest CLI time
+observed, chosen on this one event; `router.worker_timeout_s` stays 1.5 s. The CLI's `$.process.run` does not
+count against a hook's own 10 s budget, but a `$.clock` wait does, and the race in `decide` arms one; so a held
+workflow agent, which asks again every 15 s, stops waiting with its last hold when less than
+`DECIDE_TIMEOUT_MS` plus one second of that budget is left (`next.budget.remainingMs`).
+
 ## 10. Failure behaviour
 
 | Failure | Effect | Visible as |
 |---|---|---|
-| `decide` exits 2, times out (3 s), prints non-JSON | Spawn proceeds unchanged (definition model, native ceiling, redline floor) | `error` row; one toast per session; `f8-rules check` FAIL on any error row in 24 h |
+| `decide` exits 2, times out (`decide.timeout_ms`, 6 s since 2026-12-10; 3 s before), prints non-JSON | Spawn proceeds unchanged (definition model, native ceiling, redline floor) | `error` row; one toast per session; `f8-rules check` (14.8): FAIL on an error row newer than the deployment, WARN on an older one of the last 24 h; a `decide` timeout is a WARN while timeouts stay within 10% of the day's `decide` rows |
 | Mod hook throws or overruns its 10 s own-time budget | Host skips the hook; spawn proceeds **[V]** | Host's failure line; missing `decide` row for a `start` |
 | Mod not loaded (plugin off, older engine) | Nothing applied | No `F8-ROUTE on` line → rule line sends the model to the CLI; `f8-rules check` FAIL |
 | CLI missing | `status-line` fails → no status line → same as above | same |
@@ -1177,7 +1191,7 @@ Frozen tests (temporary root through `F8_DEPLOY_ROOT`; installers replaced by st
 | 1 | `bash core-src/f8-tools/install-f8-route.sh`: copies the CLI files into `~/.local/share/f8-route/releases/<commit>/`, points `current` at it by one rename, links `~/.local/bin/f8-route`, records the hashes | `f8-route`, `f8-route explore`, `f8-route learn`, `f8-route plan '{"kind":"lookup","risk":"low","size":"single","budget":"normal"}'` | point `current` back at the previous release; on a first install remove the directory and the link (nothing is replaced) |
 | 2 | `bash core-src/claude-mods/install-claude.sh`: installs plugin `f8-route` pinned to a full commit, enables it | new session shows `F8-ROUTE on`; one dispatch produces `decide`, `start`, `finish` rows | disable the plugin (script `--off`); sessions fall back by themselves |
 | 3 | `install-wiring.py`: adds `CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS` to the user settings `env` | `f8-rules check` | restore the settings backup it writes |
-| 4 | Only after 2 is verified: back up `~/.claude/CLAUDE.md` and `shared-rules/dispatch-limits.md` as `.pre-route-<date>`, edit, `f8-rules sync`, `f8-rules check`; update `~/.claude/agents/f8-reviewer.md` | check passes | restore the backups, sync |
+| 4 | Only after 2 is verified: back up `~/.claude/CLAUDE.md` and `shared-rules/dispatch-limits.md` as `.pre-route-<date>`, edit, `f8-rules sync`, `f8-rules check`; `~/.claude/agents/f8-reviewer.md` is now repository-owned (`agents`, 14.8 item 7): the first `f8-deploy apply` stops on it because it was edited on this machine, and is run again with `--discard-local agents` | check passes | restore the backups, sync; `f8-deploy rollback` for the agents |
 | 5 | `f8-redline-rs/install.sh` | cases and `diff.py` in its output | the `.pre-*` binary and `.py` |
 | 6 | Update the agent-skills plugin pin after slices E and F merge | `f8-route plan '{"kind":"review",…}'` lists the new check; one `implement:` dispatch gets a skills line | previous pin |
 
@@ -1189,7 +1203,9 @@ which `release.json` marks `local`, so the owed step after a merge goes live onl
 steps above that install from the repository (1, 2, 3, 5, 6) become `f8-deploy apply <commit>`, which
 runs the same installers in the order of 14.4 and writes the journal; `f8-deploy rollback` replaces
 their per-step rollbacks. Step 4 stays by hand: `apply` edits no rule file and runs no `f8-rules
-sync`; it only runs `f8-rules check` as its last verification. The shared export for Codex, Hermes
+sync`; it only runs `f8-rules check` as its last verification. After a release that changes
+`mem_tiers`, that check reports the `dispatch-table` block as a WARN ("run f8-rules sync") for a day after the deployment, and as a FAIL after that, until
+`f8-rules sync` is run by hand (14.8 item 2). The shared export for Codex, Hermes
 and AGY is not moved by `apply` at all (14.7). Decisions put to the user at that point, separately:
 
 | Decision | Default if not decided |
@@ -1440,9 +1456,13 @@ Existing tools whose installed copy is the original (`core-src/f8-tools/README.m
 "local"`; `f8-deploy` reports their difference from the repository and never writes them.
 
 The four base agent files are the one case worth changing: variants can only stay in step with a
-base that has one source. Proposed, as the user's decision at deployment: they become
-repository-owned (`core-src/claude-agents/`). Until then they stay `local` and the stale-variant rule
-of 14.2 covers the gap.
+base that has one source. Decided by the user on 2026-12-10: they are repository-owned. The source is
+`core-src/claude-agents/f8-{implementer,reviewer,scout,visual-qa}.md`, and the artefact `agents` of
+`release.json` has `direction: "repo"`, installed by copy at step 3, before the mod. The copies in
+`docs/local-context/subagent/agent-f8-*.md` stay byte-identical, because the mod's variants and the
+drift test of slice A (test 15) read them; `core-src/f8-tools/test_f8_deploy.py` test 16 compares the two,
+so a change to a base agent file changes both in one PR. The stale-variant rule of 14.2 still catches a
+hand edit on the machine.
 
 ### 14.6 Policy data across updates
 
@@ -1499,6 +1519,83 @@ Also:
   Stale marks are ignored: on this machine every version carries some.
 - A destination path belongs to exactly one artefact. A `release.json` that names a path under a
   repository artefact and under any other artefact is refused (exit 2).
+- Decided by the user on 2026-12-10, after slice G: the base agent files are repository-owned (14.5),
+  so the `local` artefacts are `rules`, `live-tools` and `shared-export`; `release.json` pins agent-skills at
+  `84277f110829`, the plugin this machine runs, which holds the worker slice; the arms `implement` and
+  `test` are open (`switch.auto` stays `false`).
+
+### 14.8 Implemented differently (slice D)
+
+Where slice D (`core-src/f8-tools/local-bin/f8-rules`, the rule files, `install-wiring.py`) departs from
+sections 8.4, 11 and 12, and why:
+
+1. **The environment key is not in `claude-settings-hooks.json`.** That file is the `hooks` object itself:
+   `f8-rules check` compares it whole with `settings.json`'s `hooks`, and `f8-deploy` with
+   `~/.claude/settings.json#hooks`. A key that is not an event would break both. `install-wiring.py`
+   computes `CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS` from `scripts/f8_dispatch_params.json` of the same
+   checkout when it installs (the largest read-only plus writer cap of any memory tier, 17 today: per
+   section 6 a spawn the host refuses counts in the mod as a failed start, so the backstop must not bind
+   before the mod's own caps) and keeps every other `env` entry; an `env` that is not an object makes it
+   stop before it writes anything. `release.json` names the key
+   (`~/.claude/settings.json#env.CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS`, presence only; `DEPLOYED.json`
+   records its value) and lists the parameters in the wiring artefact's `src`, so a change of the tiers
+   makes the wiring owed.
+2. **`f8-rules sync` renders `dispatch-table`** from the deployed parameters
+   (`~/.local/share/f8-route/current/f8_dispatch_params.json`) into its canonical file, then copies the
+   block as it copies every other. `check` compares the canonical with that rendering and each copy with
+   the canonical. The block also carries the other clients' own caps (4 read-only, 1 writer), moved out
+   of `dispatch-limits`: they are the user's rules for those clients, not parameters. The rendering of
+   the repository's parameters is kept in `docs/local-context/subagent/dispatch-table.md` and compared by
+   test 16. The begin marker of this block points at `scripts/f8_dispatch_params.json` and `sync`, not at
+   the canonical file, which is rendered. `apply` runs no `sync`, so after a release that changes
+   `mem_tiers` the canonical still holds the table of an earlier release: `check` reports that as a WARN
+   ("run f8-rules sync") for one day after the deployment when the canonical equals the rendering of another release's parameters under
+   `~/.local/share/f8-route/releases/` (the previously deployed one among them), and as a FAIL otherwise;
+   so a change of the tiers does not stop the last step of `apply`. Before the first `sync`, step 4 adds an empty marker pair for `dispatch-table` to the Codex,
+   AGY (both files) and Hermes rule files and to the roster by hand, as for any new block.
+3. **"The deployed commit" of the plugin check** is the commit in `DEPLOYED.json`; before the first
+   `f8-deploy apply` (the state of this machine on 2026-12-10) it is the release the `current` link of
+   `f8-route` names.
+4. **While `f8-deploy status` exits 4** (`in_progress`), the checks that come from its answer (the set,
+   stale variants, the export pin, the cache) print one PASS line saying nothing was judged; the plugin,
+   worker-slice, rule, environment and ledger checks still run. Nothing deployed yet, owed rows and
+   artefacts behind `origin/main` are WARN; a local edit, an interrupted journal and a still running
+   installer are FAIL.
+5. **Ledger checks** read the last 16 MB of `dispatch.jsonl`. The error check and the share of `start` rows
+   with a `decide` row both count the last 24 h (the design gives no window for the share); a `start` row
+   is decided when its `id` names a `decide` row. An `error` row at or after the latest deployment (the later
+   of `ts` of `DEPLOYED.json`, else the time the `current` link of `f8-route` was set, and the end of the last
+   rollback in f8-deploy's `journal.jsonl`, so that rows of a withdrawn release do not count) is a FAIL; one of the last 24 h
+   that is older is a WARN, so an error the release being applied may fix does not stop the last step of
+   `f8-deploy apply` for a day. The model-release WARN repeats the rule of
+   `epoch_mismatches` in `scripts/f8_route.py` (f8-rules does not import the CLI). A row whose `ts` is not a
+   number, or whose `id`, `model_*`, `where` or `kind` is neither a string nor null, is skipped; an
+   object-valued setting (`env`, `enabledPlugins`, `plugins`) that is not an object reads as empty; and a
+   check that still raises becomes one FAIL line naming it, the others still running.
+6. **Claude's rule file:** the lead of the bullet that introduced the ladder table ("依工作類別定起點，失敗才升一級
+   …每次派工明確帶 `model` 與 `effort`") went with the table, because it tells the model to pass `model`,
+   which the rule of 8.4 forbids. The sub-bullets after it are kept as they were.
+7. **The reviewer definition** in the repository was older than the live file, which already had the
+   verdict-line rule for merge reviews. The new `core-src/claude-agents/f8-reviewer.md` starts from the
+   live file, widens that rule to every review that names a commit, and asks for the list of what was not
+   checked before the verdict line (ruling 9). The mod reads only the last line, so the list cannot come
+   after it; the verdict is one line, for the head commit of what was reviewed, also when it spans several.
+8. **The one change to the mod in this slice:** `DECIDE_TIMEOUT_MS` in `register.ts` and
+   `decide.timeout_ms` went from 3000 to 6000 ms, for the dropped `decide` observed in section 9 (one event,
+   load source not established); and a held workflow agent stops waiting with its last hold when less than
+   `DECIDE_TIMEOUT_MS` plus one second of the hook's own budget is left before a question (not testable
+   under `claude plugin test`, which meters that budget in real time; the mod's README says so). The mod's
+   tests take the limit from a constant that the static test compares with the parameters. Nothing in
+   `scripts/f8_route.py` checks the range of `decide.timeout_ms`; slice A's test keeps
+   `router.worker_timeout_s` at most half of it (1.5 s against 6 s).
+9. **A `decide` timeout is graded by rate** in `f8-rules check`, on a line of its own: a WARN while
+   timeouts are at most 10% of the `decide` rows of the last 24 h, or, while there are under 30 `decide`
+   rows, fewer than 3 whatever their share; a FAIL above that. A timeout of a held workflow agent's
+   repeated question (`where: "decide_again"`) counts as one too. A few slow answers are expected; many mean
+   the limit or the machine is wrong. Every other error row keeps the rule of item 5.
+10. **`f8-rules` is `local`** (14.7): the new checks run on the machine only once it is copied by hand at
+   step 4. Until steps 3 and 4 are done, the copy in the repository reports FAIL there for the rule line,
+   the `dispatch-table` block and the environment key, which is expected.
 
 ## 15. Community and open-source comparison
 

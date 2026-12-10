@@ -86,7 +86,9 @@ class InstallTest(unittest.TestCase):
             s = json.load(fh)
         self.assertEqual(list(s), ["env", "hooks", "permissions"])  # key order kept
         self.assertEqual(s["hooks"], MANIFEST)
-        self.assertEqual((s["env"], s["permissions"]), (self.settings["env"], self.settings["permissions"]))
+        # the one env key is added; the user's other env entries stay, in their order
+        self.assertEqual(list(s["env"].items()), [("A", "1"), ("CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS", "17")])
+        self.assertEqual(s["permissions"], self.settings["permissions"])
         backups = [n for n in os.listdir(self.root + "/root/.claude") if n.startswith("settings.json.pre-wiring-")]
         self.assertEqual(len(backups), 1)
         with open(self.root + "/root/.claude/" + backups[0]) as fh:
@@ -111,11 +113,60 @@ class InstallTest(unittest.TestCase):
                 originals.append(json.load(fh) == self.settings)
         self.assertEqual(originals.count(True), 1)
 
+    def test_env_that_is_not_an_object_is_refused(self):
+        """RED: nothing is written, settings.json included."""
+        for bad in ("x", ["A=1"], None):
+            self.settings["env"] = bad
+            self.write_settings(self.settings)
+            r = self.run_install()
+            self.assertNotEqual(r.returncode, 0)
+            self.assertIn('"env" that is not an object', r.stderr)
+            with open(self.root + iw.SETTINGS) as fh:
+                self.assertEqual(json.load(fh), self.settings)
+            self.assertFalse(os.path.exists(self.root + iw.DEPLOYED))
+
+    def test_env_key_without_env(self):
+        del self.settings["env"]
+        self.write_settings(self.settings)
+        self.assertEqual(self.run_install().returncode, 0)
+        with open(self.root + iw.SETTINGS) as fh:
+            self.assertEqual(json.load(fh)["env"], {"CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS": "17"})
+
+    def test_env_key_follows_the_parameters(self):
+        """RED: the value is computed from the memory tiers next to the script, not written in it."""
+        top = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, top, True)
+        os.makedirs(top + "/core-src/claude-hooks")
+        os.makedirs(top + "/scripts")
+        for n in ("install-wiring.py", "claude-settings-hooks.json", "f8-resource-sample.sh", "f8-notify.py", "f8-redline-client"):
+            shutil.copy(os.path.join(D, n), top + "/core-src/claude-hooks/" + n)
+        env = dict(os.environ, F8_WIRING_ROOT=self.root)
+
+        def run():
+            return subprocess.run([sys.executable, "-I", top + "/core-src/claude-hooks/install-wiring.py"],
+                                  capture_output=True, text=True, env=env, timeout=30)
+        r = run()  # no parameter file: stops before anything is written
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("f8_dispatch_params.json", r.stderr)
+        self.assertFalse(os.path.exists(self.root + iw.DEPLOYED))
+        with open(top + "/scripts/f8_dispatch_params.json", "w") as fh:
+            json.dump({"mem_tiers": [{"floor_mb": 0, "readonly": 0, "writer": 0}, {"floor_mb": 1500, "readonly": 3, "writer": 7}]}, fh)
+        self.assertEqual(run().returncode, 0)
+        with open(self.root + iw.SETTINGS) as fh:
+            self.assertEqual(json.load(fh)["env"]["CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS"], "10")  # 3 + 7, not 7
+
+    def test_env_key_is_the_largest_cap_of_the_real_parameters(self):
+        with open(os.path.join(os.path.dirname(os.path.dirname(D)), "scripts", "f8_dispatch_params.json")) as fh:
+            tiers = json.load(fh)["mem_tiers"]
+        self.assertEqual(iw.env_value(), str(max(t["readonly"] + t["writer"] for t in tiers)))
+        self.assertEqual(iw.env_value(), "17")
+
     def test_dry_run_changes_nothing(self):
         before = sorted(os.listdir(self.root + "/root/.claude/hooks"))
         r = self.run_install("--dry-run")
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("would change", r.stdout)
+        self.assertIn("CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS would change: None -> '17'", r.stdout)
         with open(self.root + iw.SETTINGS) as fh:
             self.assertEqual(json.load(fh), self.settings)
         self.assertEqual(sorted(os.listdir(self.root + "/root/.claude/hooks")), before)
