@@ -309,7 +309,8 @@ def installer_running():
     """The pid of an installer an interrupted f8-deploy left running, or None. Its descendants are not tracked: a daemon an
     installer leaves behind blocks nothing."""
     rec = read_json(INSTALLER) if os.path.exists(INSTALLER) else None
-    return rec["pid"] if rec and started(rec["pid"]) == rec["start"] else None
+    # A record without a start time (the installer had ended before it was read) names no process: None == None would block for ever.
+    return rec["pid"] if rec and rec.get("start") is not None and started(rec["pid"]) == rec["start"] else None
 
 
 @contextlib.contextmanager
@@ -569,8 +570,9 @@ def covered(row, commit, skills):
             noted = datetime.datetime.fromisoformat(row["ts"]).timestamp()
         except (KeyError, TypeError, ValueError):
             return False
-        log = (git("reflog", "show", "--format=%H %ct", MAIN, clone=clone, ok=True) or b"").decode().split()
-        later = [h for h, t in zip(log[::2], log[1::2]) if int(t) >= noted]
+        # %gd with --date=unix is when the ref moved here (`...@{1796896252}`); the commit's own time is earlier than the row.
+        log = (git("reflog", "show", "--date=unix", "--format=%H %gd", MAIN, clone=clone, ok=True) or b"").decode()
+        later = [h for h, t in re.findall(r"^([0-9a-f]{40}) .*@\{(\d+)\}$", log, re.M) if int(t) >= noted]
         merged = later[-1] if later else None  # the reflog is newest first
     return bool(re.fullmatch(r"[0-9a-f]{40}", str(merged))) and git("merge-base", "--is-ancestor", merged, tip, clone=clone, ok=True) is not None
 

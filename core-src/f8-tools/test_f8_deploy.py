@@ -7,6 +7,7 @@ two plugins and of redline. F8_DEPLOY_PY points the suite at another copy of f8-
 Frozen test 7 (f8-ship writes the owed row) is in core-src/git-hooks/test_f8_ship.py (test_deploy_owed_*); frozen test 9
 (`params-diff --safe`) is test_params_diff_safe in scripts/test_f8_route.py.
 """
+import datetime
 import hashlib
 import importlib.machinery
 import importlib.util
@@ -621,6 +622,38 @@ class Deploy(unittest.TestCase):
             p.wait()
         self.f8("apply", self.B)
         self.assertFalse(os.path.exists(self.state + "/installer.json"))
+        # RED: a record without a start time, of a process that is gone, blocks nothing
+        put(self.state + "/installer.json", {"pid": p.pid, "start": None, "cmd": ["bash", "x"]})
+        self.assertIsNone(self.status()["installer_running"])
+        self.f8("apply", self.B)
+
+    def test_15d_red_a_merge_without_its_commit_is_cleared_by_the_next_fetch(self):
+        """f8-ship could not read the merge commit: the row is covered once an origin/main fetched after it is deployed, although
+        that commit was made before the row was written."""
+        with tempfile.TemporaryDirectory() as t:
+            env = dict(self.env, GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@example.invalid", GIT_COMMITTER_NAME="t",
+                       GIT_COMMITTER_EMAIL="t@example.invalid", GIT_COMMITTER_DATE="2026-12-10T08:00:00Z")
+            g = lambda *a, e=env: subprocess.run(["git", "-C", t, *a], env=e, check=True, capture_output=True, text=True).stdout.strip()
+            g("init", "-q")
+            g("commit", "-q", "--allow-empty", "-m", "merge")
+            head = g("rev-parse", "HEAD")
+            fetch = {k: v for k, v in env.items() if k != "GIT_COMMITTER_DATE"}  # the reflog takes its time from it: the fetch is now
+            g("-c", "core.logAllRefUpdates=always", "update-ref", "refs/remotes/origin/main", head, e=fetch)
+            saved = dict(os.environ)
+            os.environ.update(F8_DEPLOY_ROOT=self.root, HOME="/root", F8_DEPLOY_CLONE=t)
+            try:
+                loader = importlib.machinery.SourceFileLoader("f8_deploy_covered", TOOL)
+                M = importlib.util.module_from_spec(importlib.util.spec_from_loader("f8_deploy_covered", loader))
+                loader.exec_module(M)
+            finally:
+                os.environ.clear()
+                os.environ.update(saved)
+            row = {"repo": "github.com/waydefu/GPU", "merge_sha": None}
+            now = datetime.datetime.now(datetime.timezone.utc)
+            before, after = ((now + datetime.timedelta(seconds=s)).isoformat() for s in (-60, 3600))
+            self.assertTrue(M.covered(dict(row, ts=before), head, None))   # written after the commit was made, fetched later
+            self.assertFalse(M.covered(dict(row, ts=after), head, None))   # nothing fetched since the row
+            self.assertFalse(M.covered(dict(row, ts="t"), head, None))
 
     def test_17_one_owner_per_installed_path(self):
         """RED: a release that names a local file again under a repository artefact is refused before anything happens."""
