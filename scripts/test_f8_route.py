@@ -559,6 +559,24 @@ class Policy(Base):
                 n += R.decide(self.req("implement: x", prompt=brief, tool_use_id=f"id{i}"), c)[0]["assign"] == "challenger"
         self.assertAlmostEqual(n / 4000, 0.25, delta=0.03)
 
+    def test_23_workflow_agents_are_drawn_one_by_one(self):
+        """All agents of a run carry the run's tool_use_id: without the index they would all get the same level."""
+        c = R.Ctx(R.load_params(self.with_arms()), 5000 * MB, 50.0, NOW)
+        brief = "work in .claude/worktrees/wt1"
+
+        def u(text):
+            return int(hashlib.sha256(text.encode()).hexdigest()[:8], 16) / 2 ** 32
+
+        def drawn(workflow):
+            d, rows = R.decide(self.req("implement: x", "workflow-subagent", brief, tool_use_id="run1", workflow=workflow), c)
+            return d["assign"], rows[0]["assign_u"]
+        with mock.patch.dict(os.environ, self.env, clear=True):
+            got = [drawn({"run": "wf_1", "index": i}) for i in range(400)]
+            self.assertEqual([x[1] for x in got], [u(f"s1run1:{i}") for i in range(400)])
+            self.assertAlmostEqual(sum(x[0] == "challenger" for x in got) / 400, 0.25, delta=0.07)
+            for wf in (None, {"run": "wf_1"}, {"run": "wf_1", "index": None}, {"run": "wf_1", "index": True}, {"run": "wf_1", "index": "3"}):
+                self.assertEqual(drawn(wf)[1], u("s1run1"), wf)          # the draw of an agent without an index is unchanged
+
     def test_24_arm_stop(self):
         pf = self.with_arms()
         brief = "work in .claude/worktrees/wt1"
@@ -821,6 +839,7 @@ class Tools(Base):
                "arm stop": lambda p: p["policy"]["arms"]["test"].update(stop_days=121),
                "external floor": lambda p: p.update(external_min_mb=4000),
                "heavy floor": lambda p: p["heavy"].update(floor_mb=1400),
+               "workflow wait (the mod mirrors it)": lambda p: p["hold"].update(workflow_wait_s=60),
                "outside the reviewed-safe set": lambda p: p["router"].update(timeout_s=6),
                "unlisted type to readonly": lambda p: p["agent_classes"].update({"*": "readonly"}),
                "risk name removed": lambda p: p["policy"]["risk_names"].pop(),
@@ -1285,6 +1304,12 @@ class ReviewMajor(Base):
         for mx in (-1, 4, "3"):
             p["skills"]["max"] = mx
             self.assertEqual(self.run_cli(["--list", "--params", self.write_params(p, "bad.json")])[0], 2, mx)
+        p = copy.deepcopy(self.base)
+        rev = R.policy_rev(p)
+        for wait, rc in ((0, 0), (600, 0), (601, 2), (-1, 2), (None, 2), (True, 2), (1.5, 2), ("90", 2)):
+            p["hold"]["workflow_wait_s"] = wait
+            self.assertEqual(self.run_cli(["--list", "--params", self.write_params(p, "bad.json")])[0], rc, wait)
+            self.assertEqual(R.policy_rev(p), rev)               # no stratum depends on it: the history stays
 
 
 class ReviewMinor(Base):
@@ -1349,7 +1374,8 @@ class ReviewMinor(Base):
     def test_n5_red_no_tool_use_id_no_arm(self):
         pf = self.with_arms()
         for tid in (None, ""):
-            self.assertEqual(self.decide("implement: x", prompt=BRIEF, params=pf, tool_use_id=tid)[1]["assign"], "prior")
+            for wf in (None, {"run": "wf_1", "index": 1}):
+                self.assertEqual(self.decide("implement: x", prompt=BRIEF, params=pf, tool_use_id=tid, workflow=wf)[1]["assign"], "prior")
 
     def test_n6_red_paths_and_project_names_stay_out(self):
         for detail in ("ENOENT: spawn /root/projects/acme-secret/worktrees/launch-x", "ENOENT: open C:\\work\\acme-secret\\launch-x",

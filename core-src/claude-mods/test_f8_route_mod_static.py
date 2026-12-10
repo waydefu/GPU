@@ -105,9 +105,7 @@ class Static(unittest.TestCase):
 
     def test_numbers_mirror_the_parameters(self):
         self.assertEqual(self.number("DECIDE_TIMEOUT_MS"), PARAMS["decide"]["timeout_ms"])
-        self.assertEqual(self.number("WORKFLOW_STALE_MS"), PARAMS["hold"]["total_s"] * 1000)
-        wait = PARAMS["hold"]["workflow_wait_s"]          # null until the design is amended: then the mod must follow it
-        self.assertIn(self.number("WORKFLOW_WAIT_S"), (90,) if wait is None else (wait,))
+        self.assertEqual(self.number("WORKFLOW_WAIT_S"), PARAMS["hold"]["workflow_wait_s"])
 
     def test_variants(self):
         self.assertEqual(sorted(os.listdir(AGENTS)), sorted([n + ".md" for _, _, n in VARIANTS] + ["variants.json"]))

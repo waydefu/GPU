@@ -162,6 +162,9 @@ def validate(p):
                     ("heavy.info_max_age_s", p["heavy"]["info_max_age_s"]), ("skills.max", p["skills"]["max"])):
         if not is_int(v) or v < 0:
             raise ValueError(name + " must be an integer of at least 0")
+    wait = p["hold"]["workflow_wait_s"]
+    if not is_int(wait) or not 0 <= wait <= 600:
+        raise ValueError("hold.workflow_wait_s must be an integer from 0 to 600")
     if p["skills"]["max"] > 3:
         raise ValueError("skills.max must be 0 to 3")
     at = p["skills"]["apply_types"]
@@ -778,7 +781,10 @@ def decide(req, c):
                     if st["announced"] is None or c.now - st["announced"] > 30 * 86400:
                         rows.append(row(c, "policy", what="arm_closed", kind=kind, arm_key=arm_key(kind, arm, p), counts={str(k): v for k, v in st["n"].items()}))
                 else:
-                    assign_u = int(hashlib.sha256((session + tuid).encode()).hexdigest()[:8], 16) / 2 ** 32
+                    # The agents of one workflow run share the tool_use_id: the index gives each its own draw.
+                    index = workflow.get("index") if workflow else None
+                    draw = session + tuid + (f":{index}" if is_int(index) else "")
+                    assign_u = int(hashlib.sha256(draw.encode()).hexdigest()[:8], 16) / 2 ** 32
                     chal = assign_u < arm["rate"]
                     start, assign = arm["challenger"] if chal else arm["incumbent"], "challenger" if chal else "incumbent"
         level = min(max(start + failed, (failed_level or 0) + 1, at_least), top)      # above what failed, never a blind sum

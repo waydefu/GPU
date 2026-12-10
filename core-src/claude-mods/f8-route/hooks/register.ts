@@ -3,17 +3,18 @@
 // the agent starts exactly as the caller wrote it. Only a valid `hold` answer refuses one.
 import type { AgentSpawnInput, EngineInterface, ProcessRunResult, Register, TurnCompleteReason } from 'claude-code'
 
-// Mirrors of decide.timeout_ms and hold.total_s in scripts/f8_dispatch_params.json; test_f8_route_mod_static.py compares them.
+// DECIDE_TIMEOUT_MS and WORKFLOW_WAIT_S mirror decide.timeout_ms and hold.workflow_wait_s in scripts/f8_dispatch_params.json;
+// test_f8_route_mod_static.py compares them.
 const DECIDE_TIMEOUT_MS = 3_000
-const WORKFLOW_STALE_MS = 900_000
+// A workflow agent without a `turn.complete` for two hours: its event was missed, and it must not hold a slot for ever.
+const WORKFLOW_STALE_MS = 7_200_000
 // Asked once per session. A slow start costs a few seconds; a lost status line costs the whole session.
 const STATUS_TIMEOUT_MS = 5_000
 const PROMPT_BYTES = 65_536
 const LINE_PREFIX = '[f8-route] '
 const LINE_MAX = 400
 // Seconds a held workflow agent waits inside the hook for a free slot before it is refused: a refusal would lose its piece,
-// because `agent()` throws. 90 s is what probe P6 tested; 0 turns the wait off, and a hold is then a plain hold. The
-// parameter hold.workflow_wait_s is null and the CLI does not pass it on, so the number stands here.
+// because `agent()` throws. 90 s is what probe P6 tested; 0 turns the wait off, and a hold is then a plain hold.
 const WORKFLOW_WAIT_S: number = 90
 const WORKFLOW_WAIT_STEP_S = 15
 const AGENTS_MAX = 500

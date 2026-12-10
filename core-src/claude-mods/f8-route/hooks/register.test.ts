@@ -237,10 +237,10 @@ test('10 RED a workflow agent counts as running, with its class, until its turn.
   expect(w.asked.map(r => r.running)).toEqual([[], [{ type: 'workflow-subagent', class: 'readonly' }], []])
 })
 
-test('10b a workflow agent without an event for 900 s is dropped and logged', async ($, on) => {
+test('10b a workflow agent without an event for two hours is dropped and logged', async ($, on) => {
   const w = world(on)
   await $.agent.spawn(inWorkflow(1))
-  await w.clock.advance(900_000)
+  await w.clock.advance(7_200_000)
   await $.agent.spawn(input())
   await w.clock.advance(1)
   await $.agent.spawn(input())
