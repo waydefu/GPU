@@ -124,6 +124,16 @@ class Restore(unittest.TestCase):
             self.write(f, *FILES[f])
         self.assertEqual(self.names(), [])
 
+    def test_directory_in_the_way(self):
+        self.run_tool("save")
+        guard = f"{self.root}{H}/.claude/hooks/bin/f8-redline"
+        os.unlink(guard)
+        os.mkdir(guard)
+        r = self.run_tool("--yes")
+        self.assertIn("nothing changed", r.stderr)
+        self.assertNotIn("Traceback", r.stderr)
+        self.assertEqual([n for n in os.listdir(f"{self.root}{H}/.local/share/f8-restore") if n.startswith(".")], [])
+
     def test_link_comes_back_as_link(self):
         link = f"{self.root}{H}/.local/share/f8-git-hooks/pre-commit"
         os.symlink("pre-push", link)

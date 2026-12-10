@@ -92,11 +92,14 @@ def guard_denies():
     """Names of installed guard programs that do not deny a command they must deny (f8-rules does not run them)."""
     call = json.dumps({"hook_event_name": "PreToolUse", "tool_name": "Bash", "cwd": "/", "session_id": "f8-restore",
                        "tool_input": {"command": "git push"}})
+    # ignore the user's current allowances, and keep this probe out of the decision log
+    env = {**os.environ, "F8_REDLINE_ALLOW_DIR": "/nonexistent", "F8_REDLINE_LOG": ""}
     bad = []
     for f, cmd in ((f"{HOME}/.claude/hooks/bin/f8-redline", []),
                    (f"{HOME}/.claude/hooks/f8-redline.py", [sys.executable, "-I"])):
         try:
-            r = subprocess.run([*cmd, p(f)], input=call, capture_output=True, text=True, timeout=10)
+            r = subprocess.run([*cmd, p(f)], input=call, env=env, capture_output=True, text=True,
+                               timeout=10)
             if json.loads(r.stdout)["hookSpecificOutput"]["permissionDecision"] != "deny":
                 bad.append(f)
         except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError):
@@ -138,7 +141,11 @@ def save(suffix="", extra=()):
     os.mkdir(tmp, 0o700)
     manifest = {}
     for f in sorted({*live_files(), *(f for f in extra if os.path.lexists(p(f)))}):
-        (data, mode), dst = entry(p(f)), f"{tmp}/files{f}"
+        try:
+            (data, mode), dst = entry(p(f)), f"{tmp}/files{f}"
+        except OSError as e:
+            shutil.rmtree(tmp)
+            die(f"cannot keep a copy of {f} ({e.strerror}), so nothing changed; move it away and run this again")
         os.makedirs(os.path.dirname(dst), mode=0o700, exist_ok=True)
         with open(dst, "wb") as fh:
             fh.write(data)
@@ -300,6 +307,10 @@ def apply(args):
                 print("已接回 git 的推送前掃描（core.hooksPath）。")
     if dry:
         return 0
+    if not ROOT and not change:
+        cur = subprocess.run(["git", "config", "--global", "--get", "core.hooksPath"], capture_output=True, text=True)
+        if not cur.stdout.strip():
+            print(f"git 的推送前掃描沒有接上；接回的指令：git config --global core.hooksPath {GIT_HOOKS}")
     ok, bad = check()
     print("健康檢查（f8-rules check，加上守門真的會擋）：全部通過。新開的會話會用還原後的設定。" if ok
           else f"健康檢查沒有全過：\n{bad}")
