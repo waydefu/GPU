@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Put the F8 agent configuration back to a known-good state with one command (waydefu/GPU#153).
 
-  f8-restore save [--force]        snapshot the live files; refused while `f8-rules check` fails, unless --force
+  f8-restore save [--force]        snapshot the live files; refused while the health check fails, unless --force
   f8-restore list                  list snapshots, newest first
   f8-restore [apply] [NAME]        restore a snapshot (default: the newest one `save` made while the check passed)
   f8-restore apply --cloud TAR     restore from a private backup (f8-private-config-<date>.tar.gz)
@@ -10,12 +10,17 @@
 apply verifies the source, shows every file it would change, asks for "yes" on the terminal, snapshots the current
 files (name ends in -before-restore, so a restore can itself be undone), then replaces them one by one, atomically,
 settings.json last. Files that exist now but not in the source are left alone.
-It needs a real terminal: agents run without one, so they cannot use it to swap the guard for an older version.
+It asks on a real terminal so that an agent does not swap the guard for an older version by mistake; that is a guard
+against slips, not against deliberate evasion (a faked terminal gets past it).
+A cloud backup holds settings, rules and notes only. Guard programs, f8-* tools and git hooks come from a snapshot or
+from the repository's installers.
 Snapshots: ~/.local/share/f8-restore/<name>/ (0700). They hold private settings: never commit or publish them.
 F8_RESTORE_ROOT prefixes every path and allows --yes (tests only).
 """
 import glob
+import gzip
 import hashlib
+import io
 import json
 import os
 import shutil
@@ -23,11 +28,13 @@ import subprocess
 import sys
 import tarfile
 import time
+import zlib
 
 ROOT = os.environ.get("F8_RESTORE_ROOT", "")
-if ROOT and os.path.realpath(ROOT) == "/":
-    sys.exit("f8-restore: F8_RESTORE_ROOT must not be /")
 HOME = "/root"
+# compare the directory itself: in PRoot /proc/self/root resolves to a path that is not "/" but is the same tree
+if ROOT and os.path.exists(ROOT + HOME) and os.path.samefile(ROOT + HOME, HOME):
+    sys.exit("f8-restore: F8_RESTORE_ROOT must not be the real root")
 STORE = f"{HOME}/.local/share/f8-restore"
 SETTINGS = f"{HOME}/.claude/settings.json"
 GIT_HOOKS = f"{HOME}/.local/share/f8-git-hooks"
@@ -63,18 +70,49 @@ def sha(data):
     return hashlib.sha256(data).hexdigest()
 
 
+def entry(path):
+    """(bytes, mode) of a file, (target bytes, None) of a symlink."""
+    if os.path.islink(path):
+        return os.fsencode(os.readlink(path)), None
+    return read(path), os.stat(path).st_mode & 0o777
+
+
 def live_files():
     out = []
     for pat in PATTERNS:
         for f in sorted(glob.glob(p(pat))):
             name = os.path.basename(f)
-            if os.path.isfile(f) and not os.path.islink(f) and ".pre-" not in name and ".bak" not in name:
+            if (os.path.isfile(f) and ".pre-" not in name and ".bak" not in name
+                    and not name.endswith(".f8-restore.new")):
                 out.append(f[len(ROOT):])
     return out
 
 
+def guard_denies():
+    """Names of installed guard programs that do not deny a command they must deny (f8-rules does not run them)."""
+    call = json.dumps({"hook_event_name": "PreToolUse", "tool_name": "Bash", "cwd": "/", "session_id": "f8-restore",
+                       "tool_input": {"command": "git push"}})
+    bad = []
+    for f, cmd in ((f"{HOME}/.claude/hooks/bin/f8-redline", []),
+                   (f"{HOME}/.claude/hooks/f8-redline.py", [sys.executable, "-I"])):
+        try:
+            r = subprocess.run([*cmd, p(f)], input=call, capture_output=True, text=True, timeout=10)
+            if json.loads(r.stdout)["hookSpecificOutput"]["permissionDecision"] != "deny":
+                bad.append(f)
+        except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError):
+            bad.append(f)
+    return bad
+
+
 def check():
-    """f8-rules check: (passed, last lines)."""
+    """f8-rules check, the guard really denying, no empty file: (passed, what is wrong)."""
+    wrong = [f"guard does not deny: {f}" for f in guard_denies()]
+    wrong += [f"empty file: {f}" for f in live_files() if not os.path.getsize(p(f))]
+    ok, bad = rules_check()
+    return ok and not wrong, "\n".join(wrong + ([] if ok else [bad]))
+
+
+def rules_check():
     if not os.path.exists(p(RULES)):
         return False, f"{RULES} is missing"
     try:
@@ -85,8 +123,9 @@ def check():
     return r.returncode == 0, "\n".join(bad[-15:])
 
 
-def save(suffix=""):
-    """Write a snapshot under a temporary name, then rename it: a listed snapshot is always complete."""
+def save(suffix="", extra=()):
+    """Write a snapshot under a temporary name, then rename it: a listed snapshot is always complete.
+    extra: more live paths to keep, whatever their name."""
     store = p(STORE)
     os.makedirs(store, mode=0o700, exist_ok=True)
     os.chmod(store, 0o700)
@@ -98,12 +137,12 @@ def save(suffix=""):
     shutil.rmtree(tmp, ignore_errors=True)
     os.mkdir(tmp, 0o700)
     manifest = {}
-    for f in live_files():
-        data, dst = read(p(f)), f"{tmp}/files{f}"
+    for f in sorted({*live_files(), *(f for f in extra if os.path.lexists(p(f)))}):
+        (data, mode), dst = entry(p(f)), f"{tmp}/files{f}"
         os.makedirs(os.path.dirname(dst), mode=0o700, exist_ok=True)
         with open(dst, "wb") as fh:
             fh.write(data)
-        manifest[f] = {"sha256": sha(data), "mode": os.stat(p(f)).st_mode & 0o777}
+        manifest[f] = {"sha256": sha(data), "mode": mode}
     with open(f"{tmp}/manifest.json", "w", encoding="utf-8") as fh:
         json.dump(manifest, fh, indent=1)
     os.rename(tmp, f"{store}/{name}")
@@ -135,21 +174,24 @@ def from_snapshot(name):
         manifest = json.loads(read(f"{base}/manifest.json"))
         for f, meta in manifest.items():
             data = read(f"{base}/files{f}")
-            if sha(data) != meta["sha256"]:
-                die(f"snapshot {name} is damaged ({f}); nothing changed")
+            if sha(data) != meta["sha256"] or not (meta["mode"] is None or type(meta["mode"]) is int):
+                raise ValueError(f)
             out[f] = (data, meta["mode"])
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
-        die(f"snapshot {name} is damaged ({e}); nothing changed")
+        die(f"snapshot {name} is damaged ({e}); nothing changed. Pick an older one: f8-restore list")
     return out
 
 
 def from_cloud(path):
     out = {}
     try:
-        with tarfile.open(path, "r:*") as tar:
+        data = read(path)
+        if data[:2] == b"\x1f\x8b":
+            data = gzip.decompress(data)  # whole stream first: tarfile stops before the checksum at its end
+        with tarfile.open(fileobj=io.BytesIO(data), mode="r:") as tar:
             for m in tar:
                 parts = [x for x in m.name.split("/") if x not in ("", ".")]
-                if not m.isfile() or ".." in parts or m.name.startswith("/"):
+                if not m.isfile() or ".." in parts or "\0" in m.name or m.name.startswith("/"):
                     continue
                 # the archive may hold one top-level folder around claude/ and serena-global/
                 for cand in ("/".join(parts), "/".join(parts[1:])):
@@ -157,11 +199,11 @@ def from_cloud(path):
                                 if (cand.startswith(s) if s.endswith("/") else cand == s)), None)
                     if hit:
                         dst, overwrite = hit
-                        if overwrite or not os.path.exists(p(dst)):
+                        if overwrite or not os.path.lexists(p(dst)):
                             mode = os.stat(p(dst)).st_mode & 0o777 if os.path.exists(p(dst)) else 0o600
                             out[dst] = (tar.extractfile(m).read(), mode)
                         break
-    except (OSError, tarfile.TarError, EOFError) as e:
+    except (OSError, tarfile.TarError, EOFError, ValueError, zlib.error) as e:
         die(f"cannot read {path}: {e}; nothing changed")
     return out
 
@@ -176,13 +218,24 @@ def confirm():
 
 
 def put(f, data, mode):
-    dst = os.path.realpath(p(f))
+    """Replace f itself; a symlink is replaced, never written through."""
+    dst = p(f)
     os.makedirs(os.path.dirname(dst), exist_ok=True)
     tmp = f"{dst}.f8-restore.new"
-    with os.fdopen(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "wb") as fh:
-        fh.write(data)
-    os.chmod(tmp, mode)
-    os.replace(tmp, dst)
+    try:
+        if os.path.lexists(tmp):
+            os.unlink(tmp)
+        if mode is None:
+            os.symlink(os.fsdecode(data), tmp)
+        else:
+            with os.fdopen(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as fh:
+                fh.write(data)
+            os.chmod(tmp, mode)
+        os.replace(tmp, dst)
+    except OSError:
+        if os.path.lexists(tmp):
+            os.unlink(tmp)
+        raise
 
 
 def apply(args):
@@ -203,13 +256,18 @@ def apply(args):
         usage()
     if SETTINGS in files:
         try:
-            json.loads(files[SETTINGS][0])
+            valid = isinstance(json.loads(files[SETTINGS][0]), dict)
         except ValueError:
-            die(f"settings.json in {src} is not valid JSON; nothing changed")
+            valid = False
+        if not valid and kind(src) == "before-restore":
+            del files[SETTINGS]  # undo: bring back everything else
+            print("這份副本裡的 settings.json 本來就是壞的，所以保留現在這一份，其他檔案照常換回。")
+        elif not valid:
+            die(f"settings.json in {src} is not a valid settings file; nothing changed")
     change = []
     for f, (data, mode) in files.items():
         try:
-            same = read(p(f)) == data and os.stat(p(f)).st_mode & 0o777 == mode
+            same = entry(p(f)) == (data, mode)
         except OSError:
             same = False
         if not same:
@@ -217,7 +275,7 @@ def apply(args):
     change.sort(key=lambda f: (f == SETTINGS, f))  # the wiring last, after the files it runs
     print(f"來源：{src}（{len(files)} 個檔案）")
     for f in change:
-        print(f"  {'換回' if os.path.exists(p(f)) else '補回'} {f}")
+        print(f"  {'換回' if os.path.lexists(p(f)) else '補回'} {f}")
     if not change:
         print("現在的檔案和來源完全相同，不需要還原。")
     elif dry:
@@ -227,7 +285,7 @@ def apply(args):
         if not yes and not confirm():
             print("已取消，沒有動任何東西。")
             return 1
-        undo, _ = save("-before-restore")
+        undo, _ = save("-before-restore", change)
         print(f"還原前的狀態已存成 {undo}；反悔時執行：f8-restore apply {undo}")
         for i, f in enumerate(change):
             try:
@@ -235,16 +293,16 @@ def apply(args):
             except OSError as e:
                 die(f"stopped at {f}: {e}; {i} of {len(change)} files were restored. Undo: f8-restore apply {undo}")
         print(f"已還原 {len(change)} 個檔案。")
+        if not ROOT and os.path.isfile(f"{GIT_HOOKS}/pre-push"):
+            cur = subprocess.run(["git", "config", "--global", "--get", "core.hooksPath"], capture_output=True, text=True)
+            if not cur.stdout.strip() and subprocess.run(
+                    ["git", "config", "--global", "core.hooksPath", GIT_HOOKS], check=False).returncode == 0:
+                print("已接回 git 的推送前掃描（core.hooksPath）。")
     if dry:
         return 0
-    if not ROOT and os.path.isfile(f"{GIT_HOOKS}/pre-push"):
-        cur = subprocess.run(["git", "config", "--global", "--get", "core.hooksPath"], capture_output=True, text=True)
-        if cur.stdout.strip() != GIT_HOOKS:
-            subprocess.run(["git", "config", "--global", "core.hooksPath", GIT_HOOKS], check=False)
-            print("已接回 git 的推送前掃描（core.hooksPath）。")
     ok, bad = check()
-    print("健康檢查（f8-rules check）：全部通過。新開的會話會用還原後的設定。" if ok
-          else f"健康檢查（f8-rules check）沒有全過：\n{bad}")
+    print("健康檢查（f8-rules check，加上守門真的會擋）：全部通過。新開的會話會用還原後的設定。" if ok
+          else f"健康檢查沒有全過：\n{bad}")
     return 0 if ok else 1
 
 
@@ -259,7 +317,7 @@ def main(argv):
             usage()
         ok, bad = check()
         if not ok and not rest:
-            die(f"f8-rules check does not pass, so this is not a good state to keep (--force saves it anyway):\n{bad}")
+            die(f"the health check does not pass, so this is not a good state to keep (--force saves it anyway):\n{bad}")
         name, n = save("" if ok else "-unchecked")
         print(f"已存下 {name}（{n} 個檔案）")
         return 0

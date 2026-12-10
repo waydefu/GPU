@@ -41,7 +41,7 @@
 | `usr-local-bin/hermes-desktop-f8` | Hermes 桌面版：獨立 shard，PATH 前置 f8hb（指令走 D1） |
 | `usr-local-bin/cursor-f8` | Cursor（獨立 user-data-dir） |
 | `local-bin/f8-rules` | 讓各桌面客戶端的規則檔保持一致：`check` 回報差異、`sync` 從共用正本重寫、`selftest` 驗證檢查會變紅。Claude Code 啟用 `agent-skills@waydefu-agent-skills` plugin 後，不再管 `~/.claude/skills/agent-router`，改為檢查它不存在（避免路由器載入兩次） |
-| `local-bin/f8-restore` | 一鍵還原代理設定（接線、守門、規則檔、`f8-*` 工具、git 推送前掃描）：`save` 存下目前狀態（`f8-rules check` 全過才存），`f8-restore` 換回最近一份好的，`apply --cloud 備份包` 用雲端私人備份補。還原要在自己的終端機輸入 `yes`，還原前會先存一份可反悔的副本。部署現役工具並確認 `f8-rules check` 全過後，跑一次 `f8-restore save`。測試：`test_f8_restore.py`。雲端備份包的 `settings.json` 若比現行接線舊，檢查會報 FAIL，再跑 `core-src/claude-hooks/install-wiring.py` |
+| `local-bin/f8-restore` | 一鍵還原代理設定（接線、守門、規則檔、`f8-*` 工具、git 推送前掃描）：`save` 存下目前狀態（`f8-rules check` 全過、守門也真的會擋才存），`f8-restore` 換回最近一份好的，`apply --cloud 備份包` 用雲端私人備份補（包裡只有設定、規則與筆記；守門、工具與 git hooks 要靠存檔，或從倉庫重跑各安裝腳本）。還原要在自己的終端機輸入 `yes`，還原前會先存一份可反悔的副本。部署現役工具並確認 `f8-rules check` 全過後，跑一次 `f8-restore save`。測試：`test_f8_restore.py`。雲端備份包的 `settings.json` 若比現行接線舊，檢查會報 FAIL，再跑 `core-src/claude-hooks/install-wiring.py` |
 | `local-bin/f8-heavy` | 重指令排隊（build、整套測試、headless 瀏覽器） |
 | `local-bin/f8-shot` | 排隊的 headless Chromium 截圖 |
 | `local-bin/f8-mcp-lazy` | 延遲啟動的 stdio MCP 代理（Claude Code 用） |

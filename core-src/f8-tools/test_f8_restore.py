@@ -11,10 +11,11 @@ import unittest
 
 TOOL = os.path.join(os.path.dirname(os.path.abspath(__file__)), "local-bin", "f8-restore")
 H = "/root"
+DENY = '{"hookSpecificOutput": {"permissionDecision": "deny"}}'
 FILES = {f"{H}/.claude/settings.json": (b'{"hooks": {"good": 1}}\n', 0o600),
          f"{H}/.claude/CLAUDE.md": (b"rules\n", 0o600),
-         f"{H}/.claude/hooks/f8-redline.py": (b"guard py\n", 0o600),
-         f"{H}/.claude/hooks/bin/f8-redline": (b"\x7fELF\x00good", 0o755),
+         f"{H}/.claude/hooks/f8-redline.py": (f"print({DENY!r})\n".encode(), 0o600),
+         f"{H}/.claude/hooks/bin/f8-redline": (f"#!/bin/sh\necho '{DENY}'\n".encode(), 0o755),
          f"{H}/.local/share/f8-git-hooks/pre-push": (b"#!/bin/sh\n", 0o755),
          f"{H}/.local/bin/f8-rules": (b'#!/bin/sh\nif grep -q good "$F8_RESTORE_ROOT/root/.claude/settings.json"; '
                                      b"then echo PASS x; else echo FAIL x; exit 1; fi\n", 0o755)}
@@ -65,10 +66,10 @@ class Restore(unittest.TestCase):
         self.assert_good()
         undo = [n for n in self.names() if n.endswith("-before-restore")]
         self.assertEqual(len(undo), 1)
-        # the broken settings.json is kept in the undo copy but refused as a source
-        r = self.run_tool("apply", undo[0], "--yes")
-        self.assertIn("not valid JSON", r.stderr)
-        self.assert_good()
+        # the printed undo command works: everything but the broken settings.json goes back
+        self.run_tool("apply", undo[0], "--yes")
+        self.assertEqual(self.read(f"{H}/.claude/hooks/bin/f8-redline"), b"garbage")
+        self.assertEqual(self.read(f"{H}/.claude/settings.json"), FILES[f"{H}/.claude/settings.json"][0])
 
     def test_default_skips_undo_and_unchecked(self):
         self.run_tool("save")
@@ -101,7 +102,8 @@ class Restore(unittest.TestCase):
 
     def test_yes_needs_test_root(self):
         self.assertIn("tests only", self.run_tool("--yes", root="").stderr)
-        self.assertIn("must not be /", self.run_tool("--yes", root="/").stderr)
+        for real in ("/", "//", "/proc/self/root"):
+            self.assertIn("must not be", self.run_tool("--dry-run", root=real).stderr, real)
 
     def test_damaged_snapshot_changes_nothing(self):
         self.run_tool("save")
@@ -112,9 +114,56 @@ class Restore(unittest.TestCase):
         self.assertIn("damaged", r.stderr)
         self.assertEqual(self.read(f"{H}/.claude/settings.json"), b"{broken")
 
-    def test_old_copies_and_links_are_not_saved(self):
+    def test_dead_guard_is_not_a_good_state(self):
+        for f in (f"{H}/.claude/hooks/bin/f8-redline", f"{H}/.claude/hooks/f8-redline.py"):
+            for data in (b"", b"exit 0\n"):
+                self.write(f, data, FILES[f][1])
+                r = self.run_tool("save")
+                self.assertIn(f, r.stderr)
+                self.assertNotEqual(r.returncode, 0)
+            self.write(f, *FILES[f])
+        self.assertEqual(self.names(), [])
+
+    def test_link_comes_back_as_link(self):
+        link = f"{self.root}{H}/.local/share/f8-git-hooks/pre-commit"
+        os.symlink("pre-push", link)
+        self.run_tool("save")
+        os.unlink(link)
+        self.run_tool("--yes")
+        self.assertEqual(os.readlink(link), "pre-push")
+
+    def test_undo_holds_everything_overwritten(self):
+        keep = {f"{H}/.claude/agents/sub/mine.md": b"mine", f"{H}/.claude/output-styles/a.bak.md": b"style"}
+        for f, data in keep.items():
+            self.write(f, data)
+        self.write("/elsewhere.md", b"target")
+        os.unlink(self.root + f"{H}/.claude/CLAUDE.md")
+        os.symlink(self.root + "/elsewhere.md", self.root + f"{H}/.claude/CLAUDE.md")
+        tar = self.tar({"claude/agents/sub/mine.md": b"old", "claude/output-styles/a.bak.md": b"old",
+                        "claude/CLAUDE.md": b"old"})
+        self.assertEqual(self.run_tool("apply", "--cloud", tar, "--yes").returncode, 0)
+        self.assertEqual(self.read(f"{H}/.claude/CLAUDE.md"), b"old")
+        self.assertEqual(self.read("/elsewhere.md"), b"target")
+        self.run_tool("apply", self.names()[0], "--yes")
+        for f, data in keep.items():
+            self.assertEqual(self.read(f), data)
+        self.assertEqual(self.read(f"{H}/.claude/CLAUDE.md"), b"target")
+
+    def test_cloud_one_flipped_bit_changes_nothing(self):
+        tar = self.tar({"claude/CLAUDE.md": os.urandom(3000)})
+        # bytes before 40 are the gzip header (a file name): a flip there damages nothing
+        with open(tar, "rb") as fh:
+            good = fh.read()
+        for at in range(40, len(good), len(good) // 15):
+            bad = bytearray(good)
+            bad[at] ^= 1
+            self.write("/bad.tgz", bytes(bad))
+            r = self.run_tool("apply", "--cloud", self.root + "/bad.tgz", "--yes")
+            self.assertIn("nothing changed", r.stderr, at)
+            self.assertEqual(self.read(f"{H}/.claude/CLAUDE.md"), FILES[f"{H}/.claude/CLAUDE.md"][0])
+
+    def test_old_copies_are_not_saved(self):
         self.write(f"{H}/.claude/hooks/f8-redline.py.pre-v2-20261210", b"old")
-        os.symlink("f8-redline.py", self.root + f"{H}/.claude/hooks/link")
         self.run_tool("save")
         with open(f"{self.root}{H}/.local/share/f8-restore/{self.names()[0]}/manifest.json", encoding="utf-8") as fh:
             self.assertEqual(set(json.load(fh)), set(FILES))
