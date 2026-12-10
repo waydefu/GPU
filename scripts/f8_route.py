@@ -355,7 +355,16 @@ class Ctx:
     def caps(self):
         """(caps, limits) from usable memory, the browser flag and temperature."""
         c, more = D.caps_explained(self.usable_kb, self.browser, self.cpu_c, self.p)
-        return c, (["mem_unreadable"] if self.mem_kb is None else []) + more
+        if self.mem_kb is None:
+            return c, ["mem_unreadable"] + more
+        is_ramp = self.ramp_mb and D.caps_explained(self.mem_kb, self.browser, self.cpu_c, self.p)[0] != c
+        return c, (["heavy_ramp"] if is_ramp else []) + more
+
+    @property
+    def mem_text(self):
+        """The reading as a person needs it: with the part that is already promised, or the caps look wrong."""
+        kept = f" ({self.ramp_mb} MB of it reserved for a heavy job that just started)" if self.ramp_mb and self.mem_kb is not None else ""
+        return f"MemAvailable {self.mem_mb} MB{kept}"
 
     @property
     def mem_mb(self):
@@ -809,8 +818,9 @@ def decide(req, c):
     cap = caps[cls]
     reason = "thermal_hard" if "thermal_hard" in limits else "mem_floor" if cap == 0 else "cap" if running[cls] >= cap else None
     if reason:
-        detail = {"cap": f"{running[cls]} {cls} agents running, cap {cap} at MemAvailable {c.mem_mb} MB.",
-                  "mem_floor": f"MemAvailable {c.mem_mb} MB leaves no room for a {cls} agent.",
+        detail = {"cap": f"{running[cls]} {cls} agents running, cap {cap} at {c.mem_text}"
+                         + (f", CPU {c.cpu_c} C" if "thermal_soft" in limits else "") + ".",
+                  "mem_floor": f"{c.mem_text} leaves no room for a {cls} agent.",
                   "thermal_hard": f"CPU at {c.cpu_c} C, at or above {p['thermal']['hard_c']} C."}[reason]
         hold = {"reason": reason, "text": hold_text(reason, did, p["hold"], detail), "retry_after_s": p["hold"]["retry_after_s"],
                 "max_retries": p["hold"]["max_retries"]}
@@ -1029,7 +1039,7 @@ def cmd_plan(a, c):
 # ------------------------------------------------------------------ status, status-line, list, degraded path
 
 def caps_line(c, caps, limits):
-    return (f"MemAvailable {c.mem_mb} MB, CPU {c.cpu_c} C: caps readonly {caps['readonly']} writer {caps['writer']} "
+    return (f"{c.mem_text}, CPU {c.cpu_c} C: caps readonly {caps['readonly']} writer {caps['writer']} "
             f"external {caps['external']}" + (f" (limited by {', '.join(limits)})" if limits else ""))
 
 

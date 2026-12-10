@@ -261,6 +261,26 @@ class Decide(Base):
         _, d, _ = self.decide("implement: x", mem=5000)
         self.assertEqual((d["caps"]["readonly"], d["facts"]["browser"]), (12, False))
 
+    def test_10b_red_hold_names_what_lowered_the_cap(self):
+        info = self.env["F8_HEAVY_LOCK"] + ".info"
+        with open(info, "w") as f:
+            f.write(f"{NOW - 10} 1500")
+        rc, d, _ = self.decide("implement: x", mem=3312, running=["f8-implementer"])
+        self.assertEqual((rc, d["caps"]["writer"], d["limited_by"]), (1, 1, ["heavy_ramp"]))
+        self.assertIn("cap 1 at MemAvailable 3312 MB (1500 MB of it reserved for a heavy job that just started). Not now.", d["hold"]["text"])
+        self.assertEqual(self.rows()[-1]["limited_by"], ["heavy_ramp"])
+        _, d, _ = self.decide("implement: x", mem=2900)
+        self.assertEqual((d["hold"]["reason"], d["limited_by"]), ("mem_floor", ["heavy_ramp"]))
+        self.assertIn("MemAvailable 2900 MB (1500 MB of it reserved for a heavy job that just started) leaves no room", d["hold"]["text"])
+        _, d, _ = self.decide("implement: x", mem=8000)             # the same tier with and without the reserve: it limits nothing
+        self.assertNotIn("heavy_ramp", d["limited_by"])
+        os.unlink(info)
+        _, d, _ = self.decide("implement: x", mem=3312, running=["f8-implementer"] * 3)
+        self.assertIn("cap 3 at MemAvailable 3312 MB. Not now.", d["hold"]["text"])
+        _, d, _ = self.decide("implement: x", mem=3312, cpu=88, running=["f8-implementer"] * 3)
+        self.assertIn("thermal_soft", d["limited_by"])
+        self.assertIn("at MemAvailable 3312 MB, CPU 88", d["hold"]["text"])
+
     def test_11_workflow_counts(self):
         rc, d, _ = self.decide("explore: x", typ="workflow-subagent", mem=4300, workflow={"run": "r1"}, running=["f8-scout"] * 8)
         self.assertEqual((rc, d["class"], d["hold"]["reason"]), (1, "readonly", "cap"))

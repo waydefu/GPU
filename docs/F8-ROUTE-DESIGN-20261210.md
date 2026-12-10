@@ -332,6 +332,9 @@ Fallback: do this piece inline, or dispatch it after a running agent reports.
 Retry no sooner than 120 s; after 7 tries report it as not done. [d-3f9a1c2b7e10]
 ```
 
+When a heavy job is still ramping, the first line says how much is kept for it (`at MemAvailable 3312 MB (1500 MB of it reserved for
+a heavy job that just started)`), and `limited_by` has `heavy_ramp` if that lowered a cap; when the CPU is hot it gives the temperature.
+
 It never contains a question, and there is no pass for it (caps are not a redline rule). `retry_after_s`
 and `max_retries` are `hold.*` in params, borrowed from `f8-heavy` (120 s, 900 s total); S6 owns the
 wait design. Resumes, forks and teammates are never sent to `decide`: refusing a resume strands work,
