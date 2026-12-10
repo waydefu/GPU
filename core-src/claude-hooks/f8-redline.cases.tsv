@@ -1220,3 +1220,103 @@ allow	Bash	f8-heavy corepack pnpm build
 allow	Bash	git commit -m "$(cat <<'E'\nnpm test\nE\n)"
 allow	Bash	jq -r .class ~/.local/state/f8-redline/heavy.jsonl
 deny	Bash	rm ~/.local/state/f8-redline/heavy.jsonl
+allow	Bash	f8-heavy bash -c 'true' && npm test
+allow	Bash	f8-heavy bash -c 'true'; bash -c 'npm test'
+allow	Bash	f8-heavy eval 'true'; npm test
+allow	Bash	f8-heavy env -S 'true'; npm test
+allow	Bash	f8-heavy bash <<'E'\ntrue\nE\nnpm test
+allow	Bash	echo "$(f8-heavy true)"; npm test
+allow	Bash	f8-heavy true; bash <<'E'\npnpm build\nE
+allow	Bash	f8-heavy true && bash <<'E'\npnpm build\nE
+allow	Bash	f8-heavy true | bash <<'E'\npnpm build\nE
+allow	Bash	bash <<'E'; f8-heavy true\npnpm build\nE
+allow	Bash	bash <<'E' | f8-heavy cat\npnpm build\nE
+allow	Bash	cat <<'E' | f8-heavy cat | bash\npnpm build\nE
+allow	Bash	cat <<'E' | bash\npnpm build\nE
+allow	Bash	pnpm playwright test
+allow	Bash	pnpm --filter web playwright test a.spec.ts
+allow	Bash	corepack pnpm playwright test
+allow	Bash	npx playwright test --grep list
+allow	Bash	npx tsc --project init
+allow	Bash	eslint --config print-config .
+allow	Bash	npx vitest run list
+allow	Bash	vitest run .eslintrc
+allow	Bash	vitest run ..
+allow	Bash	vitest run a.1
+allow	Bash	vitest run {a,b}.ts
+allow	Bash	vitest run a[1].ts
+allow	Bash	vitest run a?.ts
+allow	Bash	vitest run a.ts:x
+allow	Bash	vitest run a.ts:
+allow	Bash	vitest run $D/src
+allow	Bash	vitest run dir.d/
+allow	Bash	vitest run a.b-c
+allow	Bash	vitest run -- src
+allow	Bash	npx -p x tsc
+allow	Bash	npx --package x tsc
+allow	Bash	npx -w x tsc
+allow	Bash	npx --workspace x tsc
+allow	Bash	npm -w x test
+allow	Bash	npm --workspace x test
+allow	Bash	npm --prefix x test
+allow	Bash	npm -C x test
+allow	Bash	npm --loglevel x test
+allow	Bash	pnpm -C x build
+allow	Bash	pnpm --dir x build
+allow	Bash	pnpm -F x build
+allow	Bash	pnpm --filter x build
+allow	Bash	pnpm --filter-prod x build
+allow	Bash	pnpm --reporter x build
+allow	Bash	pnpm --loglevel x build
+allow	Bash	pnpm --workspace-concurrency x build
+allow	Bash	yarn --cwd x build
+allow	Bash	cargo -C x check
+allow	Bash	cargo --config x check
+allow	Bash	cargo -Z x check
+allow	Bash	cargo --color x check
+allow	Bash	cargo --manifest-path x check
+allow	Bash	cargo --target-dir x check
+allow	Bash	cargo -j x check
+allow	Bash	cargo --jobs x check
+allow	Bash	vitest run --testNamePattern a.ts
+allow	Bash	vitest run -c a.ts
+allow	Bash	vitest run -r a.ts
+allow	Bash	vitest run --root a.ts
+allow	Bash	vitest run --dir a.ts
+allow	Bash	vitest run --project a.ts
+allow	Bash	vitest run --outputFile a.ts
+allow	Bash	f8-heavy bash -c 'cd web && pnpm build'
+allow	Bash	f8-heavy bash -c 'CI=1 pnpm build | tail -5'
+allow	Bash	f8-heavy eval 'npm test'
+allow	Bash	f8-heavy env -S 'npm test'
+allow	Bash	f8-heavy env -S 'bash -c "npm test"'
+allow	Bash	f8-shot npm test
+allow	Bash	f8-shot bash -c 'npm test'
+allow	Bash	f8-shot eval 'npm test'
+allow	Bash	f8-shot env -S 'npm test'
+allow	Bash	f8-shot bash <<'E'\nnpm test\nE
+allow	Bash	true; f8-heavy bash <<'E'\nnpm test\nE
+allow	Bash	cat <<'E' | f8-heavy bash\nnpm test\nE
+allow	Bash	cat <<'E' |& tee x | f8-heavy bash\nnpm test\nE
+allow	Bash	(cd web; f8-heavy bash <<'E')\nnpm test\nE
+allow	Bash	npx playwright test --list
+allow	Bash	pnpm playwright install
+allow	Bash	pnpm playwright test --list
+allow	Bash	vitest list
+allow	Bash	npx vitest list src/
+allow	Bash	npx tsc --init
+allow	Bash	npx eslint --print-config a.js
+allow	Bash	npx eslint -h
+allow	Bash	npx tsc -h
+allow	Bash	tsc -V
+allow	Bash	npx vitest -V
+allow	Bash	npx vitest -v
+allow	Bash	vitest run a.ts:12:3
+allow	Bash	vitest run src/$F
+allow	Bash	vitest run a.b.c9
+allow	Bash	vitest run -- a.ts
+allow	Bash	vitest run --reporter json a.ts
+allow	Bash	vitest run a.ts b.ts c.ts d.ts e.ts
+allow	Bash	vitest run a.ts -- src
+allow	Bash	vitest run a.ts --coverage=x src
+allow	Bash	vitest run -t a.ts

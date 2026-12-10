@@ -437,6 +437,74 @@ H4|corepack pnpm exec vitest run
 H2|bash -c 'cd web && corepack pnpm test'
 H4|npx vitest run a.test.ts -t x src
 H2|r=`npm test`; echo "$r"
+H2|f8-heavy bash -c 'true' && npm test
+H2|f8-heavy bash -c 'true'; bash -c 'npm test'
+H2|f8-heavy eval 'true'; npm test
+H2|f8-heavy env -S 'true'; npm test
+H2|f8-heavy bash <<'E'\ntrue\nE\nnpm test
+H2|echo "$(f8-heavy true)"; npm test
+H2|f8-heavy true; bash <<'E'\npnpm build\nE
+H2|f8-heavy true && bash <<'E'\npnpm build\nE
+H2|f8-heavy true | bash <<'E'\npnpm build\nE
+H2|bash <<'E'; f8-heavy true\npnpm build\nE
+H2|bash <<'E' | f8-heavy cat\npnpm build\nE
+H2|cat <<'E' | f8-heavy cat | bash\npnpm build\nE
+H2|cat <<'E' | bash\npnpm build\nE
+H1|pnpm playwright test
+H1|pnpm --filter web playwright test a.spec.ts
+H1|corepack pnpm playwright test
+H1|npx playwright test --grep list
+H3|npx tsc --project init
+H3|eslint --config print-config .
+H4|npx vitest run list
+H4|vitest run .eslintrc
+H4|vitest run ..
+H4|vitest run a.1
+H4|vitest run {a,b}.ts
+H4|vitest run a[1].ts
+H4|vitest run a?.ts
+H4|vitest run a.ts:x
+H4|vitest run a.ts:
+H4|vitest run $D/src
+H4|vitest run dir.d/
+H4|vitest run a.b-c
+H4|vitest run -- src
+H4|vitest run a.ts -- src
+H4|vitest run a.ts --coverage=x src
+H4|vitest run -t a.ts
+H3|npx -p x tsc
+H3|npx --package x tsc
+H3|npx -w x tsc
+H3|npx --workspace x tsc
+H2|npm -w x test
+H2|npm --workspace x test
+H2|npm --prefix x test
+H2|npm -C x test
+H2|npm --loglevel x test
+H2|pnpm -C x build
+H2|pnpm --dir x build
+H2|pnpm -F x build
+H2|pnpm --filter x build
+H2|pnpm --filter-prod x build
+H2|pnpm --reporter x build
+H2|pnpm --loglevel x build
+H2|pnpm --workspace-concurrency x build
+H2|yarn --cwd x build
+H5|cargo -C x check
+H5|cargo --config x check
+H5|cargo -Z x check
+H5|cargo --color x check
+H5|cargo --manifest-path x check
+H5|cargo --target-dir x check
+H5|cargo -j x check
+H5|cargo --jobs x check
+H4|vitest run --testNamePattern a.ts
+H4|vitest run -c a.ts
+H4|vitest run -r a.ts
+H4|vitest run --root a.ts
+H4|vitest run --dir a.ts
+H4|vitest run --project a.ts
+H4|vitest run --outputFile a.ts
 EOF
 mem 1000
 while IFS= read -r cmd; do
@@ -499,6 +567,38 @@ corepack
 corepack pnpm exec vitest run a.test.ts
 f8-heavy corepack pnpm build
 git commit -m "$(cat <<'E'\nnpm test\nE\n)"
+f8-heavy bash -c 'cd web && pnpm build'
+f8-heavy bash -c 'CI=1 pnpm build | tail -5'
+f8-heavy eval 'npm test'
+f8-heavy env -S 'npm test'
+f8-heavy env -S 'bash -c "npm test"'
+f8-shot npm test
+f8-shot bash -c 'npm test'
+f8-shot eval 'npm test'
+f8-shot env -S 'npm test'
+f8-shot bash <<'E'\nnpm test\nE
+true; f8-heavy bash <<'E'\nnpm test\nE
+cat <<'E' | f8-heavy bash\nnpm test\nE
+cat <<'E' |& tee x | f8-heavy bash\nnpm test\nE
+(cd web; f8-heavy bash <<'E')\nnpm test\nE
+npx playwright test --list
+pnpm playwright install
+pnpm playwright test --list
+vitest list
+npx vitest list src/
+npx tsc --init
+npx eslint --print-config a.js
+npx eslint -h
+npx tsc -h
+tsc -V
+npx vitest -V
+npx vitest -v
+vitest run a.ts:12:3
+vitest run src/$F
+vitest run a.b.c9
+vitest run -- a.ts
+vitest run --reporter json a.ts
+vitest run a.ts b.ts c.ts d.ts e.ts
 EOF
 # boundaries; the admissions of the last 120 s are reserved (stale, finished and unparsable ones are not)
 while IFS='|' read -r mb info info2 want ramp cmd; do
@@ -534,7 +634,7 @@ rm -f "$hv/mem"
 check allow "$(hid 'npx playwright test')" "unreadable meminfo allows"; check "pass null" "$(rows '"\(.verdict) \(.mem_mb)"')" "row without memory"
 # the reason, the row (exact keys, no command text) and the four clients
 mem 2000; echo "$T0 1500" >"$hv/lock.info"
-want="F8 redline: MemAvailable 2000 MB < 4500 MB: run it as f8-heavy <cmd>. It waits for memory up to 900 s, so set the Bash timeout to 600000 or use run_in_background; exit 75 = retry later. [heavy-direct sha=SHA]"
+want="F8 redline: MemAvailable 2000 MB < 4500 MB: run it as f8-heavy <cmd>, or f8-heavy bash -c '<cmds>' when it has cd, VAR=, a pipe or &&. It waits for memory up to 900 s, so use run_in_background; exit 75 = retry later. [heavy-direct sha=SHA]"
 v='cd /sentinel-dir && pnpm build --sentinel'
 for c in claude codex hermes agy; do
   case $c in claude) p=$(bash_j "$v"); set --;;
@@ -547,6 +647,12 @@ for c in claude codex hermes agy; do
   check 0 "$(cat "$hv/heavy.jsonl" "$hv/d.jsonl" | grep -c sentinel)" "no command text in the logs [$c]"
 done
 rm -f "$hv/lock.info"
+# a fifo as heavy.jsonl: neither blocked by a missing reader nor written to with one
+mkdir "$hv/ff"; mkfifo "$hv/ff/heavy.jsonl"; mem 5000
+got=$(bash_j 'npx tsc' | F8_MEMINFO=$hv/mem F8_HEAVY_LOCK=$hv/lock F8_REDLINE_LOG=$hv/ff/d.jsonl timeout 5 $HOOK; echo "rc=$?"); check rc=0 "$got" "a fifo as heavy.jsonl does not block"
+exec 7<>"$hv/ff/heavy.jsonl"
+got=$(bash_j 'npx tsc' | F8_MEMINFO=$hv/mem F8_HEAVY_LOCK=$hv/lock F8_REDLINE_LOG=$hv/ff/d.jsonl timeout 5 $HOOK 7>&-; echo "rc=$?"); check rc=0 "$got" "a fifo with a reader as heavy.jsonl"
+got=; read -r -t 1 got <&7; check "" "$got" "nothing is written to a fifo"; exec 7>&-
 # an unwritable or switched-off log changes nothing
 for c in 'npx tsc' 'npx playwright test'; do for m in 1000 5000; do
   mem $m; a1=$(bash_j "$c" | hrun; echo "rc=$?")

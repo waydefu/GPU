@@ -666,8 +666,8 @@ HEAVY_FLOOR_MB = 1500
 HEAVY_RAMP_S = 120  # a job f8-heavy admitted less than this long ago is not visible in MemAvailable yet
 HEAVY_LOCK = "/tmp/f8-heavy.lock"  # admissions are in <lock>.info and <lock>.2.info: "<epoch> <need MB>"
 HEAVY_QUEUE = {"f8-heavy", "f8-shot"}
-R_HEAVY = ("MemAvailable {mb} MB < {thr} MB: run it as f8-heavy <cmd>. It waits for memory up to 900 s, so set the Bash "
-           "timeout to 600000 or use run_in_background; exit 75 = retry later.")
+R_HEAVY = ("MemAvailable {mb} MB < {thr} MB: run it as f8-heavy <cmd>, or f8-heavy bash -c '<cmds>' when it has cd, VAR=, a "
+           "pipe or &&. It waits for memory up to 900 s, so use run_in_background; exit 75 = retry later.")
 # the package runners and their options that take a value
 JS_RUN = {"npx": {"-p", "--package", "-w", "--workspace", "-c", "--call"},
           "npm": {"-w", "--workspace", "--prefix", "-C", "--loglevel"},
@@ -739,7 +739,7 @@ def heavy_class(w, rest):
                 k = operand(rest, k + 1, valued)
             if k is not None and sub not in ("exec", "dlx") and (rest[k] in ("build", "test") or rest[k].startswith("test:")):
                 return None if few_files(rest[k + 1:]) else "H2"
-            if w == "npm" or w == "pnpm" and sub not in ("exec", "dlx"):
+            if w == "npm" or w == "pnpm" and sub not in ("exec", "dlx", "playwright"):
                 return None
         if k is None:
             return None
@@ -748,14 +748,32 @@ def heavy_class(w, rest):
         return None
     k = operand(rest, 0)
     if w == "playwright":
-        return "H1" if k is not None and rest[k] == "test" else None
+        return "H1" if k is not None and rest[k] == "test" and "--list" not in rest else None
     if w in ("tsc", "eslint"):
-        return "H3"
+        return None if ("--init" if w == "tsc" else "--print-config") in rest else "H3"
     if w == "vitest":
-        if k is not None and rest[k] in ("run", "watch", "dev", "related", "bench", "list"):
+        if k is not None and rest[k] == "list":
+            return None
+        if k is not None and rest[k] in ("run", "watch", "dev", "related", "bench"):
             rest = rest[:k] + rest[k + 1:]
         return None if few_files(rest) else "H4"
     return None
+
+
+def heredoc_queued(toks):
+    """The here-doc on this line (lexed) is the input of a command run by f8-heavy/f8-shot: the shell that reads it, in the
+    simple command with the `<<` or later in its pipeline (`cat <<E | f8-heavy bash`), is in one that names the queue."""
+    seg, fed = [], False
+    for t in toks + [';']:
+        if t and all(c in PUNCT for c in t) and not ('<' in t or '>' in t) or t in ('<(', '>('):
+            fed = fed or any(x.startswith('<<') and x != '<<<' for x in seg)
+            words = {os.path.basename(x) for x in seg}
+            if fed and (words & (SHELLS | {"su", "eval"}) or t.replace('\n', '') not in ('|', '|&')):
+                return bool(words & HEAVY_QUEUE)
+            seg = []
+        else:
+            seg.append(t)
+    return False
 
 
 def heavy_env(k):
@@ -787,7 +805,7 @@ def heavy_ramp(now):
 
 def heavy_log(rows):
     """One line per match in heavy.jsonl, next to the decision log (an empty F8_REDLINE_LOG turns it off too); never the
-    command text; a failure to write changes nothing."""
+    command text; a failure to write changes nothing. Only a regular file is written: opening a fifo would block."""
     path = log_path()
     if not path:
         return
@@ -795,8 +813,9 @@ def heavy_log(rows):
     try:
         if '/' in path:
             os.makedirs(os.path.dirname(path), exist_ok=True)
-        with open(path, "a") as f:
-            f.write("".join(json.dumps(r) + "\n" for r in rows))
+        with open(os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NONBLOCK, 0o666), "a") as f:
+            if stat.S_ISREG(os.fstat(f.fileno()).st_mode):
+                f.write("".join(json.dumps(r) + "\n" for r in rows))
     except Exception:
         pass
 
@@ -1245,7 +1264,7 @@ class Judge:
             if any(interp(w) for w in words) and (allow_word(body) or pass_word(body, ctx["cwd"], self.tmpvars)):
                 self.deny("guard-pass", R_PASS)
             if any(w in SHELLS | {"su", "eval"} for w in words):
-                self.nested(body, on_device, depth + 1, any(w in HEAVY_QUEUE for w in words))
+                self.nested(body, on_device, depth + 1, heredoc_queued(ptoks))
             elif ("adb" in words or "f8-adb" in words) and "shell" in ptoks:
                 self.evaluate(body, True, depth + 1)
             if any(w in PATCHERS for w in words):

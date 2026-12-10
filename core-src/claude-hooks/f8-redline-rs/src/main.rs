@@ -1972,7 +1972,7 @@ impl Judge<'_> {
                 self.deny("guard-pass", R_PASS)?;
             }
             if words.iter().any(|w| has(SHELLS, w) || *w == "su" || *w == "eval") {
-                self.nested(&body, on_device, depth + 1, words.iter().any(|w| has(HEAVY_QUEUE, w)))?;
+                self.nested(&body, on_device, depth + 1, heredoc_queued(&ptoks))?;
             } else if (words.contains(&"adb") || words.contains(&"f8-adb")) && ptoks.iter().any(|t| t == "shell") {
                 self.evaluate(&body, true, depth + 1)?;
             }
@@ -3086,7 +3086,7 @@ const HEAVY_FLOOR_MB: u64 = 1500;
 const HEAVY_RAMP_S: i64 = 120; // a job f8-heavy admitted less than this long ago is not visible in MemAvailable yet
 const HEAVY_LOCK: &str = "/tmp/f8-heavy.lock"; // admissions are in <lock>.info and <lock>.2.info: "<epoch> <need MB>"
 const HEAVY_QUEUE: &[&str] = &["f8-heavy", "f8-shot"];
-const R_HEAVY: &str = ": run it as f8-heavy <cmd>. It waits for memory up to 900 s, so set the Bash timeout to 600000 or use run_in_background; exit 75 = retry later.";
+const R_HEAVY: &str = ": run it as f8-heavy <cmd>, or f8-heavy bash -c '<cmds>' when it has cd, VAR=, a pipe or &&. It waits for memory up to 900 s, so use run_in_background; exit 75 = retry later.";
 const CARGO_VALUED: &[&str] = &["-C", "--config", "-Z", "--color", "--manifest-path", "--target-dir", "-j", "--jobs"];
 const TEST_VALUED: &[&str] = &["-t", "--testNamePattern", "-c", "--config", "-r", "--root", "--dir", "--project", "--outputFile"];
 
@@ -3182,7 +3182,7 @@ fn heavy_class(w: &str, rest: &[String]) -> Option<usize> {
             if !exec && (rest[k] == "build" || rest[k] == "test" || rest[k].starts_with("test:")) {
                 return (!few_files(&rest[k + 1..])).then_some(1);
             }
-            if w == "npm" || (w == "pnpm" && !exec) {
+            if w == "npm" || (w == "pnpm" && !exec && sub != "playwright") {
                 return None;
             }
         }
@@ -3194,17 +3194,38 @@ fn heavy_class(w: &str, rest: &[String]) -> Option<usize> {
     }
     let k = operand(rest, 0, &[]);
     match w {
-        "playwright" => k.filter(|&k| rest[k] == "test").map(|_| 0),
-        "tsc" | "eslint" => Some(2),
+        "playwright" => k.filter(|&k| rest[k] == "test" && !rest.iter().any(|a| a == "--list")).map(|_| 0),
+        "tsc" => (!rest.iter().any(|a| a == "--init")).then_some(2),
+        "eslint" => (!rest.iter().any(|a| a == "--print-config")).then_some(2),
+        "vitest" if k.is_some_and(|k| rest[k] == "list") => None,
         "vitest" => {
             let mut args = rest.to_vec();
-            if let Some(k) = k.filter(|&k| has(&["run", "watch", "dev", "related", "bench", "list"], &args[k])) {
+            if let Some(k) = k.filter(|&k| has(&["run", "watch", "dev", "related", "bench"], &args[k])) {
                 args.remove(k);
             }
             (!few_files(&args)).then_some(3)
         }
         _ => None,
     }
+}
+
+/// The here-doc on this line (lexed) is the input of a command run by f8-heavy/f8-shot: the shell that reads it, in the
+/// simple command with the `<<` or later in its pipeline (`cat <<E | f8-heavy bash`), is in one that names the queue.
+fn heredoc_queued(toks: &[String]) -> bool {
+    let (mut seg, mut fed): (Vec<&str>, bool) = (Vec::new(), false);
+    for t in toks.iter().map(String::as_str).chain([";"]) {
+        if (!t.is_empty() && all_punct(t) && !t.contains(['<', '>'])) || t == "<(" || t == ">(" {
+            fed |= seg.iter().any(|x| x.starts_with("<<") && *x != "<<<");
+            let shell = seg.iter().any(|x| has(SHELLS, basename(x)) || matches!(basename(x), "su" | "eval"));
+            if fed && (shell || !matches!(t.replace('\n', "").as_str(), "|" | "|&")) {
+                return seg.iter().any(|x| has(HEAVY_QUEUE, basename(x)));
+            }
+            seg.clear();
+        } else {
+            seg.push(t);
+        }
+    }
+    false
 }
 
 /// A test override of rule 17. Only read when F8_MEMINFO is set too, so it can switch nothing off that F8_MEMINFO
@@ -3243,9 +3264,11 @@ fn heavy_ramp(now: i64) -> u64 {
 }
 
 /// The rows of one command in heavy.jsonl, next to the decision log (an empty F8_REDLINE_LOG turns it off too); never
-/// the command text; a failure to write changes nothing.
+/// the command text; a failure to write changes nothing. Only a regular file is written: opening a fifo would block.
 fn heavy_log(rows: &str) {
     use std::os::unix::ffi::{OsStrExt, OsStringExt};
+    use std::os::unix::fs::OpenOptionsExt;
+    const O_NONBLOCK: i32 = 0o4000; // Linux, aarch64 and x86_64
     let path = log_path();
     if path.is_empty() {
         return;
@@ -3255,8 +3278,11 @@ fn heavy_log(rows: &str) {
         let _ = std::fs::create_dir_all(std::ffi::OsStr::from_bytes(&b));
     }
     b.extend(b"heavy.jsonl");
-    if let Ok(mut f) = std::fs::OpenOptions::new().append(true).create(true).open(std::ffi::OsString::from_vec(b)) {
-        let _ = f.write_all(rows.as_bytes());
+    let f = std::fs::OpenOptions::new().append(true).create(true).custom_flags(O_NONBLOCK).open(std::ffi::OsString::from_vec(b));
+    if let Ok(mut f) = f {
+        if f.metadata().is_ok_and(|m| m.is_file()) {
+            let _ = f.write_all(rows.as_bytes());
+        }
     }
 }
 
