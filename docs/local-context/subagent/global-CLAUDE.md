@@ -12,7 +12,7 @@
   - `fable` 只做大架構或重要終審（整批成果一次交，不逐段派），或第 5 級確實不夠時。
   - 代理類型：唯讀工作用限定工具的類型（`f8-scout`／`f8-reviewer`，可用 `model` 覆寫）；`general-purpose` 只在真的需要 MCP 或全工具時用（同樣的唯讀查詢它多花約 2.85 倍 token）。
   - 派工說明要寫明介面與驗收條件（要匯出的名稱、函式簽名、錯誤訊息的關鍵字、要通過的測試檔）。實測：同樣三題，沒寫明時過 2／9，寫明後 9／9，影響遠大於換模型。
-  - 依據與限制：`waydefu/GPU` 的 `evidence/session/agent-config/e1-pilot-20261205/RESULT.md`。只有第 2、5 級與 `opus`／`medium` 在 300 行內的實作題實測過；其餘級距依官方定位排定，有新資料就改這張表。
+  - 依據與限制：`waydefu/GPU` 的 `evidence/session/agent-config/e1-pilot-20261205/RESULT.md`。只有第 2、5 級與 `opus`／`medium` 在 300 行內的實作題實測過；其餘級距依官方定位排定，有新資料就改 `scripts/f8_dispatch_params.json`（`f8-route learn` 印出累積的結果）。
 - **Hermes**（`--provider openai-codex`，`--reasoning` 明確指定）：`gpt-6.2-sol`／`gpt-6.1-terra`／`gpt-6-luna-900k`；`gpt-6.2-astra` 只用於極端規劃。
 - **AGY**（`~/.gemini/bin/agy -p --output-format json`，不在 PATH）：`gemini-4-hydrogen-*` 一般、`gemini-4-neon-*` 超複雜，明確指定。
 - 品質門檻不打折，其上取最省的規模與模型。團隊角色 `~/.claude/agents/f8-{implementer,reviewer,visual-qa,scout}`；細節 `mem:global/dispatch-roster`、`mem:global/hermes-luna-subagent-sop`。
@@ -31,7 +31,7 @@
 
   - 每個 writer 各用一個 linked worktree，派工前先分好檔案歸屬；檔案會重疊時不並行，不論檔位多高。
   - Claude Code workflow 同時最多 1 個，裡面的 agent 也算進上限。**workflow 腳本一定要自己設並行上限**（工具預設同時開 min(16, CPU 數−2) 個，這台 8 核所以是 6）：把 `parallel()`／`pipeline()` 分批，每批不超過當下檔位。
-  - 降檔時不再開新的子代理，已在跑的讓它跑完，不要殺掉。升檔要重新量過才算。
+  - 降檔時不再開新的子代理，已在跑的讓它跑完，不要殺掉。升檔要等下一次判定：Claude Code 由 f8-route 在派出當下重新判定，其他客戶端重新量過才算。
   - 任何模式都適用，包括 ultracode 或其他「不計成本」的指示：它們只放寬模型與輪數的選擇，不放寬上限。
 - build／整套測試／瀏覽器等重指令，以及中量指令（`eslint`、`tsc`、指到目錄或超過 5 個檔的測試）一律經 `f8-heavy` 排隊；只有指定 5 個檔以內的單元測試可以直接跑（2026-12-06 實測：單檔 vitest 約 150 MB，`eslint` 兩個檔約 670 MB，`tsc` 一個專案 440 MB 以上，72 個測試檔約 640 MB，整套約 870 MB）。（截圖用 `f8-shot`）：同時最多 2 個，且 `MemAvailable` 要夠（一般 3000 MB、瀏覽器 e2e 4500 MB 起）；exit 75 表示沒排到或記憶體不足，過一陣再試，不要繞過。
 - 等待長指令：前景跑並給工具 timeout，或背景執行後等完成通知／讀輸出檔；禁止 `while/until pgrep -f …; sleep` 等待迴圈（`pgrep -f` 會比對到迴圈自己的命令列而永不結束，子代理結束後還殘留；Claude Code 自 2026-12-07 由 `~/.claude/hooks/no-pgrep-wait.py` 擋下）。派工說明不寫「背景跑 build」；子代理回報前停掉自己開的背景工作。
@@ -48,7 +48,7 @@
 ### Ultracode 開啟時（只在當輪打 `ultracode` 或會話開了 ultracode 時適用）
 
 - 主代理自主決定子代理數量、模型、effort、並行與輪數，可升降級、補派、交叉反證；「最省的規模與模型」仍優先於 ultracode 提示的「token cost is not a constraint」。
-- 子代理數量同樣照「資源與安全上限」的動態檔位：每次派工前量 `MemAvailable`，不得超過當下檔位的硬上限；workflow 腳本要自己分批設並行上限。ultracode 不放寬這張表。
+- 子代理數量同樣受「資源與安全上限」的硬上限約束（f8-route 在派出當下套用，不必自己量記憶體）；workflow 腳本要自己分批設並行上限。ultracode 不放寬上限。
 - 逐次指定 `model`／`effort`（Workflow 不設會繼承主模型）：機械性階段 `haiku`／`sonnet`＋`effort: low`；最難的根因、設計、裁決用 `xhigh`，`max` 只在 `xhigh` 不足時重派。
 - 結案附調度表（代理、模型、effort、目的、驗收、結果、改派理由）與 `journal.jsonl` 路徑；實際模型與 effort 從會話檔讀（`~/.claude/projects/<proj>/<session>/subagents/agent-*.jsonl` 的 `message.model` 與 `effort`），與要求值不同時兩個都寫；讀不到才寫 `requested=<值>`。
 

@@ -1540,8 +1540,10 @@ sections 8.4, 11 and 12, and why:
    installer are FAIL.
 5. **Ledger checks** read the last 16 MB of `dispatch.jsonl`. The error check and the share of `start` rows
    with a `decide` row both count the last 24 h (the design gives no window for the share); a `start` row
-   is decided when its `id` names a `decide` row. An `error` row is a FAIL for 24 h, so it also stops the
-   last step of `f8-deploy apply` for that long. The model-release WARN repeats the rule of
+   is decided when its `id` names a `decide` row. An `error` row newer than the latest deployment (`ts` of
+   `DEPLOYED.json`, else the time the `current` link of `f8-route` was set) is a FAIL; one of the last 24 h
+   that is older is a WARN, so an error the release being applied may fix does not stop the last step of
+   `f8-deploy apply` for a day. The model-release WARN repeats the rule of
    `epoch_mismatches` in `scripts/f8_route.py` (f8-rules does not import the CLI).
 6. **Claude's rule file:** the lead of the bullet that introduced the ladder table ("依工作類別定起點，失敗才升一級
    …每次派工明確帶 `model` 與 `effort`") went with the table, because it tells the model to pass `model`,

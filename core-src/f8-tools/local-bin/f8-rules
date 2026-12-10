@@ -376,6 +376,23 @@ def ledger_rows():
     return out
 
 
+DEPLOYED_JSON = "/root/.local/state/f8-deploy/DEPLOYED.json"
+
+
+def deployed_at():
+    """When the deployed set was written: `ts` of DEPLOYED.json (its mtime without one), else the mtime of the f8-route
+    `current` link; None when neither is there."""
+    try:
+        ts = json.loads(read(DEPLOYED_JSON)).get("ts")
+        return ts if isinstance(ts, (int, float)) and not isinstance(ts, bool) else os.stat(p(DEPLOYED_JSON)).st_mtime
+    except (OSError, ValueError, AttributeError):
+        pass
+    try:
+        return os.lstat(p(ROUTE_CURRENT)).st_mtime
+    except OSError:
+        return None
+
+
 def epoch_mismatches(rows, epoch):
     """{family: resolved id} where the latest run of an alias f8-route applied resolved to another id than model_epoch
     (the rule of epoch_mismatches in scripts/f8_route.py)."""
@@ -421,9 +438,13 @@ def check_route():
         return out + [(False, "dispatch ledger", f"{LEDGER} unreadable ({e.__class__.__name__})")]
     now = time.time()
     errors = [r for r in rows if r["ev"] == "error" and r["ts"] >= now - DAY]
-    last = errors[-1] if errors else {}
-    out.append((not errors, "dispatch ledger: no error row in 24 h",
-                f"{len(errors)} error row(s), the last: where={last.get('where')} kind={last.get('kind')}"))
+    # An error the deployed release may have fixed is a WARN: a FAIL would also stop the last step of f8-deploy apply.
+    since = deployed_at()
+    newer = [r for r in errors if since is None or r["ts"] >= since]
+    last = (newer or errors or [{}])[-1]
+    out.append((False if newer else WARN if errors else True, "dispatch ledger: no error row since the deployment, none in 24 h",
+                f"{len(newer)} error row(s) since the deployment, {len(errors) - len(newer)} older in 24 h; the last: "
+                f"where={last.get('where')} kind={last.get('kind')}"))
     decided = {r.get("id") for r in rows if r["ev"] == "decide" and r.get("id")}
     starts = [r for r in rows if r["ev"] == "start" and r["ts"] >= now - DAY]
     have = sum(r.get("id") in decided for r in starts)
@@ -516,7 +537,8 @@ def selftest_route(root):
     skills_dir = f"/root/.claude/plugins/cache/waydefu-agent-skills/agent-skills/{skills[:12]}"
     stub = root + "/deploy-stub.py"
 
-    def build(status=None, rc=0, settings=None, plugins=None, claude=None, table=None, rows=None, params=True, worker=True):
+    def build(status=None, rc=0, settings=None, plugins=None, claude=None, table=None, rows=None, params=True, worker=True,
+              deployed=None, link_at=None):
         shutil.rmtree(root, ignore_errors=True)
         s = {"deployed": gpu, "in_progress": False, "running": None, "interrupted": None, "edits": [], "owed": [], "installer_running": None,
              "behind": [], "stale_variants": [], "agent_skills": {"plugin": skills, "shared_export": skills, "release_pin": skills},
@@ -533,6 +555,10 @@ def selftest_route(root):
             put(f"{skills_dir}/router/worker-cli.mjs", "")
         put(f"/root/.local/share/f8-route/releases/{gpu[:12]}/f8_dispatch_params.json", json.dumps(SELF_PARAMS) if params else "{")
         os.symlink(f"releases/{gpu[:12]}", p(ROUTE_CURRENT))
+        if link_at is not None:
+            os.utime(p(ROUTE_CURRENT), (link_at, link_at), follow_symlinks=False)
+        if deployed is not None:
+            put(DEPLOYED_JSON, {"commit": gpu, "ts": deployed})
         put(CLAUDE, claude if claude is not None else "# rules\n\n- " + ROUTE_RULE + "\n")
         put(f"{SHARED_DIR}/dispatch-table.md", table if table is not None else render_table(SELF_PARAMS))
         if rows is None:
@@ -548,6 +574,7 @@ def selftest_route(root):
                                           {"ev": "start", "ts": now - 60, "id": f"d-{i}", "model_resolved": "claude-sonnet-t"})]
     claude_rule = f"claude rule line, no dispatch tables {CLAUDE}"
     deploy_set, env_check = "f8-deploy set equals DEPLOYED.json, no deploy owed", "CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS equals the parameters' maximum"
+    error_check = "dispatch ledger: no error row since the deployment, none in 24 h"
     table_check, start_check = "dispatch-table rendered from the deployed parameters", "dispatch ledger: start rows with a decide row (24 h, from 10 on)"
     cases = [
         ("green", {}, []),
@@ -577,8 +604,11 @@ def selftest_route(root):
         ("table edited", dict(table=render_table(SELF_PARAMS).replace("| 12 |", "| 10 |")), [(table_check, "FAIL")]),
         ("env off", dict(settings={"enabledPlugins": {MOD_PLUGIN: True}, "env": {"CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS": "8"}}), [(env_check, "FAIL")]),
         ("params unreadable", dict(params=False), [(env_check, "FAIL"), (table_check, "FAIL")]),
-        ("error row", dict(rows=good + [{"ev": "error", "ts": now - 10, "where": "decide", "kind": "ValueError"}]),
-         [("dispatch ledger: no error row in 24 h", "FAIL")]),
+        ("error row", dict(rows=good + [{"ev": "error", "ts": now - 10, "where": "decide", "kind": "ValueError"}], deployed=now - 3600),
+         [(error_check, "FAIL")]),
+        ("error before the deployment", dict(rows=good + [{"ev": "error", "ts": now - 7200}], deployed=now - 3600), [(error_check, "WARN")]),
+        ("error before the current link", dict(rows=good + [{"ev": "error", "ts": now - 600}], link_at=now - 60), [(error_check, "WARN")]),
+        ("error after the current link", dict(rows=good + [{"ev": "error", "ts": now - 10}], link_at=now - 60), [(error_check, "FAIL")]),
         ("undecided starts", dict(rows=good[:16] + [{"ev": "start", "ts": now - 60, "id": None} for _ in range(2)]), [(start_check, "FAIL")]),
     ]
     try:

@@ -13,7 +13,7 @@ Standing user request: proactively delegate safely-splittable work to subagents.
 | AGY (`~/.gemini/bin/agy -p --output-format json`; not on PATH) | `gemini-4-hydrogen-{low,medium,high,xhigh}` | normal agent work; pass it explicitly (CLI default = Neon High) |
 | | `gemini-4-neon-{low,medium,high,xhigh}` | very complex engineering |
 
-Claude subagents (user 2026-12-05): start level by task class and escalate one level only on an objective acceptance failure — haiku/medium → sonnet/medium (default for well-specified implementation) → sonnet/high → opus/medium → opus/high (review, root cause, cross-file design, security start here). Always pass `model` and `effort` explicitly. The table and its evidence live in `~/.claude/CLAUDE.md` § 管道與模型; that file wins on conflict.
+Claude subagents (user 2026-12-05): start level by task class and escalate one level only on an objective acceptance failure — haiku/medium → sonnet/medium (default for well-specified implementation) → sonnet/high → opus/medium → opus/high (review, root cause, cross-file design, security start here). Prefix the Agent `description` with the kind (`implement:`, `review:`, …) and pass a `model` only when the user names one: f8-route applies model, effort and caps at dispatch from `scripts/f8_dispatch_params.json`.
 
 - Claude subagents (2026-11-30, plan upgraded to Ultra): every Claude model is available; pick strictly by task difficulty, never downgrade to save quota nor upgrade "to be safe". Hermes/AGY: pick by weight and quota. Ask before using models not listed here.
 - Limits: the synced block below is the single source (edit `global/shared-rules/dispatch-limits.md`, then `f8-rules sync`). Raised from 4/2/1 (11-28) on 2026-11-30 after the pilots in `dispatch-measurements`. Team roles: `~/.claude/agents/f8-{implementer,reviewer,visual-qa,scout}.md`. The 1500 MB floor is also enforced in code, outside the synced block: `/root/.local/bin/f8-heavy` (`F8_HEAVY_MIN_MB` default), the redline hook (`~/.claude/hooks/f8-redline.py` and its Rust binary `~/.claude/hooks/bin/f8-redline`), and `f8d7` (`F8D_MEM_MIN_KB`, compile-time). Change them together with the block; `f8-rules check` does not compare them. `f8-heavy` also holds the slot count (2 since 2026-12-02) and the per-job needs (1500 MB, browser command lines 3000, `f8-shot` 500); the block states the resulting thresholds (floor + need).
@@ -22,7 +22,7 @@ Claude subagents (user 2026-12-05): start level by task class and escalate one l
 
   - 每個 writer 各用一個 linked worktree，派工前先分好檔案歸屬；檔案會重疊時不並行，不論檔位多高。
   - Claude Code workflow 同時最多 1 個，裡面的 agent 也算進上限。**workflow 腳本一定要自己設並行上限**（工具預設同時開 min(16, CPU 數−2) 個，這台 8 核所以是 6）：把 `parallel()`／`pipeline()` 分批，每批不超過當下檔位。
-  - 降檔時不再開新的子代理，已在跑的讓它跑完，不要殺掉。升檔要重新量過才算。
+  - 降檔時不再開新的子代理，已在跑的讓它跑完，不要殺掉。升檔要等下一次判定：Claude Code 由 f8-route 在派出當下重新判定，其他客戶端重新量過才算。
   - 任何模式都適用，包括 ultracode 或其他「不計成本」的指示：它們只放寬模型與輪數的選擇，不放寬上限。
 - build／整套測試／瀏覽器等重指令，以及中量指令（`eslint`、`tsc`、指到目錄或超過 5 個檔的測試）一律經 `f8-heavy` 排隊；只有指定 5 個檔以內的單元測試可以直接跑（2026-12-06 實測：單檔 vitest 約 150 MB，`eslint` 兩個檔約 670 MB，`tsc` 一個專案 440 MB 以上，72 個測試檔約 640 MB，整套約 870 MB）。（截圖用 `f8-shot`）：同時最多 2 個，且 `MemAvailable` 要夠（一般 3000 MB、瀏覽器 e2e 4500 MB 起）；exit 75 表示沒排到或記憶體不足，過一陣再試，不要繞過。
 - 等待長指令：前景跑並給工具 timeout，或背景執行後等完成通知／讀輸出檔；禁止 `while/until pgrep -f …; sleep` 等待迴圈（`pgrep -f` 會比對到迴圈自己的命令列而永不結束，子代理結束後還殘留；Claude Code 自 2026-12-07 由 `~/.claude/hooks/no-pgrep-wait.py` 擋下）。派工說明不寫「背景跑 build」；子代理回報前停掉自己開的背景工作。

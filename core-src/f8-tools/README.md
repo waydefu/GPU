@@ -40,7 +40,7 @@
 | `usr-local-bin/f8-xfce-session` | XFCE session 環境（`DISPLAY`、fcitx） |
 | `usr-local-bin/hermes-desktop-f8` | Hermes 桌面版：獨立 shard，PATH 前置 f8hb（指令走 D1） |
 | `usr-local-bin/cursor-f8` | Cursor（獨立 user-data-dir） |
-| `local-bin/f8-rules` | 讓各桌面客戶端的規則檔保持一致：`check` 回報差異、`sync` 從共用正本重寫、`selftest` 驗證檢查會變紅。Claude Code 啟用 `agent-skills@waydefu-agent-skills` plugin 後，不再管 `~/.claude/skills/agent-router`，改為檢查它不存在（避免路由器載入兩次） |
+| `local-bin/f8-rules` | 讓各桌面客戶端的規則檔保持一致：`check` 回報差異、`sync` 從共用正本重寫、`selftest` 驗證檢查會變紅。Claude Code 啟用 `agent-skills@waydefu-agent-skills` plugin 後，不再管 `~/.claude/skills/agent-router`，改為檢查它不存在（避免路由器載入兩次）。2026-12-10 起（f8-route 切片 D，`docs/F8-ROUTE-DESIGN-20261210.md` 11、14.8）：結果多了 `WARN`（印出來但不算失敗，只有 `FAIL` 讓 exit 1）；`check` 另外讀 `f8-deploy status --json`（本機改過或更新中斷 FAIL，欠部署 WARN，exit 4 表示正在部署、不判定；過期的變體 FAIL；agent-skills plugin 與共用 export 不同版、plugin cache 超過 5 版 WARN），檢查 `f8-route` plugin 啟用且在已部署的 commit、agent-skills 有 `worker-cli.mjs`（沒有 WARN）、Claude 規則檔有 f8-route 規則段且沒有階梯表與記憶體表、`dispatch-table` 等於依已部署參數產生的表（`sync` 會重寫它；Claude 檔不收這一段）、`CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS` 等於參數的最大上限，以及派工紀錄：上次部署之後有 `error` 列 FAIL、更早但在 24 小時內 WARN、24 小時內 10 筆以上的 start 至少 90% 有 decide、模型別名解析到 `model_epoch` 以外 WARN。`selftest` 每項新檢查都有紅案例 |
 | `local-bin/f8-restore` | 一鍵還原代理設定（接線、守門、規則檔、`f8-*` 工具、git 推送前掃描）：`save` 存下目前狀態（`f8-rules check` 全過、守門也真的會擋才存），`f8-restore` 換回最近一份好的，`apply --cloud 備份包` 用雲端私人備份補（包裡只有設定、規則與筆記；守門、工具與 git hooks 要靠存檔，或從倉庫重跑各安裝腳本）。還原要在自己的終端機輸入 `yes`，還原前會先存一份可反悔的副本。部署現役工具並確認 `f8-rules check` 全過後，跑一次 `f8-restore save`。測試：`test_f8_restore.py`。雲端備份包的 `settings.json` 若比現行接線舊，檢查會報 FAIL，再跑 `core-src/claude-hooks/install-wiring.py` |
 | `local-bin/f8-heavy` | 重指令排隊（build、整套測試、headless 瀏覽器） |
 | `local-bin/f8-shot` | 排隊的 headless Chromium 截圖 |
