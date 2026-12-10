@@ -182,7 +182,9 @@ Notification row). The text is fixed: `這一輪結束了`, with the number of b
 are any, or `這一輪因錯誤中斷（<error type>）`; the transcript and `last_assistant_message` are not read. A Stop
 less than 15 s (`F8_NOTIFY_MIN_TURN_S`, 0 = off) after the session's last UserPromptSubmit row in the resource ledger
 is not reported, since the user is still at the screen; no such row in the last 256 KiB means a long turn. Known
-limits: a turn another hook blocks from stopping is still reported (the real end replaces it); a short turn started by
+limits: the ledger row is written up to about 3 s after the prompt (the sampler reads the battery first), so the
+real threshold is 15 to 18 s, and a turn that ends before its row is written is reported; a turn another hook blocks
+from stopping is still reported (the real end replaces it); a short turn started by
 a background agent's report rather than by the user is skipped too. SubagentStop is not wired: a subagent ending is not
 the user's turn, and its parent's Stop follows.
 

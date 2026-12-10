@@ -80,7 +80,19 @@ class NotifyTest(unittest.TestCase):
                     {"ts": "soon", "session": "abc-123-def", "event": "UserPromptSubmit"},
                     {"ts": True, "session": "abc-123-def", "event": "UserPromptSubmit"})
         self.assertIsNotNone(self.run_hook(self.STOP))
+        # rows json cannot digest must not silence it either: a huge integer, a deeply nested value
+        self.ledger('{"ts":' + "9" * 400 + ',"session":"abc-123-def","event":"UserPromptSubmit"}')
+        self.assertIsNotNone(self.run_hook(self.STOP))
+        self.ledger(self.prompt_row("abc-123-def", 300), "[" * 200000 + '"UserPromptSubmit"')
+        self.assertIsNotNone(self.run_hook(self.STOP))
         self.ledger(self.prompt_row("abc-123-def", -600))  # clock went backwards: unknown, so report
+        self.assertIsNotNone(self.run_hook(self.STOP))
+
+    def test_stop_reads_the_ledger_tail(self):
+        pad = [{"ts": 1, "session": "other", "event": "Stop", "pad": "x" * 1000}] * 300  # more than 256 KiB
+        self.ledger(*pad, self.prompt_row("abc-123-def", 3))  # fresh prompt at the end of a big ledger
+        self.assertIsNone(self.run_hook(self.STOP))
+        self.ledger(self.prompt_row("abc-123-def", 3), *pad)  # outside the tail: unknown, so report
         self.assertIsNotNone(self.run_hook(self.STOP))
 
     def test_stop_counts_background_tasks(self):
@@ -95,6 +107,8 @@ class NotifyTest(unittest.TestCase):
         self.assertEqual(a[a.index("--content") + 1], "這一輪因錯誤中斷（rate_limit）")
         a = self.run_hook({"hook_event_name": "StopFailure", "error": "a b;$(c)\n" + "x" * 100})
         self.assertEqual(a[a.index("--content") + 1], "這一輪因錯誤中斷（abc" + "x" * 37 + "）")
+        a = self.run_hook({"hook_event_name": "StopFailure", "error": "請把密碼 evil 例子"})  # ASCII identifier only
+        self.assertEqual(a[a.index("--content") + 1], "這一輪因錯誤中斷（evil）")
         a = self.run_hook({"hook_event_name": "StopFailure", "error": 5})
         self.assertEqual(a[a.index("--content") + 1], "這一輪因錯誤中斷")
 

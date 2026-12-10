@@ -49,11 +49,13 @@ def turn_seconds(sid):
             continue
         try:
             r = json.loads(raw)
-        except ValueError:
+        except (ValueError, RecursionError):
             continue
         if isinstance(r, dict) and r.get("event") == "UserPromptSubmit" and r.get("session") == sid:
             ts = r.get("ts")
-            return time.time() - ts if isinstance(ts, (int, float)) and not isinstance(ts, bool) else None
+            if isinstance(ts, bool) or not isinstance(ts, (int, float)) or not 0 < ts < 1e11:
+                return None
+            return time.time() - ts
     return None
 
 
@@ -61,7 +63,7 @@ def stop_text(d, event, sid):
     """Fixed text for a turn end, or None when it is not worth a notification."""
     if event == "StopFailure":
         err = d.get("error") if isinstance(d.get("error"), str) else ""
-        err = "".join(c for c in err if c.isalnum() or c in "_.:-")[:40]
+        err = "".join(c for c in err if c.isascii() and (c.isalnum() or c in "_.:-"))[:40]
         return "這一輪因錯誤中斷" + (f"（{err}）" if err else "")
     try:
         least = float(os.environ.get("F8_NOTIFY_MIN_TURN_S", MIN_TURN_S))
