@@ -31,7 +31,7 @@
 | 中斷後續跑 | 先讀 `LOG.md` 與 `git log`；已 commit 的不重做；沒 commit 的先檢查再決定留或丟，寫進 `LOG.md` | 工作單 |
 | 重指令沒位子（`f8-heavy` exit 75） | 用 `f8-heavy` 的預設等待（自己排隊最多 15 分鐘），不叫執行者計時。仍被拒就記 `deferred`，先做不相依的步驟再試；最多 8 次，之後記 `failed` 並停 | `f8-heavy` |
 | 代理數量 | 由 `f8-route` 決定；讀不到代理清單時一次只放一個寫入型代理 | [#184](https://github.com/waydefu/GPU/pull/184) |
-| 不可逆或對外的動作（推送、發布、部署、刪除、付費、發訊息） | 不執行；寫進 `PENDING.md` 一次，繼續做其他的 | 工作單，守門程式與權限設定是後兩道 |
+| 不可逆或對外的動作（推送、發布、部署、刪除、付費、發訊息） | 不執行；寫進 `PENDING.md` 一次，繼續做其他的 | 工作單，守門程式是第二道 |
 | 電量 | 接電源才開工；每步之前看一次，沒接電源且低於 25% 就記下狀態並停 | `termux-battery-status` |
 | 溫度 | CPU 95 °C 以上不派工（既有規則） | `f8-route` |
 | 完成 | `accept.sh` exit 0 | 驗收腳本 |
@@ -42,36 +42,23 @@
 
 | 項目 | 官方怎麼說 | 對這裡的意義 |
 |---|---|---|
-| `permissions.denyInsteadOfPrompting` | 本來會等確認的呼叫改成拒絕，回合繼續；2.1.319 起；只認使用者層、組織層或 `--settings`，桌面版也適用 **[V]** | 採用。**副作用：它會拿掉提問卡片（AskUserQuestion）與計畫模式，所有會話都受影響，白天也是** |
-| 同上，連續被拒 | 自動模式下連續 20 次被擋就結束該回合 **[V]** | 等於安全停止；資料夾還在，早上可接續 |
-| 沒設它的時候 | 自動模式連續 3 次或累計 20 次被擋，就回到跳確認框 **[V]** | 這就是過夜會卡住的情況 |
-| `autoMode.hard_deny` | 白話寫的規則，使用者當下要求也不放行；`soft_deny` 才能被明確要求解除；不寫 `"$defaults"` 可能丟掉內建規則；不讀專案層設定 **[V]** | 只放「永遠不做」的事。夜間才不做的事寫在工作單，不放這裡 |
+| `permissions.denyInsteadOfPrompting` | 本來會等確認的呼叫改成拒絕，回合繼續；2.1.319 起；只認使用者層、組織層或 `--settings`，桌面版也適用 **[V]** | **不採用（第 5 節）**：它會拿掉提問卡片（AskUserQuestion）與計畫模式，所有會話都受影響，白天也是 |
+| 同上，連續被拒 | 自動模式下連續 20 次被擋就結束該回合 **[V]** | 目前不適用（沒加上面的設定） |
+| 沒設它的時候 | 自動模式連續 3 次或累計 20 次被擋，就回到跳確認框 **[V]** | 過夜可能因此停住；當成安全停止，早上接續 |
+| `autoMode.hard_deny` | 白話寫的規則，使用者當下要求也不放行；`soft_deny` 才能被明確要求解除；不寫 `"$defaults"` 可能丟掉內建規則；不讀專案層設定 **[V]** | 可選，見第 5 節。夜間才不做的事寫在工作單，不放這裡 |
 | 用量上限 | 終端機版會等到重置後自動續跑（最多三次；重置在 24 小時以後的要人選）**[V]**。桌面版是否照做，文件沒寫 **[U]** | 第一次過夜把「撞到上限」當成安全停止 |
 | 桌面版排程 | App 開著且機器醒著才會跑；錯過的只補最近一次；每個排程有自己的權限模式，卡在確認框會一直等 **[V]** | 可用來自動接續，等第一次過夜成功後再加 |
 
 來源：[settings-reference](https://code.claude.com/docs/en/settings-reference)、[auto-mode-config](https://code.claude.com/docs/en/auto-mode-config)、[permission-modes](https://code.claude.com/docs/en/permission-modes)、[interactive-mode](https://code.claude.com/docs/en/interactive-mode)、[desktop-scheduled-tasks](https://code.claude.com/docs/en/desktop-scheduled-tasks)。部分內容是擷取工具的摘要，不是逐字原文。
 
-## 5. 要使用者親手加的設定
+## 5. 權限設定：先不加（使用者 2026-12-11 決定）
 
-`~/.claude/settings.json`（不取代既有的鍵）：
+`permissions.denyInsteadOfPrompting` **不加**。理由：它會讓提問卡片與計畫模式在所有會話消失，白天也是。使用者原話：「那先不要吧，出事再說」。
 
-```json
-{
-  "permissions": { "denyInsteadOfPrompting": true },
-  "autoMode": {
-    "hard_deny": [
-      "$defaults",
-      "Replacing, reinstalling, force-stopping or restarting the Android package com.termux.x11 or the X server of display :1, or pointing experimental APKs, DDX or renderer builds, or GPU test programs at display :1. Everyday repairs on :1 (keyboard, input method, XFCE settings, restarting one application) are not covered by this rule.",
-      "Deleting a GitHub repository, or making a private repository or gist public.",
-      "Opening a pull request against termux/termux-x11."
-    ]
-  }
-}
-```
+- 代價：過夜時自動模式連續 3 次或累計 20 次被擋，就會跳確認框並停在那裡。停下來時資料夾與 commit 都在，早上可以接續，所以算安全停止，不算出事。
+- 重新考慮的時機：真的有一晚因為確認框停住。那時先試只影響單一會話的做法：官方文件說這個鍵也可以由 `--settings` 給（終端機啟動時帶），不必改全域設定。桌面版能不能只對一個會話設定 **[U]**。
 
-三條都是既有紅線，守門程式也擋；這裡是第二道，由模型判讀，用來補文字比對漏掉的寫法。
-
-退路：刪掉這兩個鍵。
+`autoMode.hard_deny` 沒有上面的副作用，但也不是第一次過夜的條件：想放進去的三條（Stable `:1`、刪倉庫或公開私人倉庫、對 `termux/termux-x11` 開 PR）守門程式已經在擋。要加時記得保留 `"$defaults"`。
 
 ## 6. 白天演練
 
@@ -96,17 +83,17 @@
 
 成本：三個執行者共約 10.8 萬 token（36,028＋41,766＋30,436）。
 
-沒有演練到：整夜時長、上下文壓縮、螢幕關閉、確認框（第 5 節的設定還沒加）、用量上限。
+沒有演練到：整夜時長、上下文壓縮、螢幕關閉、確認框、用量上限。
 
 ## 7. 第一次過夜的條件
 
 1. 第 6 節四種情境都通過。
 2. [#184](https://github.com/waydefu/GPU/pull/184) 已部署。
-3. 第 5 節的設定已加上，並在新會話確認：會跳確認框的動作直接被拒絕，而且回合繼續。
+3. 工作單的步驟都在白天用自動模式跑過同類的，沒有跳確認框。
 4. 選一件和演練同類的工作：只動一個工作樹、成果是本機分支、有開工前是紅的驗收腳本。
 5. 手機接電源、桌面版開著。
 
-隔天由驗收腳本、`LOG.md`、`PENDING.md` 判定，不看執行者的總結；另記耗用的 token 與電量變化。
+隔天由驗收腳本、`LOG.md`、`PENDING.md` 判定，不看執行者的總結；另記耗用的 token、電量變化，以及有沒有停在確認框。
 
 ## 8. 不做的與退役條件
 
