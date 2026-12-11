@@ -10,6 +10,7 @@
 The tool picks the server and the device: the global options -H -P -L -s -t -d -e -a --one-device are refused (exit 2),
 like every other option or server word before the subcommand except --exit-on-write-error.
 Sessions may run it at the same time: one connects while the others wait. A command that runs longer than F8_ADB_TIMEOUT ends with exit 124.
+A hangup ends it even under nohup; `setsid f8-adb ...` outlives the shell.
 The guard hook judges `f8-adb` like `adb -P 5038` (install / Stable-package rules).
 Env overrides: F8_ADB_BIN, F8_ADB_PORT_BIN, F8_ADB_CACHE, F8_ADB_TIMEOUT (seconds for your command, default 600),
 F8_ADB_SHORT_TIMEOUT (devices/connect seconds), F8_ADB_SETTLE (seconds a pending connection gets), F8_ADB_LOCK_WAIT,
@@ -17,6 +18,7 @@ F8_ADB_STATUS_ADDR (host:port for --status, default 127.0.0.1:5038).
 """
 import fcntl
 import os
+import signal
 import socket
 import subprocess
 import sys
@@ -278,6 +280,8 @@ def main(argv):
         return status()
     serial = ensure()
     # exec, so that a signal or a closed pipe ends adb too; `timeout` passes signals on and exits 124 at the limit
+    for n in (signal.SIGPIPE, signal.SIGXFSZ):  # Python ignores these two, and exec would pass that on: `| head` would hang
+        signal.signal(n, signal.SIG_DFL)
     argv = ["timeout", "--foreground", "-k", "5", str(LONG), ADB, "-P", PORT, "-s", serial, *argv]
     try:
         os.execvpe(argv[0], argv, env())

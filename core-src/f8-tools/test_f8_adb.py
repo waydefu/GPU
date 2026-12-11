@@ -65,6 +65,7 @@ elif rest[:1] == ["disconnect"]:
 elif rest[:1] == ["kill-server"]:
     pass
 else:
+    open(d + "/pgrp", "w").write(str(os.getpgrp()))
     open(d + "/pid", "w").write(str(os.getpid()))
     time.sleep(float(os.environ.get("FAKE_SLEEP", "0")))
     print("OUT:" + " ".join(rest))
@@ -311,7 +312,7 @@ class T(unittest.TestCase):
         self.assertEqual(self.log("adb.log").count("-P 5038 disconnect 127.0.0.1:39999"), 1)
 
     def test_connect_timeout_no_pairing_hint(self):  # review item 7
-        r = self.run_tool("shell", "id", FAKE_CONNECT_SLEEP="3", F8_ADB_SHORT_TIMEOUT="0.5")
+        r = self.run_tool("shell", "id", FAKE_CONNECT_SLEEP="30", F8_ADB_SHORT_TIMEOUT="4")
         self.assertEqual(r.returncode, 1)
         self.assertIn("timed out", r.stderr)
         self.assertNotIn("pair", r.stderr)
@@ -460,6 +461,23 @@ class T(unittest.TestCase):
             while alive(child) and time.time() < end:
                 time.sleep(0.05)
             self.assertFalse(alive(child), sig)
+
+    def test_command_keeps_default_signals(self):  # review of #188, N1: `f8-adb logcat | head -1` must end
+        fake = os.path.join(self.d, "sh-adb")  # not Python, which ignores SIGPIPE itself
+        self.w("sh-adb", '#!/bin/sh\n[ "$3" = devices ] && printf "127.0.0.1:40000\\tdevice\\n" && exit\n'
+                         'grep SigIgn /proc/self/status\n')
+        os.chmod(fake, 0o755)
+        self.w("cache", "40000\n")
+        r = self.run_tool("logcat", F8_ADB_BIN=fake)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        ignored = int(r.stdout.split()[1], 16)
+        for n in (signal.SIGPIPE, signal.SIGXFSZ):
+            self.assertFalse(ignored >> (n - 1) & 1, n)
+
+    def test_command_stays_in_the_foreground_group(self):  # an interactive `shell` needs the terminal
+        self.w("dev", "127.0.0.1:40000\tdevice")
+        self.assertEqual(self.run_tool("shell").returncode, 0)
+        self.assertEqual(int(open(os.path.join(self.d, "pgrp")).read()), os.getpgrp())
 
     def test_server_words_and_unknown_options_refused(self):  # review of #188, m1
         for args in (("nodaemon", "-P", "15039", "shell", "id"), ("server", "-H", "192.0.2.10"), ("fork-server", "x"),
