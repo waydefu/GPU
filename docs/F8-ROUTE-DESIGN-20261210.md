@@ -348,7 +348,8 @@ Unreadable agent list (`running_unknown: true` in the request, 2026-12-11): an u
 drop to the lowest non-zero tier (readonly 4, writer 1), never above what memory and temperature allow, counted against the
 agents the mod remembers; `limited_by: ["running_unknown"]`, and the text of a hold says so. One writer at a time keeps working.
 Holding every writer was considered and rejected: a host change that breaks the list for good would then stop all dispatched
-writing of an unattended night. The first readable list restores the normal caps. Not covered: a list call that hangs uses up the
+writing of an unattended night. The price, as in the lowest memory tier: parallel writers of one workflow wait 90 s and are then
+refused, so a batch can lose pieces. The first readable list restores the normal caps. Not covered: a list call that hangs uses up the
 6 s of `decide`, and the spawn then passes through as in section 10. A CLI that does not know the field ignores it (14.2).
 
 ### 5.4 Effort

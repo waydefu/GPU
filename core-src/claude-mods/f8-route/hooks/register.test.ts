@@ -587,6 +587,29 @@ test('C4b RED an unreadable list is said to be unknown, and the agents remembere
   ])
 })
 
+// Stands in for a host that dropped the call too: both throw outside the promise, which `.catch` on it would miss.
+test('C4d RED a host whose list has another shape is an unknown count too, and its answer is obeyed', async ($, on) => {
+  const w = world(on, () => held(), { list: () => ({}) as any })
+  expect(await $.agent.spawn(input())).toEqual({ deny: HOLD })
+  await w.clock.settle()
+  expect(w.asked.map(r => r.running_unknown)).toEqual([true])
+  expect(w.noted('error')).toEqual([{ session: 's-1', where: 'agent.list', kind: 'failed' }])
+})
+
+test('C4e RED an agent the list still shows between its report and its turn.complete is forgotten at the latter', async ($, on) => {
+  let list: () => AgentInfo[] | Promise<AgentInfo[]> = () => []
+  const w = world(on, () => proceed({ class: 'writer' }), { list: () => list() })
+  await $.agent.spawn(input()) // a1
+  await $.agent.report(report())
+  list = () => [listed('a1')]
+  await $.agent.spawn(input({ subagentType: 'f8-scout' })) // a2
+  await $.agent.report(report({ agentId: 'a2' }))
+  await $.turn.complete(ended('a1'))
+  list = () => Promise.reject(new Error('x'))
+  await $.agent.spawn(input())
+  expect(w.asked[2]!.running).toEqual([])
+})
+
 test('C4c an agent remembered for over two hours without a readable list is dropped', async ($, on) => {
   const w = world(on, () => proceed({ class: 'writer' }), { list: () => Promise.reject(new Error('x')) })
   await $.agent.spawn(input())

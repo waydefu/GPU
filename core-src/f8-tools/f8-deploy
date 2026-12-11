@@ -16,7 +16,8 @@ byte, and returns plugins to their previous commit through their own installers 
 points at: the new f8-route release directory, the new plugin version in the cache, the installers' own settings backups.
 
 Exit: 0 ok and in step; 1 status: needs attention, apply/rollback: a step failed; 2 usage or environment, or status could not
-compare the deployed commit with origin/main (`uncomparable`; `behind` is then null, not empty); 3 refused, nothing changed; 4 status only: an apply or rollback is running now, so nothing was judged (not drift: ask again later);
+compare the deployed commit with origin/main (`uncomparable`; `behind` is then null, not empty); 3 refused, nothing
+changed; 4 status only: an apply or rollback is running now, so nothing was judged (not drift: ask again later);
 75 no room in the f8-heavy queue, nothing changed, retry later.
 F8_DEPLOY_ROOT prefixes the home directory (tests only, with F8_DEPLOY_CLONE: a real installer may ignore it).
 """

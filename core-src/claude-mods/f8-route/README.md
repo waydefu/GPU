@@ -43,7 +43,8 @@ base that changed on the machine gets no variant until they are rebuilt.
   agent limit) is gone: it fails toward the agent definition's own model. The CLI's `decide` row still names the variant it chose;
   the `variant_failed` or `not_offered` error row is what says it was not applied.
 - A workflow agent without a `turn.complete` for two hours stops being counted and writes a `stale_id` error row.
-- While the host's list cannot be read, resumed agents, forks and teammates started since the last readable list are not counted.
+- While the host's list cannot be read, resumed agents, forks and teammates started since the last readable list are not counted, nor is an agent
+  that rests while its own background agents run.
 - The event does not carry the `effort` of the call. The call's effort still wins; the ledger cannot see it.
 - Each question of a waiting workflow agent writes its own `decide` row with `hold`.
 - A waiting workflow agent stops waiting, with its last hold, when less than `DECIDE_TIMEOUT_MS` plus one second of the hook's

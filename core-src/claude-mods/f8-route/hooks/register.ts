@@ -106,14 +106,16 @@ const fault = ($: EngineInterface, where: string, err: unknown) => {
  */
 const running = async ($: EngineInterface, now: number) => {
   const before = [...live.keys()] // an agent that starts while the list is on its way stays remembered
-  const list = await $.agent.list().catch(() => {
+  let listed: (Slot & { agentId: string })[] | undefined
+  try {
+    // Also caught: a host that dropped or reshaped the call throws here at once instead of rejecting.
+    listed = (await $.agent.list())
+      .filter(a => a.kind === 'local_agent' && ['pending', 'running', 'waiting'].includes(a.status))
+      .map(a => ({ type: a.type, class: agents.get(a.id)?.class, agentId: a.id }))
+  } catch {
     void note($, 'error', { where: 'agent.list', kind: 'failed' })
-    return undefined
-  })
-  const listed = (list ?? [])
-    .filter(a => a.kind === 'local_agent' && ['pending', 'running', 'waiting'].includes(a.status))
-    .map(a => ({ type: a.type, class: agents.get(a.id)?.class, agentId: a.id }))
-  if (list) {
+  }
+  if (listed) {
     for (const id of before) live.delete(id)
     for (const a of listed) live.set(a.agentId, { ...a, at: now })
   } else {
@@ -124,7 +126,7 @@ const running = async ($: EngineInterface, now: number) => {
     workflow.delete(a.agentId)
     void note($, 'error', { where: 'workflow', kind: 'stale_id' })
   }
-  return { isKnown: list !== undefined, slots: [...(list ? listed : live.values()), ...workflow.values()] }
+  return { isKnown: listed !== undefined, slots: [...(listed ?? live.values()), ...workflow.values()] }
 }
 
 /** The bases whose variants must not be used: those status-line found changed, and this one while nothing vouches for its variant. */
@@ -298,7 +300,10 @@ export const register: Register = on => {
 
   on('turn.complete', ($, e, next) => {
     const agent = e.agentId === undefined ? undefined : agents.get(e.agentId)
-    if (e.agentId !== undefined) workflow.delete(e.agentId)
+    if (e.agentId !== undefined) {
+      workflow.delete(e.agentId)
+      live.delete(e.agentId) // a list read just before this can have put an agent back that had already reported
+    }
     if (agent?.isFinishOwed) {
       const u = e.usage
       // Each token that entered the context once, plus the output: close to what the host's list shows for other agents.
