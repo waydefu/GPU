@@ -20,6 +20,7 @@ open(d + "/adb.log", "a").write(" ".join(a) + "\n")
 for k in ("ANDROID_ADB_SERVER_ADDRESS", "ANDROID_ADB_SERVER_PORT", "ADB_SERVER_SOCKET", "ANDROID_SERIAL"):
     if k in os.environ:
         open(d + "/env.log", "a").write(k + "\n")
+open(d + "/fwmark.log", "a").write(os.environ.get("ANDROID_NO_USE_FWMARK_CLIENT", "unset") + "\n")
 rest = a[2:] if a[:1] == ["-P"] else a
 if rest[:1] == ["-s"]:
     rest = rest[2:]
@@ -27,14 +28,19 @@ if rest[:1] == ["devices"]:
     print("List of devices attached")
     if os.path.exists(d + "/dev"):
         print(open(d + "/dev").read().strip())
+    sys.exit(int(os.environ.get("FAKE_DEVICES_RC", "0")))
 elif rest[:1] == ["connect"]:
     time.sleep(float(os.environ.get("FAKE_CONNECT_SLEEP", "0")))
     port = rest[1].split(":")[1]
+    if os.path.exists(d + "/connect_out"):
+        print(open(d + "/connect_out").read().strip())
+        sys.exit(1)
     listed = open(d + "/dev").read() if os.path.exists(d + "/dev") else ""
     if rest[1] + "\t" in listed:
         print("already connected to " + rest[1])
     elif port == open(d + "/good").read().strip():
-        open(d + "/dev", "w").write("127.0.0.1:%s\tdevice" % port)
+        st = open(d + "/connect_state").read().strip() if os.path.exists(d + "/connect_state") else "device"
+        open(d + "/dev", "w").write("127.0.0.1:%s\t%s" % (port, st))
         print("connected to " + rest[1])
     else:
         print("failed to connect to " + rest[1])
@@ -46,6 +52,7 @@ elif rest[:1] == ["disconnect"]:
 elif rest[:1] == ["kill-server"]:
     pass
 else:
+    time.sleep(float(os.environ.get("FAKE_SLEEP", "0")))
     print("OUT:" + " ".join(rest))
     sys.exit(int(os.environ.get("FAKE_RC", "0")))
 '''
@@ -57,6 +64,7 @@ p = open(d + "/probe").read().strip()
 if not p:
     sys.exit(1)
 print(p)
+sys.exit(int(os.environ.get("FAKE_PROBE_RC", "0")))
 '''
 
 
@@ -98,7 +106,7 @@ class T(unittest.TestCase):
             self.assertEqual([x for x in t if x.startswith("-P")], ["-P"], l)
         return r
 
-    def listener(self, payload):
+    def listener(self, payload, status=b"OKAY"):
         """Fake adb server on an ephemeral port: answers one smart-socket request; returns its address."""
         srv = socket.socket()
         srv.bind(("127.0.0.1", 0))
@@ -112,7 +120,7 @@ class T(unittest.TestCase):
                 n = int(c.recv(4), 16)
                 self.requests.append(c.recv(n))
                 body = payload.encode()
-                c.sendall(b"OKAY" + b"%04x" % len(body) + body)
+                c.sendall(status + b"%04x" % len(body) + body)
         th = threading.Thread(target=serve, daemon=True)
         th.start()
         self.addCleanup(th.join, 5)
@@ -141,6 +149,8 @@ class T(unittest.TestCase):
         self.assertEqual(self.log("adb.log")[-2:], ["-P 5038 devices", "-P 5038 -s 127.0.0.1:40000 shell id"])
         self.assertIn("-P 5038 connect 127.0.0.1:40000", self.log("adb.log"))
         self.assertEqual(len(self.log("probe.log")), 1)
+        self.assertEqual(open(os.path.join(self.d, "cache")).read().strip(), "40000")
+        self.assertEqual(set(self.log("fwmark.log")), {"1"})
 
     def test_stale_cache_reprobes_once(self):
         self.w("cache", "39999\n")
@@ -285,6 +295,84 @@ class T(unittest.TestCase):
         addr = self.listener("127.0.0.1:40000\tdevice\n")
         r = self.run_tool("--status", F8_ADB_STATUS_ADDR=addr)
         self.assertIn("endpoint=127.0.0.1:40000 ", r.stdout)
+
+    def test_devices_error_exit_is_not_connected(self):
+        self.w("dev", "127.0.0.1:40000\tdevice")
+        r = self.run_tool("shell", "id", FAKE_DEVICES_RC="1")
+        self.assertEqual(r.returncode, 1)
+        self.assertNotIn("OUT:", r.stdout)
+
+    def test_probe_error_exit_means_no_endpoint(self):
+        r = self.run_tool("shell", "id", FAKE_PROBE_RC="1")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("no endpoint", r.stderr)
+        self.assertEqual(self.log("adb.log"), [])
+
+    def test_probe_non_number_means_no_endpoint(self):
+        self.w("probe", "not-a-port")
+        r = self.run_tool("shell", "id")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("no endpoint", r.stderr)
+        self.assertFalse([l for l in self.log("adb.log") if "connect" in l])
+
+    def test_probe_noise_before_port(self):
+        self.w("probe", "scanning...\n40000")
+        r = self.run_tool("shell", "id")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("-P 5038 connect 127.0.0.1:40000", self.log("adb.log"))
+
+    def test_cached_unauthorized_not_connected_again(self):
+        self.w("cache", "40000\n")
+        self.w("dev", "127.0.0.1:40000\tunauthorized")
+        r = self.run_tool("shell", "id")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("needs re-pairing", r.stderr)
+        self.assertFalse([l for l in self.log("adb.log") if "connect" in l])
+
+    def test_unauthorized_after_connect(self):
+        self.w("connect_state", "unauthorized")
+        r = self.run_tool("shell", "id")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("needs re-pairing", r.stderr)
+        self.assertEqual(len(self.log("probe.log")), 1)
+
+    def test_other_connect_failure_not_blamed_on_pairing(self):
+        self.w("connect_out", "error: protocol fault")
+        r = self.run_tool("shell", "id")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("failed", r.stderr)
+        self.assertNotIn("pair", r.stderr)
+
+    def test_status_server_error_answer(self):
+        addr = self.listener("127.0.0.1:40000\tdevice\n", status=b"FAIL")
+        r = self.run_tool("--status", F8_ADB_STATUS_ADDR=addr)
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("connected=no", r.stdout)
+
+    def test_status_offline_phone(self):
+        addr = self.listener("127.0.0.1:40000\toffline\n")
+        r = self.run_tool("--status", F8_ADB_STATUS_ADDR=addr)
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("connected=no", r.stdout)
+
+    def test_status_ignores_other_local_port(self):
+        self.w("cache", "40000\n")
+        addr = self.listener("127.0.0.1:41111\tdevice\n")
+        r = self.run_tool("--status", F8_ADB_STATUS_ADDR=addr)
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("serial=none connected=no", r.stdout)
+
+    def test_passthrough_timeout_exit_124(self):
+        self.w("dev", "127.0.0.1:40000\tdevice")
+        r = self.run_tool("shell", "sleep", F8_ADB_TIMEOUT="0.5", FAKE_SLEEP="5")
+        self.assertEqual(r.returncode, 124)
+        self.assertIn("timed out", r.stderr)
+
+    def test_missing_adb_is_one_line_error(self):
+        r = self.run_tool("shell", "id", F8_ADB_BIN=os.path.join(self.d, "nope"))
+        self.assertEqual(r.returncode, 1)
+        self.assertTrue(r.stderr.startswith("f8-adb: cannot run"), r.stderr)
+        self.assertNotIn("Traceback", r.stderr)
 
     def test_help(self):
         r = self.run_tool("--help")
