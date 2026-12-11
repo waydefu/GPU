@@ -7,7 +7,7 @@
   f8-adb --help
 
 The tool picks the server and the device: the global options -H -P -L -s -t -d -e -a --one-device are refused (exit 2).
-Do not install this on PATH before the guard hook judges `f8-adb` like `adb -P 5038` (install / Stable-package rules).
+The guard hook judges `f8-adb` like `adb -P 5038` (install / Stable-package rules).
 Env overrides: F8_ADB_BIN, F8_ADB_PORT_BIN, F8_ADB_CACHE, F8_ADB_TIMEOUT (passthrough seconds),
 F8_ADB_SHORT_TIMEOUT (devices/connect seconds), F8_ADB_STATUS_ADDR (host:port for --status, default 127.0.0.1:5038).
 """

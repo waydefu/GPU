@@ -291,6 +291,7 @@ class T(unittest.TestCase):
         self.assertEqual(r.returncode, 0)
         self.assertIn("--done", r.stdout)
         self.assertIn("guard hook judges `f8-adb` like `adb -P 5038`", r.stdout)
+        self.assertNotIn("Do not install", r.stdout)
         self.assertEqual(self.log("adb.log"), [])
 
 
