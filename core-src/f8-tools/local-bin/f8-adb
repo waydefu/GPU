@@ -3,18 +3,24 @@
 
   f8-adb <adb args...>   ensure server on 5038 + the phone's endpoint connected, then run adb -P 5038 -s <serial> <args>
   f8-adb --status        one line: endpoint, serial, connected yes/no (asks 127.0.0.1:5038 directly; never starts a server)
-  f8-adb --done          adb -P 5038 kill-server on the local server (always exit 0)
+  f8-adb --done          adb -P 5038 kill-server on the local server. All sessions share that server: this cuts off every
+                         other session that is using adb, so leave it out unless you know you are the only one
   f8-adb --help
 
-The tool picks the server and the device: the global options -H -P -L -s -t -d -e -a --one-device are refused (exit 2).
+The tool picks the server and the device: the global options -H -P -L -s -t -d -e -a --one-device are refused (exit 2),
+like every other option or server word before the subcommand except --exit-on-write-error.
+Sessions may run it at the same time: one connects while the others wait. A command that runs longer than F8_ADB_TIMEOUT ends with exit 124.
 The guard hook judges `f8-adb` like `adb -P 5038` (install / Stable-package rules).
-Env overrides: F8_ADB_BIN, F8_ADB_PORT_BIN, F8_ADB_CACHE, F8_ADB_TIMEOUT (passthrough seconds),
-F8_ADB_SHORT_TIMEOUT (devices/connect seconds), F8_ADB_STATUS_ADDR (host:port for --status, default 127.0.0.1:5038).
+Env overrides: F8_ADB_BIN, F8_ADB_PORT_BIN, F8_ADB_CACHE, F8_ADB_TIMEOUT (seconds for your command, default 600),
+F8_ADB_SHORT_TIMEOUT (devices/connect seconds), F8_ADB_SETTLE (seconds a pending connection gets), F8_ADB_LOCK_WAIT,
+F8_ADB_STATUS_ADDR (host:port for --status, default 127.0.0.1:5038).
 """
+import fcntl
 import os
 import socket
 import subprocess
 import sys
+import time
 
 PORT = "5038"
 PREFIX = "/data/data/com.termux/files/usr"
@@ -25,12 +31,14 @@ STATUS_ADDR = os.environ.get("F8_ADB_STATUS_ADDR", "127.0.0.1:" + PORT)
 TERMUX_HOME = "/data/data/com.termux/files/home"
 SHORT = float(os.environ.get("F8_ADB_SHORT_TIMEOUT", "20"))
 LONG = float(os.environ.get("F8_ADB_TIMEOUT", "600"))
+SETTLE = float(os.environ.get("F8_ADB_SETTLE", "5"))
+LOCK_WAIT = float(os.environ.get("F8_ADB_LOCK_WAIT", "120"))
 # adb reads these to pick another server or device; the tool picks both itself
 SCRUB = ("ANDROID_ADB_SERVER_ADDRESS", "ANDROID_ADB_SERVER_PORT", "ADB_SERVER_SOCKET", "ANDROID_SERIAL")
 # adb global options before the subcommand (adb 35 client/commandline.cpp)
-VALUE_OPTS = ("-s", "-t", "-H", "-P", "-L")  # value attached (-P5037) or as the next word
-REFUSED_FLAGS = ("-a", "-d", "-e")
 ALLOWED_FLAGS = ("--exit-on-write-error",)
+SERVER_WORDS = ("server", "nodaemon", "fork-server")  # adb goes on reading global options after these
+UNKNOWN = "unknown"  # `adb devices` gave no answer: not the same as "the phone is not listed"
 
 
 def fail(msg, code=1):
@@ -48,34 +56,32 @@ def env():
     return e
 
 
-def run(argv, timeout, capture=True):
+def run(argv, timeout):
     try:
-        return subprocess.run(argv, env=env(), timeout=timeout, text=True,
-                              stdout=subprocess.PIPE if capture else None,
-                              stderr=subprocess.STDOUT if capture else None)
+        return subprocess.run(argv, env=env(), timeout=timeout, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     except subprocess.TimeoutExpired:
         return None
     except OSError as e:
         fail("cannot run %s: %s" % (argv[0], e))
 
 
-def adb(*a, timeout=SHORT, capture=True):
-    return run([ADB, "-P", PORT, *a], timeout, capture)
+def adb(*a):
+    return run([ADB, "-P", PORT, *a], SHORT)
 
 
 def guard(args):
     bad = os.environ.get("ANDROID_ADB_SERVER_PORT")
     if bad is not None and bad != PORT:
         fail("only port %s is allowed (ANDROID_ADB_SERVER_PORT=%s)" % (PORT, bad), 2)
+    if args[0] in ("--status", "--done"):
+        return
     refused = None
     for a in args:  # the whole global-option prefix, up to the first subcommand word
         if a in ALLOWED_FLAGS:
             continue
-        if a in REFUSED_FLAGS or a == "--one-device" or a.startswith("--one-device="):
+        if a.startswith("-") or a in SERVER_WORDS:
             refused = a
-        elif a[:2] in VALUE_OPTS:
-            refused = a
-        break  # a refused option ends the check; anything else is the subcommand
+        break
     if refused:
         fail("global option %s is not accepted: f8-adb picks the server (127.0.0.1:%s) and the device itself"
              % (refused, PORT), 2)
@@ -87,21 +93,32 @@ def rows(text):
 
 
 def state(port):
-    """State of the phone's endpoint 127.0.0.1:<port> in `adb devices`, or None. Other rows never count."""
+    """State of the phone's endpoint 127.0.0.1:<port> in `adb devices`, None when it is not listed, or UNKNOWN. Other rows never count."""
     r = adb("devices")
     if r is None or r.returncode != 0:
-        return None
+        return UNKNOWN
     for s, st in rows(r.stdout):
         if s == "127.0.0.1:" + port:
             return st
     return None
 
 
+def settled(port):
+    """State once a pending connection had SETTLE seconds to become usable: adb lists the serial before the handshake is done."""
+    end = time.monotonic() + SETTLE
+    while True:
+        st = state(port)
+        if st in ("device", "unauthorized", UNKNOWN) or time.monotonic() >= end:
+            return st
+        time.sleep(0.2)
+
+
 def cached():
     try:
-        return open(CACHE).read().strip() or None
-    except OSError:
+        p = open(CACHE).read().strip()
+    except (OSError, ValueError):
         return None
+    return p if p.isascii() and p.isdigit() else None
 
 
 def save(port):
@@ -134,22 +151,50 @@ def connect(port):
     return "failed", out
 
 
+def lock():
+    """One session connects at a time: a second connect or disconnect would break the first one's handshake."""
+    try:
+        os.makedirs(os.path.dirname(CACHE), exist_ok=True)
+        f = open(CACHE + ".lock", "w")
+    except OSError as e:
+        fail("cannot open %s.lock: %s" % (CACHE, e))
+    end = time.monotonic() + LOCK_WAIT
+    while True:
+        try:
+            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return f
+        except OSError:
+            if time.monotonic() >= end:
+                fail("another f8-adb has been connecting for %ss; try again" % LOCK_WAIT)
+            time.sleep(0.1)
+
+
 def ensure():
+    port = cached()
+    if port and state(port) == "device":  # the usual case needs no lock
+        return "127.0.0.1:" + port
+    with lock():
+        return connected()
+
+
+def connected():
     port, fresh = cached(), False
     if not port:
         port, fresh = probe(), True
     if not port:
         fail("no endpoint found (f8-adb-port printed no port; is wireless debugging on?)")
     st = state(port)
+    if st == UNKNOWN:
+        fail("`adb devices` gave no answer, so nothing was changed; try again")
     if st == "device":
         save(port)
         return "127.0.0.1:" + port
     if st == "unauthorized":
         fail("unauthorized: 127.0.0.1:%s needs re-pairing (adb get-state is not device)" % port)
     kind, out = connect(port)
-    st = state(port) if kind in ("ok", "already") else None
+    st = settled(port) if kind in ("ok", "already") else None
     # one retry round: a cached port that no longer connects, or a stale "already connected" entry that is not online
-    if st != "device" and st != "unauthorized" and (kind == "already" or not fresh):
+    if st not in ("device", "unauthorized", UNKNOWN) and (kind == "already" or not fresh):
         if kind == "already":  # adb only says the serial is listed, not that it is online
             adb("disconnect", "127.0.0.1:" + port)
         p2 = probe()
@@ -157,12 +202,14 @@ def ensure():
             fail("no endpoint found (127.0.0.1:%s: %s)" % (port, (out or kind)[:80]))
         port = p2
         kind, out = connect(port)
-        st = state(port) if kind in ("ok", "already") else None
+        st = settled(port) if kind in ("ok", "already") else None
     if st == "device":
         save(port)
         return "127.0.0.1:" + port
     if st == "unauthorized":
         fail("unauthorized: 127.0.0.1:%s needs re-pairing" % port)
+    if st == UNKNOWN:
+        fail("`adb devices` gave no answer after the connect; try again")
     if kind == "timeout":
         fail("connect to 127.0.0.1:%s timed out after %ss" % (port, SHORT))
     if kind == "failed" and ("failed to connect" in out or "cannot connect" in out):
@@ -224,15 +271,18 @@ def main(argv):
         return 0
     guard(argv)
     if argv[0] == "--done":
-        adb("kill-server", timeout=SHORT)  # env() drops the server-address variables: local 5038 only
+        if adb("kill-server") is None:  # env() drops the server-address variables: local 5038 only
+            fail("kill-server timed out after %ss" % SHORT)
         return 0
     if argv[0] == "--status":
         return status()
     serial = ensure()
-    r = adb("-s", serial, *argv, timeout=LONG, capture=False)
-    if r is None:
-        fail("timed out after %ss" % LONG, 124)
-    return r.returncode
+    # exec, so that a signal or a closed pipe ends adb too; `timeout` passes signals on and exits 124 at the limit
+    argv = ["timeout", "--foreground", "-k", "5", str(LONG), ADB, "-P", PORT, "-s", serial, *argv]
+    try:
+        os.execvpe(argv[0], argv, env())
+    except OSError as e:
+        fail("cannot run timeout: %s" % e)
 
 
 if __name__ == "__main__":

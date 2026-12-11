@@ -1,10 +1,13 @@
 """Offline tests for local-bin/f8-adb: python3 -B core-src/f8-tools/test_f8_adb.py"""
+import fcntl
 import os
+import signal
 import socket
 import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -21,6 +24,7 @@ for k in ("ANDROID_ADB_SERVER_ADDRESS", "ANDROID_ADB_SERVER_PORT", "ADB_SERVER_S
     if k in os.environ:
         open(d + "/env.log", "a").write(k + "\n")
 open(d + "/fwmark.log", "a").write(os.environ.get("ANDROID_NO_USE_FWMARK_CLIENT", "unset") + "\n")
+open(d + "/home.log", "a").write(os.environ.get("HOME", "unset") + "\n")
 rest = a[2:] if a[:1] == ["-P"] else a
 if rest[:1] == ["-s"]:
     rest = rest[2:]
@@ -38,6 +42,15 @@ elif rest[:1] == ["connect"]:
     listed = open(d + "/dev").read() if os.path.exists(d + "/dev") else ""
     if rest[1] + "\t" in listed:
         print("already connected to " + rest[1])
+    elif port == open(d + "/good").read().strip() and "FAKE_HANDSHAKE" in os.environ:
+        # like adb: the serial is listed while the handshake runs, and a disconnect in that time breaks it
+        open(d + "/dev", "w").write("127.0.0.1:%s\tconnecting" % port)
+        time.sleep(float(os.environ["FAKE_HANDSHAKE"]))
+        if rest[1] + "\t" in open(d + "/dev").read():
+            open(d + "/dev", "w").write("127.0.0.1:%s\tdevice" % port)
+            print("connected to " + rest[1])
+        else:
+            print("failed to connect to " + rest[1])
     elif port == open(d + "/good").read().strip():
         st = open(d + "/connect_state").read().strip() if os.path.exists(d + "/connect_state") else "device"
         open(d + "/dev", "w").write("127.0.0.1:%s\t%s" % (port, st))
@@ -52,6 +65,7 @@ elif rest[:1] == ["disconnect"]:
 elif rest[:1] == ["kill-server"]:
     pass
 else:
+    open(d + "/pid", "w").write(str(os.getpid()))
     time.sleep(float(os.environ.get("FAKE_SLEEP", "0")))
     print("OUT:" + " ".join(rest))
     sys.exit(int(os.environ.get("FAKE_RC", "0")))
@@ -66,6 +80,13 @@ if not p:
 print(p)
 sys.exit(int(os.environ.get("FAKE_PROBE_RC", "0")))
 '''
+
+
+def alive(pid):
+    try:
+        return open("/proc/%d/stat" % pid).read().rsplit(")", 1)[1].split()[0] != "Z"
+    except OSError:
+        return False
 
 
 class T(unittest.TestCase):
@@ -91,13 +112,17 @@ class T(unittest.TestCase):
         except OSError:
             return []
 
-    def run_tool(self, *args, **env):
-        e = dict(os.environ, FAKE_DIR=self.d,
+    def tool_env(self, **env):
+        e = dict(os.environ, FAKE_DIR=self.d, F8_ADB_SETTLE="0.3",
                  F8_ADB_BIN=os.path.join(self.d, "fake-adb"),
                  F8_ADB_PORT_BIN=os.path.join(self.d, "fake-probe"),
                  F8_ADB_CACHE=os.path.join(self.d, "cache"))
         e.pop("ANDROID_ADB_SERVER_PORT", None)
         e.update(env)
+        return e
+
+    def run_tool(self, *args, **env):
+        e = self.tool_env(**env)
         r = subprocess.run([sys.executable, "-B", TOOL, *args], env=e, capture_output=True, text=True, timeout=60)
         for l in self.log("adb.log"):
             self.assertNotIn("5037", l)
@@ -366,7 +391,104 @@ class T(unittest.TestCase):
         self.w("dev", "127.0.0.1:40000\tdevice")
         r = self.run_tool("shell", "sleep", F8_ADB_TIMEOUT="0.5", FAKE_SLEEP="5")
         self.assertEqual(r.returncode, 124)
-        self.assertIn("timed out", r.stderr)
+
+    def together(self, *offsets, **env):
+        """Start one `shell id` per offset (seconds); returns their (exit code, stderr)."""
+        ps = []
+        for o in offsets:
+            time.sleep(o)
+            ps.append(subprocess.Popen([sys.executable, "-B", TOOL, "shell", "id"], env=self.tool_env(**env),
+                                       stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True))
+        return [(p.returncode, err) for p, (_, err) in [(p, p.communicate(timeout=60)) for p in ps]]
+
+    def test_sessions_starting_together_all_connect(self):  # review of #188, M1
+        for cache in (None, "40000\n", "39999\n"):
+            for name in ("dev", "cache", "adb.log"):
+                if os.path.exists(os.path.join(self.d, name)):
+                    os.remove(os.path.join(self.d, name))
+            if cache:
+                self.w("cache", cache)
+            res = self.together(0, 0.4, 0.1, FAKE_HANDSHAKE="1")
+            self.assertEqual([c for c, _ in res], [0, 0, 0], (cache, res))
+            self.assertEqual(self.log("adb.log").count("-P 5038 connect 127.0.0.1:40000"), 1, cache)
+            self.assertFalse([l for l in self.log("adb.log") if "disconnect" in l], cache)
+
+    def test_pending_connection_of_plain_adb_is_waited_for(self):  # review of #188, M1
+        self.w("cache", "40000\n")
+        self.w("dev", "127.0.0.1:40000\tconnecting")
+        t = threading.Timer(1, self.w, ("dev", "127.0.0.1:40000\tdevice"))
+        t.start()
+        self.addCleanup(t.join)
+        r = self.run_tool("shell", "id", F8_ADB_SETTLE="20")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertFalse([l for l in self.log("adb.log") if "disconnect" in l])
+
+    def test_no_answer_from_devices_changes_nothing(self):  # review of #188, M1
+        self.w("cache", "40000\n")
+        self.w("dev", "127.0.0.1:40000\tdevice")
+        r = self.run_tool("shell", "id", FAKE_DEVICES_RC="1")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("no answer", r.stderr)
+        self.assertFalse([l for l in self.log("adb.log") if "connect" in l])
+
+    def test_lock_wait_is_bounded(self):
+        with open(os.path.join(self.d, "cache.lock"), "w") as f:
+            fcntl.flock(f, fcntl.LOCK_EX)
+            r = self.run_tool("shell", "id", F8_ADB_LOCK_WAIT="0.3")
+            self.assertEqual(r.returncode, 1)
+            self.assertIn("another f8-adb", r.stderr)
+            self.assertEqual(self.log("adb.log"), [])
+            self.w("cache", "40000\n")  # already connected: no lock needed
+            self.w("dev", "127.0.0.1:40000\tdevice")
+            self.assertEqual(self.run_tool("shell", "id", F8_ADB_LOCK_WAIT="0.3").returncode, 0)
+
+    def test_signal_ends_adb_too(self):  # review of #188, M2
+        self.w("cache", "40000\n")
+        self.w("dev", "127.0.0.1:40000\tdevice")
+        for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+            p = subprocess.Popen([sys.executable, "-B", TOOL, "logcat"], env=self.tool_env(FAKE_SLEEP="60"),
+                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            pid = os.path.join(self.d, "pid")
+            end = time.time() + 30
+            while not (os.path.exists(pid) and open(pid).read()) and time.time() < end:
+                time.sleep(0.05)
+            child = int(open(pid).read())
+            os.remove(pid)
+            p.send_signal(sig)
+            self.assertNotEqual(p.wait(timeout=30), 0)
+            end = time.time() + 10
+            while alive(child) and time.time() < end:
+                time.sleep(0.05)
+            self.assertFalse(alive(child), sig)
+
+    def test_server_words_and_unknown_options_refused(self):  # review of #188, m1
+        for args in (("nodaemon", "-P", "15039", "shell", "id"), ("server", "-H", "192.0.2.10"), ("fork-server", "x"),
+                     ("--reply-fd", "1", "-s", "other", "shell", "id"), ("--exit-on-write-error", "nodaemon", "-P", "1")):
+            r = self.run_tool(*args)
+            self.assertEqual(r.returncode, 2, args)
+            self.assertEqual(self.log("adb.log"), [], args)
+
+    def test_corrupt_cache_is_probed_again(self):  # review of #188, m4
+        for bad in (b"\xff\xfe", b"abc\n", b""):
+            with open(os.path.join(self.d, "cache"), "wb") as f:
+                f.write(bad)
+            r = self.run_tool("shell", "id")
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertEqual(open(os.path.join(self.d, "cache")).read().strip(), "40000")
+
+    def test_done_says_when_it_failed(self):  # review of #188, m3
+        r = self.run_tool("--done", F8_ADB_BIN=os.path.join(self.d, "nope"))
+        self.assertEqual(r.returncode, 1)
+
+    def test_key_home_and_default_status_server(self):  # review of #188, m5
+        self.run_tool("shell", "id")
+        home = "/data/data/com.termux/files/home"
+        self.assertEqual(set(self.log("home.log")), {home if os.path.isdir(home) else os.environ["HOME"]})
+        e = self.tool_env()
+        e.pop("F8_ADB_STATUS_ADDR", None)
+        code = "import runpy, sys; print(runpy.run_path(sys.argv[1])['STATUS_ADDR'])"
+        r = subprocess.run([sys.executable, "-B", "-c", code, TOOL], env=e, capture_output=True, text=True)
+        self.assertEqual(r.stdout.strip(), "127.0.0.1:5038")
 
     def test_missing_adb_is_one_line_error(self):
         r = self.run_tool("shell", "id", F8_ADB_BIN=os.path.join(self.d, "nope"))
