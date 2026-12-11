@@ -339,5 +339,126 @@ class Record(unittest.TestCase):
         self.assertEqual(self.reject_lines(), [])
 
 
+    # --- gaps found by breaks.py ---
+
+    def pend(self, sha, **fields):
+        self.append(dict({"head_sha": sha, "url": "u/" + sha[0], "status": "pending"}, **fields))
+
+    def run_hook(self, raw, env):
+        p = subprocess.run([sys.executable, HOOK], input=raw, capture_output=True, text=True, env=env)
+        return p.returncode, p.stderr
+
+    def test_default_ledger_is_under_home_when_no_override(self):
+        home = os.path.join(self.tmp.name, "home")
+        default = os.path.join(home, ".local", "state", "f8-ship")
+        os.makedirs(default)
+        os.rename(self.ledger, os.path.join(default, "ledger.jsonl"))
+        self.transcript(f"Review {A}", f"F8-REVIEW: APPROVE {A}")
+        env = {k: v for k, v in os.environ.items() if k != "F8_SHIP_LEDGER"}
+        payload = {"agent_id": "x", "agent_type": "f8-reviewer", "agent_transcript_path": self.tp}
+        self.assertEqual(self.run_hook(json.dumps(payload), dict(env, HOME=home)), (0, ""))
+        with open(os.path.join(default, "ledger.jsonl")) as fh:
+            self.assertEqual(json.loads(fh.readlines()[-1])["status"], "approve")
+
+    def test_prompt_with_text_blocks_among_other_blocks(self):
+        content = [{"type": "image", "text": f"Review {A}"}]  # a sha only in a non-text block is not a request
+        self.transcript(content, f"F8-REVIEW: APPROVE {A}")
+        self.assertEqual(self.hook(), (0, ""))
+        self.assertEqual(self.statuses()[A], "pending")
+        content = ["stray string", {"type": "image", "text": f"hidden {B}"}, {"type": "text", "text": f"Review {A}"}]
+        self.transcript(content, f"F8-REVIEW: APPROVE {A}")
+        self.assertEqual(self.hook(), (0, ""))
+        self.assertEqual(self.statuses(), {A: "approve", B: "pending"})
+
+    def test_odd_assistant_content_and_models_are_ignored(self):
+        self.transcript(f"Review {A}", f"F8-REVIEW: APPROVE {A}", model=None, msg_model="claude-opus-5",
+                        calls=review_calls() + ["stray string"])
+        with open(self.tp, "a") as fh:
+            for m in (5, "", "<synthetic>"):
+                fh.write(json.dumps({"type": "assistant", "message": {"model": m, "content": []}}) + "\n")
+        self.meta(agentType="f8-reviewer")
+        self.assertEqual(self.hook(), (0, ""))
+        self.assertEqual(self.records()[A]["model"], "claude-opus-5")
+
+    def test_a_tool_call_repeated_in_several_records_counts_once(self):
+        self.transcript(f"Review {A}", f"F8-REVIEW: APPROVE {A}")
+        with open(self.tp) as fh:
+            second = fh.read().splitlines()[1]
+        with open(self.tp, "a") as fh:
+            fh.write(second + "\n" + second + "\n")
+        self.assertEqual(self.hook(), (0, ""))
+        self.assertEqual(self.records()[A]["tool_calls"], 4)
+
+    def test_meta_model_that_is_empty_inherit_or_not_text_falls_back_to_transcript(self):
+        for bad in ("", "inherit", 5):
+            self.transcript(f"Review {A}", f"F8-REVIEW: APPROVE {A}", model=None, msg_model="claude-opus-5")
+            self.meta(agentType="f8-reviewer", model=bad)
+            self.assertEqual(self.hook(), (0, ""), bad)
+            self.assertEqual(self.records()[A]["model"], "claude-opus-5", bad)
+            self.assertEqual(self.statuses()[A], "approve")
+            os.unlink(self.ledger)
+            for sha, pr in ((A, 1), (B, 2)):
+                self.append({"head_sha": sha, "url": f"u/{sha[0]}", "pr": pr, "status": "pending", "remote_url": "r",
+                             "diff_base": BASE})
+
+    def test_rejection_message_names_the_model_or_unknown(self):
+        self.transcript(f"Review {A}", f"F8-REVIEW: APPROVE {A}", model="claude-haiku-5-5")
+        self.assertIn("reviewer model claude-haiku-5-5 is not Opus", self.hook()[1])
+        self.transcript(f"Review {A}", f"F8-REVIEW: APPROVE {A}", model=None)
+        os.unlink(self.tp.replace(".jsonl", ".meta.json"))
+        self.assertIn("reviewer model unknown is not Opus", self.hook()[1])
+
+    def test_evidence_diff_base_edge_cases(self):
+        C, D, E = "c" * 40, "e" * 40, "f" * 40
+        unrelated = [bash("ls -d"), bash("git log"), read("/x")]
+        self.pend(C)  # no diff_base at all: the sha itself still counts
+        self.transcript(f"Review {C}", f"F8-REVIEW: APPROVE {C}", calls=[bash(f"git show {C[:7]}"), read("/x"), read("/y")])
+        self.assertEqual(self.hook(), (0, ""))
+        self.pend(D, diff_base="d")  # too short to prove anything
+        self.transcript(f"Review {D}", f"F8-REVIEW: APPROVE {D}", calls=unrelated)
+        self.assertEqual(self.hook()[0], 2)
+        self.pend(E, diff_base="1234567")  # exactly 7 characters is enough
+        self.transcript(f"Review {E}", f"F8-REVIEW: APPROVE {E}", calls=[bash("git diff 1234567"), read("/x"), read("/y")])
+        self.assertEqual(self.hook(), (0, ""))
+        self.assertEqual({k: self.statuses()[k] for k in (C, D, E)}, {C: "approve", D: "pending", E: "approve"})
+
+    def test_evidence_pr_must_be_a_real_number(self):
+        C, D = "c" * 40, "e" * 40
+        self.pend(C, pr=True)
+        self.transcript(f"Review {C}", f"F8-REVIEW: APPROVE {C}", calls=[bash("gh pr diff True"), read("/x"), read("/y")])
+        self.assertEqual(self.hook()[0], 2)
+        self.pend(D, pr="7")
+        self.transcript(f"Review {D}", f"F8-REVIEW: APPROVE {D}", calls=[bash("gh pr diff 7"), read("/x"), read("/y")])
+        self.assertEqual(self.hook()[0], 2)
+        self.assertEqual({k: self.statuses()[k] for k in (C, D)}, {C: "pending", D: "pending"})
+
+    def test_evidence_without_pr_and_commands_that_are_not_bash_text(self):
+        C = "c" * 40
+        self.pend(C)
+        self.transcript(f"Review {C}", f"F8-REVIEW: APPROVE {C}", calls=[bash("ls"), bash("git log"), read("/x")])
+        self.assertEqual(self.hook()[0], 2)  # rejected, not crashed
+        other_tool = {"type": "tool_use", "id": "toolu_o", "name": "Grep", "input": {"command": f"git diff {C}"}}
+        listed = {"type": "tool_use", "id": "toolu_l", "name": "Bash", "input": {"command": [C[:7]]}}
+        self.transcript(f"Review {C}", f"F8-REVIEW: APPROVE {C}", calls=[other_tool, listed, read("/x"), read("/y")])
+        self.assertEqual(self.hook()[0], 2)
+        self.assertEqual(self.statuses()[C], "pending")
+        self.assertEqual([r["reason"] for r in self.reject_lines()], ["no-evidence"] * 2)
+
+    def test_report_from_closing_message_when_transcript_has_no_text(self):
+        self.transcript(f"Review {A}", "unused", handback=False, calls=review_calls())
+        with open(self.tp) as fh:
+            rows = fh.read().splitlines()
+        with open(self.tp, "w") as fh:  # drop the assistant text rows: only tool calls are left
+            fh.write("\n".join(rows[:1] + [json.dumps({"type": "assistant", "message": {"content": review_calls()}})]) + "\n")
+        self.assertEqual(self.hook(last_assistant_message=f"F8-REVIEW: APPROVE {A}"), (0, ""))
+        self.assertEqual(self.statuses()[A], "approve")
+        self.transcript(f"Review {A}", f"F8-REVIEW: APPROVE {B}", handback=False)
+        self.assertEqual(self.hook(last_assistant_message=None)[0], 0)
+
+    def test_payload_that_is_not_for_us_is_silent(self):
+        env = dict(os.environ, F8_SHIP_LEDGER=self.ledger)
+        for raw in ("[1]", "{}", json.dumps({"agent_transcript_path": ""})):
+            self.assertEqual(self.run_hook(raw, env), (0, ""), raw)
+
 if __name__ == "__main__":
     unittest.main()
