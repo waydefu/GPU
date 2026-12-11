@@ -251,6 +251,24 @@ class Decide(Base):
         self.assertIn("memory unreadable", err)
         self.assertEqual(sum(1 for r in self.rows() if r["ev"] == "error"), 1)
 
+    def test_09b_red_running_unknown(self):
+        """Same machine, same question: an empty list starts a writer, a full one holds, an unreadable one allows one writer at a time."""
+        unknown = {"running_unknown": True}
+        rc, d, _ = self.decide("implement: x")
+        self.assertEqual((rc, d["caps"]["writer"], d["limited_by"]), (0, 5, []))
+        self.assertEqual(self.decide("implement: x", running=["f8-implementer"] * 5)[0], 1)
+        self.assertEqual(self.decide("implement: x", running=["f8-implementer"])[0], 0)
+        rc, d, _ = self.decide("implement: x", **unknown)
+        self.assertEqual((rc, d["caps"], d["limited_by"]), (0, {"readonly": 4, "writer": 1, "external": 0}, ["running_unknown"]))
+        for where in ("running", "pending"):
+            rc, d, _ = self.decide("implement: x", **unknown, **{where: ["f8-implementer"]})
+            self.assertEqual((rc, d["hold"]["reason"]), (1, "cap"), where)
+            self.assertIn("cap 1 at MemAvailable 5000 MB, the host's agent list cannot be read. Not now.", d["hold"]["text"])
+        self.assertEqual(self.rows()[-1]["limited_by"], ["running_unknown"])
+        self.assertEqual(self.decide("explore: x", typ="f8-scout", running=["f8-implementer"], **unknown)[0], 0)
+        self.assertEqual(self.decide("implement: x", mem=1400, **unknown)[1]["hold"]["reason"], "mem_floor")   # never raises a cap
+        self.assertEqual(self.decide("implement: x", running=["f8-implementer"], running_unknown=False)[0], 0)  # readable again
+
     def test_10_heavy_info(self):
         for content, want, browser in ((f"{NOW - 10} 3000", (4, 1), True), (f"{NOW - 500} 3000", (8, 3), True), ("garbage", (4, 1), True)):
             with open(self.env["F8_HEAVY_LOCK"] + ".info", "w") as f:

@@ -729,6 +729,12 @@ def decide(req, c):
 
     caps, limits = c.caps()
     limited += limits
+    if req.get("running_unknown") is True:
+        # The host's list could not be read, so `running` is only what the mod remembers. No stop: a list that stays broken would
+        # hold every piece of an unattended night. As with unreadable memory, the lowest tier that still lets one writer work.
+        low = next(t for t in p["mem_tiers"][::-1] if t["floor_mb"] > 0)
+        caps = {k: min(v, low[k]) for k, v in caps.items()}
+        limited.append("running_unknown")
     if c.mem_kb is None:
         rows.append(row(c, "error", session=session, where="decide", kind="mem_unreadable", detail="MemAvailable"))
         say("memory unreadable")
@@ -819,7 +825,8 @@ def decide(req, c):
     reason = "thermal_hard" if "thermal_hard" in limits else "mem_floor" if cap == 0 else "cap" if running[cls] >= cap else None
     if reason:
         detail = {"cap": f"{running[cls]} {cls} agents running, cap {cap} at {c.mem_text}"
-                         + (f", CPU {c.cpu_c} C" if "thermal_soft" in limits else "") + ".",
+                         + (f", CPU {c.cpu_c} C" if "thermal_soft" in limits else "")
+                         + (", the host's agent list cannot be read" if "running_unknown" in limited else "") + ".",
                   "mem_floor": f"{c.mem_text} leaves no room for a {cls} agent.",
                   "thermal_hard": f"CPU at {c.cpu_c} C, at or above {p['thermal']['hard_c']} C."}[reason]
         hold = {"reason": reason, "text": hold_text(reason, did, p["hold"], detail), "retry_after_s": p["hold"]["retry_after_s"],

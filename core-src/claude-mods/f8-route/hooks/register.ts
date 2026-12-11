@@ -8,6 +8,8 @@ import type { AgentSpawnInput, EngineInterface, ProcessRunResult, Register, Turn
 const DECIDE_TIMEOUT_MS = 6_000
 // A workflow agent without a `turn.complete` for two hours: its event was missed, and it must not hold a slot for ever.
 const WORKFLOW_STALE_MS = 7_200_000
+// The same bound for an agent remembered in `live`: its end may have been missed while the host's list could not be read.
+const LIVE_STALE_MS = WORKFLOW_STALE_MS
 // Asked once per session. A slow start costs a few seconds; a lost status line costs the whole session.
 const STATUS_TIMEOUT_MS = 5_000
 const PROMPT_BYTES = 65_536
@@ -60,6 +62,8 @@ const parse = ({ exitCode, stdout }: ProcessRunResult): Decision => {
 const pending = new Set<Slot>() // spawns on their way: five parallel calls reach the hook before any agent is listed (probe P3)
 const agents = new Map<string, Agent>() // the last AGENTS_MAX agents this module saw start, also after their first finish
 const workflow = new Map<string, Agent>() // running workflow agents: the host does not list them
+// The host's last readable list, plus the starts and less the reports since. Counted only while the list cannot be read.
+const live = new Map<string, Slot & { at: number }>()
 let status: string | undefined
 let staleBases: string[] = []
 let isBaseKnown = false // status-line has compared the variants with the live base files
@@ -96,23 +100,31 @@ const fault = ($: EngineInterface, where: string, err: unknown) => {
   $.ui.toast(`f8-route 出錯（${where}：${kind}），這次沒有套用；代理照原本的寫法啟動`)
 }
 
-/** The agents that count against the caps now: the host's list, and the workflow agents it does not list. */
+/**
+ * The agents that count against the caps now: the host's list, and the workflow agents it does not list. A list that cannot be
+ * read is not an empty one: then the agents this module remembers are counted and the CLI is told that the count is a guess.
+ */
 const running = async ($: EngineInterface, now: number) => {
-  const listed = await $.agent.list().catch(() => {
+  const before = [...live.keys()] // an agent that starts while the list is on its way stays remembered
+  const list = await $.agent.list().catch(() => {
     void note($, 'error', { where: 'agent.list', kind: 'failed' })
-    return []
+    return undefined
   })
+  const listed = (list ?? [])
+    .filter(a => a.kind === 'local_agent' && ['pending', 'running', 'waiting'].includes(a.status))
+    .map(a => ({ type: a.type, class: agents.get(a.id)?.class, agentId: a.id }))
+  if (list) {
+    for (const id of before) live.delete(id)
+    for (const a of listed) live.set(a.agentId, { ...a, at: now })
+  } else {
+    for (const [id, a] of live) if (now - a.at > LIVE_STALE_MS) live.delete(id)
+  }
   for (const a of workflow.values()) {
     if (now - a.at <= WORKFLOW_STALE_MS) continue
     workflow.delete(a.agentId)
     void note($, 'error', { where: 'workflow', kind: 'stale_id' })
   }
-  return [
-    ...listed
-      .filter(a => a.kind === 'local_agent' && ['pending', 'running', 'waiting'].includes(a.status))
-      .map(a => ({ type: a.type, class: agents.get(a.id)?.class, agentId: a.id })),
-    ...workflow.values(),
-  ]
+  return { isKnown: list !== undefined, slots: [...(list ? listed : live.values()), ...workflow.values()] }
 }
 
 /** The bases whose variants must not be used: those status-line found changed, and this one while nothing vouches for its variant. */
@@ -125,7 +137,7 @@ const stale = (e: AgentSpawnInput) => {
 
 const ask = async ($: EngineInterface, e: AgentSpawnInput, earlier: Slot[], now: number) => {
   const ahead = earlier.filter(s => pending.has(s)) // a waiting spawn asks again: those that started since are in `run`
-  const [session, version, run] = await Promise.all([$.session.id(), $.session.version().catch(() => undefined), running($, now)])
+  const [session, version, { isKnown, slots: run }] = await Promise.all([$.session.id(), $.session.version().catch(() => undefined), running($, now)])
   const ids = new Set(run.map(a => a.agentId))
   const slot = ({ type, class: cls }: Slot) => ({ type, class: cls })
   return parse(
@@ -146,6 +158,7 @@ const ask = async ($: EngineInterface, e: AgentSpawnInput, earlier: Slot[], now:
         background: e.background,
         workflow: e.workflow ? { run: e.workflow.runId, index: e.workflow.agentIndex } : null,
         running: run.map(slot),
+        running_unknown: !isKnown,
         // One that started while the list was on its way is in one of the two, not in both and not in neither.
         pending: ahead.filter(s => (s.agentId === undefined ? pending.has(s) : !ids.has(s.agentId))).map(slot),
         stale_bases: stale(e),
@@ -255,6 +268,7 @@ export const register: Register = on => {
         agents.set(agent.agentId, agent)
         if (agents.size > AGENTS_MAX) agents.delete(agents.keys().next().value!)
         if (e.workflow) workflow.set(agent.agentId, agent)
+        else live.set(agent.agentId, { type: e.subagentType, class: mine.class, agentId: agent.agentId, at: now })
         void note($, 'start', { id: agent.dispatch, agent_id: agent.agentId, model_resolved: out.model })
       }
       return out
@@ -271,6 +285,7 @@ export const register: Register = on => {
   }).catch(($, e, next) => next(e))
 
   on('agent.report', async ($, e, next) => {
+    live.delete(e.agentId)
     const out = await next(e)
     const row = async () => {
       const a = (await $.agent.list().catch(() => [])).find(a => a.id === e.agentId)

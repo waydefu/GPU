@@ -14,6 +14,9 @@ turning it off: [`../README.md`](../README.md).
 agent starts exactly as the caller wrote it, an `error` row is noted, and one toast a session says so. Only a valid `hold`
 refuses an agent.
 
+**An agent list the host does not give is not an empty list.** Then the mod sends the agents it remembers and
+`running_unknown: true`, and the CLI answers with the lowest working caps (one writer at a time) until a list is readable again.
+
 **A refused rewrite loses the spawn**, because the host settles a spawn once. So an effort variant is named only after the host
 has offered that type in this session (`agent.offer`) and `status-line` has compared the variants with the live base files. An
 agent started by another agent gets no variant (the offers seen are the main loop's). The host does not say why a spawn failed
@@ -40,6 +43,7 @@ base that changed on the machine gets no variant until they are rebuilt.
   agent limit) is gone: it fails toward the agent definition's own model. The CLI's `decide` row still names the variant it chose;
   the `variant_failed` or `not_offered` error row is what says it was not applied.
 - A workflow agent without a `turn.complete` for two hours stops being counted and writes a `stale_id` error row.
+- While the host's list cannot be read, resumed agents, forks and teammates started since the last readable list are not counted.
 - The event does not carry the `effort` of the call. The call's effort still wins; the ledger cannot see it.
 - Each question of a waiting workflow agent writes its own `decide` row with `hold`.
 - A waiting workflow agent stops waiting, with its last hold, when less than `DECIDE_TIMEOUT_MS` plus one second of the hook's

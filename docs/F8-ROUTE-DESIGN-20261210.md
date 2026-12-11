@@ -344,6 +344,13 @@ Unreadable `/proc/meminfo`: proceed with the lowest non-zero tier, `limited_by: 
 and an error row. The redline floor still stands on its own. Unreadable temperature: no thermal gate,
 flagged (the tested behaviour today).
 
+Unreadable agent list (`running_unknown: true` in the request, 2026-12-11): an unread list is not an empty one, so the caps
+drop to the lowest non-zero tier (readonly 4, writer 1), never above what memory and temperature allow, counted against the
+agents the mod remembers; `limited_by: ["running_unknown"]`, and the text of a hold says so. One writer at a time keeps working.
+Holding every writer was considered and rejected: a host change that breaks the list for good would then stop all dispatched
+writing of an unattended night. The first readable list restores the normal caps. Not covered: a list call that hangs uses up the
+6 s of `decide`, and the spawn then passes through as in section 10. A CLI that does not know the field ignores it (14.2).
+
 ### 5.4 Effort
 
 `agent.spawn` carries no effort field **[V]**, but `subagentType` is rewritable and the spawned agent then
@@ -622,7 +629,7 @@ model what to do when it is missing.
 | `MemAvailable` | `/proc/meminfo`, per call | lowest non-zero tier, flagged, error row | tiers `mem_tiers` |
 | CPU temperature | hottest `cpu*` zone, per call | no gate, `status: "missing"` | `thermal.soft_c` 85, `hard_c` 95 |
 | Heavy jobs | `/tmp/f8-heavy.lock{,.2}.info` (`epoch need`), read-only | unparsable: counted as a ramping browser job (can only lower caps) | `ramp_reserved_mb`, `browser` |
-| Running agents | `$.agent.list()` in the spawning session: `kind == "local_agent"` and status `pending`, `running` or `waiting`; plus the mod's in-flight reservations | list call fails: `running: []`, flagged | caps |
+| Running agents | `$.agent.list()` in the spawning session: `kind == "local_agent"` and status `pending`, `running` or `waiting`; plus the mod's in-flight reservations | list call fails: the agents the mod remembers (last readable list, plus starts, less reports; 2 hours at most) and `running_unknown: true`, an error row (changed 2026-12-11, 5.3; before: `running: []`) | caps |
 | Workflow agents | not in the host list **[V]**; the mod keeps the `agentId` of each spawn result and drops it on that agent's `turn.complete` **[V, P4]** (also raised when a run is stopped; a stalled agent the host restarts gets an id the mod never sees) | an id older than 2 hours without an event is dropped and logged as `stale_id` (a missed event; agents often run longer than `hold.total_s`) | caps |
 | Outcomes of this session | the last 2000 rows of `dispatch.jsonl`, filtered by session | unreadable: `failed_auto` 0, flagged | escalation (5.2) |
 | Worker slice | per-session cache, else `worker-cli.mjs` of the installed plugin | missing, failing, slower than `router.worker_timeout_s` (1.5 s, inside the 6 s of `decide`) or unknown contract: no skills line, `skills_source: "unavailable"` | skills (5.5) |
@@ -891,7 +898,8 @@ never change the exit code. Stderr keywords (prefix `f8-route:`): `bad parameter
 ```json
 {"schema":2,"session":"…","tool_use_id":"…","type":"f8-implementer","description":"implement: add --json to status",
  "prompt":"the whole brief, cut at 64 kB by the mod","model":null,"effort":null,"parent_model":"…","parent_agent":null,
- "background":true,"workflow":null,"running":[{"type":"f8-reviewer","class":"readonly"}],"pending":[],"stale_bases":[],"host_version":"2.1.335"}
+ "background":true,"workflow":null,"running":[{"type":"f8-reviewer","class":"readonly"}],"running_unknown":false,
+ "pending":[],"stale_bases":[],"host_version":"2.1.335"}
 ```
 
 ```json
@@ -1395,7 +1403,9 @@ Nothing is checked per dispatch and nothing leaves the machine.
 3. **On demand.** `f8-deploy status`, also called by `f8-rules check`: the deployed set against the
    owed rows, against the local clone's `origin/main` as last fetched, against the live files'
    hashes (local edits), the plugin commit against the shared export pin, the journal (an
-   interrupted update), and the cache size.
+   interrupted update), and the cache size. When git cannot compare the deployed commit with
+   `origin/main` it exits 2, with `uncomparable` set and `behind: null` (2026-12-11; before, it read as
+   "behind nothing" and could say `in step`); `f8-rules check` reports that as FAIL.
 4. **Merges made elsewhere** (web interface, another machine) are seen only after a fetch:
    `f8-deploy status --fetch`, run by a person, or the band's update button, which already uses the
    network when pressed. This limit is accepted.

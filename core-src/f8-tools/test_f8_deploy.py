@@ -338,6 +338,22 @@ class Deploy(unittest.TestCase):
         self.assertIn("deployed: nothing by f8-deploy yet", out)
         self.assertIn("local, never written: live-tools: differs: ~/.local/bin/f8-rules", out)
 
+    def test_01c_red_a_commit_that_cannot_be_compared_is_not_in_step(self):
+        """The deployed commit is gone from the clone: text and --json say so, with exit 2, and nothing reads as "behind nothing"."""
+        self.load("B")
+        os.unlink(self.state + "/owed.jsonl")  # nothing else is wrong: the comparison alone must decide
+        self.status(want=0)
+        put(self.state + "/DEPLOYED.json", dict(self.deployed(), commit="e" * 40))
+        p = self.f8("status", "--json", want=2)
+        s = json.loads(p.stdout)
+        self.assertEqual((s["ok"], s["behind"]), (False, None))
+        for said in (s["uncomparable"], p.stderr):
+            self.assertIn("git cannot compare the deployed commit " + "e" * 12, said)
+        out = self.f8("status", want=2).stdout
+        self.assertIn("behind origin/main: UNKNOWN: git cannot compare", out)
+        self.assertTrue(out.endswith("cannot compare\n"), out)
+        self.assertNotIn("in step", out)
+
     def test_02_stale_variant_is_named(self):
         self.load("B")
         os.unlink(self.state + "/owed.jsonl")
