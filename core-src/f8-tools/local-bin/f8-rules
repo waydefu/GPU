@@ -719,6 +719,7 @@ def selftest_route(root):
         ("owed", dict(status={"owed": [{"artefacts": ["f8-route"]}]}, rc=1), [(deploy_set, "WARN")]),
         ("never deployed", dict(status={"deployed": None, "behind": ["f8-route"]}, rc=1), [(deploy_set, "WARN")]),
         ("status broken", dict(rc=2), [("f8-deploy status", "FAIL")]),
+        ("commit not comparable", dict(status={"behind": None, "uncomparable": "x", "ok": False}, rc=2), [("f8-deploy status", "FAIL")]),
         ("stale variant", dict(status={"stale_variants": ["f8-scout"]}, rc=1), [("f8-route variants match the live base agent files", "FAIL")]),
         ("export behind", dict(status={"agent_skills": {"plugin": skills, "shared_export": "c" * 40}}), [("agent-skills plugin and shared export at one commit", "WARN")]),
         ("big cache", dict(status={"cache": {SKILLS_PLUGIN: {"versions": 6, "mb": 9}}}), [(f"plugin cache at most {CACHE_MAX} versions", "WARN")]),

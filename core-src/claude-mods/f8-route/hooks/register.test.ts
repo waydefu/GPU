@@ -114,7 +114,7 @@ test('1b the request is the one of section 8.2, with the brief cut at 64 kB and 
   expect(rest).toEqual({
     schema: 2, session: 's-1', tool_use_id: 'toolu_1', type: 'workflow-subagent', description: 'implement: add a flag', model: null, effort: null,
     parent_model: 'claude-opus-5-5', parent_agent: 'p1', background: true, workflow: { run: 'wf_1', index: 3 }, running: [{ type: 'f8-reviewer' }],
-    pending: [], stale_bases: [], host_version: '2.1.335',
+    running_unknown: false, pending: [], stale_bases: [], host_version: '2.1.335',
   })
   expect(new TextEncoder().encode(prompt).length).toBeLessThanOrEqual(65_538) // a character cut in half reads as U+FFFD, 3 bytes
   expect(prompt.length).toBeGreaterThan(21_000)
@@ -558,6 +558,64 @@ test('C4 RED without the list or the version the question is still asked', async
   await $.agent.report(report())
   await w.clock.settle()
   expect(w.noted('finish')).toHaveLength(1)
+})
+
+test('C4b RED an unreadable list is said to be unknown, and the agents remembered from before still count', async ($, on) => {
+  let list: () => AgentInfo[] | Promise<AgentInfo[]> = () => [listed('b1', { type: 'f8-scout' })]
+  const broken = () => Promise.reject(new Error('x'))
+  const w = world(on, () => proceed({ class: 'writer' }), { list: () => list() })
+  const scout = { type: 'f8-scout' }
+  const writer = { type: 'f8-implementer', class: 'writer' }
+  await $.agent.spawn(input()) // a1; the list holds b1
+  list = broken
+  await $.agent.spawn(input()) // a2
+  await $.agent.spawn(input()) // a3
+  await $.agent.report(report()) // a1 ended
+  await $.agent.spawn(input()) // a4
+  list = () => []
+  await $.agent.spawn(input()) // a5: readable again, so nothing remembered counts
+  list = broken
+  await $.agent.spawn(input())
+  await w.clock.settle()
+  expect(w.asked.map(r => [r.running_unknown, r.running])).toEqual([
+    [false, [scout]],
+    [true, [scout, writer]],
+    [true, [scout, writer, writer]],
+    [true, [scout, writer, writer]],
+    [false, []],
+    [true, [writer]],
+  ])
+})
+
+// Stands in for a host that dropped the call too: both throw outside the promise, which `.catch` on it would miss.
+test('C4d RED a host whose list has another shape is an unknown count too, and its answer is obeyed', async ($, on) => {
+  const w = world(on, () => held(), { list: () => ({}) as any })
+  expect(await $.agent.spawn(input())).toEqual({ deny: HOLD })
+  await w.clock.settle()
+  expect(w.asked.map(r => r.running_unknown)).toEqual([true])
+  expect(w.noted('error')).toEqual([{ session: 's-1', where: 'agent.list', kind: 'failed' }])
+})
+
+test('C4e RED an agent the list still shows between its report and its turn.complete is forgotten at the latter', async ($, on) => {
+  let list: () => AgentInfo[] | Promise<AgentInfo[]> = () => []
+  const w = world(on, () => proceed({ class: 'writer' }), { list: () => list() })
+  await $.agent.spawn(input()) // a1
+  await $.agent.report(report())
+  list = () => [listed('a1')]
+  await $.agent.spawn(input({ subagentType: 'f8-scout' })) // a2
+  await $.agent.report(report({ agentId: 'a2' }))
+  await $.turn.complete(ended('a1'))
+  list = () => Promise.reject(new Error('x'))
+  await $.agent.spawn(input())
+  expect(w.asked[2]!.running).toEqual([])
+})
+
+test('C4c an agent remembered for over two hours without a readable list is dropped', async ($, on) => {
+  const w = world(on, () => proceed({ class: 'writer' }), { list: () => Promise.reject(new Error('x')) })
+  await $.agent.spawn(input())
+  await w.clock.advance(7_200_001)
+  await $.agent.spawn(input())
+  expect(w.asked.map(r => r.running.length)).toEqual([0, 0])
 })
 
 test('C5 RED a spawn does not wait for its start row', async ($, on) => {

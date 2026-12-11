@@ -15,7 +15,8 @@ reported and never written, with any option. rollback restores files, links and 
 byte, and returns plugins to their previous commit through their own installers (network). It leaves behind what nothing
 points at: the new f8-route release directory, the new plugin version in the cache, the installers' own settings backups.
 
-Exit: 0 ok and in step; 1 status: needs attention, apply/rollback: a step failed; 2 usage or environment; 3 refused, nothing
+Exit: 0 ok and in step; 1 status: needs attention, apply/rollback: a step failed; 2 usage or environment, or status could not
+compare the deployed commit with origin/main (`uncomparable`; `behind` is then null, not empty); 3 refused, nothing
 changed; 4 status only: an apply or rollback is running now, so nothing was judged (not drift: ask again later);
 75 no room in the f8-heavy queue, nothing changed, retry later.
 F8_DEPLOY_ROOT prefixes the home directory (tests only, with F8_DEPLOY_CLONE: a real installer may ignore it).
@@ -793,7 +794,8 @@ def collect(fetch):
             with open(os.path.join(os.path.dirname(os.path.realpath(__file__)), "release.json"), "rb") as fh:
                 rel = check_release(fh.read())
         s = {"deployed": dep and dep["commit"], "origin_main": tip, "in_progress": busy, "running": None, "interrupted": None, "edits": [],
-             "owed": [parse(x) for x in lines(OWED)]}
+             "owed": [parse(x) for x in lines(OWED)],
+             "uncomparable": None}
         s["installer_running"] = installer_running()
         if info and info["open"]:
             commit = load_run(info)["commit"]
@@ -802,7 +804,10 @@ def collect(fetch):
             s["edits"] = [[i, dest] for i, a in dep["artefacts"].items() for dest, was in a["files"].items() if observe(dest) != was]
         if dep:
             changed = git("diff", "--name-only", "--no-renames", "-z", dep["commit"], tip, ok=True)
-            s["behind"] = matching(rel, (changed or b"").decode().split("\0"))
+            # A diff that failed is not an empty diff: whoever asks must not read "behind nothing" from it.
+            s["behind"] = None if changed is None else matching(rel, changed.decode().split("\0"))
+            if changed is None:
+                s["uncomparable"] = f"git cannot compare the deployed commit {str(dep['commit'])[:12]} with origin/main {tip[:12]} in {CLONE}"
         else:
             s["behind"] = [a["id"] for a in owned(rel)]
         s["against_main"] = {a["id"]: compare(a, tip) for a in rel["artefacts"] if a["direction"] != "repo" or not dep}
@@ -816,7 +821,7 @@ def collect(fetch):
             folder, found = versions(name)
             size = sum(os.lstat(os.path.join(b, f)).st_blocks * 512 for b, _, fs in os.walk(folder) for f in fs)
             s["cache"][name] = {"versions": len(found), "mb": round(size / 1e6)}
-        s["ok"] = bool(dep) and not (busy or s["installer_running"] or s["interrupted"] or s["edits"] or s["owed"] or s["behind"] or s["stale_variants"])
+        s["ok"] = bool(dep) and not (busy or s["installer_running"] or s["interrupted"] or s["edits"] or s["owed"] or s["uncomparable"] or s["behind"] or s["stale_variants"])
         return s
 
 
@@ -836,7 +841,9 @@ def compare(art, commit):
 
 def status(a):
     s = collect(a.fetch)
-    code = 4 if s["in_progress"] else 0 if s["ok"] else 1
+    code = 4 if s["in_progress"] else 2 if s["uncomparable"] else 0 if s["ok"] else 1
+    if code == 2:  # f8-rules quotes the last line of stderr
+        print(f"f8-deploy: {s['uncomparable']}", file=sys.stderr)
     if a.json:
         print(json.dumps(s, ensure_ascii=False))
         return code
@@ -857,11 +864,11 @@ def status(a):
     for row in s["owed"]:
         print(f"OWED: {', '.join(row.get('artefacts', ['?']))} from {str(row.get('repo', row))} at {str(row.get('merge_sha'))[:12]}")
     if s["deployed"]:
-        print(f"behind origin/main: {', '.join(s['behind']) or 'nothing'}")
+        print("behind origin/main: " + ("UNKNOWN: " + s["uncomparable"] if s["behind"] is None else ", ".join(s["behind"]) or "nothing"))
     for t in s["stale_variants"]:
         print(f"STALE VARIANT: the agent file {t}.md changed after the mod was built: no effort variant for it until the next release")
     for i, c in s["against_main"].items():
-        local = i not in s["behind"]
+        local = i not in (s["behind"] or ())
         parts = [f"{len(c['same'])} same as {main}"] if c["same"] else []
         parts += [f"{k}: {', '.join(c[k])}" for k in ("differs", "absent") if c[k]] + ([f"{len(c['unchecked'])} installed, not compared"] if c["unchecked"] else [])
         print(f"{'local, never written' if local else 'not deployed yet'}: {i}: {'; '.join(parts)}")
@@ -870,7 +877,7 @@ def status(a):
     print(f"agent-skills: plugin {short['plugin']}, release pin {short['release_pin']}, shared export {short['shared_export']}"
           + ("" if k["plugin"] == k["shared_export"] else " (differs: the export moves only by hand)"))
     print("plugin cache: " + "; ".join(f"{n} {c['versions']} versions, {c['mb']} MB" for n, c in s["cache"].items()))
-    print("running" if code == 4 else "in step" if s["ok"] else "needs attention")
+    print("running" if code == 4 else "cannot compare" if code == 2 else "in step" if s["ok"] else "needs attention")
     return code
 
 
