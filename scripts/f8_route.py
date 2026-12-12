@@ -239,7 +239,7 @@ def append_rows(rows):
 
 ROW_TEXT = ("session", "id", "ref", "by", "task_key", "kind", "outcome", "family", "what", "effort_call", "class", "decision", "assign",
             "model_resolved", "model_call", "model_applied", "model_expected", "policy_rev", "agent_id", "type")
-ROW_INT = ("level", "failed", "failed_auto", "failed_level", "feat_v")
+ROW_INT = ("level", "failed", "failed_auto", "failed_level", "feat_v", "shared")
 
 
 def row_problem(r):
@@ -550,6 +550,12 @@ def outcome_by_ref(rows):
     return out
 
 
+def solo(r):
+    """An outcome that judged one dispatch alone. One verdict on several pieces of work (`shared` above 1) says the worktree
+    passed or failed, not which level caused it: the level statistics skip it; failures and +N still count it."""
+    return (r.get("shared") or 1) <= 1
+
+
 def family(model_id):
     return next((f for f in FAMILIES if isinstance(model_id, str) and f in model_id), None)
 
@@ -636,7 +642,7 @@ def arm_state(rows, kind, arm, p, now):
             mine[r["id"]] = {k: r.get(k) for k in ("id", "ts", "level", "feat_v", "policy_rev")}
         elif ev == "start" and r.get("id") in mine:
             started[r["id"]] = r.get("model_resolved")
-        elif ev == "outcome" and r["ref"] in mine:
+        elif ev == "outcome" and r["ref"] in mine and solo(r):
             outcomes.append(r)
         elif ev == "policy" and r.get("what") == "arm_closed" and r.get("kind") == kind and r.get("arm_key") == key:
             announced = r["ts"]
@@ -1005,9 +1011,13 @@ def cmd_note(a, c):
                     # A reviewer that already reported was resumed: it judges the latest work, not the work before its first run.
                     again = any(r["ev"] == "outcome" and r.get("by") == did for r in tail)
                     prev = [r for r in (tail if again else tail[:idx]) if is_work(r, c.p, rv.get("session"), key)]
-                    if prev:
-                        out.append(row(c, "outcome", session=rv.get("session"), ref=prev[-1]["id"], by=did, task_key=key,
-                                       outcome="review_approve" if verdict == "APPROVE" else "review_block"))
+                    # The review judged all the work no verdict has reached yet (implement, then test, in one worktree), not
+                    # only the last dispatch. When all of it was judged before, the verdict is on the latest work, as before.
+                    judged = {r["ref"] for r in tail if r["ev"] == "outcome"}
+                    todo = [r for r in prev if r["id"] not in judged] or prev[-1:]
+                    for w in todo:
+                        out.append(row(c, "outcome", session=rv.get("session"), ref=w["id"], by=did, task_key=key,
+                                       outcome="review_approve" if verdict == "APPROVE" else "review_block", shared=len(todo)))
         append_rows(out)
     return 0
 
@@ -1276,7 +1286,8 @@ def learn(rows, p, since=None):
         else:
             good.append(r)
     started = {r.get("id"): r.get("model_resolved") for r in good if r["ev"] == "start"}
-    by_ref = outcome_by_ref(good)
+    by_ref = outcome_by_ref(good)                     # the join: did the dispatch get a verdict at all
+    by_ref_solo = outcome_by_ref([r for r in good if r["ev"] != "outcome" or solo(r)])     # what a level is credited with
     est, arms_n, spend, writer_first, writer_out = {}, {}, {}, 0, 0
     for d in good:
         if d["ev"] != "decide" or d.get("decision") != "proceed" or d.get("kind") not in p["kinds"]:
@@ -1295,7 +1306,7 @@ def learn(rows, p, since=None):
         if why:
             ex[why] += 1
             continue
-        o = by_ref.get(d["id"])
+        o = by_ref_solo.get(d["id"])
         if not first or o is None:
             continue
         cell = est.setdefault((d["kind"], feat.get("scope") or "unknown", lv), [0, 0])

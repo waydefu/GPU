@@ -1740,5 +1740,46 @@ class Brief(Base):
         self.assert_note(d["skills_line"], "Worktree, Interface, Check")
 
 
+class Fixes1213(Base):
+    """The seven defects two reviews confirmed on 2026-12-13 (design section 14.9)."""
+
+    def shared_outcomes(self):
+        return [(r["ref"], r["outcome"], r.get("shared")) for r in self.rows() if r["ev"] == "outcome"]
+
+    def test_1_verdict_goes_to_every_unjudged_work_row(self):
+        impl = self.decide("implement: x", prompt=BRIEF)[1]["id"]
+        test = self.decide("test: x", prompt=BRIEF)[1]["id"]
+        self.finish(self.decide("review: x", typ="f8-reviewer", prompt=BRIEF)[1]["id"], "APPROVE")
+        self.assertEqual(self.shared_outcomes(), [(impl, "review_approve", 2), (test, "review_approve", 2)])
+
+    def test_1_one_work_row_is_shared_by_one(self):
+        impl = self.decide("implement: x", prompt=BRIEF)[1]["id"]
+        self.finish(self.decide("review: x", typ="f8-reviewer", prompt=BRIEF)[1]["id"], "APPROVE")
+        self.assertEqual(self.shared_outcomes(), [(impl, "review_approve", 1)])
+
+    def test_1_second_verdict_goes_to_the_fix_only(self):
+        impl = self.decide("implement: x", prompt=BRIEF)[1]["id"]
+        self.finish(self.decide("review: x", typ="f8-reviewer", prompt=BRIEF)[1]["id"], "BLOCK")
+        fix = self.decide("implement+1: x", prompt=BRIEF)[1]["id"]
+        rev = self.decide("review: x", typ="f8-reviewer", prompt=BRIEF)[1]["id"]
+        self.finish(rev, "APPROVE")
+        self.assertEqual(self.shared_outcomes(), [(impl, "review_block", 1), (fix, "review_approve", 1)])
+        self.finish(rev, "APPROVE")                                                   # the same report twice writes nothing
+        self.assertEqual(len(self.shared_outcomes()), 2)
+
+    def test_1_shared_outcomes_say_nothing_about_a_level(self):
+        pf = self.with_arms()
+        p = R.load_params(pf)
+
+        def out(ref, o="review_approve", **kw):
+            return dict({"v": 2, "ev": "outcome", "ts": NOW, "ref": ref, "outcome": o, "task_key": "k"}, **kw)
+        rows = self.arm_row("d-a", 2, "incumbent") + [out("d-a", shared=2)] + self.arm_row("d-b", 2, "incumbent") \
+            + [out("d-b", "review_block", shared=1)] + self.arm_row("d-c", 4, "challenger") + [out("d-c")]
+        self.assertEqual(R.arm_state(rows, "implement", p["policy"]["arms"]["implement"], p, NOW)["n"], {2: 1, 4: 1})
+        counts = R.learn(rows, p)["arms"]["implement"]["counts"]
+        self.assertEqual(counts, {"2": {"pass": 0, "fail": 1}, "4": {"pass": 1, "fail": 0}})
+        self.assertEqual(R.outcome_by_ref(rows), {"d-a": "pass", "d-b": "fail", "d-c": "pass"})    # the worktree's result stays
+
+
 if __name__ == "__main__":
     unittest.main()

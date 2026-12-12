@@ -1651,6 +1651,16 @@ sections 8.4, 11 and 12, and why:
    step 4. Until steps 3 and 4 are done, the copy in the repository reports FAIL there for the rule line,
    the `dispatch-table` block and the environment key, which is expected.
 
+### 14.9 Fixes from two reviews (2026-12-13)
+
+Two independent reviews confirmed seven defects in `scripts/f8_route.py` and `scripts/f8_dispatch.py`; one
+commit each, tests in class `Fixes1213` of `scripts/test_f8_route.py` (item 7 also in `test_f8_dispatch.py`).
+
+1. **A verdict goes to the work it judged.** `note finish` wrote the outcome on the last work row only, so
+   with implement, test, review the implement got none. It now writes one outcome row per work row before
+   the review that has no outcome yet (all of them judged: the last one, as before), each with `shared: <n>`.
+   `arm_state` and the level estimates of `learn` skip a row with `shared` above 1; failures and `+N` count it.
+
 ## 15. Community and open-source comparison
 
 Input: the survey of 2026-12-10 (`community.md` in the session scratchpad). I opened the cited
