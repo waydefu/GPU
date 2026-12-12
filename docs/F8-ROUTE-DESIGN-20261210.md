@@ -342,7 +342,7 @@ and a fork is usually the user's own `/subtask`. They still appear in `running` 
 
 Unreadable `/proc/meminfo`: proceed with the lowest non-zero tier, `limited_by: ["mem_unreadable"]`,
 and an error row. The redline floor still stands on its own. Unreadable temperature: no thermal gate,
-flagged as `limited_by: ["thermal_unknown"]` with an error row (14.9 item 7).
+flagged (the tested behaviour today).
 
 Unreadable agent list (`running_unknown: true` in the request, 2026-12-11): an unread list is not an empty one, so the caps
 drop to the lowest non-zero tier (readonly 4, writer 1), never above what memory and temperature allow, counted against the
@@ -741,7 +741,7 @@ the request (the reserve-then-commit idea from oh-my-claudecode's pool, without 
   The router then behaves as it does for any caller without execution facts.
 - The capability booleans are deliberately the weakest true statement. The router's model plan is not
   an authority here (the ladder is), so nothing is gained by claiming more.
-- The echoed capacity `execution.resources.maxConcurrent` (14.9 item 5) is compared with the local cap on every call; on a difference the lower
+- The echoed `maxConcurrent` is compared with the local cap on every call; on a difference the lower
   wins and `limited_by` gains `router_caps` (agent-skills #41 acceptance: the planner reproduces the
   device decision).
 - Passed to the model: `mode`, `workflow`, `skills`, `phases`, `checks`, `blockers`,
@@ -1650,42 +1650,6 @@ sections 8.4, 11 and 12, and why:
 10. **`f8-rules` is `local`** (14.7): the new checks run on the machine only once it is copied by hand at
    step 4. Until steps 3 and 4 are done, the copy in the repository reports FAIL there for the rule line,
    the `dispatch-table` block and the environment key, which is expected.
-
-### 14.9 Fixes from two reviews (2026-12-13)
-
-Two independent reviews confirmed seven defects in `scripts/f8_route.py` and `scripts/f8_dispatch.py`; one
-commit each, tests in class `Fixes1213` of `scripts/test_f8_route.py` (item 7 also in `test_f8_dispatch.py`).
-
-1. **A verdict goes to the work it judged.** `note finish` wrote the outcome on the last work row only, so
-   with implement, test, review the implement got none. It now writes one outcome row per work row before
-   the review that has no outcome yet, each with `shared: <n>` and, when n is above 1, `anchor: <id of the
-   latest of them>`. A resumed reviewer looks at the whole tail, not only at the work before it started. When
-   all the work was judged before, the row goes on the last work row with the `shared` that row already has
-   (a parallel review of work judged together is as unattributable). `arm_state` and the level estimates of
-   `learn` skip a row with `shared` above 1. `standing_failures` counts one verdict as one failure (distinct
-   `anchor`, or `ref` without one) at the highest level any of its rows ran at: counting the rows (the first
-   version, #199, blocked in review) made `+2` name no failure the ledger lacked, so the failed `+1` left no
-   `redispatched` row and the retry ran at the level that had just failed.
-2. **A worker "re-route" is not "unavailable".** When the worker exits non-zero with `re-route` in its stderr,
-   `slice_for` deletes `plans/<sid>.json`, asks once more without `task`, and the `decide` row has
-   `skills_source: "reroute"`, and the skills line ends with "The task plan no longer fits this piece: say so
-   in your report." when it still fits 400 characters. No `error` row: a read-only plan followed by a writer
-   is ordinary use, and `f8-rules check` fails on any error row after a deployment. A `re-route` answer to a
-   request that carried no plan is `unavailable`, as any other refusal.
-3. **A plan that is not accepted leaves no plan in force.** Any `router.status` other than `ok` deletes
-   `plans/<sid>.json`, so the next `decide` no longer attaches the earlier plan's skills as `task`. The printed
-   JSON carries the planner's stderr as `router.reason` (200 characters, control characters as spaces; not in the ledger).
-4. **The stored plan is the checked plan.** `plans/<sid>.json` held the raw facts while the planner checked
-   them with defaults and, under `--native`, the filled-in `execution`; the worker then refused them as `task`.
-   It now stores exactly the object the planner accepted.
-5. **Capacity, not planned concurrency.** The `caps mismatch` check compared the local writer cap with
-   `execution.maxConcurrent`, which is the number of workers the router plans to run (0 for a single piece), and
-   so set the writer cap to 0. It now compares with `execution.resources.maxConcurrent`; absent, no mismatch.
-6. **The cut never drops a safety skill.** Before the slice is cut to `skills.max`, `verification-integrity`
-   and `safe-git-ci-discipline` (when present) go first, the rest keep the worker's order.
-7. **An unreadable temperature is visible.** `caps_explained` gave no limit for `cpu_c` null, so the thermal
-   stop could not trigger and nothing said so. It now adds `thermal_unknown` to the limits (the caps are
-   unchanged), and `decide` writes one `error` row `where: "decide", kind: "thermal_unreadable"`, as for memory.
 
 ## 15. Community and open-source comparison
 
