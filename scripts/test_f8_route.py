@@ -52,7 +52,10 @@ ROUTER_STUB = textwrap.dedent('''
            "independentReview": "conditional", "advisoryOnly": True, "assignments": [], "estimatedUnits": 1, "plannedMode": "single"}
     if "execution" in inp:
         ex = inp["execution"]
-        out["execution"] = {"maxConcurrent": 1 if m == "lowcap" else ex["maxConcurrent"], "resources": {"status": "fresh"}}
+        # As the real router: the top-level maxConcurrent is the planned number of workers (none for a single piece), the
+        # capacity is resources.maxConcurrent.
+        res = {"status": "fresh"} if m == "nocap" else {"status": "fresh", "maxConcurrent": 1 if m == "lowcap" else ex["maxConcurrent"]}
+        out["execution"] = {"maxConcurrent": 0 if inp.get("size") == "single" else 1, "resources": res}
     print(json.dumps(out))
 ''')
 WORKER_STUB = textwrap.dedent('''
@@ -1864,6 +1867,18 @@ class Fixes1213(Base):
         task = self.worker_reqs()[-1]["task"]
         self.assertEqual(task, checked)
         self.assertEqual((task["execution"]["host"]["nativeState"], task["agentsAvailable"]), ("off", True))
+
+    def test_5_capacity_not_planned_concurrency(self):
+        facts = '{"kind":"edit","risk":"low","size":"single","budget":"normal"}'
+        for mode in ("ok", "nocap"):
+            self.stub_router(mode)
+            rc, out, err = self.plan("--native", "off", facts=facts)
+            d = json.loads(out)
+            self.assertEqual((rc, d["caps"]["writer"], "router_caps" in d["limited_by"]), (0, 5, False), mode)
+            self.assertNotIn("caps mismatch", err, mode)
+        self.stub_router("lowcap")
+        d = json.loads(self.plan("--native", "off", facts=facts)[1])
+        self.assertEqual((d["caps"]["writer"], "router_caps" in d["limited_by"]), (1, True))
 
 
 if __name__ == "__main__":

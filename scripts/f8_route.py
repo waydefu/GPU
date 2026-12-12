@@ -1124,7 +1124,9 @@ def cmd_plan(a, c):
                 router[k] = out[k]
         if "resources" in ex:
             router["resources"] = ex["resources"]
-        echo = ex.get("maxConcurrent")
+        # The capacity the router derived from our resources. Its top-level maxConcurrent is the number of workers it PLANS
+        # to run at once (0 or 1 for a single piece), not a limit: comparing with that set the writer cap to 0.
+        echo = ex["resources"].get("maxConcurrent") if isinstance(ex.get("resources"), dict) else None
         if a.native and c.mem_kb is not None and is_int(echo) and echo != caps[cls]:
             say(f"caps mismatch: router {echo}, local {caps[cls]}; the lower is used")
             if echo < caps[cls]:

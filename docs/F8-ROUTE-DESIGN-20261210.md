@@ -741,7 +741,7 @@ the request (the reserve-then-commit idea from oh-my-claudecode's pool, without 
   The router then behaves as it does for any caller without execution facts.
 - The capability booleans are deliberately the weakest true statement. The router's model plan is not
   an authority here (the ladder is), so nothing is gained by claiming more.
-- The echoed `maxConcurrent` is compared with the local cap on every call; on a difference the lower
+- The echoed capacity `execution.resources.maxConcurrent` (14.9 item 5) is compared with the local cap on every call; on a difference the lower
   wins and `limited_by` gains `router_caps` (agent-skills #41 acceptance: the planner reproduces the
   device decision).
 - Passed to the model: `mode`, `workflow`, `skills`, `phases`, `checks`, `blockers`,
@@ -1670,6 +1670,9 @@ commit each, tests in class `Fixes1213` of `scripts/test_f8_route.py` (item 7 al
 4. **The stored plan is the checked plan.** `plans/<sid>.json` held the raw facts while the planner checked
    them with defaults and, under `--native`, the filled-in `execution`; the worker then refused them as `task`.
    It now stores exactly the object the planner accepted.
+5. **Capacity, not planned concurrency.** The `caps mismatch` check compared the local writer cap with
+   `execution.maxConcurrent`, which is the number of workers the router plans to run (0 for a single piece), and
+   so set the writer cap to 0. It now compares with `execution.resources.maxConcurrent`; absent, no mismatch.
 
 ## 15. Community and open-source comparison
 
