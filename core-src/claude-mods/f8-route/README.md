@@ -5,7 +5,7 @@ turning it off: [`../README.md`](../README.md).
 
 | Event | What the mod does |
 |---|---|
-| `agent.spawn` | Sends the request of design 8.2 (the brief on stdin, cut at 64 kB). Sets the model and the effort variant when the call named no model, appends the one skills line, or refuses with the text of a `hold`. Then `note start`. Resumes, forks and teammates pass untouched. |
+| `agent.spawn` | Sends the request of design 8.2 (the brief on stdin, cut at 64 kB). Sets the model and the effort variant when the call named no model, appends the one skills line, or refuses with the text of a `hold`. Then `note start`. Since 2026-12-13 the appended line may also carry the note about an implement or test brief that lacks its `Worktree:`, `Interface:` or `Check:` line, and a `hold` may be such a brief hold (design 8.5). Resumes, forks and teammates pass untouched. |
 | `agent.report` | Passes the report on unchanged; `note finish` with status, model, effort, tokens and the verdict of a closing `F8-REVIEW:` line |
 | `turn.complete` | A workflow agent raises no `agent.report`, so its finish is noted here; its slot is free again |
 | `session.start`, `prompt.compose` | `f8-route status-line` once; its text becomes the last section of the system prompt |

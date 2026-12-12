@@ -612,7 +612,7 @@ F8-ROUTE on. Dispatch with Agent or Workflow; start description with <kind>: (af
 Kinds: find inventory log checklist counter-check read doc-compare git-trace explore implement test review
 blind-test root-cause security ci research-lead design. Model, effort, skills and caps are applied at spawn: do not
 pass model or effort unless the user named one (effort xhigh: allowed for the hardest root-cause, security, design;
-required on f8-reviewer after +1). In a brief, name the worktree, the interface and the check that must pass.
+required on f8-reviewer after +1). An implement or test brief needs the lines Worktree:, Interface: and Check:, or it is held.
 Do not read MemAvailable; a HOLD states the fallback.
 ```
 
@@ -914,7 +914,9 @@ never change the exit code. Stderr keywords (prefix `f8-route:`): `bad parameter
  "note":null,"hold":null}
 ```
 
-`hold` when set: `{"reason":"cap|mem_floor|thermal_hard","text":"…","retry_after_s":120,"max_retries":7}`.
+`hold` when set: `{"reason":"cap|mem_floor|thermal_hard","text":"…","retry_after_s":120,"max_retries":7}`, or a brief hold
+(`"reason":"brief"`, 8.5). `brief_gaps` (since 2026-12-13, schema 2 only) lists what an implement or test brief does not state, or is
+`null` when the brief was not checked.
 An entry of `running` or `pending` is a type name, or `{type, class}` with the class an earlier answer gave that agent; a variant
 type counts as its base. `model: null`, `type: null` and `skills_line: null` mean "do not set". Unknown request keys are ignored.
 The CLI accepts the current schema and the one before it (a schema-1 request has `prompt_head` instead
@@ -969,6 +971,47 @@ Claude's global rules: the ladder table, the memory table and the `f8_dispatch.p
 Shared rules: `dispatch-limits` is split as v2 specified. A new block `dispatch-table` (sentence plus
 table, rendered from params) goes to Codex, AGY, Hermes and the roster; Claude's file does not get it.
 `f8-rules check` compares the rendered table with the deployed params.
+
+### 8.5 Brief check (2026-12-13)
+
+E1 measured 2/9 passes when the brief did not state the interface and the check, 9/9 when it did, and
+6 of 21 implement dispatches in the ledger named neither a worktree nor a check. So `decide` checks the brief
+of a writer whose kind is in `brief.kinds` (`implement` and `test`) for three parts, in this order:
+
+- **worktree**: the task key was found (a `worktrees/<name>` path or a named branch, `task_key` of 5.1), or a label `Worktree` / `工作樹`;
+- **interface**: a label `Interface` / `介面` only;
+- **check**: a label `Check` / `Acceptance` / `驗收`, or a test file or runner the prompt names (`ACCEPT_RE`).
+
+A label is a line of the prompt (not the description) that starts, after spaces and any of `> * # -`, an
+optional list number (`1.`, `2)`) or task box (`[ ]`, `[x]`) and an optional `**`, with the word, an optional
+`**`, then `:` or `：`, any case, with text after the colon on that line or on the next line that has text.
+An empty label straight above the next label states nothing, and neither does the hold text's own template
+pasted back (`Interface: <...>`). Other spellings are not labels (a plural, a heading without a colon, a
+table): the hold text shows the three lines, so a miss costs one round. `brief_gaps(prompt, desc, task_key)`
+in `scripts/f8_route.py` returns the parts missing.
+
+- **Hold.** Parts missing, no resource hold (which keeps its reason and text), `brief.hold` true, no `workflow`
+  in the request, and fewer than `brief.max_holds` brief holds standing for the session: the answer is a hold
+  with `reason: "brief"`, `retry_after_s: 0` and a text naming the missing lines and the three lines to add.
+  The standing holds are the brief holds among the session's writer `decide` rows since its last writer that
+  proceeded; a resource hold in between does not end the run (review of `a8de126`: with it the same bare brief
+  was held six times in a row). A workflow agent is never held for its brief: a refusal makes
+  `agent()` throw and loses the piece.
+- **Note.** Parts missing but not held (a workflow agent, `brief.hold` false, `max_holds` reached, or a ledger
+  that cannot be read): the worker gets one sentence through `skills_line`, telling it to take the missing
+  parts from the tests and the callers, state them in its report and stop with `NEEDS_SPEC` rather than
+  guess. With a skills line it is appended to that line when both fit in the mod's 400 characters; otherwise
+  the note replaces it and `skills.applied` is false. A prompt that already holds `[f8-route]` gets no note.
+- **Fail open.** At most `brief.max_holds` (2) holds in a row per session, then the dispatch goes through with
+  the note. The count lives in the ledger, so an unreadable ledger holds nothing for the brief. A ledger that
+  cannot be written is not detected: the holds then never add up, and each retry is held until the brief is fixed.
+- **Parameters.** `brief: {"kinds": [...], "hold": true, "max_holds": 2}`; `validate` refuses unknown kinds, a
+  `hold` that is not a boolean and `max_holds` outside 0 to 5. A file without the key behaves as that default.
+  `params_schema` stays 1; a change under `brief` is outside the reviewed-safe set of `params-diff --safe`.
+- **Ledger.** The `decide` row records `brief_gaps` and `hold_reason: "brief"`; no brief text. Schema 1 requests
+  are not checked and their answer and row are unchanged.
+- The status line (5.8) says that an implement or test brief needs the three lines. Its sentence is shorter
+  than the one first proposed, which took the text past the 700 characters of test 17.
 
 ## 9. Probe results (2026-12-10)
 
