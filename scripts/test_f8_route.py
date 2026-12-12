@@ -1855,6 +1855,16 @@ class Fixes1213(Base):
         self.env["STUB_MODE"] = "ok"
         self.assertEqual(self.decide("implement: x", prompt=BRIEF, tool_use_id="t2")[1]["skills"]["source"], "phase-default")
 
+    def test_4_stored_plan_is_the_checked_plan(self):
+        self.stub_worker()
+        facts = '{"kind":"edit","risk":"low","size":"single","budget":"normal","execution":{"maxWorkers":3}}'
+        self.assertEqual(json.loads(self.plan("--native", "off", facts=facts)[1])["router"]["status"], "ok")
+        checked = json.load(open(self.env["STUB_ARG"]))                               # what the planner was given and accepted
+        self.decide("implement: x", prompt=BRIEF)
+        task = self.worker_reqs()[-1]["task"]
+        self.assertEqual(task, checked)
+        self.assertEqual((task["execution"]["host"]["nativeState"], task["agentsAvailable"]), ("off", True))
+
 
 if __name__ == "__main__":
     unittest.main()

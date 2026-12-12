@@ -1134,7 +1134,9 @@ def cmd_plan(a, c):
             plan_id = "p-" + hashlib.sha256(f"{sid}|{c.now}|{json.dumps(facts, sort_keys=True)}".encode()).hexdigest()[:12]
             try:
                 pd = os.path.join(state_dir(), "plans")
-                write_json_atomic(os.path.join(pd, sid + ".json"), {"id": plan_id, "ts": c.now, "facts": facts})
+                # The object the planner checked (defaults and, with --native, the filled-in execution), not the raw facts:
+                # the worker gets it as `task` and would refuse what the planner never saw.
+                write_json_atomic(os.path.join(pd, sid + ".json"), {"id": plan_id, "ts": c.now, "facts": inp})
                 for f in os.listdir(pd):
                     fp = os.path.join(pd, f)
                     if os.path.getmtime(fp) < c.now - 7 * 86400:

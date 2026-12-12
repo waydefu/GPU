@@ -1667,6 +1667,9 @@ commit each, tests in class `Fixes1213` of `scripts/test_f8_route.py` (item 7 al
 3. **A plan that is not accepted leaves no plan in force.** Any `router.status` other than `ok` deletes
    `plans/<sid>.json`, so the next `decide` no longer attaches the earlier plan's skills as `task`. The printed
    JSON carries the planner's stderr as `router.reason` (200 characters, control characters as spaces; not in the ledger).
+4. **The stored plan is the checked plan.** `plans/<sid>.json` held the raw facts while the planner checked
+   them with defaults and, under `--native`, the filled-in `execution`; the worker then refused them as `task`.
+   It now stores exactly the object the planner accepted.
 
 ## 15. Community and open-source comparison
 
