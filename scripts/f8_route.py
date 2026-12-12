@@ -9,6 +9,7 @@ never change the exit code. The ledger and the state directory never hold prompt
 """
 import argparse
 import collections
+import contextlib
 import datetime
 import hashlib
 import json
@@ -37,6 +38,7 @@ FAMILIES = ("haiku", "sonnet", "opus", "fable")
 SUBS = ("decide", "plan", "note", "learn", "params-diff", "status-line")
 SKILL_TAIL = " Load each with the Skill tool when you reach the step it covers; skip one that does not apply."
 MODES = ("lite", "full", "ultra")
+SAFETY_SKILLS = ("verification-integrity", "safe-git-ci-discipline")      # kept first when the slice is cut to skills.max
 TAIL_BYTES = 4_000_000        # what every `decide` reads of the ledger: the last 2000 rows
 # With an arm open `decide` also counts the arm's outcomes. It streams at most the last 16 MB, never the whole file: a ledger of
 # 300 MB would otherwise cost gigabytes per spawn. Ceiling: 16 MB is about 120 days at 80 dispatches a day; on a busier ledger
@@ -239,7 +241,7 @@ def append_rows(rows):
 
 ROW_TEXT = ("session", "id", "ref", "by", "task_key", "kind", "outcome", "family", "what", "effort_call", "class", "decision", "assign",
             "model_resolved", "model_call", "model_applied", "model_expected", "policy_rev", "agent_id", "type")
-ROW_INT = ("level", "failed", "failed_auto", "failed_level", "feat_v")
+ROW_INT = ("level", "failed", "failed_auto", "failed_level", "feat_v", "shared")
 
 
 def row_problem(r):
@@ -495,9 +497,11 @@ def brief_gaps(prompt, desc, task_key):
     for m in LABEL_RE.finditer(prompt):
         value = m.group(2).strip(" \t\r*")                 # `**Check:**` closes the bold: that is not a value
         if not value:
-            # The first line with text after the label, unless that line is the next label: `Interface:` straight above
-            # `Check: x` states no interface.
-            nxt = next((ln for ln in lines[prompt.count("\n", 0, m.start()) + 1:] if ln.strip()), "")
+            # The next line with text, unless that line is the next label: `Interface:` straight above `Check: x` states no
+            # interface.
+            # Only the line below, or the one after a single blank line: text further down is the rest of the brief.
+            below = lines[prompt.count("\n", 0, m.start()) + 1:][:2]
+            nxt = next((ln for ln in below if ln.strip()), "")
             value = "" if LABEL_RE.match(nxt) else nxt.strip()
         if value and not PLACEHOLDER_RE.fullmatch(value):
             said.add(LABELS[m.group(1).lower()])
@@ -548,6 +552,12 @@ def outcome_by_ref(rows):
         elif r.get("outcome") == "review_approve" and out.get(r["ref"]) != "fail":
             out[r["ref"]] = "pass"
     return out
+
+
+def solo(r):
+    """An outcome that judged one dispatch alone. One verdict on several pieces of work (`shared` above 1) says the worktree
+    passed or failed, not which level caused it: the level statistics skip it; failures and +N still count it."""
+    return (r.get("shared") or 1) <= 1
 
 
 def family(model_id):
@@ -636,7 +646,7 @@ def arm_state(rows, kind, arm, p, now):
             mine[r["id"]] = {k: r.get(k) for k in ("id", "ts", "level", "feat_v", "policy_rev")}
         elif ev == "start" and r.get("id") in mine:
             started[r["id"]] = r.get("model_resolved")
-        elif ev == "outcome" and r["ref"] in mine:
+        elif ev == "outcome" and r["ref"] in mine and solo(r):
             outcomes.append(r)
         elif ev == "policy" and r.get("what") == "arm_closed" and r.get("kind") == kind and r.get("arm_key") == key:
             announced = r["ts"]
@@ -689,7 +699,8 @@ def slice_for(c, session, phase, writes, risk, size):
     if not worker or not os.path.isfile(worker):
         return None, rev                      # no worker-cli yet: the normal case today, silent
     sid = clean(session, 80) or "none"
-    plan = read_json(os.path.join(state_dir(), "plans", sid + ".json")) or {}
+    plan_path = os.path.join(state_dir(), "plans", sid + ".json")
+    plan = read_json(plan_path) or {}
     pid = plan.get("id") if isinstance(plan.get("id"), str) else None
     key = "|".join([rev or "-", phase, "w" if writes else "r", "high" if risk == "high" else "medium", size, pid or "-"])
     cache_path = os.path.join(state_dir(), "slices", sid + ".json")
@@ -704,15 +715,35 @@ def slice_for(c, session, phase, writes, risk, size):
     facts = {"phase": phase, "writes": writes, "risk": "high" if risk == "high" else "medium", "size": size}   # router vocabulary
     if isinstance(plan.get("facts"), dict):
         facts["task"] = plan["facts"]
+
+    def ask(f):
+        """(answer or None, whether the worker refused the task plan for this piece). Raises TimeoutExpired."""
+        try:
+            r = subprocess.run([node, worker, json.dumps(f)], capture_output=True, text=True, stdin=subprocess.DEVNULL,
+                               timeout=c.p["router"]["worker_timeout_s"])
+        except (OSError, ValueError):
+            return None, False
+        return (loads(r.stdout), False) if r.returncode == 0 else (None, "re-route" in (r.stderr or ""))
     try:
-        r = subprocess.run([node, worker, json.dumps(facts)], capture_output=True, text=True, stdin=subprocess.DEVNULL,
-                           timeout=c.p["router"]["worker_timeout_s"])
-        out = loads(r.stdout) if r.returncode == 0 else None
+        out, reroute = ask(facts)
     except subprocess.TimeoutExpired:
         say("worker slice unavailable: timeout")
         return None, rev
-    except (OSError, ValueError):
+    if reroute:
+        # The worker exits 2 for a piece the plan cannot hold (a writer under a read-only plan, high risk under a lower one),
+        # as for bad input; only its message says "re-route". The plan is stale: dropping it gives the later pieces phase
+        # defaults, and this piece is asked once more without it, so it keeps its safety skills. Not cached: rare.
+        say("task plan does not fit this piece: plan dropped")
+        with contextlib.suppress(OSError):
+            os.unlink(plan_path)
         out = None
+        if "task" in facts:
+            try:
+                out = ask({k: v for k, v in facts.items() if k != "task"})[0]
+            except subprocess.TimeoutExpired:
+                say("worker slice unavailable: timeout")
+        got = good_slice(out) if isinstance(out, dict) and out.get("contract") == 2 else None
+        return dict(got or {"skills": [], "mode": None}, source="reroute"), rev
     got = good_slice(out) if isinstance(out, dict) and out.get("contract") == 2 else None
     if not got:
         say("worker slice unavailable: failed or unknown contract")
@@ -734,7 +765,9 @@ def skills_for(c, req, kind, typ, cls, feat, prompt):
     if sl is None:
         return res, None, rev
     mx = p["skills"]["max"]
-    routed = [s for s in sl["skills"] if not re.search(r"(?<![a-z0-9-])" + re.escape(s) + r"(?![a-z0-9-])", prompt)][:mx]
+    left = [s for s in sl["skills"] if not re.search(r"(?<![a-z0-9-])" + re.escape(s) + r"(?![a-z0-9-])", prompt)]
+    # The worker lists the verify phase after the piece's own phase, so a plain cut to skills.max can drop the safety skills.
+    routed = ([s for s in SAFETY_SKILLS if s in left] + [s for s in left if s not in SAFETY_SKILLS])[:mx]
     res.update(routed=routed, source=sl["source"])
     if typ in p["skills"]["apply_types"] and routed and "[f8-route]" not in prompt:
         res["applied"] = True
@@ -788,6 +821,9 @@ def decide(req, c):
     if c.mem_kb is None:
         rows.append(row(c, "error", session=session, where="decide", kind="mem_unreadable", detail="MemAvailable"))
         say("memory unreadable")
+    if c.cpu_c is None:
+        rows.append(row(c, "error", session=session, where="decide", kind="thermal_unreadable", detail="CPU temperature"))
+        say("temperature unreadable")
     running = {"readonly": 0, "writer": 0}
     for t in list(req.get("running") or []) + list(req.get("pending") or []):
         if isinstance(t, (str, dict)):
@@ -894,7 +930,8 @@ def decide(req, c):
                          "Add what is missing and dispatch again:\n"
                          "  Worktree: <the linked worktree the agent works in>\n"
                          "  Interface: <files, exported names, signatures, error-message keywords the work must produce; or \"unchanged\">\n"
-                         "  Check: <the test file or command that must pass; or \"none: <why nothing mechanical can check it>\">\n"
+                         # No bracket inside a bracket: the template pasted back unfilled must read as a placeholder.
+                         "  Check: <the test file or command that must pass; or \"none: why nothing mechanical can check it\">\n"
                          f"[{did}]")}
 
     skills, line, rev = ({"routed": [], "device": [], "source": "unavailable", "applied": False}, None, None)
@@ -910,6 +947,11 @@ def decide(req, c):
                 skills["applied"] = False
                 say("skills line dropped for the brief note")
             line = "[f8-route] " + sentence
+    if skills["source"] == "reroute":
+        rows.append(row(c, "error", session=session, where="skills", kind="plan_stale", detail="re-route"))
+        stale = " The task plan no longer fits this piece: say so in your report."
+        if line and skills["applied"] and "\n" not in line and len(line) + len(stale) <= 400:    # never at the cost of the skills
+            line += stale
 
     note = None
     if level and (start + failed > top or (failed_level or 0) >= top):
@@ -1005,9 +1047,13 @@ def cmd_note(a, c):
                     # A reviewer that already reported was resumed: it judges the latest work, not the work before its first run.
                     again = any(r["ev"] == "outcome" and r.get("by") == did for r in tail)
                     prev = [r for r in (tail if again else tail[:idx]) if is_work(r, c.p, rv.get("session"), key)]
-                    if prev:
-                        out.append(row(c, "outcome", session=rv.get("session"), ref=prev[-1]["id"], by=did, task_key=key,
-                                       outcome="review_approve" if verdict == "APPROVE" else "review_block"))
+                    # The review judged all the work no verdict has reached yet (implement, then test, in one worktree), not
+                    # only the last dispatch. When all of it was judged before, the verdict is on the latest work, as before.
+                    judged = {r["ref"] for r in tail if r["ev"] == "outcome"}
+                    todo = [r for r in prev if r["id"] not in judged] or prev[-1:]
+                    for w in todo:
+                        out.append(row(c, "outcome", session=rv.get("session"), ref=w["id"], by=did, task_key=key,
+                                       outcome="review_approve" if verdict == "APPROVE" else "review_block", shared=len(todo)))
         append_rows(out)
     return 0
 
@@ -1063,6 +1109,7 @@ def cmd_plan(a, c):
                                timeout=p["router"]["timeout_s"])
             if r.returncode != 0:
                 router["status"] = "rejected"
+                router["reason"] = re.sub(r"[\x00-\x1f\x7f-\x9f]", " ", (r.stderr or "")[:200]).strip()     # printed, never stored
                 say("router rejected")
             else:
                 out = loads(r.stdout)
@@ -1086,7 +1133,9 @@ def cmd_plan(a, c):
                 router[k] = out[k]
         if "resources" in ex:
             router["resources"] = ex["resources"]
-        echo = ex.get("maxConcurrent")
+        # The capacity the router derived from our resources. Its top-level maxConcurrent is the number of workers it PLANS
+        # to run at once (0 or 1 for a single piece), not a limit: comparing with that set the writer cap to 0.
+        echo = ex["resources"].get("maxConcurrent") if isinstance(ex.get("resources"), dict) else None
         if a.native and c.mem_kb is not None and is_int(echo) and echo != caps[cls]:
             say(f"caps mismatch: router {echo}, local {caps[cls]}; the lower is used")
             if echo < caps[cls]:
@@ -1096,13 +1145,19 @@ def cmd_plan(a, c):
             plan_id = "p-" + hashlib.sha256(f"{sid}|{c.now}|{json.dumps(facts, sort_keys=True)}".encode()).hexdigest()[:12]
             try:
                 pd = os.path.join(state_dir(), "plans")
-                write_json_atomic(os.path.join(pd, sid + ".json"), {"id": plan_id, "ts": c.now, "facts": facts})
+                # The object the planner checked (defaults and, with --native, the filled-in execution), not the raw facts:
+                # the worker gets it as `task` and would refuse what the planner never saw.
+                write_json_atomic(os.path.join(pd, sid + ".json"), {"id": plan_id, "ts": c.now, "facts": inp})
                 for f in os.listdir(pd):
                     fp = os.path.join(pd, f)
                     if os.path.getmtime(fp) < c.now - 7 * 86400:
                         os.unlink(fp)
             except OSError:
                 pass
+    elif sid:
+        # A plan that was not accepted must not leave the previous one in force: `decide` would attach its skills as `task`.
+        with contextlib.suppress(OSError):
+            os.unlink(os.path.join(state_dir(), "plans", sid + ".json"))
     if "execution" not in inp:
         router["execution"] = "omitted: native state unverified"
     append_rows([row(c, "plan", session=sid or "", plan=plan_id, task_kind=clean(facts.get("kind"), 30),
@@ -1276,7 +1331,8 @@ def learn(rows, p, since=None):
         else:
             good.append(r)
     started = {r.get("id"): r.get("model_resolved") for r in good if r["ev"] == "start"}
-    by_ref = outcome_by_ref(good)
+    by_ref = outcome_by_ref(good)                     # the join: did the dispatch get a verdict at all
+    by_ref_solo = outcome_by_ref([r for r in good if r["ev"] != "outcome" or solo(r)])     # what a level is credited with
     est, arms_n, spend, writer_first, writer_out = {}, {}, {}, 0, 0
     for d in good:
         if d["ev"] != "decide" or d.get("decision") != "proceed" or d.get("kind") not in p["kinds"]:
@@ -1295,7 +1351,7 @@ def learn(rows, p, since=None):
         if why:
             ex[why] += 1
             continue
-        o = by_ref.get(d["id"])
+        o = by_ref_solo.get(d["id"])
         if not first or o is None:
             continue
         cell = est.setdefault((d["kind"], feat.get("scope") or "unknown", lv), [0, 0])
