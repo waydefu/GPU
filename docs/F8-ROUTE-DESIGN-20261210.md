@@ -1703,6 +1703,40 @@ plans, 0 or 1, which made it report a writer cap of 0).
 - Dynamic skills: evidence that workers load the skills the line names, and that loading them changes
   review outcomes. Until then a table change is a reviewed parameter change.
 
+### 14.11 Protection apart from the policy (2026-12-13)
+
+The memory, thermal and count protection used to depend on everything else in `decide`, and two
+audits found three counting defects. Five changes, one commit each.
+
+1. **Gate first.** `gate()` computes the hold (`thermal_hard`, `mem_floor`, `cap`) from the request,
+   the kind of its description (for the class), the caps and the count, before features, the ledger,
+   the level, skills or the brief check. If `policy()` raises, `decide` still answers: the gate's
+   hold, otherwise proceed at the kind's table level with no skills line, no brief hold, no variant,
+   plus an `error` row `policy_failed`; stderr gets only the exception's class name. Why: an
+   exception anywhere used to end in exit 2, on which the mod starts the agent as written, so a
+   bug in statistics code switched the memory protection off. The normal path is byte-identical.
+2. **A fixed ceiling in the mod.** When the first `decide` of a spawn gives no answer, the mod counts
+   the agents it knows of (`running()` plus earlier spawns still pending). Below
+   `FAULT_MAX_AGENTS = 2` the agent starts as written, as before; at the ceiling a main-loop spawn
+   is denied with `f8-route HOLD fault: …`, and a workflow agent waits in the hold loop, asking
+   again and counting again, and is denied only when the wait is over. Why: a CLI that is broken
+   or slow under load otherwise lets any number of agents start with no protection at all.
+3. **A waiting spawn tells its kind.** Each `running` and `pending` slot carries the kind word of
+   its description (`{type, class, kind}`, nothing else of the text); the CLI classes a slot
+   without a class by `class_of(type, kind)`. Why: a pending `workflow-subagent` or
+   `general-purpose` fell to `"*"` = writer, so six parallel `explore:` workflow agents at 2000 MB
+   all started (read-only cap 4), and a reader sent with an implementer held the writer slot.
+4. **A retry changes what runs.** When the ledger knows a failed level, the caller named no model,
+   the chosen level's effort cannot be applied (no variant: a workflow agent, a type without
+   variants, a stale base) and its model is that of the highest failed level, the level rises to
+   the lowest one above it with another model, if there is one. Why: a workflow `implement+1:` ran
+   sonnet at the definition's effort again (3 of the 9 retries in the ledger). A `+N` without a
+   task key (no failed level known) keeps its level; failure counting is unchanged.
+5. **Ported from `1ab51c4`.** `thermal_unknown` in the limits and a `thermal_unreadable` error row
+   when the temperature cannot be read (caps unchanged), and the two brief-check fixes (the hold
+   template's Check line has no bracket in a bracket; an empty label reads only the next line or
+   the one after a single blank line).
+
 ## 15. Community and open-source comparison
 
 Input: the survey of 2026-12-10 (`community.md` in the session scratchpad). I opened the cited
