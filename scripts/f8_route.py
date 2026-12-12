@@ -52,6 +52,14 @@ BR_RE = re.compile(r"\b[Bb]ranch[ :=]+(?:(?:named|called|name|is)[ :=]+)?"
 NO_KEY = ("", "main", "master", "and/or")
 ACCEPT_RE = re.compile(r"\btest_[A-Za-z0-9_]+\.py|\.test\.(?:py|ts|tsx|js|mjs)\b|\b(?:pytest|vitest|unittest|playwright)\b"
                        r"|\b(?:npm|pnpm|yarn|cargo|go) (?:run )?test\b")
+# A label line of a brief: optional spaces and markdown marks (> * # -), the word, optional `**`, then `:` or the full-width colon.
+LABEL_RE = re.compile(r"^[ \t>*#-]*(?:\d{1,3}[.)][ \t]*|\[[ xX]\][ \t]*)?(?:\*\*)?(worktree|工作樹|interface|介面|check|acceptance|驗收)(?:\*\*)?[ \t]*[:：](.*)$",
+                      re.I | re.M)                          # also a numbered item (`1. Check:`) and a task box (`- [ ] Check:`)
+PLACEHOLDER_RE = re.compile(r"<[^<>\n]*>")                  # the hold text's own template, pasted back unfilled
+LABELS = {"worktree": "worktree", "工作樹": "worktree", "interface": "interface", "介面": "interface", "check": "check",
+          "acceptance": "check", "驗收": "check"}
+BRIEF_PARTS = ("worktree", "interface", "check")
+BRIEF_DEFAULT = {"kinds": ["implement", "test"], "hold": True, "max_holds": 2}     # an older parameter file has no `brief`
 SLUG_RE = re.compile(r"[^A-Za-z0-9_.:-]")
 SKILL_ID_RE = re.compile(r"[a-z0-9-]{1,64}")
 HEX_RE = re.compile(r"[0-9a-f]{7,40}")
@@ -174,6 +182,14 @@ def validate(p):
                     ("policy.prior.b0", pol["prior"]["b0"])):
         if not isinstance(v, (int, float)) or isinstance(v, bool) or not (math.isfinite(v) and v > 0):
             raise ValueError(name + " must be a positive number")
+    if "brief" in p:
+        b = p["brief"]
+        if not (isinstance(b, dict) and isinstance(b.get("kinds"), list) and all(isinstance(k, str) and k in kinds for k in b["kinds"])):
+            raise ValueError("brief.kinds must be a list of known kinds")
+        if not isinstance(b.get("hold"), bool):
+            raise ValueError("brief.hold must be true or false")
+        if not (is_int(b.get("max_holds")) and 0 <= b["max_holds"] <= 5):
+            raise ValueError("brief.max_holds must be an integer from 0 to 5")
     return p
 
 
@@ -468,6 +484,40 @@ def features(p, desc, prompt):
     salt = task_salt() if name else None
     return {"risk": "high" if is_risky(pol, norm, toks) else "normal", "scope": scope, "accept": bool(ACCEPT_RE.search(prompt)),
             "task_key": hashlib.sha256(salt + b"\0" + name.encode()).hexdigest()[:12] if salt else None, "touches": []}
+
+
+def brief_gaps(prompt, desc, task_key):
+    """Which of worktree, interface and check the brief does not state (E1: 2/9 passed without them, 9/9 with them). A part is
+    stated by a label line with text after the colon, on that line or on the next line that has text; a worktree also by the task
+    key, a check also by ACCEPT_RE. Labels count in the prompt only: the description is a one-line title. Only these spellings are
+    labels (no plural, no heading without a colon, no table): the hold text shows the three lines, so a miss costs one round."""
+    lines, said = prompt.split("\n"), set()
+    for m in LABEL_RE.finditer(prompt):
+        value = m.group(2).strip(" \t\r*")                 # `**Check:**` closes the bold: that is not a value
+        if not value:
+            # The first line with text after the label, unless that line is the next label: `Interface:` straight above
+            # `Check: x` states no interface.
+            nxt = next((ln for ln in lines[prompt.count("\n", 0, m.start()) + 1:] if ln.strip()), "")
+            value = "" if LABEL_RE.match(nxt) else nxt.strip()
+        if value and not PLACEHOLDER_RE.fullmatch(value):
+            said.add(LABELS[m.group(1).lower()])
+    if task_key is not None:
+        said.add("worktree")
+    if ACCEPT_RE.search(prompt):
+        said.add("check")
+    return [k for k in BRIEF_PARTS if k not in said]
+
+
+def brief_holds(tail, session):
+    """How many brief holds of this session stand: those since its last writer that proceeded. A resource hold in between does
+    not end the run: with it the same bare brief was held six times in a row, never past max_holds."""
+    n = 0
+    for r in reversed(tail):
+        if r["ev"] == "decide" and r.get("session") == session and r.get("class") == "writer":
+            if r.get("decision") == "proceed":
+                break
+            n += r.get("hold_reason") == "brief"
+    return n
 
 
 def listed_class(p, typ):
@@ -832,9 +882,34 @@ def decide(req, c):
         hold = {"reason": reason, "text": hold_text(reason, did, p["hold"], detail), "retry_after_s": p["hold"]["retry_after_s"],
                 "max_retries": p["hold"]["max_retries"]}
 
+    # A writer brief without where, what and how it is checked is sent back before it starts. Only from the main loop: a workflow
+    # agent that is refused throws and loses its piece. The run of holds is bounded by max_holds, counted in the ledger, so an
+    # unreadable ledger holds nothing; past the bound, and for a workflow agent, the worker is told instead.
+    bp = p.get("brief", BRIEF_DEFAULT)
+    gaps = brief_gaps(prompt, desc, feat["task_key"]) if not s1 and kind in bp["kinds"] and cls == "writer" else None
+    missing = ", ".join(g.capitalize() for g in gaps or [])
+    if gaps and not hold and bp["hold"] and not workflow and ok and brief_holds(tail, session) < bp["max_holds"]:
+        hold = {"reason": "brief", "retry_after_s": 0, "max_retries": bp["max_holds"],
+                "text": (f"f8-route HOLD brief: this {kind} brief has no {missing} line. Nothing was started. "
+                         "Add what is missing and dispatch again:\n"
+                         "  Worktree: <the linked worktree the agent works in>\n"
+                         "  Interface: <files, exported names, signatures, error-message keywords the work must produce; or \"unchanged\">\n"
+                         "  Check: <the test file or command that must pass; or \"none: <why nothing mechanical can check it>\">\n"
+                         f"[{did}]")}
+
     skills, line, rev = ({"routed": [], "device": [], "source": "unavailable", "applied": False}, None, None)
     if not hold and not s1:
         skills, line, rev = skills_for(c, req, kind, typ, cls, feat, prompt)
+    if gaps and not hold and "[f8-route]" not in prompt:
+        sentence = (f"This brief names no {missing}. Take them from the tests and the callers and state them in your report; "
+                    "never guess a name. If they cannot be found, stop and report NEEDS_SPEC.")
+        if line and len(line) + 1 + len(sentence) <= 400:      # the mod refuses a line over 400 characters
+            line = line + " " + sentence
+        else:
+            if line:
+                skills["applied"] = False
+                say("skills line dropped for the brief note")
+            line = "[f8-route] " + sentence
 
     note = None
     if level and (start + failed > top or (failed_level or 0) >= top):
@@ -846,9 +921,9 @@ def decide(req, c):
             "skills": skills, "skills_line": line, "caps": caps, "running": running, "limited_by": limited,
             "facts": {"mem_available_mb": c.mem_mb, "cpu_c": c.cpu_c, "heavy_jobs": c.jobs, "ramp_reserved_mb": c.ramp_mb,
                       "browser": c.browser},
-            "note": note, "hold": hold}
+            "note": note, "hold": hold, "brief_gaps": gaps}
     if s1:
-        for k in ("type", "failed_level", "failed_auto", "floor", "start", "assign", "skills", "skills_line"):
+        for k in ("type", "failed_level", "failed_auto", "floor", "start", "assign", "skills", "skills_line", "brief_gaps"):
             resp.pop(k)
     drow = row(c, "decide", session=session, id=did, tool_use_id=tuid, parent_agent=clean(req.get("parent_agent")), type=typ,
                **{"class": cls}, kind=kind, kind_raw=kraw, kind_source=ksrc, failed=failed, failed_level=failed_level, failed_auto=fa,
@@ -860,10 +935,12 @@ def decide(req, c):
                background=req.get("background") if isinstance(req.get("background"), bool) else None,
                workflow_run=clean(workflow.get("run"), 60) if workflow else None,
                workflow_index=workflow.get("index") if workflow and isinstance(workflow.get("index"), int) else None,
-               decision=resp["decision"], hold_reason=hold["reason"] if hold else None, caps=caps, running=running,
+               decision=resp["decision"], hold_reason=hold["reason"] if hold else None, brief_gaps=gaps, caps=caps, running=running,
                mem_available_mb=c.mem_mb, cpu_c=c.cpu_c, heavy_jobs=c.jobs, ramp_reserved_mb=c.ramp_mb, limited_by=limited,
                host_version=clean(req.get("host_version"), 20), release=RELEASE, policy_rev=policy_rev(p),
                feat_v=pol["feat_v"], schema=req["schema"])
+    if s1:
+        drow.pop("brief_gaps")                        # schema 1 rows stay as they were
     rows.insert(0, drow)
     # Only a declared +N says the previous dispatch failed. The program's own count must not mark it: one BLOCK would then
     # turn every later dispatch of the worktree into a failure and climb to the top level.
@@ -1097,7 +1174,9 @@ def cmd_status_line(a, c):
     text = ("F8-ROUTE on. Dispatch with Agent or Workflow; start description with <kind>: (after a failed acceptance <kind>+N:).\n"
             "Kinds: " + " ".join(p["kinds"]) + ". Model, effort, skills and caps are applied at spawn: do not\n"
             "pass model or effort unless the user named one (effort xhigh: allowed for the hardest root-cause, security, design;\n"
-            "required on f8-reviewer after +1). In a brief, name the worktree, the interface and the check that must pass.\n"
+            # Test 17 caps the text at 700 characters, owed clause included: the brief rule stays one short sentence, and the
+            # brief hold spells out what each line holds.
+            "required on f8-reviewer after +1). An implement or test brief needs the lines Worktree:, Interface: and Check:, or it is held.\n"
             "Do not read MemAvailable; a HOLD states the fallback.")
     n = owed_count()
     if n:

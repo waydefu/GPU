@@ -92,6 +92,8 @@ class Base(unittest.TestCase):
                     "STUB_ARG": os.path.join(t, "arg.json"), "STUB_COUNT": os.path.join(t, "count.txt")}
         self.base = json.load(open(REAL_PARAMS))
         self.base["policy"]["arms"] = {}
+        # The brief check is off for the tests that are about something else: their briefs are one line. Class Brief turns it on.
+        self.base["brief"] = {"kinds": [], "hold": True, "max_holds": 2}
         self.pf = self.write_params(self.base)
         self.ledger = os.path.join(t, "ledger", "dispatch.jsonl")
 
@@ -1546,6 +1548,196 @@ class ReviewMinor(Base):
             if "ponytail" in d["skills"]["routed"]:
                 self.assertIn(" Ponytail mode: ", d["skills_line"])
             print(f"live worker slice, {kind}: {d['skills']['routed']} in {ms} ms", file=sys.stderr)
+
+
+class Brief(Base):
+    """An implement or test brief must state where (Worktree), what (Interface) and how it is checked (Check): E1 measured 2/9
+    without them and 9/9 with them. Held when one is missing; a workflow agent, or the third hold in a row, gets a note instead."""
+    ON = {"kinds": ["implement", "test"], "hold": True, "max_holds": 2}
+    GOOD = "Worktree: .claude/worktrees/wt1\nInterface: brief_gaps(prompt, desc, task_key)\nCheck: python3 -m pytest scripts/test_x.py"
+    BARE = "make the status line shorter"
+    ALL = ["worktree", "interface", "check"]
+
+    def setUp(self):
+        super().setUp()
+        self.base["brief"] = dict(self.ON)
+        self.pf = self.write_params(self.base)
+
+    def drow(self, d):
+        return next(r for r in self.rows() if r["ev"] == "decide" and r["id"] == d["id"])
+
+    def params(self, **brief):
+        p = copy.deepcopy(self.base)
+        p["brief"] = dict(self.ON, **brief)
+        return self.write_params(p, "brief.json")
+
+    def assert_note(self, line, missing):
+        self.assertTrue(line.startswith("[f8-route] "), line)
+        self.assertLessEqual(len(line), 400)
+        self.assertNotIn("\n", line)
+        self.assertIn("NEEDS_SPEC", line)
+        self.assertIn(f"This brief names no {missing}.", line)
+
+    def test_a_full_brief_proceeds(self):
+        rc, d, _ = self.decide("implement: x", prompt=self.GOOD)
+        self.assertEqual((rc, d["decision"], d["brief_gaps"], d["skills_line"]), (0, "proceed", [], None))
+        self.assertEqual(self.drow(d)["brief_gaps"], [])
+
+    def test_b_bare_brief_is_held(self):
+        rc, d, _ = self.decide("implement: x", prompt=self.BARE)
+        self.assertEqual((rc, d["decision"], d["hold"]["reason"], d["brief_gaps"]), (1, "hold", "brief", self.ALL))
+        t = d["hold"]["text"]
+        for want in ("Worktree:", "Interface:", "Check:", f"[{d['id']}]", "this implement brief has no Worktree, Interface, Check line.",
+                     "Nothing was started."):
+            self.assertIn(want, t)
+        self.assertTrue(t.startswith("f8-route HOLD brief: "), t)
+        self.assertEqual((d["hold"]["retry_after_s"], d["hold"]["max_retries"]), (0, 2))
+        r = self.drow(d)
+        self.assertEqual((r["hold_reason"], r["brief_gaps"], r["decision"]), ("brief", self.ALL, "hold"))
+        self.assertNotIn(self.BARE, json.dumps(self.rows()))                 # no brief text in the ledger
+
+    def test_c_one_label_missing(self):
+        rc, d, _ = self.decide("test: x", prompt="work in .claude/worktrees/wt1 and run pytest on it")
+        self.assertEqual((rc, d["hold"]["reason"], d["brief_gaps"]), (1, "brief", ["interface"]))
+        self.assertIn("this test brief has no Interface line.", d["hold"]["text"])
+
+    def test_d_chinese_and_markdown_labels(self):
+        for prompt in ("工作樹：主代理給的那個\n介面：brief_gaps(prompt, desc, task_key)\n驗收：全部測試綠燈",
+                       "> **Worktree:** the linked one\n- **Interface**: x\n# acceptance： green",
+                       "  * WORKTREE : a\n**INTERFACE**：b\n- **Check:** c"):
+            rc, d, _ = self.decide("implement: x", prompt=prompt)
+            self.assertEqual((rc, d["brief_gaps"]), (0, []), prompt)
+
+    def test_e_empty_label_does_not_count(self):
+        g = R.brief_gaps
+        self.assertEqual(g("Worktree: a\nInterface:\n\nCheck: b", "", None), ["interface"])
+        self.assertEqual(g("Worktree: a\nInterface:   \n   \nCheck: b", "", None), ["interface"])
+        self.assertEqual(g("Worktree: a\nCheck: b\nInterface:", "", None), ["interface"])       # the last line
+        self.assertEqual(g("Worktree: a\nInterface:\n  status_line() -> str\nCheck: b", "", None), [])   # on the next line
+        self.assertEqual(g("Worktree a\nthe Interface: x\nChecks: y", "", None), self.ALL)              # not labels
+        self.assertEqual(g("Interface: x", "", "k"), ["check"])                       # a task key states the worktree
+        self.assertEqual(g("Interface: x\nrun scripts/test_f8_route.py", "", None), ["worktree"])     # ACCEPT_RE states the check
+        self.assertEqual(g("", "Worktree: a\nInterface: b\nCheck: c", None), self.ALL)  # labels count in the prompt only
+        rc, d, _ = self.decide("implement: x", prompt="Worktree: .claude/worktrees/wt1\nInterface:\n\nCheck: pytest")
+        self.assertEqual((rc, d["brief_gaps"]), (1, ["interface"]))
+
+    def test_e2_label_spellings_from_the_review(self):
+        """Review of a8de126: a numbered item and a task box are labels; an empty label above the next label, and the hold
+        text's own template pasted back, state nothing."""
+        g = R.brief_gaps
+        self.assertEqual(g("1. Worktree: a\n2. Interface: b\n3) Check: c", "", None), [])
+        self.assertEqual(g("- [ ] Worktree: a\n- [x] Interface: b\n* [ ] **Check:** c", "", None), [])
+        self.assertEqual(g("**Worktree:**\n\n.claude/x\nInterface: b\nCheck: c", "", None), [])      # the value after a blank line
+        self.assertEqual(g("Worktree: a\nInterface:\nCheck: b", "", None), ["interface"])              # red: the next label was its value
+        self.assertEqual(g("Worktree: a\nInterface: <files, exported names>\nCheck: b", "", None), ["interface"])   # red: the template
+        self.assertEqual(g("Worktree: a\nInterface: Map<string, T> get(key)\nCheck: b", "", None), [])  # not a bare placeholder
+
+    def test_f_workflow_agent_gets_the_note(self):
+        rc, d, _ = self.decide("implement: x", prompt=self.BARE, workflow={"run": "r1", "index": 0})
+        self.assertEqual((rc, d["decision"], d["hold"], d["brief_gaps"]), (0, "proceed", None, self.ALL))
+        self.assert_note(d["skills_line"], "Worktree, Interface, Check")
+        self.assertIsNone(self.drow(d)["hold_reason"])
+
+    def test_g_other_kinds_are_not_checked(self):
+        for desc, typ in (("review: x", "f8-reviewer"), ("explore: x", "f8-scout"), ("design: x", "f8-implementer"),
+                          ("just do it", "f8-implementer"), ("implement: x", "f8-scout")):
+            rc, d, _ = self.decide(desc, typ=typ, prompt=self.BARE)
+            self.assertEqual((rc, d["brief_gaps"], d["skills_line"]), (0, None, None), desc + " " + typ)
+            self.assertIsNone(self.drow(d)["brief_gaps"])
+
+    def test_h_holds_stop_after_max_holds(self):
+        def go(session, prompt=self.BARE, desc="implement: x", typ="f8-implementer"):
+            return self.decide(desc, typ=typ, prompt=prompt, session=session)
+        rc, d, _ = go("s1")
+        self.assertEqual([rc, go("s1")[0]], [1, 1])
+        rc, d, _ = go("s1")
+        self.assertEqual(rc, 0)
+        self.assert_note(d["skills_line"], "Worktree, Interface, Check")
+        self.assertEqual(go("s1")[0], 1)                  # the dispatch that went through ends the run of holds: the count restarts
+        self.assertEqual(go("s2")[0], 1)                                              # another session is held
+        # a writer that proceeded resets the count; a reader in between does not
+        seq = [go("s3")[0], go("s3")[0], go("s3", self.GOOD)[0], go("s3")[0], go("s3", desc="review: x", typ="f8-reviewer")[0],
+               go("s3")[0], go("s3")[0]]
+        self.assertEqual(seq, [1, 1, 0, 1, 0, 1, 0])
+
+    def test_h2_a_resource_hold_does_not_restart_the_count(self):
+        """Review of a8de126 (red on it): brief, brief, cap, brief, brief, cap, ... never reached max_holds."""
+        def go(**kw):
+            return self.decide("implement: x", prompt=self.BARE, session="s9", **kw)[0:2]
+        self.assertEqual([go()[0], go()[0]], [1, 1])
+        rc, d = go(mem=1400)
+        self.assertEqual((rc, d["hold"]["reason"]), (1, "mem_floor"))
+        rc, d = go()
+        self.assertEqual((rc, d["decision"]), (0, "proceed"))               # the third brief hold: the note instead
+        self.assert_note(d["skills_line"], "Worktree, Interface, Check")
+
+    def test_i_resource_hold_wins(self):
+        rc, d, _ = self.decide("implement: x", prompt=self.BARE, mem=1400)
+        self.assertEqual((rc, d["hold"]["reason"], d["brief_gaps"]), (1, "mem_floor", self.ALL))
+        self.assertIn("leaves no room for a writer agent", d["hold"]["text"])
+        self.assertNotIn("Interface:", d["hold"]["text"])
+        self.assertEqual(self.drow(d)["hold_reason"], "mem_floor")
+
+    def test_j_params(self):
+        rc, d, _ = self.decide("implement: x", prompt=self.BARE, params=self.params(hold=False))
+        self.assertEqual((rc, d["brief_gaps"]), (0, self.ALL))
+        self.assert_note(d["skills_line"], "Worktree, Interface, Check")
+        rc, d, _ = self.decide("implement: x", prompt=self.BARE, params=self.params(max_holds=0))
+        self.assertEqual(rc, 0)
+        p = copy.deepcopy(self.base)
+        del p["brief"]                                                    # an older parameter file: the default applies
+        rc, d, _ = self.decide("implement: x", prompt=self.BARE, params=self.write_params(p, "old.json"))
+        self.assertEqual((rc, d["hold"]["reason"], d["hold"]["max_retries"]), (1, "brief", 2))
+        self.assertEqual(json.load(open(REAL_PARAMS))["brief"], dict(self.ON, _provenance=mock.ANY))
+        for bad in ({"kinds": ["implement", "fix"]}, {"max_holds": 9}, {"max_holds": True}, {"hold": "yes"}, {"kinds": "implement"}):
+            rc, _, err = self.run_cli(["--list", "--params", self.params(**bad)])
+            self.assertEqual(rc, 2, bad)
+            self.assertIn("bad parameters", err, bad)
+
+    def test_k_no_second_note(self):
+        rc, d, _ = self.decide("implement: x", prompt=self.BARE + "\n[f8-route] Skills for this piece: x",
+                               workflow={"run": "r1", "index": 0})
+        self.assertEqual((rc, d["brief_gaps"], d["skills_line"]), (0, self.ALL, None))
+
+    def test_l_note_and_skills_line_fit(self):
+        self.stub_worker()
+        d = self.decide("implement: x", prompt="work in .claude/worktrees/wt1", params=self.params(hold=False))[1]
+        line = d["skills_line"]
+        self.assert_note(line, "Interface, Check")
+        self.assertTrue(line.startswith("[f8-route] Skills for this piece: agent-skills:a, "), line)
+        self.assertEqual(line.count("[f8-route]"), 1)
+        self.assertTrue(d["skills"]["applied"])
+
+    def test_l_note_alone_when_both_do_not_fit(self):
+        self.stub_worker(skills=["a" * 60, "b" * 60, "c" * 60])
+        rc, d, err = self.decide("implement: x", prompt="work in .claude/worktrees/wt1", params=self.params(hold=False))
+        self.assertTrue(d["skills_line"].startswith("[f8-route] This brief names no Interface, Check."), d["skills_line"])
+        self.assert_note(d["skills_line"], "Interface, Check")
+        self.assertEqual(d["skills"]["routed"], ["a" * 60, "b" * 60, "c" * 60])
+        self.assertFalse(d["skills"]["applied"])
+        self.assertFalse(self.drow(d)["skills_applied"])
+        self.assertIn("skills line dropped for the brief note", err)
+
+    def test_m_schema_1_is_unchanged(self):
+        r = self.req("implement: x", prompt=self.BARE)
+        r["schema"] = 1
+        r["prompt_head"] = r.pop("prompt")
+        rc, out, _ = self.run_cli(["decide", "--params", self.pf, "--mem-kb", str(5000 * MB), "--cpu-c", "50"], json.dumps(r))
+        d = json.loads(out)
+        self.assertEqual((rc, d["decision"]), (0, "proceed"))
+        self.assertNotIn("brief_gaps", d)
+
+    def test_n_status_line_names_the_labels(self):
+        out = self.run_cli(["status-line", "--params", self.pf])[1]
+        for want in ("Worktree:", "Interface:", "Check:", "held"):
+            self.assertIn(want, out)
+
+    def test_o_unreadable_ledger_never_holds_for_the_brief(self):
+        """The count of standing holds lives in the ledger: without it nothing would ever end the holds."""
+        os.makedirs(self.ledger)
+        rc, d, _ = self.decide("implement: x", prompt=self.BARE)
+        self.assertEqual((rc, d["brief_gaps"]), (0, self.ALL))
+        self.assert_note(d["skills_line"], "Worktree, Interface, Check")
 
 
 if __name__ == "__main__":
