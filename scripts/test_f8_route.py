@@ -1640,6 +1640,17 @@ class Brief(Base):
         self.assertEqual(g("Worktree: a\nInterface: <files, exported names>\nCheck: b", "", None), ["interface"])   # red: the template
         self.assertEqual(g("Worktree: a\nInterface: Map<string, T> get(key)\nCheck: b", "", None), [])  # not a bare placeholder
 
+    def test_e3_second_review_of_the_labels(self):
+        """Review of 0d31eed: the hold text pasted back unfilled states nothing (its Check line had a bracket inside a
+        bracket), and text far below an empty label is not its value."""
+        rc, d, _ = self.decide("implement: x", prompt=self.BARE)
+        template = "\n".join(l for l in d["hold"]["text"].split("\n") if l.startswith("  "))
+        self.assertEqual(template.count("\n"), 2)
+        self.assertEqual(R.brief_gaps(template, "", None), self.ALL)                                    # red on 0d31eed: check passed
+        g = R.brief_gaps
+        self.assertEqual(g("Worktree: a\nCheck: c\nInterface:\n\n\n\nThe rest of this brief explains the bug.", "", None), ["interface"])
+        self.assertEqual(g("Worktree: a\nCheck: c\nInterface:\n\nstatus_line() -> str", "", None), [])   # one blank line is fine
+
     def test_f_workflow_agent_gets_the_note(self):
         rc, d, _ = self.decide("implement: x", prompt=self.BARE, workflow={"run": "r1", "index": 0})
         self.assertEqual((rc, d["decision"], d["hold"], d["brief_gaps"]), (0, "proceed", None, self.ALL))
