@@ -50,13 +50,15 @@ class Dispatch(unittest.TestCase):
         self.assertEqual(D.advise("review", 0, 5000 * MB, cpu_c=90)["limited_by"], ["thermal_soft"])
         self.assertEqual(D.main(["--kind", "review", "--mem-kb", str(5000 * MB), "--cpu-c", "96"]), 1)   # must be red
         self.assertEqual(D.caps(5000 * MB, cpu_c=None), cool)                        # unreadable temperature: no gate
+        caps, limits = D.caps_explained(5000 * MB, cpu_c=None)                       # but it is named, or the stop fails unseen
+        self.assertEqual((caps, limits), (cool, D.caps_explained(5000 * MB, cpu_c=84.9)[1] + ["thermal_unknown"]))
 
     def test_per_agent_mb_only_lowers(self):
         p = copy.deepcopy(D.P)
         p["per_agent_mb"]["external"] = 2600
         self.assertEqual(D.caps(4100 * MB, p=p)["external"], 1)          # (4100 - 1500) // 2600
         self.assertEqual(D.caps(9000 * MB, p=p)["external"], 2)          # never above the tier
-        self.assertEqual(D.caps_explained(4100 * MB, p=p)[1], ["per_agent_mb:external"])
+        self.assertEqual(D.caps_explained(4100 * MB, p=p)[1], ["per_agent_mb:external", "thermal_unknown"])   # no cpu_c given
 
     def test_expected_and_params_file(self):
         self.assertEqual(D.advise("review", 0, 5000 * MB)["expected"], D.P["expected"]["f8-reviewer|opus|high"])

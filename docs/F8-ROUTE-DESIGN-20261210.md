@@ -342,7 +342,7 @@ and a fork is usually the user's own `/subtask`. They still appear in `running` 
 
 Unreadable `/proc/meminfo`: proceed with the lowest non-zero tier, `limited_by: ["mem_unreadable"]`,
 and an error row. The redline floor still stands on its own. Unreadable temperature: no thermal gate,
-flagged (the tested behaviour today).
+flagged as `limited_by: ["thermal_unknown"]` with an error row (14.9 item 7).
 
 Unreadable agent list (`running_unknown: true` in the request, 2026-12-11): an unread list is not an empty one, so the caps
 drop to the lowest non-zero tier (readonly 4, writer 1), never above what memory and temperature allow, counted against the
@@ -1675,6 +1675,9 @@ commit each, tests in class `Fixes1213` of `scripts/test_f8_route.py` (item 7 al
    so set the writer cap to 0. It now compares with `execution.resources.maxConcurrent`; absent, no mismatch.
 6. **The cut never drops a safety skill.** Before the slice is cut to `skills.max`, `verification-integrity`
    and `safe-git-ci-discipline` (when present) go first, the rest keep the worker's order.
+7. **An unreadable temperature is visible.** `caps_explained` gave no limit for `cpu_c` null, so the thermal
+   stop could not trigger and nothing said so. It now adds `thermal_unknown` to the limits (the caps are
+   unchanged), and `decide` writes one `error` row `where: "decide", kind: "thermal_unreadable"`, as for memory.
 
 ## 15. Community and open-source comparison
 

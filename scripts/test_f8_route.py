@@ -131,7 +131,7 @@ class Base(unittest.TestCase):
 
     def decide(self, desc, typ="f8-implementer", prompt="", mem=5000, cpu=50, params=None, env=None, extra=None, **kw):
         argv = ["decide", "--params", params or self.pf, "--now", str(NOW)] + ([] if mem is None else ["--mem-kb", str(mem * MB)]) \
-            + ["--cpu-c", str(cpu)] + (extra or [])
+            + ([] if cpu is None else ["--cpu-c", str(cpu)]) + (extra or [])
         rc, out, err = self.run_cli(argv, json.dumps(self.req(desc, typ, prompt, **kw)), env)
         return rc, (json.loads(out) if out.strip() else None), err
 
@@ -1888,6 +1888,14 @@ class Fixes1213(Base):
         self.stub_worker(skills=["a", "b", "c", "verification-integrity"])
         d = self.decide("implement: x", prompt=BRIEF)[1]
         self.assertEqual(d["skills"]["routed"], ["verification-integrity", "a", "b"])
+
+    def test_7_unreadable_temperature_is_visible(self):
+        rc, d, err = self.decide("implement: x", cpu=None)                         # the test's thermal directory is empty
+        known = self.decide("implement: x", tool_use_id="t2")[1]
+        self.assertEqual((rc, d["caps"], d["limited_by"]), (0, known["caps"], ["thermal_unknown"]))
+        self.assertEqual((self.rows()[0]["limited_by"], known["limited_by"]), (["thermal_unknown"], []))
+        self.assertEqual(self.errors(), [("decide", "thermal_unreadable")])
+        self.assertIn("temperature unreadable", err)
 
 
 if __name__ == "__main__":

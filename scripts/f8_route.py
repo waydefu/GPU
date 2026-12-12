@@ -819,6 +819,9 @@ def decide(req, c):
     if c.mem_kb is None:
         rows.append(row(c, "error", session=session, where="decide", kind="mem_unreadable", detail="MemAvailable"))
         say("memory unreadable")
+    if c.cpu_c is None:
+        rows.append(row(c, "error", session=session, where="decide", kind="thermal_unreadable", detail="CPU temperature"))
+        say("temperature unreadable")
     running = {"readonly": 0, "writer": 0}
     for t in list(req.get("running") or []) + list(req.get("pending") or []):
         if isinstance(t, (str, dict)):
