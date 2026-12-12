@@ -1682,7 +1682,9 @@ fix commits of `scripts/f8_route.py`.
 - *The worker call per spawn* (5.5): applied 20 times, 19 of them the same three skills; 76 of 80
   answers were phase defaults; `plan` ran 3 times. Gone: node from `decide`, `slices/` and `plans/`,
   `router.worker_timeout_s`, `router_rev`, and the `f8-rules` check for `worker-cli.mjs`.
-- *Request schema 1* (8.2): 0 of 100 requests. A schema-1 request is now `bad request` (exit 2).
+- *Request schema 1* (8.2) stays for now, although 0 of 100 requests used it: the deployment contract
+  (`release.json` `contracts.decide`) and about 70 cases of `test_f8_deploy.py` are written against it,
+  so its removal is a change to the deployment tool, to be made there.
 
 **What replaced it.** `skills.table`, keyed `<phase>|w` or `<phase>|r`: the answers of the installed
 `worker-cli.mjs` (agent-skills `dd852216cd6c`) to all 72 combinations of phase, writes, risk and size,
@@ -1700,7 +1702,6 @@ plans, 0 or 1, which made it report a writer cap of 0).
   worth live spend; only then a live arm, sized to finish within weeks at the measured rate.
 - Dynamic skills: evidence that workers load the skills the line names, and that loading them changes
   review outcomes. Until then a table change is a reviewed parameter change.
-- Schema 1: none; a mod that sends it predates slice B.
 
 ## 15. Community and open-source comparison
 
