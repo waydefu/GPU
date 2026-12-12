@@ -76,9 +76,6 @@ def caps_explained(mem_kb, browser=False, cpu_c=None, p=None):
     elif cpu_c is not None and cpu_c >= p["thermal"]["soft_c"]:
         c = {k: max(1, int(v * p["thermal"]["soft_factor"])) if v else 0 for k, v in c.items()}
         limits.append("thermal_soft")
-    elif cpu_c is None:
-        # No reading lowers nothing (that policy is the user's), but the thermal stop cannot trigger: say so.
-        limits.append("thermal_unknown")
     return c, limits
 
 

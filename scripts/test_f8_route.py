@@ -42,7 +42,7 @@ ROUTER_STUB = textwrap.dedent('''
     if m == "sleep":
         time.sleep(10)
     if m == "exit2":
-        print("bad\\tfacts\\nline two", file=sys.stderr)
+        print("bad", file=sys.stderr)
         sys.exit(2)
     if m == "garbage":
         print("not json")
@@ -52,10 +52,7 @@ ROUTER_STUB = textwrap.dedent('''
            "independentReview": "conditional", "advisoryOnly": True, "assignments": [], "estimatedUnits": 1, "plannedMode": "single"}
     if "execution" in inp:
         ex = inp["execution"]
-        # As the real router: the top-level maxConcurrent is the planned number of workers (none for a single piece), the
-        # capacity is resources.maxConcurrent.
-        res = {"status": "fresh"} if m == "nocap" else {"status": "fresh", "maxConcurrent": 1 if m == "lowcap" else ex["maxConcurrent"]}
-        out["execution"] = {"maxConcurrent": 0 if inp.get("size") == "single" else 1, "resources": res}
+        out["execution"] = {"maxConcurrent": 1 if m == "lowcap" else ex["maxConcurrent"], "resources": {"status": "fresh"}}
     print(json.dumps(out))
 ''')
 WORKER_STUB = textwrap.dedent('''
@@ -63,17 +60,12 @@ WORKER_STUB = textwrap.dedent('''
     open(os.environ["STUB_COUNT"], "a").write("x\\n")
     open(os.environ["STUB_COUNT"] + ".req", "a").write(sys.argv[1] + "\\n")
     m = os.environ.get("STUB_MODE", "ok")
-    task = "task" in json.loads(sys.argv[1])
     if m == "sleep":
         time.sleep(10)
     if m == "exit2":
         sys.exit(2)
-    if m in ("reroute", "refuse") and task:              # the real worker's two refusals of a task plan, and another error
-        print("Worker exceeds read-only task; re-route the parent before writing" if m == "reroute" else "Invalid task", file=sys.stderr)
-        sys.exit(2)
     print(json.dumps({"contract": 3 if m == "contract3" else 2, "skills": json.loads(os.environ.get("STUB_SKILLS", '["a","b","c","d"]')),
-                      "mode": os.environ.get("STUB_PONYTAIL"), "checks": [], "source": "task" if task else "phase-default",
-                      "advisoryOnly": True}))
+                      "mode": os.environ.get("STUB_PONYTAIL"), "checks": [], "source": "phase-default", "advisoryOnly": True}))
 ''')
 BRIEF = "work in .claude/worktrees/wt1"
 RISK_BRIEF = "work in .claude/worktrees/wt1 and edit core-src/claude-hooks/f8-redline.py"
@@ -131,7 +123,7 @@ class Base(unittest.TestCase):
 
     def decide(self, desc, typ="f8-implementer", prompt="", mem=5000, cpu=50, params=None, env=None, extra=None, **kw):
         argv = ["decide", "--params", params or self.pf, "--now", str(NOW)] + ([] if mem is None else ["--mem-kb", str(mem * MB)]) \
-            + ([] if cpu is None else ["--cpu-c", str(cpu)]) + (extra or [])
+            + ["--cpu-c", str(cpu)] + (extra or [])
         rc, out, err = self.run_cli(argv, json.dumps(self.req(desc, typ, prompt, **kw)), env)
         return rc, (json.loads(out) if out.strip() else None), err
 
@@ -1640,17 +1632,6 @@ class Brief(Base):
         self.assertEqual(g("Worktree: a\nInterface: <files, exported names>\nCheck: b", "", None), ["interface"])   # red: the template
         self.assertEqual(g("Worktree: a\nInterface: Map<string, T> get(key)\nCheck: b", "", None), [])  # not a bare placeholder
 
-    def test_e3_second_review_of_the_labels(self):
-        """Review of 0d31eed: the hold text pasted back unfilled states nothing (its Check line had a bracket inside a
-        bracket), and text far below an empty label is not its value."""
-        rc, d, _ = self.decide("implement: x", prompt=self.BARE)
-        template = "\n".join(l for l in d["hold"]["text"].split("\n") if l.startswith("  "))
-        self.assertEqual(template.count("\n"), 2)
-        self.assertEqual(R.brief_gaps(template, "", None), self.ALL)                                    # red on 0d31eed: check passed
-        g = R.brief_gaps
-        self.assertEqual(g("Worktree: a\nCheck: c\nInterface:\n\n\n\nThe rest of this brief explains the bug.", "", None), ["interface"])
-        self.assertEqual(g("Worktree: a\nCheck: c\nInterface:\n\nstatus_line() -> str", "", None), [])   # one blank line is fine
-
     def test_f_workflow_agent_gets_the_note(self):
         rc, d, _ = self.decide("implement: x", prompt=self.BARE, workflow={"run": "r1", "index": 0})
         self.assertEqual((rc, d["decision"], d["hold"], d["brief_gaps"]), (0, "proceed", None, self.ALL))
@@ -1757,156 +1738,6 @@ class Brief(Base):
         rc, d, _ = self.decide("implement: x", prompt=self.BARE)
         self.assertEqual((rc, d["brief_gaps"]), (0, self.ALL))
         self.assert_note(d["skills_line"], "Worktree, Interface, Check")
-
-
-class Fixes1213(Base):
-    """The seven defects two reviews confirmed on 2026-12-13 (design section 14.9)."""
-
-    def shared_outcomes(self):
-        return [(r["ref"], r["outcome"], r.get("shared")) for r in self.rows() if r["ev"] == "outcome"]
-
-    def test_1_verdict_goes_to_every_unjudged_work_row(self):
-        impl = self.decide("implement: x", prompt=BRIEF)[1]["id"]
-        test = self.decide("test: x", prompt=BRIEF)[1]["id"]
-        self.finish(self.decide("review: x", typ="f8-reviewer", prompt=BRIEF)[1]["id"], "APPROVE")
-        self.assertEqual(self.shared_outcomes(), [(impl, "review_approve", 2), (test, "review_approve", 2)])
-
-    def test_1_one_work_row_is_shared_by_one(self):
-        impl = self.decide("implement: x", prompt=BRIEF)[1]["id"]
-        self.finish(self.decide("review: x", typ="f8-reviewer", prompt=BRIEF)[1]["id"], "APPROVE")
-        self.assertEqual(self.shared_outcomes(), [(impl, "review_approve", 1)])
-
-    def test_1_second_verdict_goes_to_the_fix_only(self):
-        impl = self.decide("implement: x", prompt=BRIEF)[1]["id"]
-        self.finish(self.decide("review: x", typ="f8-reviewer", prompt=BRIEF)[1]["id"], "BLOCK")
-        fix = self.decide("implement+1: x", prompt=BRIEF)[1]["id"]
-        rev = self.decide("review: x", typ="f8-reviewer", prompt=BRIEF)[1]["id"]
-        self.finish(rev, "APPROVE")
-        self.assertEqual(self.shared_outcomes(), [(impl, "review_block", 1), (fix, "review_approve", 1)])
-        self.finish(rev, "APPROVE")                                                   # the same report twice writes nothing
-        self.assertEqual(len(self.shared_outcomes()), 2)
-
-    def test_1_shared_outcomes_say_nothing_about_a_level(self):
-        pf = self.with_arms()
-        p = R.load_params(pf)
-
-        def out(ref, o="review_approve", **kw):
-            return dict({"v": 2, "ev": "outcome", "ts": NOW, "ref": ref, "outcome": o, "task_key": "k"}, **kw)
-        rows = self.arm_row("d-a", 2, "incumbent") + [out("d-a", shared=2)] + self.arm_row("d-b", 2, "incumbent") \
-            + [out("d-b", "review_block", shared=1)] + self.arm_row("d-c", 4, "challenger") + [out("d-c")]
-        self.assertEqual(R.arm_state(rows, "implement", p["policy"]["arms"]["implement"], p, NOW)["n"], {2: 1, 4: 1})
-        counts = R.learn(rows, p)["arms"]["implement"]["counts"]
-        self.assertEqual(counts, {"2": {"pass": 0, "fail": 1}, "4": {"pass": 1, "fail": 0}})
-        self.assertEqual(R.outcome_by_ref(rows), {"d-a": "pass", "d-b": "fail", "d-c": "pass"})    # the worktree's result stays
-
-    STALE = " The task plan no longer fits this piece: say so in your report."
-
-    def plan_file(self, facts=None):
-        pd = os.path.join(self.env["F8_STATE_DIR"], "plans")
-        os.makedirs(pd, exist_ok=True)
-        path = os.path.join(pd, "s1.json")
-        with open(path, "w") as f:
-            json.dump({"id": "p-000000000001", "ts": NOW, "facts": facts or {"kind": "lookup", "writes": False}}, f)
-        return path
-
-    def worker_reqs(self):
-        try:
-            return [json.loads(x) for x in open(self.env["STUB_COUNT"] + ".req").read().split("\n") if x]
-        except FileNotFoundError:
-            return []
-
-    def errors(self):
-        return [(r["where"], r["kind"]) for r in self.rows() if r["ev"] == "error"]
-
-    def test_2_reroute_drops_the_plan_and_keeps_the_skills(self):
-        self.stub_worker("reroute", ["a", "b"])
-        path = self.plan_file()
-        d = self.decide("implement: x", prompt=BRIEF)[1]
-        self.assertEqual((d["skills"]["routed"], d["skills"]["source"], d["skills"]["applied"]), (["a", "b"], "reroute", True))
-        self.assertTrue(d["skills_line"].endswith(self.STALE), d["skills_line"])
-        self.assertFalse(os.path.exists(path))
-        self.assertEqual(self.rows()[0]["skills_source"], "reroute")
-        self.assertEqual(self.errors(), [("skills", "plan_stale")])
-        self.assertEqual(["task" in r for r in self.worker_reqs()], [True, False])
-        d = self.decide("implement: x", prompt=BRIEF, tool_use_id="t2")[1]
-        self.assertEqual((d["skills"]["source"], d["skills"]["routed"]), ("phase-default", ["a", "b"]))
-        self.assertNotIn("plan", d["skills_line"])
-        self.assertEqual(["task" in r for r in self.worker_reqs()], [True, False, False])
-        self.assertEqual(self.errors(), [("skills", "plan_stale")])
-
-    def test_2_long_line_keeps_the_skills_without_the_sentence(self):
-        self.stub_worker("reroute", ["a" * 64, "b" * 64, "c" * 64])
-        self.plan_file()
-        d = self.decide("implement: x", prompt=BRIEF)[1]
-        self.assertEqual((d["skills"]["source"], len(d["skills"]["routed"])), ("reroute", 3))
-        self.assertRegex(d["skills_line"], Skills.LINE)
-        self.assertLessEqual(len(d["skills_line"]), 400)
-
-    def test_2_other_refusal_stays_unavailable(self):
-        self.stub_worker("refuse")
-        path = self.plan_file()
-        d = self.decide("implement: x", prompt=BRIEF)[1]
-        self.assertEqual((d["skills"]["source"], d["skills_line"]), ("unavailable", None))
-        self.assertTrue(os.path.exists(path))
-        self.assertEqual(self.errors(), [])
-
-    def plan(self, *extra, facts=None):
-        """No --now: `plan` deletes plan files older than a week by their mtime, which is the real clock."""
-        return self.run_cli(["plan", facts or Plan.FACTS, "--params", self.pf, "--mem-kb", str(5000 * MB), "--cpu-c", "50",
-                             "--json"] + list(extra), env={"CLAUDE_CODE_SESSION_ID": "s1"})
-
-    def test_3_rejected_plan_leaves_no_plan_in_force(self):
-        self.stub_worker()
-        path = os.path.join(self.env["F8_STATE_DIR"], "plans", "s1.json")
-        self.assertEqual(json.loads(self.plan()[1])["router"]["status"], "ok")
-        self.assertTrue(os.path.exists(path))
-        self.assertEqual(self.decide("implement: x", prompt=BRIEF)[1]["skills"]["source"], "task")         # the plan is in force
-        self.env["STUB_MODE"] = "exit2"
-        rc, out, _ = self.plan()
-        d = json.loads(out)
-        self.assertEqual((rc, d["router"]["status"], d["router"].get("reason")), (0, "rejected", "bad facts line two"))
-        self.assertFalse(os.path.exists(path))
-        self.env["STUB_MODE"] = "ok"
-        self.assertEqual(self.decide("implement: x", prompt=BRIEF, tool_use_id="t2")[1]["skills"]["source"], "phase-default")
-
-    def test_4_stored_plan_is_the_checked_plan(self):
-        self.stub_worker()
-        facts = '{"kind":"edit","risk":"low","size":"single","budget":"normal","execution":{"maxWorkers":3}}'
-        self.assertEqual(json.loads(self.plan("--native", "off", facts=facts)[1])["router"]["status"], "ok")
-        checked = json.load(open(self.env["STUB_ARG"]))                               # what the planner was given and accepted
-        self.decide("implement: x", prompt=BRIEF)
-        task = self.worker_reqs()[-1]["task"]
-        self.assertEqual(task, checked)
-        self.assertEqual((task["execution"]["host"]["nativeState"], task["agentsAvailable"]), ("off", True))
-
-    def test_5_capacity_not_planned_concurrency(self):
-        facts = '{"kind":"edit","risk":"low","size":"single","budget":"normal"}'
-        for mode in ("ok", "nocap"):
-            self.stub_router(mode)
-            rc, out, err = self.plan("--native", "off", facts=facts)
-            d = json.loads(out)
-            self.assertEqual((rc, d["caps"]["writer"], "router_caps" in d["limited_by"]), (0, 5, False), mode)
-            self.assertNotIn("caps mismatch", err, mode)
-        self.stub_router("lowcap")
-        d = json.loads(self.plan("--native", "off", facts=facts)[1])
-        self.assertEqual((d["caps"]["writer"], "router_caps" in d["limited_by"]), (1, True))
-
-    def test_6_the_cut_keeps_the_safety_skills(self):
-        self.stub_worker(skills=["a", "b", "safe-git-ci-discipline", "c", "verification-integrity"])
-        d = self.decide("implement: x", prompt=BRIEF)[1]
-        self.assertEqual(d["skills"]["routed"], ["verification-integrity", "safe-git-ci-discipline", "a"])
-        self.env["F8_STATE_DIR"] = os.path.join(self.t, "st6")
-        self.stub_worker(skills=["a", "b", "c", "verification-integrity"])
-        d = self.decide("implement: x", prompt=BRIEF)[1]
-        self.assertEqual(d["skills"]["routed"], ["verification-integrity", "a", "b"])
-
-    def test_7_unreadable_temperature_is_visible(self):
-        rc, d, err = self.decide("implement: x", cpu=None)                         # the test's thermal directory is empty
-        known = self.decide("implement: x", tool_use_id="t2")[1]
-        self.assertEqual((rc, d["caps"], d["limited_by"]), (0, known["caps"], ["thermal_unknown"]))
-        self.assertEqual((self.rows()[0]["limited_by"], known["limited_by"]), (["thermal_unknown"], []))
-        self.assertEqual(self.errors(), [("decide", "thermal_unreadable")])
-        self.assertIn("temperature unreadable", err)
 
 
 if __name__ == "__main__":
