@@ -1,7 +1,7 @@
 {
   "release_schema": 1,
   "_about": "What f8-deploy brings to one reviewed set (docs/F8-ROUTE-DESIGN-20261210.md, section 14). The GPU commit is the argument of `f8-deploy apply`: a file cannot name the commit that contains it. Artefacts are applied in this order. `src`: patterns of merged files that make the artefact owed. `files`: installed path -> repository file, or null where only presence can be checked. direction `local`: the installed copy is the original; f8-deploy reports the difference and never writes it.",
-  "agent_skills_commit": "fda2e66e750625155f9b225000e911f32c4f5691",
+  "agent_skills_commit": "dd852216cd6c8b3b421e800f8bd6e574a6f26200",
   "contracts": {"decide": [1, 2], "params": 1, "worker": 2},
   "min_engine": "2.1.335",
   "artefacts": [
