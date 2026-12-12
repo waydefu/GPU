@@ -33,7 +33,7 @@ git `pre-push` 掃描器：推送前檢查「這次會新增到遠端的物件�
     - 衝突、推送或開 PR 失敗：刪掉本機分支，可以直接重跑；遇到衝突時，提示改用手動 revert。
     - 還沒合併（`--auto` 排隊中）：執行 `gh pr merge --disable-auto`，記為 `cancelled`。
   - `revert <n> --by <pr>`：把一個開著的 PR（手動 revert，或取代原本的 revert PR）登記為該 BLOCK 的 revert。
-  - 合併已登記的 revert PR 時，比對它的 diff 與原變更反向 diff 的 `git patch-id --stable`（以 `-U0` 計算，基底在旁邊改了不相干的行也不影響）：
+  - 合併已登記的 revert PR 時，比對它的整棵檔案樹與「在分叉點上撤銷原變更」應有的樹（`git merge-tree --write-tree --merge-base=<原變更的 tip> <分叉點> <原變更的起點>`，和 `git revert` 用的是同一種三方合併，基底在旁邊改了不相干的行也不影響）。內容、空白、檔案模式都要一樣；算不出來（讀不到 commit、有衝突）一律當成不同。2026-12-13 前用的是 `git patch-id --stable`，它忽略空白：把 `"a b"` 還原成 `"ab"` 也會被當成精確 revert（`test_revert_differing_only_in_whitespace_is_reviewed` 是這個缺陷的紅燈對照）：
     - 完全相同：免審，記為 `reverted`。
     - 不同（手動 revert、只撤回一部分，或順手多改了東西）：BLOCK 照樣標為已撤回，但這個 PR 本身一定要審（`pending`），即使它只碰免審路徑；而且要等同 repo 其他欠審的項目審完才能合併。只有精確 revert 可以越過其他欠審。審查提示會註明它取代被擋的 PR，請審查者確認它真的撤銷了原變更。
     - revert PR 不接受 `--auto`（退出 3）：排隊不等於合併，CI 失敗或排隊被取消時，BLOCK 卻已經解除。等 check 通過再執行一次 `f8-ship merge`。
