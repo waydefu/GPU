@@ -127,7 +127,7 @@
 
 ## 三條不可逾越的紅線
 
-1. **Stable `:1` 永不觸碰**：`com.termux.x11`（`-legacy-drawing`）為日常使用環境，禁止替換或修改；實驗 APK 僅准安裝於 `com.waydefu.x11gpu`（`:3`）。
+1. **Stable `:1` 不做 GPU／顯示實驗**：`com.termux.x11`（`-legacy-drawing`）為日常使用環境，不替換、不重裝、不停止，不改 X server 啟動方式；實驗 APK 僅准安裝於 `com.waydefu.x11gpu`（`:3`）。日常維修（鍵盤、輸入法、XFCE 設定、重開程式）可做（使用者 2026-12-08，見 `AGENTS.md`）。
 2. **ADB 通道隔離**：只使用獨立 `-P 5038`（端點依 `f8-adb-port` 重探，見 [`ADB-CONNECT.md`](ADB-CONNECT.md)），不殺不重用 `5037`。
 3. **凍結證據與既有判決不可改寫**：`evidence/` 下所有已凍結 capture、verdict 與 SHA256 清單維持原樣；歷史 `±1 UNORM` 仍不作 PASS；無授權不對 `termux/termux-x11` 送 origin PR。
 
