@@ -51,8 +51,12 @@ ROUTER_STUB = textwrap.dedent('''
     out = {"mode": "single", "workflow": "inline", "skills": ["ponytail"], "phases": [], "checks": ["x"], "blockers": [],
            "independentReview": "conditional", "advisoryOnly": True, "assignments": [], "estimatedUnits": 1, "plannedMode": "single"}
     if "execution" in inp:
-        ex = inp["execution"]
-        out["execution"] = {"maxConcurrent": 1 if m == "lowcap" else ex["maxConcurrent"], "resources": {"status": "fresh"}}
+        # As the router answers: execution.maxConcurrent is how many workers it plans to run (0 when it works inline); the
+        # capacity it computed from the resources the caller sent is execution.resources.maxConcurrent.
+        ex, res = inp["execution"], {"status": "fresh"}
+        if m != "noresources":
+            res["maxConcurrent"] = 1 if m == "lowcap" else ex["maxConcurrent"]
+        out["execution"] = {"maxConcurrent": 0, "resources": res}
     print(json.dumps(out))
 ''')
 WORKER_STUB = textwrap.dedent('''
@@ -225,9 +229,6 @@ class Decide(Base):
         d = self.decide("implement: x", running=[{}, {"type": None}, {"type": 3}, 7, "_provenance"])[1]
         self.assertEqual(d["running"], {"readonly": 0, "writer": 4})                  # an unreadable type takes the lower cap
 
-    def test_15_worker_timeout_fits_inside_decide(self):
-        self.assertLessEqual(self.base["router"]["worker_timeout_s"] * 1000, self.base["decide"]["timeout_ms"] / 2)
-
     def test_08_red_floor_and_thermal(self):
         rc, d, _ = self.decide("implement: x", mem=1400)
         self.assertEqual((rc, d["hold"]["reason"]), (1, "mem_floor"))
@@ -377,14 +378,35 @@ class Plan(Base):
         self.assertEqual(self.plan(params=pf)[1].splitlines()[0], first)
 
     def test_14_red_lower_router_cap_wins(self):
+        """The router's capacity is execution.resources.maxConcurrent; execution.maxConcurrent is the workers it plans (0 or 1)."""
         self.stub_router("lowcap")
         rc, out, err = self.plan("--native", "off", "--json")
         d = json.loads(out)
         self.assertEqual((d["caps"]["writer"], "router_caps" in d["limited_by"]), (1, True))
-        self.assertIn("caps mismatch", err)
-        self.stub_router("ok")
-        d = json.loads(self.plan("--native", "off", "--json")[1])
-        self.assertEqual(d["caps"]["writer"], 5)
+        self.assertIn("caps mismatch: router 1, local 5", err)
+        for mode in ("ok", "noresources"):                       # the same capacity, or none stated: nothing to say
+            self.stub_router(mode)
+            rc, out, err = self.plan("--native", "on", "--json")
+            d = json.loads(out)
+            self.assertEqual((rc, d["caps"]["writer"], "router_caps" in d["limited_by"]), (0, 5, False), mode)
+            self.assertNotIn("caps mismatch", err, mode)
+
+    def test_14_plan_stores_nothing(self):
+        """Design 14.10: plan is advisory; it writes no plans/ file and leaves an old one alone."""
+        self.stub_router()
+        self.env["CLAUDE_CODE_SESSION_ID"] = "s1"
+        old = os.path.join(self.env["F8_STATE_DIR"], "plans", "s1.json")
+        os.makedirs(os.path.dirname(old))
+        with open(old, "w") as f:
+            f.write('{"id": "p-000000000000", "ts": 1, "facts": {"kind": "edit"}}')
+        os.utime(old, (NOW - 30 * 86400,) * 2)
+        before = os.stat(old)
+        self.env["CLAUDE_CODE_SESSION_ID"] = "s2"
+        rc, out, _ = self.plan("--native", "off", "--json")
+        self.assertEqual((rc, json.loads(out)["router"]["status"]), (0, "ok"))
+        self.assertEqual(os.listdir(os.path.dirname(old)), ["s1.json"])
+        self.assertEqual((os.stat(old).st_mtime, os.stat(old).st_size), (before.st_mtime, before.st_size))
+        self.assertEqual([r["ev"] for r in self.rows()], ["plan"])
 
     def test_19_live_router(self):
         ent = ((json.load(open(os.path.join(REAL_HOME, ".claude/plugins/installed_plugins.json"))).get("plugins") or {})
@@ -669,43 +691,75 @@ class Skills(Base):
         rc, d, err = self.decide("implement: x", prompt=kw.pop("prompt", "work in .claude/worktrees/wt1"), **kw)
         return d
 
-    def test_29_skills_line_and_cache(self):
-        self.stub_worker()
+    def table(self, entries):
+        p = copy.deepcopy(self.base)
+        p["skills"]["table"] = entries
+        return self.write_params(p, "table.json")
+
+    def test_29_skills_line_from_the_table(self):
         d = self.sk()
-        self.assertEqual(d["skills"]["routed"], ["a", "b", "c"])
+        self.assertEqual(d["skills"], {"routed": ["safe-git-ci-discipline", "verification-integrity", "ponytail"], "device": [],
+                                       "source": "table", "applied": True})
         self.assertRegex(d["skills_line"], self.LINE)
-        self.assertTrue(d["skills"]["applied"])
-        reqs = [json.loads(x) for x in open(self.env["STUB_COUNT"] + ".req").read().split("\n") if x]
-        self.assertTrue(reqs and all(r["risk"] in ("low", "medium", "high") and "normal" not in json.dumps(r) for r in reqs))
-        self.assertEqual(sorted(reqs[0]), ["phase", "risk", "size", "writes"])
-        n = self.count()
-        self.sk()
-        self.assertEqual(self.count(), n)                                    # a second identical request does not start the stub
-        d = self.decide("review: x", typ="f8-reviewer", prompt="w")[1]
-        self.assertEqual((d["skills"]["applied"], d["skills_line"]), (False, None))
-        d = self.sk(prompt="work in .claude/worktrees/wt1 use a and agent-skills:b")
-        self.assertEqual(d["skills"]["routed"], ["c", "d"])
+        self.assertTrue(d["skills_line"].endswith(" Ponytail mode: lite."), d["skills_line"])
+        self.assertLessEqual(len(d["skills_line"]), 400)
+        r = self.rows()[-1]
+        self.assertEqual((r["skills"], r["skills_source"], r["skills_applied"], "router_rev" in r), (d["skills"]["routed"], "table", True, False))
+        d = self.decide("review: x", typ="f8-reviewer", prompt="w")[1]            # not an apply type: recorded, no line
+        self.assertEqual((d["skills"]["routed"], d["skills"]["applied"], d["skills_line"]), (["ponytail-review"], False, None))
+        d = self.decide("explore: x", typ="general-purpose", prompt="w")[1]       # an empty entry answers too
+        self.assertEqual((d["skills"]["source"], d["skills"]["routed"], d["skills_line"]), ("table", [], None))
+        d = self.sk(prompt="work in .claude/worktrees/wt1 use ponytail and agent-skills:safe-git-ci-discipline")
+        self.assertEqual(d["skills"]["routed"], ["verification-integrity"])
         d = self.sk(prompt="work in .claude/worktrees/wt1\n[f8-route] Skills for this piece: x")
         self.assertIsNone(d["skills_line"])
+        pf = self.table({"implement|w": {"skills": ["a", "b", "c", "d"]}})
+        self.assertEqual(self.sk(params=pf)["skills"]["routed"], ["a", "b", "c"])  # skills.max
 
-    def test_29_red_slice_trouble_changes_nothing_else(self):
-        self.env.update({"F8_ROUTER_CLI": os.path.join(self.t, "none.mjs"), "F8_WORKER_CLI": os.path.join(self.t, "absent.py")})
+    def test_29_red_no_entry_changes_nothing_else(self):
         base = self.sk()
-        self.assertEqual((base["skills_line"], base["skills"]["source"]), (None, "unavailable"))
+        pf = self.table({"implement|r": {"skills": ["ponytail"]}, "review|w": {"skills": ["x"]}})
+        d = self.sk(params=pf)
+        self.assertEqual((d["skills_line"], d["skills"]), (None, {"routed": [], "device": [], "source": "unavailable", "applied": False}))
+        self.assertEqual({k: v for k, v in d.items() if k not in ("id", "skills", "skills_line")},
+                         {k: v for k, v in base.items() if k not in ("id", "skills", "skills_line")})
+        self.assertEqual(self.rows()[-1]["skills_source"], "unavailable")
         p = copy.deepcopy(self.base)
-        p["router"]["worker_timeout_s"] = 1
-        pf = self.write_params(p, "fast.json")
-        cases = [("exit2", None), ("sleep", None), ("contract3", None), ("ok", ["has space"]), ("ok", ["x" * 65]), ("ok", ["UPPER"])]
-        for i, (mode, skills) in enumerate(cases):
-            self.stub_worker(mode, skills)
-            self.env["F8_STATE_DIR"] = os.path.join(self.t, f"st{i}")
-            d = self.sk(params=pf)
-            self.assertEqual((d["skills_line"], d["skills"]["source"]), (None, "unavailable"), (mode, skills))
-            self.assertEqual({k: v for k, v in d.items() if k != "id"}, {k: v for k, v in base.items() if k != "id"}, (mode, skills))
-        self.assertEqual([r for r in self.rows() if r["ev"] == "error"], [])           # a missing worker slice is not an error row
+        del p["skills"]["table"]                                                    # an older parameter file: no line
+        self.assertEqual(self.sk(params=self.write_params(p, "old.json"))["skills"]["source"], "unavailable")
+        self.assertEqual([r for r in self.rows() if r["ev"] == "error"], [])
+        for bad in ({"implement": {"skills": []}}, {"implement|w": {"skills": ["Has Space"]}}, {"implement|w": {"skills": "ponytail"}},
+                    {"implement|w": {"skills": [], "mode": "loud"}}, {"implement|w": {"skills": [], "mode": {"*": "loud"}}}, []):
+            rc, _, err = self.run_cli(["--list", "--params", self.table(bad)])
+            self.assertEqual(rc, 2, bad)
+            self.assertIn("skills.table", err, bad)
+
+    def test_29_safety_skills_come_first_in_every_entry(self):
+        """The cut to skills.max keeps verification-integrity and safe-git-ci-discipline wherever the worker named them."""
+        safety = ("verification-integrity", "safe-git-ci-discipline")
+        table = {k: v for k, v in self.base["skills"]["table"].items() if not k.startswith("_")}
+        self.assertEqual(sorted(table), sorted({f"{ph}|{w}" for ph in self.base["policy"]["kind_phase"].values() for w in "rw"}))
+        for k, e in table.items():
+            n = sum(s in safety for s in e["skills"])
+            self.assertTrue(all(s in safety for s in e["skills"][:n]), k)
+            self.assertLessEqual(n, self.base["skills"]["max"], k)
+
+    def test_29_red_decide_starts_no_process_and_writes_no_state(self):
+        """Design 14.10: the skills come from the table; decide neither runs the worker nor reads or writes plans/ and slices/."""
+        self.stub_worker()
+        self.env["CLAUDE_CODE_SESSION_ID"] = "s1"
+        plans = os.path.join(self.env["F8_STATE_DIR"], "plans")
+        os.makedirs(plans)
+        with open(os.path.join(plans, "s1.json"), "w") as f:                    # an old plan of this session is ignored
+            json.dump({"id": "p-000000000000", "ts": NOW, "facts": {"kind": "bug", "risk": "high"}}, f)
+        got = [self.decide(desc, typ=typ, prompt=BRIEF) for desc, typ in (("implement: x", "f8-implementer"), ("root-cause: x", "general-purpose"),
+                                                                           ("review: x", "f8-reviewer"), ("test+1: x", "workflow-subagent"))]
+        self.assertEqual(self.count(), 0)
+        self.assertEqual(sorted(os.listdir(self.env["F8_STATE_DIR"])), ["plans", "salt"])
+        self.assertEqual(os.listdir(plans), ["s1.json"])
+        self.assertEqual([(rc, d["skills"]["source"]) for rc, d, _ in got], [(0, "table")] * 4)
 
     def test_30_device_seam_stays_empty(self):
-        self.stub_worker()
         rnd = random.Random(30)
         c = R.Ctx(R.load_params(self.pf), 5000 * MB, 50.0, NOW)
         words = ["adb", "termux", "x11", "pulseaudio", "Android", "device", "gpu", "/data/data/com.termux", "vulkan"]
@@ -1006,19 +1060,6 @@ class ReviewMajor(Base):
             f.write('{"plugins": ["x"]}')
         self.env["F8_ROUTER_CLI"] = ""
         self.assertEqual(self.decide("implement: x")[0], 0)
-
-    def test_m2_red_broken_slice_cache_is_asked_again(self):
-        self.stub_worker()
-        self.decide("implement: x", prompt=BRIEF)
-        cache = os.path.join(self.env["F8_STATE_DIR"], "slices", "s1.json")
-        for bad in ({}, {"skills": "ponytail"}, {"skills": ["Has Space"]}, []):
-            with open(cache) as f:
-                old = json.load(f)
-            with open(cache, "w") as f:
-                json.dump({k: bad for k in old}, f)
-            n = self.count()
-            rc, d, _ = self.decide("implement: x", prompt=BRIEF)
-            self.assertEqual((rc, d and d["skills"]["routed"], self.count()), (0, ["a", "b", "c"], n + 1), bad)
 
     def test_m2_red_stdin(self):
         for text in (b"\xff\xfe{}", b"[" * 100000, b'{"schema":2,"x":' + b"[" * 100000):
@@ -1387,37 +1428,17 @@ class ReviewMinor(Base):
         self.assertIsNone(json.loads(self.run_cli(["status-line", "--json", "--params", self.pf])[1])["stale_bases"])
 
     def test_ponytail_mode_ends_the_line(self):
-        self.stub_worker(skills=["ponytail", "b"])
-        for i, (mode, tail) in enumerate((("lite", " Ponytail mode: lite."), ("loud", " does not apply."), ("", " does not apply."))):
-            self.env.update(STUB_PONYTAIL=mode, F8_STATE_DIR=os.path.join(self.t, f"m{i}"))
-            for _ in range(2):                                                        # the second answer comes from the cache
-                d = self.decide("implement: x", prompt=BRIEF)[1]
-                self.assertRegex(d["skills_line"], Skills.LINE)
-                self.assertTrue(d["skills_line"].endswith(tail), d["skills_line"])
-            self.assertEqual(self.count(), i + 1)
-        self.env["STUB_PONYTAIL"], self.env["F8_STATE_DIR"] = "full", os.path.join(self.t, "m9")
+        multi = BRIEF + " a/1.py a/2.py a/3.py a/4.py"
+        for prompt, tail in ((BRIEF, " Ponytail mode: lite."), (RISK_BRIEF, " Ponytail mode: full."), (multi, " Ponytail mode: full.")):
+            d = self.decide("implement: x", prompt=prompt)[1]
+            self.assertRegex(d["skills_line"], Skills.LINE)
+            self.assertTrue(d["skills_line"].endswith(tail), (prompt, d["skills_line"]))
+        p = copy.deepcopy(self.base)
+        p["skills"]["table"]["implement|w"].pop("mode")
+        d = self.decide("implement: x", prompt=BRIEF, params=self.write_params(p, "nomode.json"))[1]
+        self.assertTrue(d["skills_line"].endswith(" does not apply."), d["skills_line"])
         d = self.decide("implement: x", prompt=BRIEF + " with ponytail")[1]
         self.assertNotIn("mode", d["skills_line"])                                    # not named in the line: no mode either
-
-    def test_live_worker_slice(self):
-        cli = os.environ.get("F8_WORKER_CLI")
-        if not cli:
-            with mock.patch.dict(os.environ, {"HOME": REAL_HOME}):
-                cli = R.router_paths()[1]
-        node = shutil.which("node")
-        if not (cli and os.path.isfile(cli) and node):
-            self.skipTest("no worker-cli.mjs installed, or no node")
-        self.env.update(F8_WORKER_CLI=cli, F8_NODE=node)
-        for kind, typ, prompt in (("implement", "f8-implementer", BRIEF), ("implement", "f8-implementer", RISK_BRIEF), ("root-cause", "general-purpose", BRIEF)):
-            t0 = time.perf_counter()
-            rc, d, err = self.decide(f"{kind}: x", typ=typ, prompt=prompt)
-            ms = round((time.perf_counter() - t0) * 1000)
-            self.assertEqual((rc, d["skills"]["source"]), (0, "phase-default"), err)
-            self.assertRegex(d["skills_line"], Skills.LINE)
-            if "ponytail" in d["skills"]["routed"]:
-                self.assertIn(" Ponytail mode: ", d["skills_line"])
-            print(f"live worker slice, {kind}: {d['skills']['routed']} in {ms} ms", file=sys.stderr)
-
 
 class Brief(Base):
     """An implement or test brief must state where (Worktree), what (Interface) and how it is checked (Check): E1 measured 2/9
@@ -1449,7 +1470,8 @@ class Brief(Base):
 
     def test_a_full_brief_proceeds(self):
         rc, d, _ = self.decide("implement: x", prompt=self.GOOD)
-        self.assertEqual((rc, d["decision"], d["brief_gaps"], d["skills_line"]), (0, "proceed", [], None))
+        self.assertEqual((rc, d["decision"], d["brief_gaps"]), (0, "proceed", []))
+        self.assertNotIn("This brief names", d["skills_line"])                # the skills line alone, no note
         self.assertEqual(self.drow(d)["brief_gaps"], [])
 
     def test_b_bare_brief_is_held(self):
@@ -1511,7 +1533,8 @@ class Brief(Base):
         for desc, typ in (("review: x", "f8-reviewer"), ("explore: x", "f8-scout"), ("design: x", "f8-implementer"),
                           ("just do it", "f8-implementer"), ("implement: x", "f8-scout")):
             rc, d, _ = self.decide(desc, typ=typ, prompt=self.BARE)
-            self.assertEqual((rc, d["brief_gaps"], d["skills_line"]), (0, None, None), desc + " " + typ)
+            self.assertEqual((rc, d["brief_gaps"]), (0, None), desc + " " + typ)
+            self.assertNotIn("This brief names", d["skills_line"] or "", desc + " " + typ)
             self.assertIsNone(self.drow(d)["brief_gaps"])
 
     def test_h_holds_stop_after_max_holds(self):
@@ -1569,7 +1592,7 @@ class Brief(Base):
         self.assertEqual((rc, d["brief_gaps"], d["skills_line"]), (0, self.ALL, None))
 
     def test_l_note_and_skills_line_fit(self):
-        self.stub_worker()
+        self.base["skills"]["table"] = {"implement|w": {"skills": ["a", "b", "c", "d"]}}
         d = self.decide("implement: x", prompt="work in .claude/worktrees/wt1", params=self.params(hold=False))[1]
         line = d["skills_line"]
         self.assert_note(line, "Interface, Check")
@@ -1578,7 +1601,10 @@ class Brief(Base):
         self.assertTrue(d["skills"]["applied"])
 
     def test_l_note_alone_when_both_do_not_fit(self):
-        self.stub_worker(skills=["a" * 60, "b" * 60, "c" * 60])
+        rc, d, err = self.decide("implement: x", prompt="work in .claude/worktrees/wt1", params=self.params(hold=False))
+        self.assertEqual(d["skills"]["routed"], ["safe-git-ci-discipline", "verification-integrity", "ponytail"])   # the real table
+        self.assertFalse(d["skills"]["applied"])
+        self.base["skills"]["table"] = {"implement|w": {"skills": ["a" * 60, "b" * 60, "c" * 60]}}
         rc, d, err = self.decide("implement: x", prompt="work in .claude/worktrees/wt1", params=self.params(hold=False))
         self.assertTrue(d["skills_line"].startswith("[f8-route] This brief names no Interface, Check."), d["skills_line"])
         self.assert_note(d["skills_line"], "Interface, Check")

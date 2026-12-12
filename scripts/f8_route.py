@@ -4,8 +4,8 @@
 One program, several entry points: `decide` (the Claude Code mod asks it per spawn), `plan` (the model asks once per task),
 `note` (ledger rows), `learn` (a report from the ledger, writes nothing), `params-diff`, `status-line`, bare `f8-route`
 (caps now) and `f8-route KIND[+N]` (the degraded path). Every number is in f8_dispatch_params.json next to this file.
-Standard library only. Exit 0 = proceed, 1 = hold, 2 = usage or bad parameters. Router, worker slice and ledger trouble
-never change the exit code. The ledger and the state directory never hold prompt text, description text or paths.
+Standard library only. Exit 0 = proceed, 1 = hold, 2 = usage or bad parameters. Router and ledger trouble never change the
+exit code. The ledger and the state directory never hold prompt text, description text or paths.
 """
 import argparse
 import collections
@@ -168,6 +168,16 @@ def validate(p):
     at = p["skills"]["apply_types"]
     if not isinstance(at, list) or not all(isinstance(x, str) for x in at):
         raise ValueError("skills.apply_types must be a list of agent types")
+    table = p["skills"].get("table", {})
+    if not isinstance(table, dict):
+        raise ValueError("skills.table must be an object")
+    for k, e in table.items():
+        mode = e.get("mode") if isinstance(e, dict) else None
+        if not k.startswith("_") and not (
+                re.fullmatch(r"[a-z]+\|[rw]", k) and isinstance(e, dict) and isinstance(e.get("skills"), list)
+                and all(isinstance(s, str) and SKILL_ID_RE.fullmatch(s) for s in e["skills"])
+                and (mode is None or mode in MODES or isinstance(mode, dict) and all(v in MODES for v in mode.values()))):
+            raise ValueError(f"skills.table {k}: needs a key <phase>|r or <phase>|w, a list of skill ids and an optional mode")
     for name, v in (("policy.cost.review_units", pol["cost"]["review_units"]), ("policy.prior.a0", pol["prior"]["a0"]),
                     ("policy.prior.b0", pol["prior"]["b0"])):
         if not isinstance(v, (int, float)) or isinstance(v, bool) or not (math.isfinite(v) and v > 0):
@@ -313,15 +323,6 @@ def task_salt():
     if not v:
         say("no task key: salt empty")
     return v
-
-
-def write_json_atomic(path, obj):
-    os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
-    tmp = f"{path}.{os.getpid()}.tmp"
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w") as f:
-        json.dump(obj, f)
-    os.replace(tmp, path)
 
 
 def read_json(path):
@@ -608,97 +609,41 @@ def not_counted(d, started, p, rev):
     return None if started[d["id"]] == p["policy"]["model_epoch"].get(ladder_model(p, d.get("level"))) else "model_epoch"
 
 
-# ------------------------------------------------------------------ skills (worker slice of agent-skills)
+# ------------------------------------------------------------------ skills (a table of agent-skills' worker answers)
 
-def router_paths():
-    """(router cli, worker cli, revision) of the installed agent-skills plugin; F8_ROUTER_CLI and F8_WORKER_CLI override."""
-    cli, worker, rev = env("F8_ROUTER_CLI"), env("F8_WORKER_CLI"), None
-    if not cli and not worker:
+def router_cli():
+    """router/cli.mjs of the installed agent-skills plugin, which `plan` asks; F8_ROUTER_CLI overrides."""
+    cli = env("F8_ROUTER_CLI")
+    if not cli:
         plugins = (read_json(os.path.expanduser("~/.claude/plugins/installed_plugins.json")) or {}).get("plugins")
         ent = plugins.get("agent-skills@waydefu-agent-skills") if isinstance(plugins, dict) else None
         if isinstance(ent, list) and ent and isinstance(ent[0], dict) and isinstance(ent[0].get("installPath"), str):
             cli = os.path.join(ent[0]["installPath"], "router", "cli.mjs")
-            rev = str(ent[0].get("gitCommitSha") or ent[0].get("version") or "")[:12] or None
-    if worker is None and cli:
-        worker = os.path.join(os.path.dirname(cli), "worker-cli.mjs")
-    if rev is None and (env("F8_ROUTER_CLI") or env("F8_WORKER_CLI")):
-        try:
-            st = os.stat(worker or cli)
-            rev = hashlib.sha256(f"{worker or cli}|{st.st_mtime_ns}|{st.st_size}".encode()).hexdigest()[:12]
-        except OSError:
-            rev = None
-    return cli, worker, rev
+    return cli
 
 
-def good_slice(v):
-    """The parts of a slice that are used, or None if its skill ids are not usable. Also applied to what the cache gives back."""
-    if not (isinstance(v, dict) and isinstance(v.get("skills"), list)
-            and all(isinstance(s, str) and SKILL_ID_RE.fullmatch(s) for s in v["skills"])):
-        return None
-    return {"skills": v["skills"], "mode": v.get("mode") if v.get("mode") in MODES else None,
-            "source": v.get("source") if v.get("source") in ("task", "phase-default") else "phase-default"}
-
-
-def slice_for(c, session, phase, writes, risk, size):
-    """(slice or None, router_rev). Cached per session and key so node starts once per distinct slice."""
-    cli, worker, rev = router_paths()
-    if not worker or not os.path.isfile(worker):
-        return None, rev                      # no worker-cli yet: the normal case today, silent
-    sid = clean(session, 80) or "none"
-    plan = read_json(os.path.join(state_dir(), "plans", sid + ".json")) or {}
-    pid = plan.get("id") if isinstance(plan.get("id"), str) else None
-    key = "|".join([rev or "-", phase, "w" if writes else "r", "high" if risk == "high" else "medium", size, pid or "-"])
-    cache_path = os.path.join(state_dir(), "slices", sid + ".json")
-    cache = read_json(cache_path) or {}
-    hit = good_slice(cache.get(key))
-    if hit:
-        return hit, rev
-    node = node_path()
-    if not node:
-        say("worker slice unavailable: node missing")
-        return None, rev
-    facts = {"phase": phase, "writes": writes, "risk": "high" if risk == "high" else "medium", "size": size}   # router vocabulary
-    if isinstance(plan.get("facts"), dict):
-        facts["task"] = plan["facts"]
-    try:
-        r = subprocess.run([node, worker, json.dumps(facts)], capture_output=True, text=True, stdin=subprocess.DEVNULL,
-                           timeout=c.p["router"]["worker_timeout_s"])
-        out = loads(r.stdout) if r.returncode == 0 else None
-    except subprocess.TimeoutExpired:
-        say("worker slice unavailable: timeout")
-        return None, rev
-    except (OSError, ValueError):
-        out = None
-    got = good_slice(out) if isinstance(out, dict) and out.get("contract") == 2 else None
-    if not got:
-        say("worker slice unavailable: failed or unknown contract")
-        return None, rev
-    cache[key] = got
-    try:
-        write_json_atomic(cache_path, cache)
-    except OSError:
-        pass
-    return cache[key], rev
-
-
-def skills_for(c, req, kind, typ, cls, feat, prompt):
+def skills_for(c, kind, typ, cls, feat, prompt):
+    """The skills of skills.table for the phase of the kind and the class (design 14.10); no process, no file."""
     p = c.p
     res = {"routed": [], "device": [], "source": "unavailable", "applied": False}
     if kind is None or feat is None:
-        return res, None, None
-    sl, rev = slice_for(c, req.get("session"), p["policy"]["kind_phase"][kind], cls == "writer", feat["risk"], feat["scope"])
-    if sl is None:
-        return res, None, rev
+        return res, None
+    entry = p["skills"].get("table", {}).get(p["policy"]["kind_phase"][kind] + ("|w" if cls == "writer" else "|r"))
+    if entry is None:
+        return res, None
+    mode = entry.get("mode")
+    if isinstance(mode, dict):                        # keyed by risk and size in the router's words
+        mode = mode.get(("high" if feat["risk"] == "high" else "medium") + "|" + feat["scope"], mode.get("*"))
     mx = p["skills"]["max"]
-    routed = [s for s in sl["skills"] if not re.search(r"(?<![a-z0-9-])" + re.escape(s) + r"(?![a-z0-9-])", prompt)][:mx]
-    res.update(routed=routed, source=sl["source"])
+    routed = [s for s in entry["skills"] if not re.search(r"(?<![a-z0-9-])" + re.escape(s) + r"(?![a-z0-9-])", prompt)][:mx]
+    res.update(routed=routed, source="table")
     if typ in p["skills"]["apply_types"] and routed and "[f8-route]" not in prompt:
         res["applied"] = True
         line = "[f8-route] Skills for this piece: " + ", ".join("agent-skills:" + s for s in routed) + "." + SKILL_TAIL
-        if "ponytail" in routed and sl["mode"]:
-            line += f" Ponytail mode: {sl['mode']}."          # that skill has no default mode of its own
-        return res, line, rev
-    return res, None, rev
+        if "ponytail" in routed and mode:
+            line += f" Ponytail mode: {mode}."              # that skill has no default mode of its own
+        return res, line
+    return res, None
 
 
 # ------------------------------------------------------------------ decide
@@ -834,9 +779,9 @@ def decide(req, c):
                          "  Check: <the test file or command that must pass; or \"none: <why nothing mechanical can check it>\">\n"
                          f"[{did}]")}
 
-    skills, line, rev = ({"routed": [], "device": [], "source": "unavailable", "applied": False}, None, None)
+    skills, line = {"routed": [], "device": [], "source": "unavailable", "applied": False}, None
     if not hold and not s1:
-        skills, line, rev = skills_for(c, req, kind, typ, cls, feat, prompt)
+        skills, line = skills_for(c, kind, typ, cls, feat, prompt)
     if gaps and not hold and "[f8-route]" not in prompt:
         sentence = (f"This brief names no {missing}. Take them from the tests and the callers and state them in your report; "
                     "never guess a name. If they cannot be found, stop and report NEEDS_SPEC.")
@@ -868,7 +813,7 @@ def decide(req, c):
                effort_call=effort_call, model_applied=model, model_expected=pol["model_epoch"].get(model), model_source=model_source,
                effort_target=effort_target, type_applied=type_out,
                type_mismatch=bool(kind and typ != kinds[kind][1]), effort_gap=effort_gap, skills=skills["routed"],
-               skills_device=[], skills_source=skills["source"], skills_applied=skills["applied"], router_rev=rev,
+               skills_device=[], skills_source=skills["source"], skills_applied=skills["applied"],
                background=req.get("background") if isinstance(req.get("background"), bool) else None,
                workflow_run=clean(workflow.get("run"), 60) if workflow else None,
                workflow_index=workflow.get("index") if workflow and isinstance(workflow.get("index"), int) else None,
@@ -956,6 +901,7 @@ def iso(t):
 
 
 def cmd_plan(a, c):
+    """Advisory: asks the router and prints its answer. Stores nothing for `decide` (design 14.10); the ledger gets one plan row."""
     facts = loads(a.facts) if len(a.facts) <= 65536 else None
     if not isinstance(facts, dict):
         say("bad request: plan needs a JSON object of task facts")
@@ -985,7 +931,7 @@ def cmd_plan(a, c):
                    "maxConcurrent": caps[cls], "maxWorkers": caps["readonly"], "resources": res})
         inp["execution"] = ex
     router = {"status": None}
-    cli, _, _ = router_paths()
+    cli = router_cli()
     node = node_path()
     out = None
     if not cli or not os.path.isfile(cli):
@@ -1014,7 +960,6 @@ def cmd_plan(a, c):
         except (OSError, ValueError):
             router["status"] = "bad_output"
             say("router bad output")
-    plan_id = None
     sid = clean(os.environ.get("CLAUDE_CODE_SESSION_ID"), 80)
     if out is not None:
         ex = out.get("execution") if isinstance(out.get("execution"), dict) else {}
@@ -1023,28 +968,19 @@ def cmd_plan(a, c):
                 router[k] = out[k]
         if "resources" in ex:
             router["resources"] = ex["resources"]
-        echo = ex.get("maxConcurrent")
+        # The capacity the router computed from the resources we sent. execution.maxConcurrent is how many workers it plans to
+        # run (0 or 1), not a capacity.
+        echo = ex["resources"].get("maxConcurrent") if isinstance(ex.get("resources"), dict) else None
         if a.native and c.mem_kb is not None and is_int(echo) and echo != caps[cls]:
             say(f"caps mismatch: router {echo}, local {caps[cls]}; the lower is used")
             if echo < caps[cls]:
                 caps[cls] = echo
             limits = limits + ["router_caps"]
-        if sid:
-            plan_id = "p-" + hashlib.sha256(f"{sid}|{c.now}|{json.dumps(facts, sort_keys=True)}".encode()).hexdigest()[:12]
-            try:
-                pd = os.path.join(state_dir(), "plans")
-                write_json_atomic(os.path.join(pd, sid + ".json"), {"id": plan_id, "ts": c.now, "facts": facts})
-                for f in os.listdir(pd):
-                    fp = os.path.join(pd, f)
-                    if os.path.getmtime(fp) < c.now - 7 * 86400:
-                        os.unlink(fp)
-            except OSError:
-                pass
     if "execution" not in inp:
         router["execution"] = "omitted: native state unverified"
-    append_rows([row(c, "plan", session=sid or "", plan=plan_id, task_kind=clean(facts.get("kind"), 30),
+    append_rows([row(c, "plan", session=sid or "", task_kind=clean(facts.get("kind"), 30),
                      native=a.native or "unknown", router=router["status"], skills=len(router.get("skills") or []))])
-    res = {"caps": caps, "class": cls, "limited_by": limits, "mem_available_mb": c.mem_mb, "router": router, "plan": plan_id}
+    res = {"caps": caps, "class": cls, "limited_by": limits, "mem_available_mb": c.mem_mb, "router": router}
     if a.native:
         res["native"] = {"state": a.native, "source": "caller"}
     if a.json:
@@ -1071,11 +1007,10 @@ def errors_24h(c):
 
 def cmd_status(a, c):
     caps, limits = c.caps()
-    cli, worker, _ = router_paths()
+    cli = router_cli()
     err, bad = errors_24h(c)
     health = {"params": "ok", "ledger": "unreadable" if err is None else "ok", "error_rows_24h": err, "malformed_rows": bad,
-              "router": "present" if cli and os.path.isfile(cli) else "absent",
-              "worker_slice": "present" if worker and os.path.isfile(worker) else "absent", "release": RELEASE}
+              "router": "present" if cli and os.path.isfile(cli) else "absent", "release": RELEASE}
     if a.json:
         print(json.dumps({"caps": caps, "limited_by": limits, "mem_available_mb": c.mem_mb, "cpu_c": c.cpu_c,
                           "heavy_jobs": c.jobs, "ramp_reserved_mb": c.ramp_mb, "browser": c.browser, "core": health}))
@@ -1083,7 +1018,7 @@ def cmd_status(a, c):
     print(caps_line(c, caps, limits))
     print(f"heavy jobs: {c.jobs} running, {c.ramp_mb} MB reserved for ramping, browser job: {'yes' if c.browser else 'no'}")
     print(f"core: params {health['params']}, ledger {health['ledger']}{f' ({bad} malformed rows)' if bad else ''}, "
-          f"error rows in 24 h: {err}, router {health['router']}, worker slice {health['worker_slice']}")
+          f"error rows in 24 h: {err}, router {health['router']}")
     return 0
 
 
