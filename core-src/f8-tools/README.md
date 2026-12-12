@@ -23,7 +23,8 @@
 |---|---|
 | `termux-bin/f8desk`、`f8desk-external` | 啟動日常桌面：proot-fast 加上 Termux:X11 `:1`；後者用於外接螢幕 |
 | `termux-bin/f8stop` | 結束 XFCE 與 `:1` |
-| `termux-bin/f8-auto` | 「F8 自動」小工具：依有無外接螢幕選桌面 |
+| `termux-bin/f8-auto` | 依有無外接螢幕選桌面；由「F8 工作站」小工具在桌面沒開時呼叫（原「F8 自動」小工具 2026-12-12 併入） |
+| `termux-shortcuts/` | Termux:Widget 的五個小工具（安裝位置 `~/.shortcuts/`）：「F8 工作站」（開桌面；已開著時選切換／關閉／重啟音訊）、「F8 外接」、「F8 設定」、「F8 遊戲模式」、「F8 開發模式」。測試：`python3 -B core-src/f8-tools/test_f8_workstation_widget.py` |
 | `termux-bin/f8-devmode`、`f8-gamemode` | 「F8 開發模式」／「F8 遊戲模式」：一鍵切換無線偵錯等設定 |
 | `termux-bin/f8-adb-port` | 找出無線偵錯（adb over TLS）的埠 |
 | `termux-bin/f8-app-launcher`、`f8-app-launcher-phone` | 在外接螢幕或手機上開 Android App（固定 adb 裝置） |

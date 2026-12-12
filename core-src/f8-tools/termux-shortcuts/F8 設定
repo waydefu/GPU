@@ -1,0 +1,10 @@
+#!/data/data/com.termux/files/usr/bin/bash
+# F8 設定 (2026-09-25): replaces 07 proot 原版 / 08 proot 加速版. Shows the current choice; takes effect on the
+# next desktop start (F8 工作站 -> 關閉桌面, then F8 工作站 again). Flag file read by f8desk / f8desk-external.
+P=/data/data/com.termux/files/usr/bin
+FLAG=/data/data/com.termux/files/home/.f8-proot-stock
+if [ -e "$FLAG" ]; then NOW="原版"; OTHER="改用加速版 proot"; else NOW="加速版"; OTHER="改用原版 proot"; fi
+R=$("$P/termux-dialog" sheet -t "目前：${NOW} proot（重開桌面後生效）" -v "$OTHER" 2>/dev/null) || exit 0
+[ "$(printf '%s' "$R" | "$P/jq" -r '.code // -1')" = 0 ] || exit 0
+if [ -e "$FLAG" ]; then rm -f "$FLAG"; MSG="已改為加速版，重開桌面後生效"; else touch "$FLAG"; MSG="已改為原版，重開桌面後生效"; fi
+"$P/termux-toast" "$MSG" >/dev/null 2>&1 || echo "$MSG"

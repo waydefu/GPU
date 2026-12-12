@@ -1,0 +1,4 @@
+#!/data/data/com.termux/files/usr/bin/bash
+# F8 遊戲模式 (2026-10-03): before playing a game that bans ADB / an external mouse+keyboard. Closes the desktop,
+# Termux:X11 and Termux, turns USB and wireless debugging off; Developer options stay on. See f8-gamemode.
+exec /data/data/com.termux/files/usr/bin/f8-gamemode

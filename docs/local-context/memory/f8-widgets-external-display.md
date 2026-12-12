@@ -16,6 +16,7 @@ metadata:
 - 實測用 5038（`ANDROID_ADB_SERVER_PORT=5038` 從 Termux 那側），別碰使用者的 5037；測完 kill 5038。
 
 - 09-26 另加第 4 個小工具「F8 自動」（`$PREFIX/bin/f8-auto`）：有外接螢幕就 f8desk-external＋背景綁滑鼠，沒有或無線偵錯沒開（f8-adb-port 限 4 s）就 f8desk；原本三個不動。
+- 12-12 「F8 自動」併入「F8 工作站」：桌面沒開時工作站直接跑 `f8-auto`；已開著的選單多一項「重啟音訊」（`f8-pulse-restart`）。小工具共五個，來源在 `core-src/f8-tools/termux-shortcuts/`；舊的「F8 自動」「F8 工作站」在 `~/.shortcuts-backup-20261212/`。
 
 **Why:** 小工具壞了使用者只會看到「沒反應」或「ADB 連線失敗」；原因分散在 mDNS、dumpsys 格式、寫死的埠。
 **How to apply:** 小工具再出問題，先跑 f8-adb-port（看 rc／埠），再用 5038 讀 dumpsys display／input。相關：[[tracer-shard-v7]]。

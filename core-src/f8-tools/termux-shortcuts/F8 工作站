@@ -1,0 +1,29 @@
+#!/data/data/com.termux/files/usr/bin/bash
+# F8 工作站 (2026-12-12): the one desktop widget; takes over the former "F8 自動" widget.
+# Not running -> f8-auto: the desktop goes to the external display when one is connected and wireless debugging
+# is on (external mouse bound to it), otherwise it opens on the phone.
+# Running -> ask: switch to it / close it / restart audio (f8-pulse-restart, for a silent desktop).
+# Older versions: ~/.shortcuts-backup-20260925/ and ~/.shortcuts-backup-20261212/.
+# F8_BIN replaces the tool directory and F8_PROC the /proc root (tests only).
+P=${F8_BIN:-/data/data/com.termux/files/usr/bin}
+PROC=${F8_PROC:-/proc}
+# Termux's procps-ng pgrep/ps truncate process names to 7 characters ("xfce4-s"), so `pgrep -x xfce4-session`
+# never matched and this shortcut always took the "open" branch (no close option). Compare /proc/*/comm exactly.
+xfce_running() {
+    local c n
+    for c in "$PROC"/[0-9]*/comm; do
+        read -r n < "$c" 2>/dev/null || continue
+        [ "$n" = xfce4-session ] && return 0
+    done
+    return 1
+}
+say() { "$P/termux-toast" "$1" >/dev/null 2>&1 || echo "$1"; }
+if ! xfce_running; then
+    exec "$P/f8-auto"
+fi
+R=$("$P/termux-dialog" sheet -t "Linux 桌面已開著" -v "切到桌面,關閉桌面,重啟音訊" 2>/dev/null) || exit 0
+case "$(printf '%s' "$R" | "$P/jq" -r '.code // -1'):$(printf '%s' "$R" | "$P/jq" -r '.index // -1')" in
+    0:0) exec "$P/f8desk" ;;
+    0:1) exec "$P/f8stop" ;;
+    0:2) if "$P/f8-pulse-restart"; then say "F8：音訊已重啟"; else say "F8：音訊重啟失敗"; exit 1; fi ;;
+esac

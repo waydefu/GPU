@@ -1,0 +1,4 @@
+#!/data/data/com.termux/files/usr/bin/bash
+# F8 開發模式 (2026-12-02): one tap — restore adb + mock location after wireless debugging drops or developer
+# options got switched off. Counterpart to F8 遊戲模式. Reports which gate is shut and opens Developer options.
+exec /data/data/com.termux/files/usr/bin/f8-devmode
