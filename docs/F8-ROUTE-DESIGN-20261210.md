@@ -178,6 +178,8 @@ Cost is counted per finished piece of work, not per call. Every writer attempt h
  offline:     f8-route learn ── ledger ──► estimate per stratum and level; a report, nothing is applied
 ```
 
+*Retired by 14.10: the arm, the worker slice and the stored plan facts; the skills line comes from `skills.table`.*
+
 Division of authority:
 
 | Decision | Decided by | Applied by |
@@ -261,6 +263,8 @@ else:
                                                                                  # and a marked retry never below the last run
     model, effort_target = ladder[level - 1]; model_source = "policy"
 ```
+
+*Retired by 14.10: the arm and `assign`; `start` is `max(base, floor)`.*
 
 What each line is for:
 
@@ -476,6 +480,8 @@ against. The file's presence is the capability signal: a router without it (the 
 `(router commit, phase, writes, risk, size, plan id)`, so node starts once per distinct key (about
 75–150 ms) and not per spawn.
 
+*Retired by 14.10: the worker slice, its cache and the plan facts; `decide` reads the skills from `skills.table`.*
+
 **Device skills (S4 seam, not built).** `decide` returns `skills: {"routed": […], "device": []}`.
 `policy.touch_rules` (patterns → tags such as `adb`, `termux`, `x11`) and `device_skills` (tag →
 path under `library/`) are both empty in S3, so `device` is always empty and the line has no device
@@ -532,6 +538,8 @@ because it is the one open question with a break-even inside the plausible range
 (111 eligible dispatches in 30 days **[M]**). Its extra spend is bounded: a quarter of eligible
 dispatches at 2.15 instead of 1.0 units, about 32 units (about 10 USD at list prices) a month at the
 past rate. Opening it is a deployment decision put to the user with that figure.
+
+*Retired by 14.10: the arms, their stop, `arm_closed` rows and the arms part of `learn`.*
 
 **The estimate.** Per `(kind, scope, level)`, over first attempts with a non-null outcome, a row
 counting only if its `model_resolved` equals `policy.model_epoch` for that family and its `feat_v`
@@ -757,6 +765,7 @@ the request (the reserve-then-commit idea from oh-my-claudecode's pool, without 
   `~/.local/state/f8-route/plans/<session>.json` with a plan id. Later worker slices of that session
   receive them as `task` (5.5). A new `plan` call replaces them; files older than 7 days are removed
   by the next `plan`.
+  *Retired by 14.10: `plan` stores nothing and `decide` reads no plan.*
 - The dispatch kinds are not translated into router task kinds anywhere. `policy.kind_phase` maps
   each of the 18 kinds to one of the router's phase names (`find`, `inventory`, `log`, `checklist`,
   `read`, `doc-compare`, `git-trace`, `explore`, `research-lead` → `discover`; `design` → `design`;
@@ -922,6 +931,8 @@ type counts as its base. `model: null`, `type: null` and `skills_line: null` mea
 The CLI accepts the current schema and the one before it (a schema-1 request has `prompt_head` instead
 of `prompt`: features that need the whole brief are then `null`, the guard and the arm do not apply,
 and the answer has the schema-1 shape); any other `schema` is `bad request` (14.2).
+
+*Retired by 14.10: only schema 2 is accepted; the answer has no `assign`; `skills.source` is `table` or `unavailable`.*
 
 ### 8.3 Mod
 
@@ -1418,6 +1429,8 @@ sides disagree. No rule stops dispatching.
 | Constants | Parameters ↔ redline, `f8-heavy` | Drift test in CI; `f8-rules check` on the machine | — | Check FAIL; no effect on a dispatch |
 | Release | All of the above | `release.json`: pinned agent-skills commit, `contracts`, `min_engine`; the GPU commit is the argument of `f8-deploy apply` and is recorded in `DEPLOYED.json` (a file cannot name the commit that contains it) | — | `f8-deploy status` |
 
+*Retired by 14.10: `decide` answers schema 2 only, and the worker-slice seam is gone (the table holds the worker's answers).*
+
 A schema is removed from the CLI no sooner than two releases after its successor shipped.
 
 *A session that stays open across an update.* It keeps the hooks module it loaded (assumed; probe P8)
@@ -1650,6 +1663,44 @@ sections 8.4, 11 and 12, and why:
 10. **`f8-rules` is `local`** (14.7): the new checks run on the machine only once it is copied by hand at
    step 4. Until steps 3 and 4 are done, the copy in the repository reports FAIL there for the rule line,
    the `dispatch-table` block and the environment key, which is expected.
+
+### 14.10 Reduction (2026-12-13)
+
+Two independent architecture reviews and the ledger (100 `decide` rows in 2.4 days) found two
+mechanisms that cost more than they gave; the user approved removing them. They held 12 of the 21
+fix commits of `scripts/f8_route.py`.
+
+**Removed, and why.**
+
+- *The level experiment* (`policy.arms`, 5.6): about 2.6 eligible dispatches a day against 94
+  outcomes per level, so only its 120-day stop could have ended it. Gone: the arms in the parameters
+  (an older file that has them loads; the key is ignored), `arm_state`, `arm_key`, the 16 MB scan, the
+  draw, `assign` and `assign_u` on `decide` rows and answers, `arm_closed` rows, and the arms part of
+  `learn`. Old rows with these fields are read and count for nothing. `policy_rev` hashes the retired
+  arms as a constant, so rows written before keep their stratum. A dispatch gets the level it got
+  outside the experiment (`assign: "prior"`).
+- *The worker call per spawn* (5.5): applied 20 times, 19 of them the same three skills; 76 of 80
+  answers were phase defaults; `plan` ran 3 times. Gone: node from `decide`, `slices/` and `plans/`,
+  `router.worker_timeout_s`, `router_rev`, and the `f8-rules` check for `worker-cli.mjs`.
+- *Request schema 1* (8.2): 0 of 100 requests. A schema-1 request is now `bad request` (exit 2).
+
+**What replaced it.** `skills.table`, keyed `<phase>|w` or `<phase>|r`: the answers of the installed
+`worker-cli.mjs` (agent-skills `dd852216cd6c`) to all 72 combinations of phase, writes, risk and size,
+with provenance in the parameters. The skills varied only by phase and writes; the Ponytail mode only
+for `implement|w`, by risk and size (`lite` at medium risk and size `single`, else `full`).
+`verification-integrity` and `safe-git-ci-discipline` come first, so the cut to `skills.max` keeps
+them. Everything else about the line is unchanged; `skills_source` is `table` or `unavailable`.
+`plan` stays advisory and stores nothing; its capacity check now reads
+`execution.resources.maxConcurrent` (`execution.maxConcurrent` is the number of workers the router
+plans, 0 or 1, which made it report a writer cap of 0).
+
+**What would bring each back.**
+
+- The experiment: a paired offline comparison of the two levels on a task bank first, showing a gap
+  worth live spend; only then a live arm, sized to finish within weeks at the measured rate.
+- Dynamic skills: evidence that workers load the skills the line names, and that loading them changes
+  review outcomes. Until then a table change is a reviewed parameter change.
+- Schema 1: none; a mod that sends it predates slice B.
 
 ## 15. Community and open-source comparison
 
