@@ -1664,6 +1664,9 @@ commit each, tests in class `Fixes1213` of `scripts/test_f8_route.py` (item 7 al
    `slice_for` deletes `plans/<sid>.json`, asks once more without `task`, and the `decide` row has
    `skills_source: "reroute"`, one `error` row `where: "skills", kind: "plan_stale"`, and the skills line ends
    with "The task plan no longer fits this piece: say so in your report." when it still fits 400 characters.
+3. **A plan that is not accepted leaves no plan in force.** Any `router.status` other than `ok` deletes
+   `plans/<sid>.json`, so the next `decide` no longer attaches the earlier plan's skills as `task`. The printed
+   JSON carries the planner's stderr as `router.reason` (200 characters, control characters as spaces; not in the ledger).
 
 ## 15. Community and open-source comparison
 

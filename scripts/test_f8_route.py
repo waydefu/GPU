@@ -42,7 +42,7 @@ ROUTER_STUB = textwrap.dedent('''
     if m == "sleep":
         time.sleep(10)
     if m == "exit2":
-        print("bad", file=sys.stderr)
+        print("bad\\tfacts\\nline two", file=sys.stderr)
         sys.exit(2)
     if m == "garbage":
         print("not json")
@@ -1835,6 +1835,25 @@ class Fixes1213(Base):
         self.assertEqual((d["skills"]["source"], d["skills_line"]), ("unavailable", None))
         self.assertTrue(os.path.exists(path))
         self.assertEqual(self.errors(), [])
+
+    def plan(self, *extra, facts=None):
+        """No --now: `plan` deletes plan files older than a week by their mtime, which is the real clock."""
+        return self.run_cli(["plan", facts or Plan.FACTS, "--params", self.pf, "--mem-kb", str(5000 * MB), "--cpu-c", "50",
+                             "--json"] + list(extra), env={"CLAUDE_CODE_SESSION_ID": "s1"})
+
+    def test_3_rejected_plan_leaves_no_plan_in_force(self):
+        self.stub_worker()
+        path = os.path.join(self.env["F8_STATE_DIR"], "plans", "s1.json")
+        self.assertEqual(json.loads(self.plan()[1])["router"]["status"], "ok")
+        self.assertTrue(os.path.exists(path))
+        self.assertEqual(self.decide("implement: x", prompt=BRIEF)[1]["skills"]["source"], "task")         # the plan is in force
+        self.env["STUB_MODE"] = "exit2"
+        rc, out, _ = self.plan()
+        d = json.loads(out)
+        self.assertEqual((rc, d["router"]["status"], d["router"].get("reason")), (0, "rejected", "bad facts line two"))
+        self.assertFalse(os.path.exists(path))
+        self.env["STUB_MODE"] = "ok"
+        self.assertEqual(self.decide("implement: x", prompt=BRIEF, tool_use_id="t2")[1]["skills"]["source"], "phase-default")
 
 
 if __name__ == "__main__":

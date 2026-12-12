@@ -1100,6 +1100,7 @@ def cmd_plan(a, c):
                                timeout=p["router"]["timeout_s"])
             if r.returncode != 0:
                 router["status"] = "rejected"
+                router["reason"] = re.sub(r"[\x00-\x1f\x7f-\x9f]", " ", (r.stderr or "")[:200]).strip()     # printed, never stored
                 say("router rejected")
             else:
                 out = loads(r.stdout)
@@ -1140,6 +1141,10 @@ def cmd_plan(a, c):
                         os.unlink(fp)
             except OSError:
                 pass
+    elif sid:
+        # A plan that was not accepted must not leave the previous one in force: `decide` would attach its skills as `task`.
+        with contextlib.suppress(OSError):
+            os.unlink(os.path.join(state_dir(), "plans", sid + ".json"))
     if "execution" not in inp:
         router["execution"] = "omitted: native state unverified"
     append_rows([row(c, "plan", session=sid or "", plan=plan_id, task_kind=clean(facts.get("kind"), 30),
