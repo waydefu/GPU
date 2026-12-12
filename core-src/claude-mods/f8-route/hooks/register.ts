@@ -28,7 +28,8 @@ const AGENTS_MAX = 500
 // Spawns in a row that failed after this module set the same model, before it stops setting that model.
 const MODEL_FAILS_MAX = 3
 
-type Slot = { type: string; class?: string; agentId?: string }
+// kind: the kind word of the description, so that a spawn still waiting for its answer is classed as `decide` will class it.
+type Slot = { type: string; class?: string; kind?: string; agentId?: string }
 // isFinishOwed: a workflow agent raises no `agent.report`, so its finish is taken from its `turn.complete`.
 type Agent = Slot & { agentId: string; dispatch: string | null; at: number; isFinishOwed: boolean }
 type Decision = { id: string | null; class?: string; hold?: string; model?: string; type?: string; line?: string; badLine: boolean }
@@ -46,6 +47,9 @@ const text = (v: unknown) => (typeof v === 'string' && v !== '' ? v : undefined)
 /** The first 64 kB of the brief, in bytes. */
 const head = (prompt: string) =>
   new TextDecoder().decode(new TextEncoder().encode(prompt.slice(0, PROMPT_BYTES)).subarray(0, PROMPT_BYTES))
+
+// KIND_RE of scripts/f8_route.py: only this one word of the description leaves the module in a slot.
+const KIND_RE = /^\s*([a-z][a-z-]{1,24})(\+[0-9])?(:\s|\uff1a)/i
 
 /** Exit 0 with `proceed` or exit 1 with a `hold` that has a text; anything else is a fault (a crash of Python also exits 1). */
 const parse = ({ exitCode, stdout }: ProcessRunResult): Decision => {
@@ -128,7 +132,7 @@ const running = async ($: EngineInterface, now: number) => {
     // Also caught: a host that dropped or reshaped the call throws here at once instead of rejecting.
     listed = (await $.agent.list())
       .filter(a => a.kind === 'local_agent' && ['pending', 'running', 'waiting'].includes(a.status))
-      .map(a => ({ type: a.type, class: agents.get(a.id)?.class, agentId: a.id }))
+      .map(a => ({ type: a.type, class: agents.get(a.id)?.class, kind: agents.get(a.id)?.kind, agentId: a.id }))
   } catch {
     void note($, 'error', { where: 'agent.list', kind: 'failed' })
   }
@@ -176,7 +180,7 @@ const ask = async ($: EngineInterface, e: AgentSpawnInput, earlier: Slot[], now:
   const ahead = earlier.filter(s => pending.has(s)) // a waiting spawn asks again: those that started since are in `run`
   const [session, version, { isKnown, slots: run }] = await Promise.all([$.session.id(), $.session.version().catch(() => undefined), running($, now)])
   const ids = new Set(run.map(a => a.agentId))
-  const slot = ({ type, class: cls }: Slot) => ({ type, class: cls })
+  const slot = ({ type, class: cls, kind }: Slot) => ({ type, class: cls, kind })
   return parse(
     await cli(
       $,
@@ -240,7 +244,7 @@ export const register: Register = on => {
     if (e.resume || e.fork || e.isTeammate) return next(e)
     // Before any await, so that of two spawns sent together the second one sees the first.
     const earlier = [...pending]
-    const mine: Slot = { type: e.subagentType }
+    const mine: Slot = { type: e.subagentType, kind: KIND_RE.exec(e.description)?.[1]?.toLowerCase() }
     pending.add(mine)
     try {
       const now = await $.clock.now().catch(() => Date.now())
@@ -321,7 +325,7 @@ export const register: Register = on => {
         agents.set(agent.agentId, agent)
         if (agents.size > AGENTS_MAX) agents.delete(agents.keys().next().value!)
         if (e.workflow) workflow.set(agent.agentId, agent)
-        else live.set(agent.agentId, { type: e.subagentType, class: mine.class, agentId: agent.agentId, at: now })
+        else live.set(agent.agentId, { type: e.subagentType, class: mine.class, kind: mine.kind, agentId: agent.agentId, at: now })
         void note($, 'start', { id: agent.dispatch, agent_id: agent.agentId, model_resolved: out.model })
       }
       return out

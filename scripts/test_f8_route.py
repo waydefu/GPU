@@ -1679,6 +1679,30 @@ class Core1213(Base):
         self.assertNotIn("SECRET", err)
         self.assertNotIn("SECRET", open(self.ledger).read())
 
+    WF = {"run": "r1", "index": 0}
+
+    def test_3a_a_waiting_spawn_is_classed_by_its_kind(self):
+        pend = [{"type": "workflow-subagent", "kind": "explore"}] * 4
+        rc, d, _ = self.decide("explore: x", typ="workflow-subagent", mem=2000, pending=pend, workflow=self.WF)
+        self.assertEqual((rc, d["class"], d["caps"]["readonly"], d["hold"]["reason"]), (1, "readonly", 4, "cap"))
+        self.assertEqual(d["running"], {"readonly": 4, "writer": 0})
+
+    def test_3b_red_control_without_kind_as_before(self):
+        pend = [{"type": "workflow-subagent"}] * 4
+        rc, d, _ = self.decide("explore: x", typ="workflow-subagent", mem=2000, pending=pend, workflow=self.WF)
+        self.assertEqual((rc, d["decision"], d["running"]), (0, "proceed", {"readonly": 0, "writer": 4}))
+
+    def test_3c_a_reader_does_not_take_the_writer_slot(self):
+        rc, d, _ = self.decide("implement: x", mem=2000, pending=[{"type": "general-purpose", "kind": "explore"}])
+        self.assertEqual((rc, d["decision"], d["running"]), (0, "proceed", {"readonly": 1, "writer": 0}))
+
+    def test_3d_class_wins_and_a_strange_kind_is_ignored(self):
+        d = self.decide("explore: x", pending=[{"type": "general-purpose", "class": "writer", "kind": "explore"},
+                                               {"type": "f8-implementer", "kind": "explore"},
+                                               {"type": "general-purpose", "kind": "fix"}, {"type": "general-purpose", "kind": ["x"]},
+                                               {"type": "f8-scout", "kind": "implement"}])[1]
+        self.assertEqual(d["running"], {"readonly": 1, "writer": 4})
+
 
 if __name__ == "__main__":
     unittest.main()

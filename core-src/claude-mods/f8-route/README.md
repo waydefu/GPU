@@ -19,6 +19,9 @@ once the count is below 2 and refused only when the wait is over. Otherwise only
 
 **An agent list the host does not give is not an empty list.** Then the mod sends the agents it remembers and
 `running_unknown: true`, and the CLI answers with the lowest working caps (one writer at a time) until a list is readable again.
+Each `running` and `pending` slot is `{type, class, kind}`: `kind` is the lower-cased kind word of the description (`KIND_RE`
+of the CLI), the only part of a description the mod keeps, so a spawn still waiting for its own answer is classed by its kind
+and not by its type alone (design 14.11).
 
 **A refused rewrite loses the spawn**, because the host settles a spawn once. So an effort variant is named only after the host
 has offered that type in this session (`agent.offer`) and `status-line` has compared the variants with the live base files. An

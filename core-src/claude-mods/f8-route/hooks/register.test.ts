@@ -375,6 +375,21 @@ test('7 RED of two spawns sent together the second sees the first', async ($, on
   expect((await $.agent.spawn(input())).deny).toBeUndefined() // both reservations are gone
 })
 
+test('7b RED a spawn still waiting for its answer sends the kind word of its description, and nothing else of it', async ($, on) => {
+  const w = world(on, async req => {
+    await w.clock.sleep(100) // both questions are open at the same time
+    return proceed({ class: req.pending.length ? 'writer' : 'readonly' })
+  })
+  const first = $.agent.spawn(inWorkflow(1, { description: 'Explore+1： the callers of parse' }))
+  const second = $.agent.spawn(inWorkflow(2, { description: 'no kind here' }))
+  const third = $.agent.spawn(input({ tool_use_id: 'toolu_3' }))
+  await w.clock.advance(100)
+  await Promise.all([first, second, third])
+  expect(w.asked[1]!.pending).toEqual([{ type: 'workflow-subagent', kind: 'explore' }])
+  expect(w.asked[2]!.pending).toEqual([{ type: 'workflow-subagent', kind: 'explore' }, { type: 'workflow-subagent' }])
+  expect(JSON.stringify(w.asked[2]!.pending)).not.toContain('callers')
+})
+
 test('8 the status section is last and session-scoped, and absent when status-line failed', async ($, on) => {
   let isBroken = false
   const w = world(on, () => proceed(), { status: () => (isBroken ? { exitCode: 2, stdout: '' } : { exitCode: 0, stdout: JSON.stringify({ text: 'F8-ROUTE on.', stale_bases: null }) }) })
@@ -408,7 +423,7 @@ test('10 RED a workflow agent counts as running, with its class, until its turn.
   await $.agent.spawn(input())
   await $.turn.complete(ended('a1'))
   await $.agent.spawn(input())
-  expect(w.asked.map(r => r.running)).toEqual([[], [{ type: 'workflow-subagent', class: 'readonly' }], []])
+  expect(w.asked.map(r => r.running)).toEqual([[], [{ type: 'workflow-subagent', class: 'readonly', kind: 'implement' }], []])
 })
 
 test('10b a workflow agent without an event for two hours is dropped and logged', async ($, on) => {
@@ -513,7 +528,7 @@ test('W3 RED two waiting spawns do not both take the last slot', async ($, on) =
   expect((await first).agentId).toBe('a1')
   expect(w.spawned).toHaveLength(1)
   const last = () => w.asked.filter(r => r.workflow.index === 2).at(-1)!
-  expect([...last().pending, ...last().running]).toEqual([{ type: 'workflow-subagent', class: 'readonly' }])
+  expect([...last().pending, ...last().running]).toEqual([{ type: 'workflow-subagent', class: 'readonly', kind: 'implement' }])
   await $.turn.complete(ended('a1'))
   await w.clock.advance(15_200)
   expect((await second).agentId).toBe('a2')
@@ -602,7 +617,7 @@ test('C2 pending, running and waiting agents count, with the class of their own 
   await $.agent.spawn(input())
   list = [listed('a1'), listed('b1', { status: 'pending' }), listed('b2', { status: 'waiting' }), listed('b3', { status: 'failed' })]
   await $.agent.spawn(input())
-  expect(w.asked[1]!.running).toEqual([{ type: 'f8-implementer', class: 'readonly' }, { type: 'f8-implementer' }, { type: 'f8-implementer' }])
+  expect(w.asked[1]!.running).toEqual([{ type: 'f8-implementer', class: 'readonly', kind: 'implement' }, { type: 'f8-implementer' }, { type: 'f8-implementer' }])
 })
 
 for (const isListed of [true, false])
@@ -643,7 +658,7 @@ test('C4b RED an unreadable list is said to be unknown, and the agents remembere
   const broken = () => Promise.reject(new Error('x'))
   const w = world(on, () => proceed({ class: 'writer' }), { list: () => list() })
   const scout = { type: 'f8-scout' }
-  const writer = { type: 'f8-implementer', class: 'writer' }
+  const writer = { type: 'f8-implementer', class: 'writer', kind: 'implement' }
   await $.agent.spawn(input()) // a1; the list holds b1
   list = broken
   await $.agent.spawn(input()) // a2

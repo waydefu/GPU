@@ -698,7 +698,10 @@ def gate(req, c):
     for t in list(req.get("running") or []) + list(req.get("pending") or []):
         if isinstance(t, (str, dict)):
             known = t.get("class") if isinstance(t, dict) else None       # the class `decide` gave that agent, when the mod kept it
-            running[known if known in ("readonly", "writer") else class_of(p, clean(t.get("type") if isinstance(t, dict) else t, 60))] += 1
+            # A spawn still waiting for its own answer has no class yet; the kind word of its description classes it as `decide`
+            # will (a workflow-subagent explore: is a reader, not the "*" writer).
+            sk = t.get("kind") if isinstance(t, dict) and isinstance(t.get("kind"), str) and t["kind"] in p["kinds"] else None
+            running[known if known in ("readonly", "writer") else class_of(p, clean(t.get("type") if isinstance(t, dict) else t, 60), sk)] += 1
 
     g.hold = None
     cap = caps[cls]
