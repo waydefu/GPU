@@ -98,6 +98,8 @@
   },
   "skills": {"apply_types": ["f8-implementer", "general-purpose", "workflow-subagent"], "max": 3,
              "_provenance": "design 5.5: the population the worker bootstrap already addresses; three names at most"},
+  "brief": {"kinds": ["implement", "test"], "hold": true, "max_holds": 2,
+            "_provenance": "E1 (evidence/session/agent-config/e1-pilot-20261205/RESULT.md): the same three tasks passed 2/9 when the brief did not state the interface and the check, 9/9 when it did; 6 of 21 implement dispatches in the ledger named neither a worktree nor a check. max_holds 2 is an assumption, not measured: it bounds how often one session is sent back in a row before the worker is told instead (fail open)"},
   "device_skills": {},
   "mem_tiers": [
     {"floor_mb": 4500, "readonly": 12, "writer": 5, "external": 2, "no_browser": true},
