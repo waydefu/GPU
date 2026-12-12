@@ -1,6 +1,7 @@
 // f8-route: asks the `f8-route` CLI about every agent about to start and applies the answer (docs/F8-ROUTE-DESIGN-20261210.md,
-// 5.3 to 5.8 and 8.3). It moves JSON between the host and the CLI: no policy lives here. It fails open: whatever goes wrong,
-// the agent starts exactly as the caller wrote it. Only a valid `hold` answer refuses one.
+// 5.3 to 5.8, 8.3 and 14.11). It moves JSON between the host and the CLI: no policy lives here. It fails open: whatever goes
+// wrong, the agent starts exactly as the caller wrote it, unless FAULT_MAX_AGENTS agents it knows of already run. Only a valid
+// `hold` answer, or that fixed ceiling while the CLI gives no answer, refuses one.
 import type { AgentSpawnInput, EngineInterface, ProcessRunResult, Register, TurnCompleteReason } from 'claude-code'
 
 // DECIDE_TIMEOUT_MS and WORKFLOW_WAIT_S mirror decide.timeout_ms and hold.workflow_wait_s in scripts/f8_dispatch_params.json;
@@ -19,6 +20,10 @@ const LINE_MAX = 400
 // because `agent()` throws. 90 s is what probe P6 tested; 0 turns the wait off, and a hold is then a plain hold.
 const WORKFLOW_WAIT_S: number = 90
 const WORKFLOW_WAIT_STEP_S = 15
+// While `decide` gives no answer the memory protection is gone: then at most this many agents the mod knows of run at once.
+const FAULT_MAX_AGENTS = 2
+// How long the count of those agents may wait for the host's list before it takes the agents remembered.
+const COUNT_TIMEOUT_MS = 1_000
 const AGENTS_MAX = 500
 // Spawns in a row that failed after this module set the same model, before it stops setting that model.
 const MODEL_FAILS_MAX = 3
@@ -91,14 +96,26 @@ const note = async ($: EngineInterface, what: 'start' | 'finish' | 'error', row:
   }
 }
 
-/** An error row and one toast a session. Only a fixed word is logged, never an error's own message: it could hold the brief. */
-const fault = ($: EngineInterface, where: string, err: unknown) => {
-  const kind = err instanceof Fault ? err.kind : 'failed'
-  void note($, 'error', { where, kind })
+/** Only a fixed word is logged, never an error's own message: it could hold the brief. */
+const kindOf = (err: unknown) => (err instanceof Fault ? err.kind : 'failed')
+
+/** One toast a session, when an agent starts as the caller wrote it because of a fault. */
+const toast = ($: EngineInterface, where: string, kind: string) => {
   if (isToasted) return
   isToasted = true
   $.ui.toast(`f8-route 出錯（${where}：${kind}），這次沒有套用；代理照原本的寫法啟動`)
 }
+
+/** An error row and the toast. */
+const fault = ($: EngineInterface, where: string, err: unknown) => {
+  const kind = kindOf(err)
+  void note($, 'error', { where, kind })
+  toast($, where, kind)
+}
+
+const faultText = (kind: string, n: number) =>
+  `f8-route HOLD fault: f8-route gave no answer (${kind}), and ${n} agents are already running; without it at most ${FAULT_MAX_AGENTS} run at once. Nothing was started.\n`
+  + 'Fallback: do this piece inline, or dispatch it after a running agent reports.'
 
 /**
  * The agents that count against the caps now: the host's list, and the workflow agents it does not list. A list that cannot be
@@ -127,6 +144,24 @@ const running = async ($: EngineInterface, now: number) => {
     void note($, 'error', { where: 'workflow', kind: 'stale_id' })
   }
   return { isKnown: listed !== undefined, slots: [...(listed ?? live.values()), ...workflow.values()] }
+}
+
+/** The agents the mod knows of besides this spawn: those `running` returns, and the earlier spawns still on their way. */
+const known = async ($: EngineInterface, earlier: Slot[], now: number) => {
+  const done = new AbortController()
+  // A list that does not come within COUNT_TIMEOUT_MS: the agents remembered, as for a list that cannot be read.
+  const late = $.clock.sleep(COUNT_TIMEOUT_MS, { signal: done.signal }).then(
+    () => undefined,
+    () => new Promise<never>(() => {}),
+  )
+  let slots: Slot[]
+  try {
+    slots = (await Promise.race([running($, now), late]))?.slots ?? [...live.values(), ...workflow.values()]
+  } finally {
+    done.abort()
+  }
+  const ids = new Set(slots.map(a => a.agentId))
+  return slots.length + earlier.filter(s => pending.has(s) && (s.agentId === undefined || !ids.has(s.agentId))).length
 }
 
 /** The bases whose variants must not be used: those status-line found changed, and this one while nothing vouches for its variant. */
@@ -210,29 +245,45 @@ export const register: Register = on => {
     try {
       const now = await $.clock.now().catch(() => Date.now())
       let d: Decision | undefined
+      let lost: string | undefined // why the first question got no answer
+      let n = 0 // the agents the mod knows of, counted while there is no answer
       try {
-        d = await decide($, e, earlier, now)
-        mine.class = d.class
+        try {
+          d = await decide($, e, earlier, now)
+          mine.class = d.class
+        } catch (err) {
+          lost = kindOf(err)
+          void note($, 'error', { where: 'decide', kind: lost })
+          n = await known($, earlier, now)
+        }
         // While it waits it stays in `pending`, so a later spawn cannot take the slot it waits for; it never counts itself.
-        for (let waited = 0; d.hold && e.workflow && waited < WORKFLOW_WAIT_S; waited += WORKFLOW_WAIT_STEP_S) {
+        // Without an answer it waits the same way for the count to fall below FAULT_MAX_AGENTS, or for an answer.
+        for (let waited = 0; (d ? d.hold : n >= FAULT_MAX_AGENTS) && e.workflow && waited < WORKFLOW_WAIT_S; waited += WORKFLOW_WAIT_STEP_S) {
           // Not $.clock.sleep, which spends the hook's 10 s budget.
           const isSlept = await $.process.run(['sleep', String(WORKFLOW_WAIT_STEP_S)], { cwd: await $.env.get('HOME') }).then(() => true, () => false)
           if (!isSlept || next.signal.aborted) break // aborted: the run was stopped, nobody waits for this agent any more
           // The decide race waits on $.clock, which spends the hook's own budget: a question that could outrun it ends the wait
           // with the last hold instead of leaving the spawn to the host's overrun handling.
           if (next.budget.remainingMs < DECIDE_TIMEOUT_MS + 1_000) break
+          const at = await $.clock.now()
           try {
-            d = await decide($, e, earlier, await $.clock.now())
+            d = await decide($, e, earlier, at)
+            mine.class = d.class
           } catch (err) {
             // The last answer was a hold, most likely for want of memory: a question without an answer does not lift it.
-            void note($, 'error', { where: 'decide_again', kind: err instanceof Fault ? err.kind : 'failed' })
+            void note($, 'error', { where: 'decide_again', kind: kindOf(err) })
+            if (!d) n = await known($, earlier, at)
           }
         }
       } catch (err) {
+        if (lost === undefined) void note($, 'error', { where: 'decide', kind: kindOf(err) })
+        lost ??= kindOf(err)
         d = undefined
-        fault($, 'decide', err)
+        n = 0
       }
       if (d?.hold) return { deny: d.hold }
+      if (!d && n >= FAULT_MAX_AGENTS) return { deny: faultText(lost!, n) }
+      if (!d) toast($, 'decide', lost!)
       if (d?.badLine) void note($, 'error', { where: 'skills_line', kind: 'bad_line' })
       const isOurs = e.model === undefined
       const model = isOurs && d?.model !== undefined && (modelFails.get(d.model) ?? 0) < MODEL_FAILS_MAX ? d.model : undefined

@@ -170,6 +170,84 @@ test('4 RED fail-open: no answer within DECIDE_TIMEOUT_MS', async ($, on) => {
   expect(w.noted('error')).toEqual([{ session: 's-1', where: 'decide', kind: 'timeout' }])
 })
 
+// Design 14.11 item 2: without an answer at most FAULT_MAX_AGENTS (2) agents the mod knows of run at once.
+const never = () => new Promise<never>(() => {})
+const two = () => [listed('b1'), listed('b2')]
+
+for (const n of [0, 1])
+  test(`F1 no answer with ${n} agent(s) running: the agent starts as written`, async ($, on) => {
+    const w = world(on, never, { list: () => two().slice(0, n) })
+    const e = input()
+    const out = $.agent.spawn(e)
+    await w.clock.advance(DECIDE_TIMEOUT_MS)
+    expect((await out).agentId).toBe('a1')
+    await w.clock.settle()
+    expect(w.spawned).toEqual([e])
+    expect([w.noted('error'), w.seen.toasts]).toEqual([[{ session: 's-1', where: 'decide', kind: 'timeout' }], 1])
+  })
+
+test('F2 RED no answer with 2 running: a main-loop spawn is refused at once', async ($, on) => {
+  const w = world(on, never, { list: two })
+  const out = $.agent.spawn(input())
+  await w.clock.advance(DECIDE_TIMEOUT_MS)
+  const { deny } = await out
+  expect(deny).toBe(
+    'f8-route HOLD fault: f8-route gave no answer (timeout), and 2 agents are already running; without it at most 2 run at once. Nothing was started.\n'
+    + 'Fallback: do this piece inline, or dispatch it after a running agent reports.',
+  )
+  await w.clock.settle()
+  expect([w.spawned.length, w.seen.slept, w.seen.toasts]).toEqual([0, 0, 0])
+  expect(w.noted('error')).toEqual([{ session: 's-1', where: 'decide', kind: 'timeout' }])
+})
+
+test('F2b RED an earlier spawn still on its way counts', async ($, on) => {
+  const w = world(on, (_req, n) => (n === 1 ? never() : { exitCode: 2, stdout: '' }), { list: () => two().slice(0, 1) })
+  const first = $.agent.spawn(input())
+  const second = await $.agent.spawn(input({ tool_use_id: 'toolu_2' }))
+  expect(second.deny).toStartWith('f8-route HOLD fault: f8-route gave no answer (exit_2), and 2 agents')
+  await w.clock.advance(DECIDE_TIMEOUT_MS)
+  expect((await first).agentId).toBe('a1')
+})
+
+test('F3 RED no answer with 2 running in a workflow: it waits, and starts as written when one ends', async ($, on) => {
+  let list = two()
+  const w = world(on, never, { list: () => list })
+  const out = $.agent.spawn(inWorkflow(1))
+  await w.clock.advance(DECIDE_TIMEOUT_MS)
+  expect(w.spawned).toHaveLength(0)
+  list = two().slice(0, 1)
+  await w.clock.advance(15_000)
+  await w.clock.advance(DECIDE_TIMEOUT_MS) // the second question has no answer either
+  expect((await out).agentId).toBe('a1')
+  await w.clock.settle()
+  expect(w.spawned).toEqual([inWorkflow(1)])
+  expect(w.noted('error').map(r => [r.where, r.kind])).toEqual([['decide', 'timeout'], ['decide_again', 'timeout']])
+  expect(w.seen.toasts).toBe(1)
+})
+
+test('F3b an answer during the wait is followed as usual', async ($, on) => {
+  const w = world(on, (_req, n) => (n === 1 ? { exitCode: 2, stdout: '' } : proceed({ model: 'haiku' })), { list: two })
+  const out = $.agent.spawn(inWorkflow(1))
+  await w.clock.advance(15_000)
+  expect((await out).agentId).toBe('a1')
+  await w.clock.settle()
+  expect([w.spawned[0]!.model, w.seen.toasts, w.noted('error').length]).toEqual(['haiku', 0, 1])
+})
+
+test('F4 RED no answer with 2 running throughout: a workflow agent is refused after the wait, never before', async ($, on) => {
+  const w = world(on, () => ({ exitCode: 2, stdout: '' }), { list: two })
+  let isSettled = false
+  const out = $.agent.spawn(inWorkflow(1))
+  void out.then(() => (isSettled = true))
+  for (let i = 0; i < 5; i++) await w.clock.advance(15_000)
+  expect(isSettled).toBe(false)
+  await w.clock.advance(15_000)
+  expect((await out).deny).toStartWith('f8-route HOLD fault: f8-route gave no answer (exit_2), and 2 agents are already running;')
+  await w.clock.settle()
+  expect([w.seen.slept, w.asked.length, w.spawned.length, w.seen.toasts]).toEqual([90, 7, 0, 0])
+  expect(w.noted('error').filter(r => r.where === 'decide')).toHaveLength(1)
+})
+
 const tried = ($: any, e = input()) => $.agent.spawn(e).then(() => 'started', () => 'refused')
 
 test('4b RED a spawn sent as a variant that fails is lost once, is said, and that base gets no variant again', async ($, on) => {

@@ -11,8 +11,11 @@ turning it off: [`../README.md`](../README.md).
 | `session.start`, `prompt.compose` | `f8-route status-line` once; its text becomes the last section of the system prompt |
 
 **It fails open.** A missing CLI, exit 2, an answer that is not valid, no answer within 6 s (`decide.timeout_ms`) or an exception of the mod: the
-agent starts exactly as the caller wrote it, an `error` row is noted, and one toast a session says so. Only a valid `hold`
-refuses an agent.
+agent starts exactly as the caller wrote it, an `error` row is noted, and one toast a session says so. One exception (design
+14.11): without an answer the memory protection is gone, so when `FAULT_MAX_AGENTS` (2) agents the mod knows of already run
+(those it counts as running, plus earlier spawns still on their way), a main-loop spawn is refused with
+`f8-route HOLD fault: …`, and a workflow agent waits as on a hold (asking again every 15 s, up to 90 s), starting as written
+once the count is below 2 and refused only when the wait is over. Otherwise only a valid `hold` refuses an agent.
 
 **An agent list the host does not give is not an empty list.** Then the mod sends the agents it remembers and
 `running_unknown: true`, and the CLI answers with the lowest working caps (one writer at a time) until a list is readable again.
