@@ -982,15 +982,20 @@ of a writer whose kind is in `brief.kinds` (`implement` and `test`) for three pa
 - **interface**: a label `Interface` / `介面` only;
 - **check**: a label `Check` / `Acceptance` / `驗收`, or a test file or runner the prompt names (`ACCEPT_RE`).
 
-A label is a line of the prompt (not the description) that starts, after spaces and any of `> * # -` and an
-optional `**`, with the word, an optional `**`, then `:` or `：`, any case, with text after the colon on that
-line or the next. `brief_gaps(prompt, desc, task_key)` in `scripts/f8_route.py` returns the parts missing.
+A label is a line of the prompt (not the description) that starts, after spaces and any of `> * # -`, an
+optional list number (`1.`, `2)`) or task box (`[ ]`, `[x]`) and an optional `**`, with the word, an optional
+`**`, then `:` or `：`, any case, with text after the colon on that line or on the next line that has text.
+An empty label straight above the next label states nothing, and neither does the hold text's own template
+pasted back (`Interface: <...>`). Other spellings are not labels (a plural, a heading without a colon, a
+table): the hold text shows the three lines, so a miss costs one round. `brief_gaps(prompt, desc, task_key)`
+in `scripts/f8_route.py` returns the parts missing.
 
 - **Hold.** Parts missing, no resource hold (which keeps its reason and text), `brief.hold` true, no `workflow`
   in the request, and fewer than `brief.max_holds` brief holds standing for the session: the answer is a hold
   with `reason: "brief"`, `retry_after_s: 0` and a text naming the missing lines and the three lines to add.
-  A hold counts as standing while it is in the run of brief holds at the end of the session's writer `decide`
-  rows; a writer that proceeds ends the run. A workflow agent is never held for its brief: a refusal makes
+  The standing holds are the brief holds among the session's writer `decide` rows since its last writer that
+  proceeded; a resource hold in between does not end the run (review of `a8de126`: with it the same bare brief
+  was held six times in a row). A workflow agent is never held for its brief: a refusal makes
   `agent()` throw and loses the piece.
 - **Note.** Parts missing but not held (a workflow agent, `brief.hold` false, `max_holds` reached, or a ledger
   that cannot be read): the worker gets one sentence through `skills_line`, telling it to take the missing

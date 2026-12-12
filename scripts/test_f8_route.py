@@ -1621,6 +1621,17 @@ class Brief(Base):
         rc, d, _ = self.decide("implement: x", prompt="Worktree: .claude/worktrees/wt1\nInterface:\n\nCheck: pytest")
         self.assertEqual((rc, d["brief_gaps"]), (1, ["interface"]))
 
+    def test_e2_label_spellings_from_the_review(self):
+        """Review of a8de126: a numbered item and a task box are labels; an empty label above the next label, and the hold
+        text's own template pasted back, state nothing."""
+        g = R.brief_gaps
+        self.assertEqual(g("1. Worktree: a\n2. Interface: b\n3) Check: c", "", None), [])
+        self.assertEqual(g("- [ ] Worktree: a\n- [x] Interface: b\n* [ ] **Check:** c", "", None), [])
+        self.assertEqual(g("**Worktree:**\n\n.claude/x\nInterface: b\nCheck: c", "", None), [])      # the value after a blank line
+        self.assertEqual(g("Worktree: a\nInterface:\nCheck: b", "", None), ["interface"])              # red: the next label was its value
+        self.assertEqual(g("Worktree: a\nInterface: <files, exported names>\nCheck: b", "", None), ["interface"])   # red: the template
+        self.assertEqual(g("Worktree: a\nInterface: Map<string, T> get(key)\nCheck: b", "", None), [])  # not a bare placeholder
+
     def test_f_workflow_agent_gets_the_note(self):
         rc, d, _ = self.decide("implement: x", prompt=self.BARE, workflow={"run": "r1", "index": 0})
         self.assertEqual((rc, d["decision"], d["hold"], d["brief_gaps"]), (0, "proceed", None, self.ALL))
@@ -1648,6 +1659,17 @@ class Brief(Base):
         seq = [go("s3")[0], go("s3")[0], go("s3", self.GOOD)[0], go("s3")[0], go("s3", desc="review: x", typ="f8-reviewer")[0],
                go("s3")[0], go("s3")[0]]
         self.assertEqual(seq, [1, 1, 0, 1, 0, 1, 0])
+
+    def test_h2_a_resource_hold_does_not_restart_the_count(self):
+        """Review of a8de126 (red on it): brief, brief, cap, brief, brief, cap, ... never reached max_holds."""
+        def go(**kw):
+            return self.decide("implement: x", prompt=self.BARE, session="s9", **kw)[0:2]
+        self.assertEqual([go()[0], go()[0]], [1, 1])
+        rc, d = go(mem=1400)
+        self.assertEqual((rc, d["hold"]["reason"]), (1, "mem_floor"))
+        rc, d = go()
+        self.assertEqual((rc, d["decision"]), (0, "proceed"))               # the third brief hold: the note instead
+        self.assert_note(d["skills_line"], "Worktree, Interface, Check")
 
     def test_i_resource_hold_wins(self):
         rc, d, _ = self.decide("implement: x", prompt=self.BARE, mem=1400)

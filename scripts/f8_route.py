@@ -53,7 +53,9 @@ NO_KEY = ("", "main", "master", "and/or")
 ACCEPT_RE = re.compile(r"\btest_[A-Za-z0-9_]+\.py|\.test\.(?:py|ts|tsx|js|mjs)\b|\b(?:pytest|vitest|unittest|playwright)\b"
                        r"|\b(?:npm|pnpm|yarn|cargo|go) (?:run )?test\b")
 # A label line of a brief: optional spaces and markdown marks (> * # -), the word, optional `**`, then `:` or the full-width colon.
-LABEL_RE = re.compile(r"^[ \t>*#-]*(worktree|工作樹|interface|介面|check|acceptance|驗收)(?:\*\*)?[ \t]*[:：](.*)$", re.I | re.M)
+LABEL_RE = re.compile(r"^[ \t>*#-]*(?:\d{1,3}[.)][ \t]*|\[[ xX]\][ \t]*)?(?:\*\*)?(worktree|工作樹|interface|介面|check|acceptance|驗收)(?:\*\*)?[ \t]*[:：](.*)$",
+                      re.I | re.M)                          # also a numbered item (`1. Check:`) and a task box (`- [ ] Check:`)
+PLACEHOLDER_RE = re.compile(r"<[^<>\n]*>")                  # the hold text's own template, pasted back unfilled
 LABELS = {"worktree": "worktree", "工作樹": "worktree", "interface": "interface", "介面": "interface", "check": "check",
           "acceptance": "check", "驗收": "check"}
 BRIEF_PARTS = ("worktree", "interface", "check")
@@ -486,15 +488,18 @@ def features(p, desc, prompt):
 
 def brief_gaps(prompt, desc, task_key):
     """Which of worktree, interface and check the brief does not state (E1: 2/9 passed without them, 9/9 with them). A part is
-    stated by a label line with text after the colon, on that line or the next; a worktree also by the task key, a check also by
-    ACCEPT_RE. Labels count in the prompt only: the description is a one-line title."""
+    stated by a label line with text after the colon, on that line or on the next line that has text; a worktree also by the task
+    key, a check also by ACCEPT_RE. Labels count in the prompt only: the description is a one-line title. Only these spellings are
+    labels (no plural, no heading without a colon, no table): the hold text shows the three lines, so a miss costs one round."""
     lines, said = prompt.split("\n"), set()
     for m in LABEL_RE.finditer(prompt):
         value = m.group(2).strip(" \t\r*")                 # `**Check:**` closes the bold: that is not a value
         if not value:
-            nxt = prompt.count("\n", 0, m.start()) + 1
-            value = lines[nxt].strip() if nxt < len(lines) else ""
-        if value:
+            # The first line with text after the label, unless that line is the next label: `Interface:` straight above
+            # `Check: x` states no interface.
+            nxt = next((ln for ln in lines[prompt.count("\n", 0, m.start()) + 1:] if ln.strip()), "")
+            value = "" if LABEL_RE.match(nxt) else nxt.strip()
+        if value and not PLACEHOLDER_RE.fullmatch(value):
             said.add(LABELS[m.group(1).lower()])
     if task_key is not None:
         said.add("worktree")
@@ -504,13 +509,14 @@ def brief_gaps(prompt, desc, task_key):
 
 
 def brief_holds(tail, session):
-    """How many brief holds of this session stand: the run of them at the end of its writer decide rows."""
+    """How many brief holds of this session stand: those since its last writer that proceeded. A resource hold in between does
+    not end the run: with it the same bare brief was held six times in a row, never past max_holds."""
     n = 0
     for r in reversed(tail):
         if r["ev"] == "decide" and r.get("session") == session and r.get("class") == "writer":
-            if r.get("hold_reason") != "brief":
+            if r.get("decision") == "proceed":
                 break
-            n += 1
+            n += r.get("hold_reason") == "brief"
     return n
 
 
