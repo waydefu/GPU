@@ -824,9 +824,10 @@ def policy(req, c, g):
     type_out = variant(effort_target)
     # Effort reaches an agent only through a variant (never in a workflow). A retry whose level differs from the highest failed
     # one only in an effort that cannot be applied would run the failed configuration again: it goes up to the next model instead.
-    # Only a failed level the ledger knows counts: a +N without a task key keeps its level.
+    # Only a failed level the ledger knows counts: a +N without a task key keeps its level. A type that is itself a variant
+    # (a caller may name one) carries its effort already: nothing to step over.
     if level and failed_level and not model_call and not effort_call and type_out is None and effort_target != base_effort \
-            and ladder[level - 1][0] == ladder[min(failed_level, top) - 1][0]:
+            and base_of(p, typ) == typ and ladder[level - 1][0] == ladder[min(failed_level, top) - 1][0]:
         up = next((i for i in range(level + 1, top + 1) if ladder[i - 1][0] != ladder[level - 1][0]), None)
         if up:
             level = up

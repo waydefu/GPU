@@ -1717,6 +1717,13 @@ class Core1213(Base):
     def wf(self, desc, tid, prompt=BRIEF, **kw):
         return self.decide(desc, typ="workflow-subagent", prompt=prompt, workflow=self.WF, tool_use_id=tid, **kw)[1]
 
+    def test_4e_a_type_that_is_a_variant_is_left_alone(self):
+        """Pre-review of bc2583e: a caller may name a variant type itself. It carries its effort, so nothing is stepped over
+        (red before the fix: level 4, opus, although the variant already runs at high)."""
+        self.assertEqual(self.decide("implement: x", prompt=BRIEF)[1]["level"], 2)
+        d = self.decide("implement+1: x", typ="f8-route:f8-implementer-high", prompt=BRIEF, tool_use_id="t2")[1]
+        self.assertEqual((d["level"], d["model"]), (3, "sonnet"))
+
     def test_4a_a_workflow_retry_changes_the_model(self):
         self.assertEqual(self.wf("implement: x", "t1")["level"], 2)
         d = self.wf("implement+1: x", "t2")

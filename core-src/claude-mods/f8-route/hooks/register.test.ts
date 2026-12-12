@@ -197,7 +197,8 @@ test('F2 RED no answer with 2 running: a main-loop spawn is refused at once', as
   )
   await w.clock.settle()
   expect([w.spawned.length, w.seen.slept, w.seen.toasts]).toEqual([0, 0, 0])
-  expect(w.noted('error')).toEqual([{ session: 's-1', where: 'decide', kind: 'timeout' }])
+  // The question's row, and the refusal's own.
+  expect(w.noted('error')).toEqual([{ session: 's-1', where: 'decide', kind: 'timeout' }, { session: 's-1', where: 'fault_ceiling', kind: 'timeout' }])
 })
 
 test('F2b RED an earlier spawn still on its way counts', async ($, on) => {
@@ -221,7 +222,8 @@ test('F3 RED no answer with 2 running in a workflow: it waits, and starts as wri
   expect((await out).agentId).toBe('a1')
   await w.clock.settle()
   expect(w.spawned).toEqual([inWorkflow(1)])
-  expect(w.noted('error').map(r => [r.where, r.kind])).toEqual([['decide', 'timeout'], ['decide_again', 'timeout']])
+  // One row for the question that got no answer: the questions of the wait add none.
+  expect(w.noted('error').map(r => [r.where, r.kind])).toEqual([['decide', 'timeout']])
   expect(w.seen.toasts).toBe(1)
 })
 

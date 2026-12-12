@@ -150,6 +150,15 @@ const running = async ($: EngineInterface, now: number) => {
   return { isKnown: listed !== undefined, slots: [...(listed ?? live.values()), ...workflow.values()] }
 }
 
+/** `slots` and the earlier spawns still on their way that are not among them. */
+const counted = (slots: Slot[], earlier: Slot[]) => {
+  const ids = new Set(slots.map(a => a.agentId))
+  return slots.length + earlier.filter(s => pending.has(s) && (s.agentId === undefined || !ids.has(s.agentId))).length
+}
+
+/** The same count from what the module remembers alone: no host call, so none of the hook's budget. */
+const remembered = (earlier: Slot[]) => counted([...live.values(), ...workflow.values()], earlier)
+
 /** The agents the mod knows of besides this spawn: those `running` returns, and the earlier spawns still on their way. */
 const known = async ($: EngineInterface, earlier: Slot[], now: number) => {
   const done = new AbortController()
@@ -164,8 +173,7 @@ const known = async ($: EngineInterface, earlier: Slot[], now: number) => {
   } finally {
     done.abort()
   }
-  const ids = new Set(slots.map(a => a.agentId))
-  return slots.length + earlier.filter(s => pending.has(s) && (s.agentId === undefined || !ids.has(s.agentId))).length
+  return counted(slots, earlier)
 }
 
 /** The bases whose variants must not be used: those status-line found changed, and this one while nothing vouches for its variant. */
@@ -268,16 +276,22 @@ export const register: Register = on => {
           if (!isSlept || next.signal.aborted) break // aborted: the run was stopped, nobody waits for this agent any more
           // The decide race waits on $.clock, which spends the hook's own budget: a question that could outrun it ends the wait
           // with the last hold instead of leaving the spawn to the host's overrun handling.
-          if (next.budget.remainingMs < DECIDE_TIMEOUT_MS + 1_000) break
+          const canAsk = next.budget.remainingMs >= DECIDE_TIMEOUT_MS + 1_000
+          if (d && !canAsk) break
           const at = await $.clock.now()
-          try {
-            d = await decide($, e, earlier, at)
-            mine.class = d.class
-          } catch (err) {
-            // The last answer was a hold, most likely for want of memory: a question without an answer does not lift it.
-            void note($, 'error', { where: 'decide_again', kind: kindOf(err) })
-            if (!d) n = await known($, earlier, at)
+          if (canAsk) {
+            try {
+              d = await decide($, e, earlier, at)
+              mine.class = d.class
+            } catch (err) {
+              // The last answer was a hold, most likely for want of memory: a question without an answer does not lift it.
+              // Without any answer the first question's row already says so: no row per step.
+              if (d) void note($, 'error', { where: 'decide_again', kind: kindOf(err) })
+            }
           }
+          // Still no answer: count again. A first question that timed out has spent most of the budget, so the wait must not
+          // depend on asking: when even the host's list could outrun it, the agents remembered are counted, which costs none.
+          if (!d) n = next.budget.remainingMs >= COUNT_TIMEOUT_MS + 1_000 ? await known($, earlier, at) : remembered(earlier)
         }
       } catch (err) {
         if (lost === undefined) void note($, 'error', { where: 'decide', kind: kindOf(err) })
@@ -286,7 +300,10 @@ export const register: Register = on => {
         n = 0
       }
       if (d?.hold) return { deny: d.hold }
-      if (!d && n >= FAULT_MAX_AGENTS) return { deny: faultText(lost!, n) }
+      if (!d && n >= FAULT_MAX_AGENTS) {
+        void note($, 'error', { where: 'fault_ceiling', kind: lost! }) // the refusal itself, beside the row of the question
+        return { deny: faultText(lost!, n) }
+      }
       if (!d) toast($, 'decide', lost!)
       if (d?.badLine) void note($, 'error', { where: 'skills_line', kind: 'bad_line' })
       const isOurs = e.model === undefined

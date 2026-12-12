@@ -1071,13 +1071,13 @@ workflow agent, which asks again every 15 s, stops waiting with its last hold wh
 
 | Failure | Effect | Visible as |
 |---|---|---|
-| `decide` exits 2, times out (`decide.timeout_ms`, 6 s since 2026-12-10; 3 s before), prints non-JSON | Spawn proceeds unchanged (definition model, native ceiling, redline floor) | `error` row; one toast per session; `f8-rules check` (14.8): FAIL on an error row newer than the deployment, WARN on an older one of the last 24 h; a `decide` timeout is a WARN while timeouts stay within 10% of the day's `decide` rows |
+| `decide` exits 2, times out (`decide.timeout_ms`, 6 s since 2026-12-10; 3 s before), prints non-JSON | Spawn proceeds unchanged (definition model, native ceiling, redline floor) while the mod knows of fewer than 2 agents; at 2 it is refused, a workflow agent after its wait (14.11 item 2) | `error` row; one toast per session; `f8-rules check` (14.8): FAIL on an error row newer than the deployment, WARN on an older one of the last 24 h; a `decide` timeout is a WARN while timeouts stay within 10% of the day's `decide` rows |
 | Mod hook throws or overruns its 10 s own-time budget | Host skips the hook; spawn proceeds **[V]** | Host's failure line; missing `decide` row for a `start` |
 | Mod not loaded (plugin off, older engine) | Nothing applied | No `F8-ROUTE on` line → rule line sends the model to the CLI; `f8-rules check` FAIL |
 | CLI missing | `status-line` fails → no status line → same as above | same |
 | Ledger not writable | Decision unaffected; outcomes are lost, so the estimate stops moving | stderr `f8-route:` line; `f8-rules check` |
 | Ledger tail unreadable at `decide` | `failed_auto` 0; the caller's `+N` still counts | `limited_by: ["outcomes_unreadable"]` |
-| Worker slice missing, failing, slower than `router.worker_timeout_s`, or of an unknown contract | No skills line; model, effort and caps unaffected | `skills_source: "unavailable"`; `f8-rules check` WARN |
+| No entry in `skills.table` for the phase (the worker slice of this row was retired by 14.10) | No skills line; model, effort and caps unaffected | `skills_source: "unavailable"` |
 | Variant stale against the live base agent file, not offered in the session, or not checked (`status-line` failed) | No type rewrite for that base in this session; model still applied | `effort_gap` rows; `f8-rules check` FAIL |
 | Mod and CLI of different releases | Previous schema: answered in its shape. Any other: exit 2 → pass-through | `error` row `bad request`; toast |
 | Outcome attribution low or wrong | Nothing switches (`switch.auto` off); the arm keeps assigning until its stop | `f8-route learn` shows the attribution rate; target below |
@@ -1719,8 +1719,14 @@ audits found three counting defects. Five changes, one commit each.
    the agents it knows of (`running()` plus earlier spawns still pending). Below
    `FAULT_MAX_AGENTS = 2` the agent starts as written, as before; at the ceiling a main-loop spawn
    is denied with `f8-route HOLD fault: …`, and a workflow agent waits in the hold loop, asking
-   again and counting again, and is denied only when the wait is over. Why: a CLI that is broken
-   or slow under load otherwise lets any number of agents start with no protection at all.
+   again and counting again, and is denied only when the wait is over. A first question that timed
+   out has spent 6 s of the hook's 10 s budget (section 9), so the wait does not depend on asking:
+   when the budget no longer covers a question it only counts, and when it does not cover the
+   host's list either it counts the agents the module remembers, which costs none. This stop is
+   not covered by `register.test.ts` (`claude plugin test` meters the budget in real time). Rows:
+   one `error` row for the question without an answer, none per step of the wait, and one
+   `where: "fault_ceiling"` when the spawn is refused. Why: a CLI that is broken or slow under
+   load otherwise lets any number of agents start with no protection at all.
 3. **A waiting spawn tells its kind.** Each `running` and `pending` slot carries the kind word of
    its description (`{type, class, kind}`, nothing else of the text); the CLI classes a slot
    without a class by `class_of(type, kind)`. Why: a pending `workflow-subagent` or
@@ -1731,7 +1737,8 @@ audits found three counting defects. Five changes, one commit each.
    variants, a stale base) and its model is that of the highest failed level, the level rises to
    the lowest one above it with another model, if there is one. Why: a workflow `implement+1:` ran
    sonnet at the definition's effort again (3 of the 9 retries in the ledger). A `+N` without a
-   task key (no failed level known) keeps its level; failure counting is unchanged.
+   task key (no failed level known) keeps its level, and so does a call that names a variant type
+   itself (it carries its effort); failure counting is unchanged.
 5. **Ported from `1ab51c4`.** `thermal_unknown` in the limits and a `thermal_unreadable` error row
    when the temperature cannot be read (caps unchanged), and the two brief-check fixes (the hold
    template's Check line has no bracket in a bracket; an empty label reads only the next line or
@@ -1763,8 +1770,6 @@ Known and left open on purpose (each is in a frozen row):
 - `+N` marks the latest writer of the worktree as failed whatever its kind (an `implement+1:` after
   implement and test marks the test dispatch).
 - `review+1:` marks the blocking reviewer as failed; a reader kind can only get failed outcomes.
-- `delta_star` in `learn` understates the break-even (0.122 printed at p_lo 0.6 where the recursion of
-  5.6 gives 0.261).
 - A retry without a task key (a brief that names no worktree) keeps its level in a workflow (14.11
   item 4 needs a failed level the ledger knows).
 
