@@ -1703,6 +1703,34 @@ class Core1213(Base):
                                                {"type": "f8-scout", "kind": "implement"}])[1]
         self.assertEqual(d["running"], {"readonly": 1, "writer": 4})
 
+    def wf(self, desc, tid, prompt=BRIEF, **kw):
+        return self.decide(desc, typ="workflow-subagent", prompt=prompt, workflow=self.WF, tool_use_id=tid, **kw)[1]
+
+    def test_4a_a_workflow_retry_changes_the_model(self):
+        self.assertEqual(self.wf("implement: x", "t1")["level"], 2)
+        d = self.wf("implement+1: x", "t2")
+        self.assertEqual((d["level"], d["model"], d["effort_target"], d["type"]), (4, "opus", "medium", None))   # red: 3, sonnet
+        self.assertEqual((self.rows()[-2]["level"], self.rows()[-2]["effort_gap"]), (4, "medium"))
+        d = self.wf("implement+2: x", "t3")                          # level 4 failed: 5 and 6 are opus too
+        self.assertEqual((d["level"], d["model"], d["note"]), (5, "opus", None))
+
+    def test_4b_a_retry_whose_variant_applies_is_unchanged(self):
+        self.decide("implement: x", prompt=BRIEF)
+        d = self.decide("implement+1: x", prompt=BRIEF, tool_use_id="t2")[1]
+        self.assertEqual((d["level"], d["model"], d["type"]), (3, "sonnet", "f8-route:f8-implementer-high"))
+
+    def test_4c_level_4_failed_keeps_5(self):
+        self.wf("implement: x", "t1", model="opus")                  # the call named opus: that run stood for level 4
+        d = self.wf("implement+2: x", "t2")
+        self.assertEqual((d["level"], d["model"], self.rows()[-2]["failed_level"]), (5, "opus", 4))
+
+    def test_4d_first_attempt_and_named_model_are_unchanged(self):
+        self.assertEqual(self.wf("review: x", "t1")["level"], 5)     # opus/high without its effort: no retry, no change
+        self.wf("implement: y", "t2", prompt="work in .claude/worktrees/wt2")
+        d = self.decide("implement+1: y", typ="workflow-subagent", prompt="work in .claude/worktrees/wt2", workflow=self.WF,
+                        tool_use_id="t3", model="sonnet")[1]
+        self.assertEqual((d["level"], d["model"], d["effort_target"]), (3, None, "high"))
+
 
 if __name__ == "__main__":
     unittest.main()

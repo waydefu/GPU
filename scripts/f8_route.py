@@ -805,15 +805,30 @@ def policy(req, c, g):
         if not model_call:
             model, model_source = ladder[level - 1][0], "policy"
 
-    type_out = None
     base_effort = p["type_effort"].get(typ)
-    if level and typ != "f8-reviewer" and base_effort and effort_target != base_effort and not model_call and not effort_call \
-            and not workflow:
-        v = (p["effort_variants"].get(typ) or {}).get(effort_target)
-        if v and typ in (req.get("stale_bases") or []):
-            say("variant stale")
-        elif v:
-            type_out = v
+
+    def variant(effort_target):
+        if level and typ != "f8-reviewer" and base_effort and effort_target != base_effort and not model_call and not effort_call \
+                and not workflow:
+            v = (p["effort_variants"].get(typ) or {}).get(effort_target)
+            if v and typ in (req.get("stale_bases") or []):
+                say("variant stale")
+            elif v:
+                return v
+        return None
+
+    type_out = variant(effort_target)
+    # Effort reaches an agent only through a variant (never in a workflow). A retry whose level differs from the highest failed
+    # one only in an effort that cannot be applied would run the failed configuration again: it goes up to the next model instead.
+    # Only a failed level the ledger knows counts: a +N without a task key keeps its level.
+    if level and failed_level and not model_call and not effort_call and type_out is None and effort_target != base_effort \
+            and ladder[level - 1][0] == ladder[min(failed_level, top) - 1][0]:
+        up = next((i for i in range(level + 1, top + 1) if ladder[i - 1][0] != ladder[level - 1][0]), None)
+        if up:
+            level = up
+            model, effort_target = ladder[level - 1]
+            model_source = "policy"
+            type_out = variant(effort_target)
     # A type without a known effort is a gap too: `learn` compares effort_target with the effort the finish row reports.
     effort_gap = effort_target if effort_target != base_effort and type_out is None and not effort_call else None
 
