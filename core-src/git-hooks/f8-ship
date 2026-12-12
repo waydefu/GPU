@@ -368,13 +368,18 @@ def owed_message(e):
             f"f8-ship review {e['head_sha']}")
 
 
-def patch_id(top, a, b):
-    """Content of a change without context lines: unrelated edits next to it on the base do not change it."""
-    diff = run(["git", "diff", "-U0", "--no-renames", a, b], cwd=top)
-    if diff.returncode:
-        return None
-    p = run(["git", "patch-id", "--stable"], cwd=top, input=diff.stdout)
-    return p.stdout.split()[0] if p.stdout.strip() else ""
+def exact_revert(top, mb, sha, revert_tip, revert_base):
+    """True only when the tree at `sha` is, byte for byte and mode for mode, the tree that undoing
+    revert_base..revert_tip on `mb` gives: a three-way merge with revert_tip as the base, the same merge `git revert`
+    does, so unrelated edits on the base next to the reverted lines do not matter. `git patch-id` was used here
+    before; it ignores whitespace, so restoring "ab" where the original was "a b" counted as the exact revert.
+    Anything that cannot be computed (an unreadable commit, a conflict) is not exact: two failures are not equal."""
+    got = run(["git", "rev-parse", "--verify", "-q", sha + "^{tree}"], cwd=top)
+    want = run(["git", "merge-tree", "--write-tree", "--merge-base=" + revert_tip, mb, revert_base], cwd=top)
+    if got.returncode or want.returncode:
+        return False
+    got, want = got.stdout.strip(), want.stdout.split("\n", 1)[0].strip()
+    return bool(got) and got == want
 
 
 def open_ledger():
@@ -472,7 +477,7 @@ def do_merge(args):
     review, hits = classify(paths)
     # exact only as the revert of one block: a PR registered (--by) for several blocks cannot be all their exact reverts
     exact = len(reverting) == 1 and "revert_base" in reverting[0] and \
-        patch_id(top, mb, sha) == patch_id(top, reverting[0]["revert_tip"], reverting[0]["revert_base"])
+        exact_revert(top, mb, sha, reverting[0]["revert_tip"], reverting[0]["revert_base"])
     if reverting:
         # an exact revert needs no review of its own and is never held back; anything else is reviewed (whatever
         # its paths) and waits for the other reviews this repository owes, like any merge

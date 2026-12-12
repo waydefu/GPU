@@ -505,6 +505,60 @@ class Ship(unittest.TestCase):
         self.assertNotIn("review required", out)
         self.assertEqual(self.ship("owed")[0], 0)
 
+    def blocked_change(self, before, after):
+        """x.py goes from `before` to `after` in PR 7, which is merged, blocked and reverted by f8-ship; leaves the
+        revert branch checked out as `rv`."""
+        self.commit({"x.py": before})
+        self.git("push", "-q", "origin", "main")
+        head = self.pr_setup({"x.py": after})
+        self.assertEqual(self.ship("merge", "7")[0], 0)
+        self.git("merge", "-q", "--no-ff", "-m", "merge", "feat")
+        self.git("push", "-q", "origin", "main")
+        self.verdict(head, "block", agent_id="r1")
+        self.write_view(head, state="MERGED", mergeCommit={"oid": self.git("rev-parse", "HEAD")}, commits=[{}])
+        self.assertEqual(self.ship("revert", "7")[0], 0)
+        self.git("fetch", "-q", "origin", self.revert_branch())
+        self.git("checkout", "-q", "-B", "rv", "FETCH_HEAD")
+        return head
+
+    def merge_as_pr_8(self, sha):
+        self.git("push", "-q", "origin", f"{sha}:refs/pull/8/head")
+        self.git("checkout", "-q", "main")
+        self.write_view(sha, number=8)
+        code, out, err = self.ship("merge", "8")
+        self.assertEqual(code, 0, err)
+        return out
+
+    def test_revert_differing_only_in_whitespace_is_reviewed(self):
+        """Red control: `git patch-id` ignores whitespace, so a 'revert' that restores "ab" where the original was
+        "a b" had the same id as the exact revert and was merged without a review."""
+        self.blocked_change('v = "a b"\n', 'v = "z"\n')
+        self.assertEqual(self.git("show", "HEAD:x.py"), 'v = "a b"')  # f8-ship's own revert restored the original
+        out = self.merge_as_pr_8(self.commit({"x.py": 'v = "ab"\n'}))
+        self.assertIn("review required", out)
+        self.assertIn("It replaces the blocked https://example.invalid/pr/7:", out)
+
+    def test_revert_with_another_file_mode_is_reviewed(self):
+        """The same bytes with another mode are not the tree the revert must give."""
+        self.blocked_change("1\n", "2\n")
+        os.chmod(os.path.join(self.repo, "x.py"), 0o755)
+        self.git("update-index", "--chmod=+x", "x.py")
+        self.git("commit", "-q", "-m", "mode")
+        self.assertIn("review required", self.merge_as_pr_8(self.git("rev-parse", "HEAD")))
+
+    def test_revert_of_an_unreadable_range_is_reviewed(self):
+        """A recorded range that cannot be read proves nothing: two failures are not an equal result."""
+        head = self.blocked_change("1\n", "2\n")
+        rev = self.git("rev-parse", "HEAD")
+        self.verdict(head, "block", revert_pr=8, revert_url="https://example.invalid/pr/8",
+                     revert_base="1" * 40, revert_tip="2" * 40)
+        self.assertIn("review required", self.merge_as_pr_8(rev))
+
+    def test_exact_revert_is_still_exempt(self):
+        """Green control for the three above: the untouched revert branch needs no review."""
+        self.blocked_change('v = "a b"\n', 'v = "z"\n')
+        self.assertNotIn("review required", self.merge_as_pr_8(self.git("rev-parse", "HEAD")))
+
     def test_conflicting_revert_by_hand(self):
         """A revert git cannot apply: retrying works, and a hand-made revert PR registered with --by resolves it."""
         self.commit({"f.txt": "a\n"})
