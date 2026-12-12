@@ -28,7 +28,7 @@ try:
 except Exception as e:  # noqa: BLE001  (it loads the parameter file at import: a broken file is "bad parameters", not a traceback)
     D, D_ERROR = None, e
 
-SCHEMAS = (2,)                # schema 1 was removed (design 14.10): no request used it
+SCHEMAS = (1, 2)
 PARAMS_SCHEMA = 1
 LEDGER_V = 2
 MIN_RISK_FLOOR = 5            # the level the user's rule gives permissions, security and CI work
@@ -663,16 +663,17 @@ def row(c, ev, **kw):
 def decide(req, c):
     """(response, rows to append). Everything the policy needs is read here; nothing of the text leaves this function."""
     p, pol = c.p, c.p["policy"]
+    s1 = req["schema"] == 1
     kinds, ladder, top = p["kinds"], p["ladder"], len(p["ladder"])
     session, tuid = clean(req.get("session")) or "", clean(req.get("tool_use_id")) or ""
     typ = clean(req.get("type"), 60) or ""
     desc = str(req.get("description") or "")[:4096]
-    prompt = req.get("prompt")
+    prompt = req.get("prompt_head" if s1 else "prompt")
     prompt = prompt[:65536] if isinstance(prompt, str) else ""
     model_call, effort_call = clean(req.get("model"), 40), clean(req.get("effort"), 10)
     workflow = req.get("workflow") if isinstance(req.get("workflow"), dict) else None
     kind, failed, ksrc, kraw = parse_kind(desc, prompt, kinds)
-    feat = features(p, desc, prompt)
+    feat = None if s1 else features(p, desc, prompt)
     cls = class_of(p, typ, kind)
     did = "d-" + os.urandom(6).hex()
     rows, limited = [], []
@@ -767,7 +768,7 @@ def decide(req, c):
     # agent that is refused throws and loses its piece. The run of holds is bounded by max_holds, counted in the ledger, so an
     # unreadable ledger holds nothing; past the bound, and for a workflow agent, the worker is told instead.
     bp = p.get("brief", BRIEF_DEFAULT)
-    gaps = brief_gaps(prompt, desc, feat["task_key"]) if kind in bp["kinds"] and cls == "writer" else None
+    gaps = brief_gaps(prompt, desc, feat["task_key"]) if not s1 and kind in bp["kinds"] and cls == "writer" else None
     missing = ", ".join(g.capitalize() for g in gaps or [])
     if gaps and not hold and bp["hold"] and not workflow and ok and brief_holds(tail, session) < bp["max_holds"]:
         hold = {"reason": "brief", "retry_after_s": 0, "max_retries": bp["max_holds"],
@@ -779,7 +780,7 @@ def decide(req, c):
                          f"[{did}]")}
 
     skills, line = {"routed": [], "device": [], "source": "unavailable", "applied": False}, None
-    if not hold:
+    if not hold and not s1:
         skills, line = skills_for(c, kind, typ, cls, feat, prompt)
     if gaps and not hold and "[f8-route]" not in prompt:
         sentence = (f"This brief names no {missing}. Take them from the tests and the callers and state them in your report; "
@@ -803,6 +804,9 @@ def decide(req, c):
             "facts": {"mem_available_mb": c.mem_mb, "cpu_c": c.cpu_c, "heavy_jobs": c.jobs, "ramp_reserved_mb": c.ramp_mb,
                       "browser": c.browser},
             "note": note, "hold": hold, "brief_gaps": gaps}
+    if s1:
+        for k in ("type", "failed_level", "failed_auto", "floor", "start", "skills", "skills_line", "brief_gaps"):
+            resp.pop(k)
     drow = row(c, "decide", session=session, id=did, tool_use_id=tuid, parent_agent=clean(req.get("parent_agent")), type=typ,
                **{"class": cls}, kind=kind, kind_raw=kraw, kind_source=ksrc, failed=failed, failed_level=failed_level, failed_auto=fa,
                feat=feat, floor=floor, start=start, level=level, model_call=model_call,
@@ -817,6 +821,8 @@ def decide(req, c):
                mem_available_mb=c.mem_mb, cpu_c=c.cpu_c, heavy_jobs=c.jobs, ramp_reserved_mb=c.ramp_mb, limited_by=limited,
                host_version=clean(req.get("host_version"), 20), release=RELEASE, policy_rev=policy_rev(p),
                feat_v=pol["feat_v"], schema=req["schema"])
+    if s1:
+        drow.pop("brief_gaps")                        # schema 1 rows stay as they were
     rows.insert(0, drow)
     # Only a declared +N says the previous dispatch failed. The program's own count must not mark it: one BLOCK would then
     # turn every later dispatch of the worktree into a failure and climb to the top level.
@@ -837,7 +843,7 @@ def read_request(req):
 def cmd_decide(a, c):
     req = read_request(stdin_json())
     if req is None:
-        say("bad request: not JSON, or a schema other than 2")
+        say("bad request: not JSON, or a schema other than 1 or 2")
         return 2
     resp, rows = decide(req, c)
     rows[0]["ms"] = round((time.perf_counter() - a.t0) * 1000)      # from the start of main: the interpreter's own start is not in it

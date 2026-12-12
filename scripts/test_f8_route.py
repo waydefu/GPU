@@ -773,18 +773,19 @@ class Skills(Base):
 
 class Schema(Base):
     def test_31_schemas(self):
-        """Schema 2 is the only request (design 14.10): schema 1, as the mod before slice B sent it, is a bad request like 3."""
         r = self.req("implement: x", prompt=RISK_BRIEF)
+        r["schema"] = 1
+        r["prompt_head"] = r.pop("prompt")
         rc, out, _ = self.run_cli(["decide", "--params", self.pf, "--mem-kb", str(5000 * MB), "--cpu-c", "50"], json.dumps(r))
         d = json.loads(out)
-        self.assertEqual((rc, d["schema"], d["level"], d["model"], d["floor"]), (0, 2, 5, "opus", 5))
-        old = dict(r, schema=1, prompt_head=r["prompt"])
-        old.pop("prompt")
-        for bad in (old, dict(r, schema=1), dict(r, schema=3), dict(r, schema="2"), dict(r, schema=None)):
-            rc, out, err = self.run_cli(["decide", "--params", self.pf], json.dumps(bad))
-            self.assertEqual((rc, out), (2, ""), bad["schema"])
-            self.assertIn("bad request", err)
-        self.assertEqual([r["schema"] for r in self.rows()], [2])
+        self.assertEqual((rc, d["schema"], d["level"], d["model"]), (0, 1, 2, "sonnet"))        # no guard
+        for k in ("skills_line", "assign", "floor", "skills", "failed_level"):
+            self.assertNotIn(k, d)
+        r["schema"] = 3
+        rc, _, err = self.run_cli(["decide", "--params", self.pf], json.dumps(r))
+        self.assertEqual(rc, 2)
+        self.assertIn("bad request", err)
+
 
 class Learn(Base):
     def setup_fixture(self):
@@ -1611,6 +1612,15 @@ class Brief(Base):
         self.assertFalse(d["skills"]["applied"])
         self.assertFalse(self.drow(d)["skills_applied"])
         self.assertIn("skills line dropped for the brief note", err)
+
+    def test_m_schema_1_is_unchanged(self):
+        r = self.req("implement: x", prompt=self.BARE)
+        r["schema"] = 1
+        r["prompt_head"] = r.pop("prompt")
+        rc, out, _ = self.run_cli(["decide", "--params", self.pf, "--mem-kb", str(5000 * MB), "--cpu-c", "50"], json.dumps(r))
+        d = json.loads(out)
+        self.assertEqual((rc, d["decision"]), (0, "proceed"))
+        self.assertNotIn("brief_gaps", d)
 
     def test_n_status_line_names_the_labels(self):
         out = self.run_cli(["status-line", "--params", self.pf])[1]
