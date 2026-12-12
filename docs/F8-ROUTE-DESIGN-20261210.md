@@ -1737,6 +1737,37 @@ audits found three counting defects. Five changes, one commit each.
    template's Check line has no bracket in a bracket; an empty label reads only the next line or
    the one after a single blank line).
 
+### 14.12 What is frozen, and until when (2026-12-13)
+
+Two architecture reviews of 2026-12-13 found that 12 of the 21 fix commits of `scripts/f8_route.py` went
+into mechanisms with no evidence of a better outcome, and VISION principles 9 and 10 ask for a
+retirement condition and an end of the building phase. 14.10 removed two of them. For the rest:
+
+| Mechanism | State | Frozen until |
+|---|---|---|
+| Kind → start level, risk floor, caps and holds, brief check, ledger | kept | tier numbers and label grammar change only on a measured fault |
+| Failure counting (`standing_failures`, `+N`, `failed_auto`, `redispatched`) | frozen | 30 escalation events checked by hand against what really ran. The next defect a review finds here makes `failed_auto` record-only instead of being fixed |
+| Verdict → outcome rows (`cmd_note`) | frozen | 30 review verdicts recorded on first-attempt writers (2 on 2026-12-13) |
+| `learn`, `switch`, `prior`, `cost`, model epochs | report only | never a source for a parameter change before the row above is met; `switch.auto` stays false |
+| Effort variants | frozen | no new variant, no `turn.step` for workflow agents |
+| The skills line | on trial | `f8-implementer` gets the Skill tool with this change (until now it had none: 0 of 9 workers that got the line could load a skill). After 20 implement dispatches: if under a quarter load a named skill, or review outcomes do not differ, remove the line and `skills.table` |
+
+Known and left open on purpose (each is in a frozen row):
+
+- A review verdict is written on the last piece of work only (implement, test, review: the implement
+  gets none). Two attempts to write one row per judged piece were merged, blocked in review and
+  reverted on 2026-12-13 (#199 by #200, #201 by #202): every reader that replays outcome rows assumes
+  one row per verdict. A next attempt keeps one row per verdict.
+- A verdict given inside a Workflow is never recorded: the mod reads the end of the agent's answer,
+  and a workflow reviewer delivers its verdict through structured output (15 of 15 finish rows).
+- `+N` marks the latest writer of the worktree as failed whatever its kind (an `implement+1:` after
+  implement and test marks the test dispatch).
+- `review+1:` marks the blocking reviewer as failed; a reader kind can only get failed outcomes.
+- `delta_star` in `learn` understates the break-even (0.122 printed at p_lo 0.6 where the recursion of
+  5.6 gives 0.261).
+- A retry without a task key (a brief that names no worktree) keeps its level in a workflow (14.11
+  item 4 needs a failed level the ledger knows).
+
 ## 15. Community and open-source comparison
 
 Input: the survey of 2026-12-10 (`community.md` in the session scratchpad). I opened the cited
