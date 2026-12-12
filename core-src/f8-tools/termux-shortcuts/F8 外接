@@ -1,0 +1,11 @@
+#!/data/data/com.termux/files/usr/bin/bash
+# F8 外接 (2026-09-25): replaces 01 外接 App, 02 Linux 外接, 05 App 滿版, 06 外接滑鼠.
+P=/data/data/com.termux/files/usr/bin
+R=$("$P/termux-dialog" sheet -t "F8 外接螢幕" -v "外接 App（選一個 App 開到外接螢幕）,外接 Linux 桌面,外接 App 改成滿版,滑鼠綁到外接螢幕" 2>/dev/null) || exit 0
+[ "$(printf '%s' "$R" | "$P/jq" -r '.code // -1')" = 0 ] || exit 0
+case "$(printf '%s' "$R" | "$P/jq" -r '.index // -1')" in
+    0) exec "$P/f8-app-launcher" ;;
+    1) exec "$P/f8desk-external" ;;
+    2) exec "$P/f8-fullscreen" ;;
+    3) exec "$P/f8-mouse-external" ;;
+esac
