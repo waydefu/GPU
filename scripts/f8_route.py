@@ -38,10 +38,9 @@ SUBS = ("decide", "plan", "note", "learn", "params-diff", "status-line")
 SKILL_TAIL = " Load each with the Skill tool when you reach the step it covers; skip one that does not apply."
 MODES = ("lite", "full", "ultra")
 TAIL_BYTES = 4_000_000        # what every `decide` reads of the ledger: the last 2000 rows
-# With an arm open `decide` also counts the arm's outcomes. It streams at most the last 16 MB, never the whole file: a ledger of
-# 300 MB would otherwise cost gigabytes per spawn. Ceiling: 16 MB is about 120 days at 80 dispatches a day; on a busier ledger
-# the arm's 120-day stop is judged on the rows still inside the window.
-ARM_BYTES = 16_000_000
+# What the experiment's arms put into policy_rev when they were removed (design 14.10): a constant, so that the rows written
+# before stay in their stratum. Nothing reads policy.arms any more.
+RETIRED_ARMS = {"implement": [2, 4], "test": [2, 4]}
 KIND_RE = re.compile(r"^\s*([a-z][a-z-]{1,24})(\+([0-9]))?(?::\s|\uff1a)", re.I)      # \uff1a: the full-width colon
 KIND_RAW_RE = re.compile(r"[a-z]{1,12}")
 TOKEN_RE = re.compile(r"[A-Za-z0-9_.@+~/-]+")
@@ -146,15 +145,6 @@ def validate(p):
         raise ValueError("policy.risk_floor must be between %d and the top level" % MIN_RISK_FLOOR)
     if pol["switch"]["auto"] is not False:
         raise ValueError("policy.switch.auto must be false until the S5 change")
-    for k, arm in pol["arms"].items():
-        if k.startswith("_"):
-            continue
-        if k not in kinds or k in pol["floor_kinds"]:
-            raise ValueError(f"arm {k}: unknown kind or a floor kind")
-        if not (kinds[k][0] <= arm["incumbent"] <= arm["challenger"] <= top):
-            raise ValueError(f"arm {k}: levels must satisfy start <= incumbent <= challenger <= top")
-        if not (0 < arm["rate"] <= 1) or arm["stop_outcomes_per_level"] < 1 or arm["stop_days"] < 1:
-            raise ValueError(f"arm {k}: bad rate or stop")
     ac = p["agent_classes"]
     if ac.get("*") not in ("readonly", "writer") or any(v not in ("readonly", "writer") for k, v in ac.items() if not k.startswith("_")):
         raise ValueError("agent_classes values must be readonly or writer, with a '*' entry")
@@ -205,8 +195,7 @@ def base_of(p, typ):
 def policy_rev(p):
     """12 hex of the parts that define strata: changing a threshold, a cost or the prior keeps all history (design 14.6)."""
     pol = p["policy"]
-    arms = {k: [a["incumbent"], a["challenger"]] for k, a in pol["arms"].items() if not k.startswith("_")}
-    blob = json.dumps([p["ladder"], p["kinds"], pol["risk_paths"], pol["risk_names"], pol["scope"], arms], sort_keys=True)
+    blob = json.dumps([p["ladder"], p["kinds"], pol["risk_paths"], pol["risk_names"], pol["scope"], RETIRED_ARMS], sort_keys=True)
     return hashlib.sha256(blob.encode()).hexdigest()[:12]
 
 
@@ -237,7 +226,7 @@ def append_rows(rows):
         os.close(fd)
 
 
-ROW_TEXT = ("session", "id", "ref", "by", "task_key", "kind", "outcome", "family", "what", "effort_call", "class", "decision", "assign",
+ROW_TEXT = ("session", "id", "ref", "by", "task_key", "kind", "outcome", "family", "what", "effort_call", "class", "decision",
             "model_resolved", "model_call", "model_applied", "model_expected", "policy_rev", "agent_id", "type")
 ROW_INT = ("level", "failed", "failed_auto", "failed_level", "feat_v")
 
@@ -535,7 +524,7 @@ def class_of(p, typ, kind=None):
     return p["agent_classes"]["*"]
 
 
-# ------------------------------------------------------------------ outcomes and arms
+# ------------------------------------------------------------------ outcomes
 
 def outcome_by_ref(rows):
     """ref -> 'pass' | 'fail'. One dispatch has one outcome: a failed row wins over an approval of the same ref."""
@@ -617,39 +606,6 @@ def not_counted(d, started, p, rev):
     if not started.get(d["id"]):
         return "no_start"
     return None if started[d["id"]] == p["policy"]["model_epoch"].get(ladder_model(p, d.get("level"))) else "model_epoch"
-
-
-def arm_key(kind, arm, p):
-    """Identifies one run of an arm: a change of policy, feature version, model ids or stop rule starts a new one."""
-    ids = [p["policy"]["model_epoch"].get(ladder_model(p, arm[k])) for k in ("incumbent", "challenger")]
-    blob = json.dumps([kind, policy_rev(p), p["policy"]["feat_v"], ids, arm["stop_outcomes_per_level"], arm["stop_days"]])
-    return hashlib.sha256(blob.encode()).hexdigest()[:12]
-
-
-def arm_state(rows, kind, arm, p, now):
-    """Whether the arm has reached its stop. `rows` is streamed: only the arm's own dispatches are kept. Once closed it stays closed
-    for this arm_key: the closing row says so, and is written again every 30 days so that it stays inside the window."""
-    mine, started, outcomes, announced, rev, key = {}, {}, [], None, policy_rev(p), arm_key(kind, arm, p)
-    for r in rows:
-        ev = r["ev"]
-        if ev == "decide" and r.get("kind") == kind and r.get("decision") == "proceed" and r.get("assign") in ("incumbent", "challenger"):
-            mine[r["id"]] = {k: r.get(k) for k in ("id", "ts", "level", "feat_v", "policy_rev")}
-        elif ev == "start" and r.get("id") in mine:
-            started[r["id"]] = r.get("model_resolved")
-        elif ev == "outcome" and r["ref"] in mine:
-            outcomes.append(r)
-        elif ev == "policy" and r.get("what") == "arm_closed" and r.get("kind") == kind and r.get("arm_key") == key:
-            announced = r["ts"]
-    by_ref = outcome_by_ref(outcomes)
-    n, first = {arm["incumbent"]: 0, arm["challenger"]: 0}, None
-    for d in mine.values():
-        why = not_counted(d, started, p, rev)
-        if why in (None, "no_start"):                     # a run on an older model id or policy belongs to an earlier arm
-            first = d["ts"] if first is None else min(first, d["ts"])
-        if why is None and d["id"] in by_ref and d["level"] in n:
-            n[d["level"]] += 1
-    closed = announced is not None or min(n.values()) >= arm["stop_outcomes_per_level"] or first is not None and now - first >= arm["stop_days"] * 86400
-    return {"closed": closed, "n": n, "first_ts": first, "announced": announced}
 
 
 # ------------------------------------------------------------------ skills (worker slice of agent-skills)
@@ -822,36 +778,17 @@ def decide(req, c):
     for fam, mid in sorted(set(bad_epoch.items()) - seen):
         rows.append(row(c, "policy", what="epoch", family=fam, to=mid, **{"from": pol["model_epoch"][fam]}))
 
-    floor = start = level = assign = assign_u = effort_target = model = None
+    floor = start = level = effort_target = model = None
     model_source = "call" if model_call else "definition"
     if not kind and not model_call and feat and feat["risk"] == "high" and listed_class(p, typ) == "writer":
         floor = start = pol["risk_floor"]                             # the guard needs no prefix
         level = min(max(start, (failed_level or 0) + 1), top)
-        assign = "prior"
     if kind:
         base = kinds[kind][0]
         floor = base if kind in pol["floor_kinds"] else 1
         if cls == "writer" and feat and feat["risk"] == "high":
             floor = max(floor, pol["risk_floor"])
-        start, assign = max(base, floor), "prior"
-        arm = pol["arms"].get(kind)
-        if arm and arm["open"] and start == arm["incumbent"] and feat and feat["risk"] != "high" and failed == 0 \
-                and failed_level is None and feat["task_key"] and tuid and not model_call and ok:
-            if not set(bad_epoch) & {ladder[arm[k] - 1][0] for k in ("incumbent", "challenger")}:
-                try:
-                    st = arm_state(scan(ARM_BYTES, collections.Counter()), kind, arm, p, c.now)
-                except FileNotFoundError:
-                    st = arm_state([], kind, arm, p, c.now)
-                if st["closed"]:
-                    if st["announced"] is None or c.now - st["announced"] > 30 * 86400:
-                        rows.append(row(c, "policy", what="arm_closed", kind=kind, arm_key=arm_key(kind, arm, p), counts={str(k): v for k, v in st["n"].items()}))
-                else:
-                    # The agents of one workflow run share the tool_use_id: the index gives each its own draw.
-                    index = workflow.get("index") if workflow else None
-                    draw = session + tuid + (f":{index}" if is_int(index) else "")
-                    assign_u = int(hashlib.sha256(draw.encode()).hexdigest()[:8], 16) / 2 ** 32
-                    chal = assign_u < arm["rate"]
-                    start, assign = arm["challenger"] if chal else arm["incumbent"], "challenger" if chal else "incumbent"
+        start = max(base, floor)
         level = min(max(start + failed, (failed_level or 0) + 1, at_least), top)      # above what failed, never a blind sum
     if level:
         effort_target = ladder[level - 1][1]
@@ -917,17 +854,17 @@ def decide(req, c):
     resp = {"schema": req["schema"], "id": did, "decision": "hold" if hold else "proceed", "model": model, "type": type_out,
             "effort_target": effort_target, "kind": kind, "kind_source": ksrc, "failed": failed, "failed_level": failed_level,
             "failed_auto": fa, "floor": floor,
-            "start": start, "level": level, "assign": assign, "class": cls, "model_source": model_source,
+            "start": start, "level": level, "class": cls, "model_source": model_source,
             "skills": skills, "skills_line": line, "caps": caps, "running": running, "limited_by": limited,
             "facts": {"mem_available_mb": c.mem_mb, "cpu_c": c.cpu_c, "heavy_jobs": c.jobs, "ramp_reserved_mb": c.ramp_mb,
                       "browser": c.browser},
             "note": note, "hold": hold, "brief_gaps": gaps}
     if s1:
-        for k in ("type", "failed_level", "failed_auto", "floor", "start", "assign", "skills", "skills_line", "brief_gaps"):
+        for k in ("type", "failed_level", "failed_auto", "floor", "start", "skills", "skills_line", "brief_gaps"):
             resp.pop(k)
     drow = row(c, "decide", session=session, id=did, tool_use_id=tuid, parent_agent=clean(req.get("parent_agent")), type=typ,
                **{"class": cls}, kind=kind, kind_raw=kraw, kind_source=ksrc, failed=failed, failed_level=failed_level, failed_auto=fa,
-               feat=feat, floor=floor, start=start, level=level, assign=assign, assign_u=assign_u, model_call=model_call,
+               feat=feat, floor=floor, start=start, level=level, model_call=model_call,
                effort_call=effort_call, model_applied=model, model_expected=pol["model_epoch"].get(model), model_source=model_source,
                effort_target=effort_target, type_applied=type_out,
                type_mismatch=bool(kind and typ != kinds[kind][1]), effort_gap=effort_gap, skills=skills["routed"],
@@ -1226,39 +1163,6 @@ def cmd_kind(a, c):
 
 # ------------------------------------------------------------------ learn
 
-def beta_weights(a, b, n=2000):
-    xs = [(i + 0.5) / n for i in range(n)]
-    logs = [(a - 1) * math.log(x) + (b - 1) * math.log(1 - x) for x in xs]
-    m = max(logs)
-    w = [math.exp(v - m) for v in logs]
-    s = sum(w)
-    return [v / s for v in w]
-
-
-def p_gain(lo, hi, prior, d, n=2000):
-    """P(p_hi - p_lo > d) by integration over a fixed grid: the same ledger always gives the same number."""
-    wl = beta_weights(prior["a0"] + lo[0], prior["b0"] + lo[1], n)
-    wh = beta_weights(prior["a0"] + hi[0], prior["b0"] + hi[1], n)
-    tail = [0.0] * (n + 1)
-    for i in range(n - 1, -1, -1):
-        tail[i] = tail[i + 1] + wh[i]
-    total = 0.0
-    for i, w in enumerate(wl):
-        j = max(0, math.floor(i + d * n) + 1)
-        total += w * (tail[j] if j <= n else 0.0)
-    return total
-
-
-def delta_star(cost, lo, hi):
-    u, top = cost["level_units"], len(cost["level_units"])
-
-    def nxt(x):
-        return min(x + 1, top)
-    r, m = cost["review_units"], cost["prior_mean"]
-    w = u[nxt(lo) - 1] + r + (1 - m) * (u[nxt(nxt(lo)) - 1] + r)
-    return (u[hi - 1] - u[lo - 1]) / w
-
-
 def ladder_model(p, lv):
     return p["ladder"][lv - 1][0] if isinstance(lv, int) and 1 <= lv <= len(p["ladder"]) else None
 
@@ -1277,7 +1181,7 @@ def learn(rows, p, since=None):
             good.append(r)
     started = {r.get("id"): r.get("model_resolved") for r in good if r["ev"] == "start"}
     by_ref = outcome_by_ref(good)
-    est, arms_n, spend, writer_first, writer_out = {}, {}, {}, 0, 0
+    est, writer_first, writer_out = {}, 0, 0
     for d in good:
         if d["ev"] != "decide" or d.get("decision") != "proceed" or d.get("kind") not in p["kinds"]:
             continue
@@ -1285,9 +1189,7 @@ def learn(rows, p, since=None):
         if why == "feat_v":
             ex["feat_v"] += 1
             continue
-        arm, lv, first = pol["arms"].get(d["kind"]), d.get("level"), not (d.get("failed") or d.get("failed_auto"))
-        if arm and d.get("assign") == "challenger":
-            spend[d["kind"]] = spend.get(d["kind"], 0) + 1
+        lv, first = d.get("level"), not (d.get("failed") or d.get("failed_auto"))
         feat = d.get("feat") or {}
         if first and p["kinds"][d["kind"]][2] and feat.get("task_key"):      # the join is measured on every run, also one that
             writer_first += 1                                               # says nothing about a level
@@ -1300,35 +1202,13 @@ def learn(rows, p, since=None):
             continue
         cell = est.setdefault((d["kind"], feat.get("scope") or "unknown", lv), [0, 0])
         cell[0 if o == "pass" else 1] += 1
-        if arm and d.get("assign") in ("incumbent", "challenger"):
-            ac = arms_n.setdefault(d["kind"], {}).setdefault(lv, [0, 0])
-            ac[0 if o == "pass" else 1] += 1
     pr = pol["prior"]
     table = [{"kind": k, "scope": s, "level": lv, "n": a + b, "pass": a, "fail": b,
               "p": round((pr["a0"] + a) / (pr["a0"] + pr["b0"] + a + b), 3)} for (k, s, lv), (a, b) in sorted(est.items(), key=str)]
-    arms = {}
-    for k, arm in pol["arms"].items():
-        if k.startswith("_"):
-            continue
-        inc, cha = arm["incumbent"], arm["challenger"]
-        cn = arms_n.get(k, {})
-        lo, hi = cn.get(inc, [0, 0]), cn.get(cha, [0, 0])
-        ds = delta_star(pol["cost"], inc, cha)
-        pg = p_gain(lo, hi, pr, ds)
-        n_lo, n_hi = sum(lo), sum(hi)
-        verdict = "undecided"
-        if min(n_lo, n_hi) >= 8:
-            verdict = "up" if pg >= 0.80 else "keep" if pg <= 0.10 and min(n_lo, n_hi) >= 30 else "undecided"
-        u = pol["cost"]["level_units"]
-        arms[k] = {"incumbent": inc, "challenger": cha, "open": arm["open"],
-                   "counts": {str(inc): {"pass": lo[0], "fail": lo[1]}, str(cha): {"pass": hi[0], "fail": hi[1]}},
-                   "delta_star": round(ds, 3), "p_gain": round(pg, 3), "verdict": verdict,
-                   "challenger_dispatches": spend.get(k, 0),
-                   "spend_units": round(spend.get(k, 0) * (u[cha - 1] - u[inc - 1]), 2)}
     return {"rows": len(rows), "excluded": ex,
             "attribution": {"first_attempt_writers_with_key": writer_first, "with_outcome": writer_out,
                             "rate": round(writer_out / writer_first, 3) if writer_first else None},
-            "estimates": table, "arms": arms}
+            "estimates": table}
 
 
 def cmd_learn(a, c):
@@ -1358,9 +1238,6 @@ def cmd_learn(a, c):
     print(f"attribution: {at['with_outcome']} of {at['first_attempt_writers_with_key']} first-attempt writer dispatches with a task key ({at['rate']})")
     for e in rep["estimates"]:
         print(f"{e['kind']} {e['scope']} level {e['level']}: {e['pass']} pass {e['fail']} fail, p {e['p']:.3f}")
-    for k, v in rep["arms"].items():
-        print(f"arm {k}: {v['incumbent']} against {v['challenger']}, delta* {v['delta_star']:.3f}, P(gain) {v['p_gain']:.3f}, "
-              f"{v['verdict']}, {v['challenger_dispatches']} challenger dispatches, {v['spend_units']} units")
     return 0
 
 
