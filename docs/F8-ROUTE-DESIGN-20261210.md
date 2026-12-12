@@ -1658,12 +1658,20 @@ commit each, tests in class `Fixes1213` of `scripts/test_f8_route.py` (item 7 al
 
 1. **A verdict goes to the work it judged.** `note finish` wrote the outcome on the last work row only, so
    with implement, test, review the implement got none. It now writes one outcome row per work row before
-   the review that has no outcome yet (all of them judged: the last one, as before), each with `shared: <n>`.
-   `arm_state` and the level estimates of `learn` skip a row with `shared` above 1; failures and `+N` count it.
+   the review that has no outcome yet, each with `shared: <n>` and, when n is above 1, `anchor: <id of the
+   latest of them>`. A resumed reviewer looks at the whole tail, not only at the work before it started. When
+   all the work was judged before, the row goes on the last work row with the `shared` that row already has
+   (a parallel review of work judged together is as unattributable). `arm_state` and the level estimates of
+   `learn` skip a row with `shared` above 1. `standing_failures` counts one verdict as one failure (distinct
+   `anchor`, or `ref` without one) at the highest level any of its rows ran at: counting the rows (the first
+   version, #199, blocked in review) made `+2` name no failure the ledger lacked, so the failed `+1` left no
+   `redispatched` row and the retry ran at the level that had just failed.
 2. **A worker "re-route" is not "unavailable".** When the worker exits non-zero with `re-route` in its stderr,
    `slice_for` deletes `plans/<sid>.json`, asks once more without `task`, and the `decide` row has
-   `skills_source: "reroute"`, one `error` row `where: "skills", kind: "plan_stale"`, and the skills line ends
-   with "The task plan no longer fits this piece: say so in your report." when it still fits 400 characters.
+   `skills_source: "reroute"`, and the skills line ends with "The task plan no longer fits this piece: say so
+   in your report." when it still fits 400 characters. No `error` row: a read-only plan followed by a writer
+   is ordinary use, and `f8-rules check` fails on any error row after a deployment. A `re-route` answer to a
+   request that carried no plan is `unavailable`, as any other refusal.
 3. **A plan that is not accepted leaves no plan in force.** Any `router.status` other than `ok` deletes
    `plans/<sid>.json`, so the next `decide` no longer attaches the earlier plan's skills as `task`. The printed
    JSON carries the planner's stderr as `router.reason` (200 characters, control characters as spaces; not in the ledger).

@@ -239,7 +239,7 @@ def append_rows(rows):
         os.close(fd)
 
 
-ROW_TEXT = ("session", "id", "ref", "by", "task_key", "kind", "outcome", "family", "what", "effort_call", "class", "decision", "assign",
+ROW_TEXT = ("session", "id", "ref", "anchor", "by", "task_key", "kind", "outcome", "family", "what", "effort_call", "class", "decision", "assign",
             "model_resolved", "model_call", "model_applied", "model_expected", "policy_rev", "agent_id", "type")
 ROW_INT = ("level", "failed", "failed_auto", "failed_level", "feat_v", "shared")
 
@@ -589,21 +589,23 @@ def standing_failures(rows, key, p):
     """(highest failed level or None, number of failed dispatches) of the writer dispatches of one session and task key. A failure
     stands until a review that was itself dispatched after the failure was recorded approves the key: a parallel review looked
     at the same work, so its approval clears nothing, whichever of the two arrives first. A reviewer that reports again was
-    resumed after its earlier report, so what it had reported counts as seen."""
+    resumed after its earlier report, so what it had reported counts as seen. One verdict on several pieces of work (`anchor`)
+    is one failure, at the highest level any of them ran at."""
     decided, fails, cleared, reported = {}, [], -1, {}
     for i, r in enumerate(rows):
         if r["ev"] == "decide":
             decided[r["id"]] = i, r
         elif r["ev"] == "outcome" and r.get("task_key") == key:
             if r.get("outcome") in FAILED:
-                fails.append((i, r["ref"]))
+                fails.append((i, r["ref"], r.get("anchor") or r["ref"]))
             elif r.get("outcome") == "review_approve":
                 cleared = max(cleared, reported.get(r.get("by"), decided.get(r.get("by"), (-1, None))[0]))
             if r.get("by"):
                 reported[r["by"]] = i
-    refs = {ref: decided.get(ref, (-1, {}))[1] for i, ref in fails if i > cleared}
-    levels = [failed_at(d, p) for d in refs.values() if d.get("class", "writer") == "writer"]
-    return max(levels, default=None), len(levels)
+    live = {(ref, anchor) for i, ref, anchor in fails
+            if i > cleared and decided.get(ref, (-1, {}))[1].get("class", "writer") == "writer"}
+    levels = [failed_at(decided.get(ref, (-1, {}))[1], p) for ref in {ref for ref, _ in live}]
+    return max(levels, default=None), len({anchor for _, anchor in live})
 
 
 def epoch_mismatches(rows, p):
@@ -729,19 +731,18 @@ def slice_for(c, session, phase, writes, risk, size):
     except subprocess.TimeoutExpired:
         say("worker slice unavailable: timeout")
         return None, rev
-    if reroute:
+    if reroute and "task" in facts:
         # The worker exits 2 for a piece the plan cannot hold (a writer under a read-only plan, high risk under a lower one),
         # as for bad input; only its message says "re-route". The plan is stale: dropping it gives the later pieces phase
         # defaults, and this piece is asked once more without it, so it keeps its safety skills. Not cached: rare.
         say("task plan does not fit this piece: plan dropped")
         with contextlib.suppress(OSError):
             os.unlink(plan_path)
-        out = None
-        if "task" in facts:
-            try:
-                out = ask({k: v for k, v in facts.items() if k != "task"})[0]
-            except subprocess.TimeoutExpired:
-                say("worker slice unavailable: timeout")
+        try:
+            out = ask({k: v for k, v in facts.items() if k != "task"})[0]
+        except subprocess.TimeoutExpired:
+            out = None
+            say("worker slice unavailable: timeout")
         got = good_slice(out) if isinstance(out, dict) and out.get("contract") == 2 else None
         return dict(got or {"skills": [], "mode": None}, source="reroute"), rev
     got = good_slice(out) if isinstance(out, dict) and out.get("contract") == 2 else None
@@ -948,7 +949,6 @@ def decide(req, c):
                 say("skills line dropped for the brief note")
             line = "[f8-route] " + sentence
     if skills["source"] == "reroute":
-        rows.append(row(c, "error", session=session, where="skills", kind="plan_stale", detail="re-route"))
         stale = " The task plan no longer fits this piece: say so in your report."
         if line and skills["applied"] and "\n" not in line and len(line) + len(stale) <= 400:    # never at the cost of the skills
             line += stale
@@ -1050,10 +1050,17 @@ def cmd_note(a, c):
                     # The review judged all the work no verdict has reached yet (implement, then test, in one worktree), not
                     # only the last dispatch. When all of it was judged before, the verdict is on the latest work, as before.
                     judged = {r["ref"] for r in tail if r["ev"] == "outcome"}
-                    todo = [r for r in prev if r["id"] not in judged] or prev[-1:]
+                    todo = [r for r in prev if r["id"] not in judged]
+                    n = len(todo)
+                    if not todo and prev:
+                        # A second verdict on work another review judged together with other work is as unattributable.
+                        todo = prev[-1:]
+                        n = max((r.get("shared") or 1 for r in tail if r["ev"] == "outcome" and r["ref"] == todo[0]["id"]), default=1)
                     for w in todo:
+                        # `anchor` (the latest piece) makes the rows of one verdict count as one failure for +N.
+                        extra = {"anchor": todo[-1]["id"]} if len(todo) > 1 else {}
                         out.append(row(c, "outcome", session=rv.get("session"), ref=w["id"], by=did, task_key=key,
-                                       outcome="review_approve" if verdict == "APPROVE" else "review_block", shared=len(todo)))
+                                       outcome="review_approve" if verdict == "APPROVE" else "review_block", shared=n, **extra))
         append_rows(out)
     return 0
 

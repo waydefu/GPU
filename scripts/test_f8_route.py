@@ -68,8 +68,8 @@ WORKER_STUB = textwrap.dedent('''
         time.sleep(10)
     if m == "exit2":
         sys.exit(2)
-    if m in ("reroute", "refuse") and task:              # the real worker's two refusals of a task plan, and another error
-        print("Worker exceeds read-only task; re-route the parent before writing" if m == "reroute" else "Invalid task", file=sys.stderr)
+    if m == "reroute-always" or m in ("reroute", "refuse") and task:   # the real worker's refusals of a task plan, and other errors
+        print("Invalid task" if m == "refuse" else "Worker exceeds read-only task; re-route the parent before writing", file=sys.stderr)
         sys.exit(2)
     print(json.dumps({"contract": 3 if m == "contract3" else 2, "skills": json.loads(os.environ.get("STUB_SKILLS", '["a","b","c","d"]')),
                       "mode": os.environ.get("STUB_PONYTAIL"), "checks": [], "source": "task" if task else "phase-default",
@@ -1786,6 +1786,31 @@ class Fixes1213(Base):
         self.finish(rev, "APPROVE")                                                   # the same report twice writes nothing
         self.assertEqual(len(self.shared_outcomes()), 2)
 
+    def test_1_one_block_on_two_pieces_is_one_failure(self):
+        """Review of 70e4b40 (BLOCK): the two rows of one BLOCK counted as two failures, so `+2` named no failure the ledger
+        lacked: the failed `+1` left no row, and the retry ran at the level that had just failed."""
+        impl = self.decide("implement: x", prompt=BRIEF)[1]
+        test = self.decide("test: x", prompt=BRIEF)[1]["id"]
+        self.finish(self.decide("review: x", typ="f8-reviewer", prompt=BRIEF)[1]["id"], "BLOCK")
+        self.assertEqual([(r["ref"], r.get("anchor")) for r in self.rows() if r["ev"] == "outcome"], [(impl["id"], test), (test, test)])
+        one = self.decide("implement+1: x", prompt=BRIEF, model="opus", effort="high", tool_use_id="t2")[1]
+        self.assertEqual(self.rows()[-1]["failed_auto"], 1)
+        two = self.decide("implement+2: x", prompt=BRIEF, tool_use_id="t3")[1]
+        self.assertEqual(self.outcomes()[-1], (one["id"], "redispatched"))
+        self.assertGreater(two["level"], self.rows()[-2]["failed_level"])
+        self.assertEqual(self.rows()[-2]["failed_level"], R.failed_at(next(r for r in self.rows() if r.get("id") == one["id"]), R.load_params(self.pf)))
+
+    def test_1_parallel_reviews_of_the_same_work_are_one_failure(self):
+        impl = self.decide("implement: x", prompt=BRIEF)[1]["id"]
+        test = self.decide("test: x", prompt=BRIEF)[1]["id"]
+        a = self.decide("review: x", typ="f8-reviewer", prompt=BRIEF, tool_use_id="ta")[1]["id"]
+        b = self.decide("security: x", typ="f8-reviewer", prompt=BRIEF, tool_use_id="tb")[1]["id"]
+        self.finish(a, "BLOCK")
+        self.finish(b, "BLOCK")
+        self.assertEqual(self.shared_outcomes(), [(impl, "review_block", 2), (test, "review_block", 2), (test, "review_block", 2)])
+        self.decide("implement+1: x", prompt=BRIEF, tool_use_id="t2")
+        self.assertEqual(self.rows()[-1]["failed_auto"], 1)
+
     def test_1_shared_outcomes_say_nothing_about_a_level(self):
         pf = self.with_arms()
         p = R.load_params(pf)
@@ -1826,13 +1851,12 @@ class Fixes1213(Base):
         self.assertTrue(d["skills_line"].endswith(self.STALE), d["skills_line"])
         self.assertFalse(os.path.exists(path))
         self.assertEqual(self.rows()[0]["skills_source"], "reroute")
-        self.assertEqual(self.errors(), [("skills", "plan_stale")])
+        self.assertEqual(self.errors(), [])        # ordinary use (a read-only plan, then a writer): the decide row says it
         self.assertEqual(["task" in r for r in self.worker_reqs()], [True, False])
         d = self.decide("implement: x", prompt=BRIEF, tool_use_id="t2")[1]
         self.assertEqual((d["skills"]["source"], d["skills"]["routed"]), ("phase-default", ["a", "b"]))
         self.assertNotIn("plan", d["skills_line"])
         self.assertEqual(["task" in r for r in self.worker_reqs()], [True, False, False])
-        self.assertEqual(self.errors(), [("skills", "plan_stale")])
 
     def test_2_long_line_keeps_the_skills_without_the_sentence(self):
         self.stub_worker("reroute", ["a" * 64, "b" * 64, "c" * 64])
@@ -1841,6 +1865,12 @@ class Fixes1213(Base):
         self.assertEqual((d["skills"]["source"], len(d["skills"]["routed"])), ("reroute", 3))
         self.assertRegex(d["skills_line"], Skills.LINE)
         self.assertLessEqual(len(d["skills_line"]), 400)
+
+    def test_2_reroute_without_a_plan_is_unavailable(self):
+        self.stub_worker("reroute-always", ["a", "b"])          # no plan was sent, so there is none to drop or to blame
+        d = self.decide("implement: x", prompt=BRIEF)[1]
+        self.assertEqual((d["skills"]["source"], d["skills"]["routed"]), ("unavailable", []))
+        self.assertEqual(len(self.worker_reqs()), 1)
 
     def test_2_other_refusal_stays_unavailable(self):
         self.stub_worker("refuse")
