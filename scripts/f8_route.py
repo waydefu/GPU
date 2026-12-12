@@ -9,6 +9,7 @@ never change the exit code. The ledger and the state directory never hold prompt
 """
 import argparse
 import collections
+import contextlib
 import datetime
 import hashlib
 import json
@@ -695,7 +696,8 @@ def slice_for(c, session, phase, writes, risk, size):
     if not worker or not os.path.isfile(worker):
         return None, rev                      # no worker-cli yet: the normal case today, silent
     sid = clean(session, 80) or "none"
-    plan = read_json(os.path.join(state_dir(), "plans", sid + ".json")) or {}
+    plan_path = os.path.join(state_dir(), "plans", sid + ".json")
+    plan = read_json(plan_path) or {}
     pid = plan.get("id") if isinstance(plan.get("id"), str) else None
     key = "|".join([rev or "-", phase, "w" if writes else "r", "high" if risk == "high" else "medium", size, pid or "-"])
     cache_path = os.path.join(state_dir(), "slices", sid + ".json")
@@ -710,15 +712,35 @@ def slice_for(c, session, phase, writes, risk, size):
     facts = {"phase": phase, "writes": writes, "risk": "high" if risk == "high" else "medium", "size": size}   # router vocabulary
     if isinstance(plan.get("facts"), dict):
         facts["task"] = plan["facts"]
+
+    def ask(f):
+        """(answer or None, whether the worker refused the task plan for this piece). Raises TimeoutExpired."""
+        try:
+            r = subprocess.run([node, worker, json.dumps(f)], capture_output=True, text=True, stdin=subprocess.DEVNULL,
+                               timeout=c.p["router"]["worker_timeout_s"])
+        except (OSError, ValueError):
+            return None, False
+        return (loads(r.stdout), False) if r.returncode == 0 else (None, "re-route" in (r.stderr or ""))
     try:
-        r = subprocess.run([node, worker, json.dumps(facts)], capture_output=True, text=True, stdin=subprocess.DEVNULL,
-                           timeout=c.p["router"]["worker_timeout_s"])
-        out = loads(r.stdout) if r.returncode == 0 else None
+        out, reroute = ask(facts)
     except subprocess.TimeoutExpired:
         say("worker slice unavailable: timeout")
         return None, rev
-    except (OSError, ValueError):
+    if reroute:
+        # The worker exits 2 for a piece the plan cannot hold (a writer under a read-only plan, high risk under a lower one),
+        # as for bad input; only its message says "re-route". The plan is stale: dropping it gives the later pieces phase
+        # defaults, and this piece is asked once more without it, so it keeps its safety skills. Not cached: rare.
+        say("task plan does not fit this piece: plan dropped")
+        with contextlib.suppress(OSError):
+            os.unlink(plan_path)
         out = None
+        if "task" in facts:
+            try:
+                out = ask({k: v for k, v in facts.items() if k != "task"})[0]
+            except subprocess.TimeoutExpired:
+                say("worker slice unavailable: timeout")
+        got = good_slice(out) if isinstance(out, dict) and out.get("contract") == 2 else None
+        return dict(got or {"skills": [], "mode": None}, source="reroute"), rev
     got = good_slice(out) if isinstance(out, dict) and out.get("contract") == 2 else None
     if not got:
         say("worker slice unavailable: failed or unknown contract")
@@ -916,6 +938,11 @@ def decide(req, c):
                 skills["applied"] = False
                 say("skills line dropped for the brief note")
             line = "[f8-route] " + sentence
+    if skills["source"] == "reroute":
+        rows.append(row(c, "error", session=session, where="skills", kind="plan_stale", detail="re-route"))
+        stale = " The task plan no longer fits this piece: say so in your report."
+        if line and skills["applied"] and "\n" not in line and len(line) + len(stale) <= 400:    # never at the cost of the skills
+            line += stale
 
     note = None
     if level and (start + failed > top or (failed_level or 0) >= top):

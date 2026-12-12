@@ -60,12 +60,17 @@ WORKER_STUB = textwrap.dedent('''
     open(os.environ["STUB_COUNT"], "a").write("x\\n")
     open(os.environ["STUB_COUNT"] + ".req", "a").write(sys.argv[1] + "\\n")
     m = os.environ.get("STUB_MODE", "ok")
+    task = "task" in json.loads(sys.argv[1])
     if m == "sleep":
         time.sleep(10)
     if m == "exit2":
         sys.exit(2)
+    if m in ("reroute", "refuse") and task:              # the real worker's two refusals of a task plan, and another error
+        print("Worker exceeds read-only task; re-route the parent before writing" if m == "reroute" else "Invalid task", file=sys.stderr)
+        sys.exit(2)
     print(json.dumps({"contract": 3 if m == "contract3" else 2, "skills": json.loads(os.environ.get("STUB_SKILLS", '["a","b","c","d"]')),
-                      "mode": os.environ.get("STUB_PONYTAIL"), "checks": [], "source": "phase-default", "advisoryOnly": True}))
+                      "mode": os.environ.get("STUB_PONYTAIL"), "checks": [], "source": "task" if task else "phase-default",
+                      "advisoryOnly": True}))
 ''')
 BRIEF = "work in .claude/worktrees/wt1"
 RISK_BRIEF = "work in .claude/worktrees/wt1 and edit core-src/claude-hooks/f8-redline.py"
@@ -1779,6 +1784,57 @@ class Fixes1213(Base):
         counts = R.learn(rows, p)["arms"]["implement"]["counts"]
         self.assertEqual(counts, {"2": {"pass": 0, "fail": 1}, "4": {"pass": 1, "fail": 0}})
         self.assertEqual(R.outcome_by_ref(rows), {"d-a": "pass", "d-b": "fail", "d-c": "pass"})    # the worktree's result stays
+
+    STALE = " The task plan no longer fits this piece: say so in your report."
+
+    def plan_file(self, facts=None):
+        pd = os.path.join(self.env["F8_STATE_DIR"], "plans")
+        os.makedirs(pd, exist_ok=True)
+        path = os.path.join(pd, "s1.json")
+        with open(path, "w") as f:
+            json.dump({"id": "p-000000000001", "ts": NOW, "facts": facts or {"kind": "lookup", "writes": False}}, f)
+        return path
+
+    def worker_reqs(self):
+        try:
+            return [json.loads(x) for x in open(self.env["STUB_COUNT"] + ".req").read().split("\n") if x]
+        except FileNotFoundError:
+            return []
+
+    def errors(self):
+        return [(r["where"], r["kind"]) for r in self.rows() if r["ev"] == "error"]
+
+    def test_2_reroute_drops_the_plan_and_keeps_the_skills(self):
+        self.stub_worker("reroute", ["a", "b"])
+        path = self.plan_file()
+        d = self.decide("implement: x", prompt=BRIEF)[1]
+        self.assertEqual((d["skills"]["routed"], d["skills"]["source"], d["skills"]["applied"]), (["a", "b"], "reroute", True))
+        self.assertTrue(d["skills_line"].endswith(self.STALE), d["skills_line"])
+        self.assertFalse(os.path.exists(path))
+        self.assertEqual(self.rows()[0]["skills_source"], "reroute")
+        self.assertEqual(self.errors(), [("skills", "plan_stale")])
+        self.assertEqual(["task" in r for r in self.worker_reqs()], [True, False])
+        d = self.decide("implement: x", prompt=BRIEF, tool_use_id="t2")[1]
+        self.assertEqual((d["skills"]["source"], d["skills"]["routed"]), ("phase-default", ["a", "b"]))
+        self.assertNotIn("plan", d["skills_line"])
+        self.assertEqual(["task" in r for r in self.worker_reqs()], [True, False, False])
+        self.assertEqual(self.errors(), [("skills", "plan_stale")])
+
+    def test_2_long_line_keeps_the_skills_without_the_sentence(self):
+        self.stub_worker("reroute", ["a" * 64, "b" * 64, "c" * 64])
+        self.plan_file()
+        d = self.decide("implement: x", prompt=BRIEF)[1]
+        self.assertEqual((d["skills"]["source"], len(d["skills"]["routed"])), ("reroute", 3))
+        self.assertRegex(d["skills_line"], Skills.LINE)
+        self.assertLessEqual(len(d["skills_line"]), 400)
+
+    def test_2_other_refusal_stays_unavailable(self):
+        self.stub_worker("refuse")
+        path = self.plan_file()
+        d = self.decide("implement: x", prompt=BRIEF)[1]
+        self.assertEqual((d["skills"]["source"], d["skills_line"]), ("unavailable", None))
+        self.assertTrue(os.path.exists(path))
+        self.assertEqual(self.errors(), [])
 
 
 if __name__ == "__main__":

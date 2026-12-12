@@ -1660,6 +1660,10 @@ commit each, tests in class `Fixes1213` of `scripts/test_f8_route.py` (item 7 al
    with implement, test, review the implement got none. It now writes one outcome row per work row before
    the review that has no outcome yet (all of them judged: the last one, as before), each with `shared: <n>`.
    `arm_state` and the level estimates of `learn` skip a row with `shared` above 1; failures and `+N` count it.
+2. **A worker "re-route" is not "unavailable".** When the worker exits non-zero with `re-route` in its stderr,
+   `slice_for` deletes `plans/<sid>.json`, asks once more without `task`, and the `decide` row has
+   `skills_source: "reroute"`, one `error` row `where: "skills", kind: "plan_stale"`, and the skills line ends
+   with "The task plan no longer fits this piece: say so in your report." when it still fits 400 characters.
 
 ## 15. Community and open-source comparison
 
