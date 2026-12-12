@@ -485,9 +485,10 @@ def brief_gaps(prompt, desc, task_key):
     for m in LABEL_RE.finditer(prompt):
         value = m.group(2).strip(" \t\r*")                 # `**Check:**` closes the bold: that is not a value
         if not value:
-            # The first line with text after the label, unless that line is the next label: `Interface:` straight above
-            # `Check: x` states no interface.
-            nxt = next((ln for ln in lines[prompt.count("\n", 0, m.start()) + 1:] if ln.strip()), "")
+            # The next line with text, unless that line is the next label: `Interface:` straight above `Check: x` states no
+            # interface. Only the line below, or the one after a single blank line: text further down is the rest of the brief.
+            below = lines[prompt.count("\n", 0, m.start()) + 1:][:2]
+            nxt = next((ln for ln in below if ln.strip()), "")
             value = "" if LABEL_RE.match(nxt) else nxt.strip()
         if value and not PLACEHOLDER_RE.fullmatch(value):
             said.add(LABELS[m.group(1).lower()])
@@ -694,6 +695,9 @@ def gate(req, c):
     if c.mem_kb is None:
         rows.append(row(c, "error", session=g.session, where="decide", kind="mem_unreadable", detail="MemAvailable"))
         say("memory unreadable")
+    if c.cpu_c is None:
+        rows.append(row(c, "error", session=g.session, where="decide", kind="thermal_unreadable", detail="CPU temperature"))
+        say("temperature unreadable")
     running = g.running = {"readonly": 0, "writer": 0}
     for t in list(req.get("running") or []) + list(req.get("pending") or []):
         if isinstance(t, (str, dict)):
@@ -844,7 +848,8 @@ def policy(req, c, g):
                          "Add what is missing and dispatch again:\n"
                          "  Worktree: <the linked worktree the agent works in>\n"
                          "  Interface: <files, exported names, signatures, error-message keywords the work must produce; or \"unchanged\">\n"
-                         "  Check: <the test file or command that must pass; or \"none: <why nothing mechanical can check it>\">\n"
+                         # No bracket inside a bracket: the template pasted back unfilled must read as a placeholder.
+                         "  Check: <the test file or command that must pass; or \"none: why nothing mechanical can check it\">\n"
                          f"[{did}]")}
 
     skills, line = no_skills(), None
