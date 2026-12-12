@@ -1635,5 +1635,50 @@ class Brief(Base):
         self.assert_note(d["skills_line"], "Worktree, Interface, Check")
 
 
+class Core1213(Base):
+    """Design 14.11: the protection does not depend on the rest of the policy, and three counting defects."""
+
+    def broken(self, name="features"):
+        return mock.patch.object(R, name, side_effect=RuntimeError("SECRET brief text"))
+
+    def errors(self):
+        return [(r["where"], r["kind"]) for r in self.rows() if r["ev"] == "error"]
+
+    def test_1a_a_policy_fault_keeps_the_memory_floor(self):
+        with self.broken():
+            rc, d, _ = self.decide("implement: x", prompt=BRIEF, mem=1000)
+        self.assertEqual((rc, d["decision"], d["hold"]["reason"]), (1, "hold", "mem_floor"))
+        self.assertEqual(self.rows()[0]["hold_reason"], "mem_floor")
+
+    def test_1b_a_policy_fault_keeps_the_cap(self):
+        with self.broken("standing_failures"):
+            rc, d, _ = self.decide("implement: x", prompt=BRIEF, mem=3500, running=["f8-implementer"] * 3)
+        self.assertEqual((rc, d["decision"], d["hold"]["reason"]), (1, "hold", "cap"))
+
+    def test_1c_a_policy_fault_proceeds_at_the_table_level(self):
+        normal = self.decide("implement: x", prompt=BRIEF)[1]
+        self.assertIsNotNone(normal["skills_line"])                    # what the fault drops
+        for name in ("features", "standing_failures"):
+            with self.subTest(name), self.broken(name):
+                rc, d, _ = self.decide("implement+1: x", prompt=BRIEF, workflow={"run": "r", "index": 0}, tool_use_id="t-" + name)
+            self.assertEqual((rc, d["decision"], d["model"], d["effort_target"], d["level"]), (0, "proceed", "sonnet", "medium", 2))
+            self.assertEqual((d["skills_line"], d["type"], d["hold"], d["brief_gaps"]), (None, None, None, None))
+            self.assertEqual(set(d), set(normal))
+            self.assertEqual(self.rows()[-2]["decision"], "proceed")
+            self.assertEqual(set(self.rows()[-2]) - {"ms"}, set(self.rows()[0]) - {"ms"})
+            self.assertEqual(self.errors()[-1], ("decide", "policy_failed"))
+        with self.broken():
+            rc, d, _ = self.decide("just do it", tool_use_id="t9")             # no kind: no model, as for an unknown kind
+        self.assertEqual((rc, d["model"], d["level"]), (0, None, None))
+
+    def test_1d_stderr_names_the_class_not_the_message(self):
+        with self.broken():
+            rc, d, err = self.decide("implement: x", prompt=BRIEF)
+        self.assertEqual(rc, 0)
+        self.assertIn("policy failed: RuntimeError", err)
+        self.assertNotIn("SECRET", err)
+        self.assertNotIn("SECRET", open(self.ledger).read())
+
+
 if __name__ == "__main__":
     unittest.main()
