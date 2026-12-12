@@ -1673,6 +1673,8 @@ commit each, tests in class `Fixes1213` of `scripts/test_f8_route.py` (item 7 al
 5. **Capacity, not planned concurrency.** The `caps mismatch` check compared the local writer cap with
    `execution.maxConcurrent`, which is the number of workers the router plans to run (0 for a single piece), and
    so set the writer cap to 0. It now compares with `execution.resources.maxConcurrent`; absent, no mismatch.
+6. **The cut never drops a safety skill.** Before the slice is cut to `skills.max`, `verification-integrity`
+   and `safe-git-ci-discipline` (when present) go first, the rest keep the worker's order.
 
 ## 15. Community and open-source comparison
 

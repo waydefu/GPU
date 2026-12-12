@@ -38,6 +38,7 @@ FAMILIES = ("haiku", "sonnet", "opus", "fable")
 SUBS = ("decide", "plan", "note", "learn", "params-diff", "status-line")
 SKILL_TAIL = " Load each with the Skill tool when you reach the step it covers; skip one that does not apply."
 MODES = ("lite", "full", "ultra")
+SAFETY_SKILLS = ("verification-integrity", "safe-git-ci-discipline")      # kept first when the slice is cut to skills.max
 TAIL_BYTES = 4_000_000        # what every `decide` reads of the ledger: the last 2000 rows
 # With an arm open `decide` also counts the arm's outcomes. It streams at most the last 16 MB, never the whole file: a ledger of
 # 300 MB would otherwise cost gigabytes per spawn. Ceiling: 16 MB is about 120 days at 80 dispatches a day; on a busier ledger
@@ -762,7 +763,9 @@ def skills_for(c, req, kind, typ, cls, feat, prompt):
     if sl is None:
         return res, None, rev
     mx = p["skills"]["max"]
-    routed = [s for s in sl["skills"] if not re.search(r"(?<![a-z0-9-])" + re.escape(s) + r"(?![a-z0-9-])", prompt)][:mx]
+    left = [s for s in sl["skills"] if not re.search(r"(?<![a-z0-9-])" + re.escape(s) + r"(?![a-z0-9-])", prompt)]
+    # The worker lists the verify phase after the piece's own phase, so a plain cut to skills.max can drop the safety skills.
+    routed = ([s for s in SAFETY_SKILLS if s in left] + [s for s in left if s not in SAFETY_SKILLS])[:mx]
     res.update(routed=routed, source=sl["source"])
     if typ in p["skills"]["apply_types"] and routed and "[f8-route]" not in prompt:
         res["applied"] = True

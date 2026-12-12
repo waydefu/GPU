@@ -1880,6 +1880,15 @@ class Fixes1213(Base):
         d = json.loads(self.plan("--native", "off", facts=facts)[1])
         self.assertEqual((d["caps"]["writer"], "router_caps" in d["limited_by"]), (1, True))
 
+    def test_6_the_cut_keeps_the_safety_skills(self):
+        self.stub_worker(skills=["a", "b", "safe-git-ci-discipline", "c", "verification-integrity"])
+        d = self.decide("implement: x", prompt=BRIEF)[1]
+        self.assertEqual(d["skills"]["routed"], ["verification-integrity", "safe-git-ci-discipline", "a"])
+        self.env["F8_STATE_DIR"] = os.path.join(self.t, "st6")
+        self.stub_worker(skills=["a", "b", "c", "verification-integrity"])
+        d = self.decide("implement: x", prompt=BRIEF)[1]
+        self.assertEqual(d["skills"]["routed"], ["verification-integrity", "a", "b"])
+
 
 if __name__ == "__main__":
     unittest.main()
