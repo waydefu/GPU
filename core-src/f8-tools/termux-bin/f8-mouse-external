@@ -68,7 +68,18 @@ fi
 display_id=${external%%|*}
 display_uid=${external#*|}
 
-result=$($ADB -s "$DEVICE" shell service call input 42 \
+# Transaction code of IInputManager.addUniqueIdAssociationByDescriptor changes between Android releases
+# (read from IInputManager$Stub in /system/framework/framework.jar): SDK 36 (Android 16) = 42;
+# SDK 37 (Android 17, HyperOS 4, checked 2026-12-14) = 56 (0x38), where 42 became isMicMuted.
+# Unknown SDK: refuse rather than call a wrong method.
+sdk=$($ADB -s "$DEVICE" shell getprop ro.build.version.sdk 2>/dev/null | tr -d '\r')
+case "$sdk" in
+    36) tx=42 ;;
+    37) tx=56 ;;
+    *) say "F8：Android SDK $sdk 未驗證，未綁定"; exit 1 ;;
+esac
+
+result=$($ADB -s "$DEVICE" shell service call input "$tx" \
     s16 "$mouse_descriptor" s16 "$display_uid" 2>&1)
 
 if printf '%s\n' "$result" | grep -qiE 'securityexception|exception while|error'; then
@@ -80,8 +91,12 @@ fi
 $ADB -s "$DEVICE" shell am broadcast --user 0 \
     -a com.termux.x11.CHANGE_PREFERENCE -p com.termux.x11 \
     --es pointerCapture true >/dev/null 2>&1 || true
-$ADB -s "$DEVICE" shell am start --display "$display_id" \
-    -n com.termux.x11/.MainActivity >/dev/null 2>&1 || true
+# Android 17 refuses launches onto the mirrored external display (the task is moved there by f8desk-external
+# instead), so the focusing launch below is for Android 16 only.
+if [ "$sdk" = 36 ]; then
+    $ADB -s "$DEVICE" shell am start --display "$display_id" \
+        -n com.termux.x11/.MainActivity >/dev/null 2>&1 || true
+fi
 
 sleep 0.4
 after=$($ADB -s "$DEVICE" shell dumpsys input 2>&1)

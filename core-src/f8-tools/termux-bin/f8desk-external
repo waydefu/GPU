@@ -51,16 +51,46 @@ xfce_alive() {
     proot-distro login ubuntu --shared-tmp -- /bin/bash -lc 'pgrep -x xfce4-session >/dev/null 2>&1' >/dev/null 2>&1
 }
 
+# Android 17 / HyperOS 4 (2026-12-14): the wired display is forced to mirror and cannot host tasks, so
+# `am start --display <id>` is refused ("activity launch is not allowed on a display that cannot host tasks").
+# Moving an existing task there is still allowed (ActivityTaskManagerService.moveRootTaskToDisplay only needs
+# INTERNAL_SYSTEM_WINDOW, which adb shell holds): open Termux:X11 on the phone, then `am display move-stack`.
+# The moved task is fullscreen 1920x1080 with no Android taskbar. Unplugging the display sends it back to the phone.
+# Revert: <this file>.bak-20261214-movestack (the Android 16 `am start -S --display` version).
+F8_ADB_DEV=""
+adb_sh() {
+    fakeroot env ANDROID_NO_USE_FWMARK_CLIENT=1 adb -s "$F8_ADB_DEV" shell "$@" 2>/dev/null </dev/null | tr -d '\r'
+}
+
+x11_task_id() {
+    adb_sh am stack list | sed -n 's/^ *taskId=\([0-9][0-9]*\): com\.termux\.x11\/.*/\1/p' | head -n 1
+}
+
+# Bind the first external pointer device (Event Hub block of dumpsys input: Classes has CURSOR and EXTERNAL) to the
+# external display; no such device, nothing to bind. f8-mouse-external shows its own toast.
+bind_external_mouse() {
+    if adb_sh dumpsys input | awk '
+            /^Event Hub State:/ { hub = 1; next }
+            hub && /^Input Reader State/ { exit }
+            hub && /^ +[0-9]+: / { cursor = 0; next }
+            hub && /^ +Classes:/ { cursor = ($0 ~ /CURSOR/ && $0 ~ /EXTERNAL/) }
+            hub && cursor && /^ +Descriptor: / { found = 1; exit }
+            END { exit !found }'; then
+        f8-mouse-external >/dev/null 2>&1 || true
+    fi
+}
+
 show_x11() {
-    local port display_id
+    local port display_id task_id i
 
     port="$(f8-adb-port 2>/dev/null || true)"
 
     if [ -n "$port" ]; then
-        fakeroot env ANDROID_NO_USE_FWMARK_CLIENT=1 adb connect 127.0.0.1:"$port" >/dev/null 2>&1 || true
+        F8_ADB_DEV="127.0.0.1:$port"
+        fakeroot env ANDROID_NO_USE_FWMARK_CLIENT=1 adb connect "$F8_ADB_DEV" >/dev/null 2>&1 || true
 
         display_id="$(
-            fakeroot env ANDROID_NO_USE_FWMARK_CLIENT=1 adb -s "127.0.0.1:$port" shell dumpsys display 2>/dev/null |
+            adb_sh dumpsys display |
             grep 'mBaseDisplayInfo=DisplayInfo' |
             grep 'type EXTERNAL' |
             sed -n 's/.*displayId \([0-9][0-9]*\).*/\1/p' |
@@ -68,13 +98,24 @@ show_x11() {
         )"
 
         if [ -n "$display_id" ]; then
-            fakeroot env ANDROID_NO_USE_FWMARK_CLIENT=1 \
-                adb -s "127.0.0.1:$port" shell am start -S \
-                --display "$display_id" \
-                --windowingMode 1 \
-                -n com.termux.x11/com.termux.x11.MainActivity \
-                >/dev/null 2>&1
-            return
+            task_id="$(x11_task_id)"
+            if [ -z "$task_id" ]; then
+                am start --user 0 -n com.termux.x11/com.termux.x11.MainActivity >/dev/null 2>&1
+                for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
+                    sleep 0.3
+                    task_id="$(x11_task_id)"
+                    [ -n "$task_id" ] && break
+                done
+            fi
+
+            if [ -n "$task_id" ]; then
+                adb_sh am display move-stack "$task_id" "$display_id" >/dev/null
+                # the task's root-task line names the display it is on now
+                if adb_sh am stack list | grep -q "RootTask id=$task_id .*displayId=$display_id "; then
+                    bind_external_mouse
+                    return
+                fi
+            fi
         fi
     fi
 
