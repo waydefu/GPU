@@ -365,9 +365,6 @@ def deploy_plugins(s):
     on = settings_obj("enabledPlugins").get(MOD_PLUGIN) is True
     out.append((bool(commit) and on and mod.get("version") == commit[:12], "f8-route plugin enabled at the deployed commit",
                 f"plugin {mod.get('version')} {'on' if on else 'off'}, deployed {str(commit)[:12]}"))
-    skills = plugin_entry(SKILLS_PLUGIN).get("installPath") or ""
-    worker = bool(skills) and os.path.isfile(p(f"{skills}/router/worker-cli.mjs"))
-    out.append((True if worker else WARN, "agent-skills plugin has router/worker-cli.mjs", f"not in {skills or 'an installed plugin'}: no skills line"))
     return out
 
 
@@ -654,7 +651,7 @@ def selftest_route(root):
     skills_dir = f"/root/.claude/plugins/cache/waydefu-agent-skills/agent-skills/{skills[:12]}"
     stub = root + "/deploy-stub.py"
 
-    def build(status=None, rc=0, settings=None, plugins=None, claude=None, table=None, rows=None, params=True, worker=True,
+    def build(status=None, rc=0, settings=None, plugins=None, claude=None, table=None, rows=None, params=True,
               deployed=None, link_at=None, journal=None, old_release=None):
         shutil.rmtree(root, ignore_errors=True)
         s = {"deployed": gpu, "in_progress": False, "running": None, "interrupted": None, "edits": [], "owed": [], "installer_running": None,
@@ -668,8 +665,6 @@ def selftest_route(root):
             fh.write(f"import sys\nsys.stdout.write(open({root + '/status.json'!r}).read())\nsys.exit({rc})\n")
         put("/root/.claude/settings.json", settings or {"enabledPlugins": {MOD_PLUGIN: True}, "env": {"CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS": "17"}})
         put(PLUGINS, plugins or {"plugins": {MOD_PLUGIN: [{"version": gpu[:12]}], SKILLS_PLUGIN: [{"version": skills[:12], "installPath": skills_dir}]}})
-        if worker:
-            put(f"{skills_dir}/router/worker-cli.mjs", "")
         put(f"/root/.local/share/f8-route/releases/{gpu[:12]}/f8_dispatch_params.json", json.dumps(SELF_PARAMS) if params else "{")
         os.symlink(f"releases/{gpu[:12]}", p(ROUTE_CURRENT))
         if link_at is not None:
@@ -727,7 +722,6 @@ def selftest_route(root):
          [("f8-route plugin enabled at the deployed commit", "FAIL")]),
         ("mod at another commit", dict(plugins={"plugins": {MOD_PLUGIN: [{"version": "c" * 12}], SKILLS_PLUGIN: [{"installPath": skills_dir}]}}),
          [("f8-route plugin enabled at the deployed commit", "FAIL")]),
-        ("no worker slice", dict(worker=False), [("agent-skills plugin has router/worker-cli.mjs", "WARN")]),
         ("model release", dict(rows=good + [{"ev": "decide", "ts": now, "id": "d-x", "model_applied": "sonnet", "model_expected": "claude-sonnet-t"},
                                             {"ev": "start", "ts": now, "id": "d-x", "model_resolved": "claude-sonnet-u"}]),
          [("model aliases resolve to policy.model_epoch", "WARN")]),
@@ -742,7 +736,7 @@ def selftest_route(root):
          [(table_check, "FAIL")]),
         ("table edited", dict(table=render_table(SELF_PARAMS).replace("| 12 |", "| 10 |")), [(table_check, "FAIL")]),
         ("odd settings and plugins", dict(settings={"enabledPlugins": [MOD_PLUGIN], "env": "17"}, plugins={"plugins": "x"}),
-         [(env_check, "FAIL"), ("agent-skills plugin has router/worker-cli.mjs", "WARN"), ("f8-route plugin enabled at the deployed commit", "FAIL")]),
+         [(env_check, "FAIL"), ("f8-route plugin enabled at the deployed commit", "FAIL")]),
         ("a check that crashes", dict(status={"interrupted": "yes"}, rc=1), [("deploy_set_status (crashed)", "FAIL")]),
         ("env off", dict(settings={"enabledPlugins": {MOD_PLUGIN: True}, "env": {"CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS": "8"}}), [(env_check, "FAIL")]),
         ("params unreadable", dict(params=False), [(env_check, "FAIL"), (table_check, "FAIL")]),
