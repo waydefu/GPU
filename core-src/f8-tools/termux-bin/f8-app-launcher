@@ -99,7 +99,27 @@ INDEX="$(printf '%s' "$RESULT" | jq -r '.index // -1')"
 
 COMPONENT="${COMPONENTS[$INDEX]}"
 
-"${ADB[@]}" shell am start -S \
-    --display "$DISPLAY_ID" \
-    --windowingMode 1 \
-    -n "$COMPONENT" >/dev/null 2>&1 || fail "F8：App 外接啟動失敗"
+# Android 17 / HyperOS 4 (2026-12-14): the wired display is forced to mirror and cannot host tasks, so
+# `am start --display <id>` is refused. Moving an existing task there is still allowed: start the app on the
+# phone, then `am display move-stack <taskId> <displayId>`. The moved task is fullscreen on the external display
+# (no Android taskbar there, so no back/home keys). Revert: <this file>.bak-20261214-movestack.
+PKG="${COMPONENT%%/*}"
+PKG_RE="${PKG//./\\.}"
+
+"${ADB[@]}" shell am start -S -n "$COMPONENT" </dev/null >/dev/null 2>&1 || fail "F8：App 啟動失敗"
+
+TASK_ID=""
+for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
+    TASK_ID="$(
+        "${ADB[@]}" shell am stack list </dev/null 2>/dev/null |
+        sed -n "s/^ *taskId=\([0-9][0-9]*\): $PKG_RE\/.*/\1/p" | head -n 1
+    )"
+    [ -n "$TASK_ID" ] && break
+    sleep 0.3
+done
+[ -n "$TASK_ID" ] || fail "F8：找不到 App 的工作視窗"
+
+"${ADB[@]}" shell am display move-stack "$TASK_ID" "$DISPLAY_ID" </dev/null >/dev/null 2>&1
+# the task's root-task line names the display it is on now
+"${ADB[@]}" shell am stack list </dev/null 2>/dev/null |
+    grep "RootTask id=$TASK_ID .*displayId=$DISPLAY_ID " >/dev/null || fail "F8：App 搬到外接螢幕失敗"

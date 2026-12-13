@@ -6,6 +6,32 @@
 
 ---
 
+## 2026-12-14　升級 Android 17（HyperOS 4）後外接桌面失效
+
+### A1. 外接螢幕只剩鏡像，「F8 外接」開不過去
+- **症狀**：升級到 HyperOS 4（OS4.0.1.0，Android 17／SDK 37）後，「外接 Linux 桌面」把桌面開在手機上，外接螢幕只顯示手機畫面的鏡像。`am start --display <id>` 回 `activity launch is not allowed on a display that cannot host tasks`。
+- **原因**：Android 17 新增「外接螢幕內容模式管理」。`DesktopModeHelper.canEnterDesktopMode()` 為 false 時（這台 `config_isDesktopModeSupported=false`），`SecondaryDisplayPolicy.forceEnableMirrorBuiltInDisplaySettingIfNeeded()` 會把 `secure mirror_built_in_display` 寫回 1，外接螢幕的 `canHostTasks=false`，啟動檢查（`ActivityTaskSupervisor.isCallerAllowedToLaunchOnDisplay`）就拒絕。Android 16 的 `force_desktop_mode_on_external_displays=1` 仍在，但已不起作用。
+- **試過、確定不行的（沒有 root）**：`settings put secure mirror_built_in_display 0`（寫得進去，馬上被改回 1）；`setprop persist.wm.debug.desktop_mode_enforce_device_restrictions false`（`Failed to set property`，只有 userdebug 的 sepolicy 允許 shell 設）；`cmd overlay fabricate`（要 root）與直接呼叫 `IOverlayManager.commit`（`Non-root shell cannot fabricate overlays`）；aconfig 旗標全是唯讀。
+- **修法**：不能「開」但可以「搬」。先把 App 開在手機，再 `am display move-stack <taskId> <displayId>`（taskId 取自 `am stack list`）。`ActivityTaskManagerService.moveRootTaskToDisplay` 只檢查 `INTERNAL_SYSTEM_WINDOW`（adb shell 有），`Task.reparent` 以 pid／uid `-1/-1` 呼叫檢查，在 `canHostTasks` 判斷之前就放行。搬過去的工作視窗是滿版 1920×1080、沒有 Android 工作列，手機螢幕照常可用。`f8desk-external`、`f8-app-launcher` 已改成這個做法，`f8-auto` 的綁滑鼠併進 `f8desk-external`，選單拿掉「外接 App 改成滿版」（`f8-fullscreen` 的 `am start --display` 在 Android 17 會被拒）。備份：各檔的 `.bak-20261214-movestack`。
+- **避免**：拔掉螢幕，工作視窗會回到手機（`removeMode 0`）；重開機或重插後要再按一次小工具。這是 AOSP 的行為、不是小米的漏洞，但日後系統更新仍可能補上檢查：小工具失效時先用計算機重測 `move-stack`。備案（都還沒做）：用 `wm size 1080x1920` 讓鏡像滿版（實測可行，手機螢幕會顯示同一個桌面）；寫 App 用 Presentation 投到外接螢幕。
+
+### A2. 滑鼠綁到外接螢幕的呼叫編號換了
+- **症狀**：`service call input 42 ...` 不再綁定滑鼠，也沒有錯誤。
+- **原因**：`IInputManager.addUniqueIdAssociationByDescriptor` 的 binder 編號隨 Android 版本改變：SDK 36 是 42，SDK 37 是 56；SDK 37 的 42 是 `isMicMuted`（回傳值而已，沒有副作用）。解除綁定是 57。
+- **修法**：`f8-mouse-external` 依 `ro.build.version.sdk` 選編號，沒驗證過的版本直接拒絕。綁定只存在記憶體，重開機後消失。
+- **避免**：系統大改版後，從 `/system/framework/framework.jar` 的 `IInputManager$Stub` 重新讀 `TRANSACTION_addUniqueIdAssociationByDescriptor`，不要沿用舊編號。
+
+### A3. 外接螢幕上滑鼠變慢
+- **原因**：Termux:X11 用指標擷取收原始位移（Android 的「指標速度」不適用），再乘上所在螢幕的密度（`TouchInputHandler.java` 的 `capturedPointerSpeedFactor * mMetrics.density`）：手機 480dpi 是 3.0，外接螢幕 128dpi 是 0.8，所以只剩約四分之一。
+- **修法**：Termux:X11 偏好設定的「Captured pointer speed factor」調高（上限 300），或調 XFCE 的滑鼠加速。
+
+### 這次升級另外確認沒變的
+- 幽靈行程限制仍關閉（`persist.sys.fflag.override.settings_enable_monitor_phantom_procs=false`）。
+- 小工具解析的 `dumpsys display`／`dumpsys input`／`dumpsys activity activities` 格式、`settings put global`（`persist.security.adbinput=1`）、`f8-audio-route` 用的 `IAudioService` 方法都還在。外接螢幕的 displayId 從 19 變成 4（腳本本來就是動態找）。
+- 系統更新會關掉無線偵錯，Wi-Fi 重連也會；小工具失效先查它。
+
+---
+
 ## 2026-12-07　輸入法切不到中文、上下工作列不見
 
 ### I1. GTK 程式沒挑到 fcitx5，Shift／Ctrl+Space 都沒反應
