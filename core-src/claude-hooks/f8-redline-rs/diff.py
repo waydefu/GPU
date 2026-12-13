@@ -618,7 +618,9 @@ def run(cmd, b, extra):
                 json.dump(body, f)
         env['F8_REDLINE_ALLOW_DIR'] = pdir
     env.update(extra)
-    r = subprocess.run(cmd, input=b, capture_output=True, env=env, timeout=60, preexec_fn=cap)
+    # 300 s: the Python reference alone takes 58-70 s on the fixed 'npx vitest run ' + 'a' * 60000 input in PRoot
+    # (2026-12-14, quadratic in evaluate(), pre-existing), so 60 s made install.sh fail on timing, not a difference.
+    r = subprocess.run(cmd, input=b, capture_output=True, env=env, timeout=300, preexec_fn=cap)
     logged = {}  # file name -> content: decisions.jsonl, heavy.jsonl, and anything that should not be there
     for name in sorted(os.listdir(logs)) if os.path.isdir(logs) else []:
         with open(os.path.join(logs, name), 'rb') as f:
