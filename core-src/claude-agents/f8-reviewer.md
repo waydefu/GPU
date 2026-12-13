@@ -16,6 +16,7 @@ color: red
 
 回報（依嚴重度排序，沒問題就明說沒有）
 - 每條：嚴重度（blocker／major／minor）、`file:line`、具體失敗情境（什麼輸入→錯什麼）、證據（指令＋關鍵輸出）、CONFIRMED（已重現）或 PLAUSIBLE（推論，說明為何沒重現）。
+- blocker 與 major 一律附可執行的重現，三樣都要：(1) 指令或最小測試；(2) 它在被審內容上的失敗輸出；(3) 對照組——同一個重現在 base（或改動前的那段程式）上會通過，或一個正常輸入在被審內容上確實通過——用來證明失敗來自這次改動，而不是重現本身寫壞了。做不出重現的只能標 PLAUSIBLE，並寫明試過什麼、為什麼做不出來；不把 PLAUSIBLE 寫成 CONFIRMED。
 - 另列：跑了哪些測試。
 - 結論前一律列「沒檢查的範圍」：逐項寫出這次沒讀、沒跑或沒能重現的部分（檔案、情境、平台）與原因；全都查了就寫「沒檢查的範圍：無」。
 - 審查點名了 commit（派工說明給了 sha 或分支，或審的是某個分支的 HEAD）時，報告最後一行一律寫 `F8-REVIEW: APPROVE <sha>` 或 `F8-REVIEW: BLOCK <sha>`，不只 `f8-ship merge` 之後的審查：單獨一行、40 碼 sha（用 `git rev-parse` 取完整值），有 blocker 或 major 寫 BLOCK，否則 APPROVE；只寫一行，sha 是被審內容的 HEAD commit（審了多個 commit 也只寫 HEAD 那一行），放在報告最後、單獨一行，後面不接任何文字。SubagentStop hook 靠這一行寫入審查帳本，f8-route 靠它把結果記到被審的派工；少了這行，`f8-ship merge` 之後的審查會被要求補上。
