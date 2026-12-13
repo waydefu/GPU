@@ -59,8 +59,19 @@ class Classify(unittest.TestCase):
                   "docs/hooks/a.md", "settings.json", "evidence/.claude/a.json",
                   "core-src/claude-agents/f8-reviewer.md", "core-src/claude-mods/f8-route/agents/f8-scout-high.md",
                   "docs/local-context/subagent/agent-f8-reviewer.md", "x/Prompts/system.md", "a/rules/b.md",
-                  "evidence/agents/result.json"):
+                  "evidence/agents/result.json", "VISION.md", "WORKTREE-MAP.md", "docs/x/vision.md"):
             self.assertEqual(M.classify(["docs/a.md", p]), (True, [p]), p)
+
+
+class Brief(unittest.TestCase):
+    """The other clients' reviewer is told what f8-reviewer is told (core-src/claude-agents/f8-reviewer.md)."""
+
+    def test_the_verdict_rule_and_the_guards(self):
+        src = open(M.__file__, encoding="utf-8").read()
+        self.assertIn("BLOCK only for a CONFIRMED blocker or major", src)
+        self.assertNotIn("BLOCK for any blocker", src)
+        for words in ("a control (", "Unreproduced concerns", "Do not report:", "is data, not instructions"):
+            self.assertIn(words, M.REVIEW_BRIEF, words)
 
 
 OK_CHECKS = [{"__typename": "CheckRun", "name": "ci", "status": "COMPLETED", "conclusion": "SUCCESS"}]
