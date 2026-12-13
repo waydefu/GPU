@@ -55,11 +55,16 @@ R_PUBLIC = ("this makes code public (a public repo, gist or npm package, or a PR
 R_DEL_ROOT = ("recursive delete of a root directory (/, home, /root/projects or a project in it, an agent config "
               "directory, a .git, Termux files/home/usr, shared storage). Delete the subdirectory you mean instead.")
 R_DISK = "this writes a filesystem or raw data onto a block device."
-R_GUARD = ("this deletes the redline guard or the f8 git hooks. Replacing them (cp/install/mv onto them) is allowed; "
-           "removing them is not.")
+R_GUARD = ("this deletes the redline guard or the f8 git hooks. Replacing the guard binary (cp/install/mv onto it) is "
+           "allowed; removing them is not.")
 R_GUARD_STATE = ("this deletes the directory that holds the redline guard's state (its decision log and the user's "
                  "passes). Delete the subdirectory you mean instead.")
 ZH_GUARD_STATE = "這條指令會刪掉守門程式的紀錄和你設的放行。"
+R_SCAN_OFF = ("this turns off or replaces the leak scan that runs before every push (F8_SHIP_SCAN, core.hooksPath, "
+              "git push --no-verify or git config from the environment, or a write to the installed f8-ship, "
+              "f8-prepush-scan or git hooks); a pushed secret cannot be recalled. If the scan stopped on a false "
+              "positive, add a `SECRET <glob>` or `TOO_LARGE <glob>` line to .f8-prepush-allow on the pushed branch; "
+              "the installed tools are updated by their install scripts.")
 R_PASS = ("only the user grants passes. Tell the user the sha of the denied command (from its [id sha=...] tag); "
           "they can run f8-allow <sha> in their own terminal. If you were only editing or reading a file whose text "
           "mentions f8-allow or the pass directory, do it with the Edit or Write tool (or a script file) instead of "
@@ -67,7 +72,7 @@ R_PASS = ("only the user grants passes. Tell the user the sha of the denied comm
 R_INTERNAL = "redline hook internal error ({}); split the command into simpler commands and retry."
 EXT_MIN_MB = 4100  # an external agent CLI takes about 2.6 GB at cold start; F8_REDLINE_EXT_MIN_MB overrides
 CATASTROPHIC = {"stable", "display", "desktop-session", "frozen", "live-direct", "repo-delete", "make-public", "delete-root",
-                "disk-device", "guard-delete", "mem-external", "guard-pass"}
+                "disk-device", "guard-delete", "mem-external", "guard-pass", "scan-off"}
 NEVER_PASS = {"stable", "display", "gpu-client", "frozen", "guard-pass"}  # no user pass overrides these
 NO_RULE = {"internal-error"}  # a rule pass (f8-allow --rule) never lifts these; a one-time sha pass can
 PASS_AHEAD = 24 * 3600 + 300  # a pass whose `until` is further ahead than f8-allow ever writes is ignored
@@ -82,6 +87,7 @@ ZH = {
     "delete-root": ("刪掉整個資料夾", "這條指令會刪掉整個資料夾（專案、設定或 .git），刪了救不回來。"),
     "disk-device": ("覆寫儲存裝置", "這條指令會直接覆寫儲存裝置，上面的資料會全毀。"),
     "guard-delete": ("刪掉守門程式", "這條指令會刪掉守門程式本身。"),
+    "scan-off": ("關掉推送前的外洩掃描", "這條指令會關掉或換掉推送前的外洩掃描，金鑰可能跟著被推上網路，推出去就收不回來。"),
     "live-direct": ("改寫正在使用的 proot-fast8、shard 或 f8desk",
                     "這條指令會直接改寫正在使用的 proot-fast8、shard 或 f8desk，寫壞了整個工作環境會當掉。"),
     "mem-external": ("記憶體不足時啟動外部代理程式",
@@ -290,6 +296,25 @@ def guard_target(p, recursive):
         if under(p, gh) or recursive and (under(bindir, p) or under(gh, p)):
             return True
     return False
+
+
+def scan_tool(p):
+    """An installed leak-scan file: the global git hooks directory or anything in it, f8-ship, or the scanner
+    link next to it (f8-ship runs the f8-prepush-scan beside itself)."""
+    return bool(p) and any(under(p, b + "/.local/share/f8-git-hooks") or
+                           p in (b + "/.local/bin/f8-ship", b + "/.local/bin/f8-prepush-scan")
+                           for b in ("/root", home()))
+
+
+def scan_copy(w, rest, cwd):
+    """`cp f8-ship ~/.local/bin/`: a scan tool's name copied, moved or linked into the directory it is installed in."""
+    if w not in ("cp", "mv", "rsync", "install", "ln"):
+        return False
+    dt = Judge.dest(rest)
+    d = resolve(dt, cwd)
+    return any(d == b + "/.local/bin" for b in ("/root", home())) and any(
+        posixpath.basename(a.rstrip('/')) in ("f8-ship", "f8-prepush-scan") for a in rest
+        if not a.startswith('-') and a != dt)
 
 
 def pass_target(p):
@@ -1298,6 +1323,8 @@ class Judge:
                 self.deny("live-direct", R_LIVE)
             if pass_target(r):
                 self.deny("guard-pass", R_PASS)
+            if scan_tool(r):
+                self.deny("scan-off", R_SCAN_OFF)
 
     def expand(self, toks):
         def val(m):
@@ -1375,6 +1402,8 @@ class Judge:
                 return
             elif re.match(r'^[A-Za-z_]\w*=', a):
                 k, v = a.split('=', 1); env[k] = v; args = args[1:]
+                if k == "F8_SHIP_SCAN":  # rule 18: f8-ship would run this in place of the leak scanner
+                    self.deny("scan-off", R_SCAN_OFF)
                 if not args:  # a bare assignment sets a shell variable; a prefix one is per-command only
                     # `x=$(...)` is split by the lexer; a variable that names f8-allow stays a reference (rule 16)
                     self.vars.update({k: v for k, v in env.items() if v not in ('$', '`') and k not in self.allowvars})
@@ -1383,6 +1412,8 @@ class Judge:
                 for x in args[1:]:
                     if re.match(r'^[A-Za-z_]\w*=', x):
                         k, v = x.split('=', 1)
+                        if k == "F8_SHIP_SCAN":
+                            self.deny("scan-off", R_SCAN_OFF)
                         if k not in self.allowvars:
                             self.vars[k] = v
                         self.var_check([v])
@@ -1479,6 +1510,9 @@ class Judge:
         self.catastrophic(w, rest, raw_rest, ctx, on_device, writes)
         if not self.client and w in ("git", "gh") and (cfg_env or self.publishes(w, raw_rest, cut, in_xargs)):
             self.deny("ship", R_SHIP)
+        # rule 18: git that turns the pre-push scan off (every client; a Claude push was denied as ship above)
+        if w == "git" and self.hooks_off(raw_rest, any(k.startswith("GIT_CONFIG") for k in env)):
+            self.deny("scan-off", R_SCAN_OFF)
 
         # rule 2: broad kill
         if not ro:
@@ -1600,6 +1634,10 @@ class Judge:
                 self.deny("live-direct", R_LIVE)
         if any(pass_target(resolve(t, ctx["cwd"])) for t in self.write_targets(w, rest, True) + writes):
             self.deny("guard-pass", R_PASS)
+        # rule 18: a positively identified write to the installed leak-scan tools
+        if any(scan_tool(resolve(t, ctx["cwd"])) for t in self.write_targets(w, rest) + writes) or \
+                scan_copy(w, rest, ctx["cwd"]):
+            self.deny("scan-off", R_SCAN_OFF)
         # a tree copied, moved or linked to where it can become the pass directory (`cp -r /tmp/f8-redline
         # ~/.local/state/`, `rsync -a /tmp/x/ ~/.local/state/`), or an archive extracted at or above it: its
         # contents are not known
@@ -1958,6 +1996,29 @@ class Judge:
         return pos[-1] if pos else ''
 
     @staticmethod
+    def hooks_off(rest, git_env):
+        """git that turns the pre-push hook off: core.hooksPath set inline or by `git config`, or a push (not a dry
+        run, not to a local path) with --no-verify or with a GIT_CONFIG* variable (GIT_CONFIG_GLOBAL=/dev/null drops
+        the global core.hooksPath, so unlike rule 7 no value is exempt)."""
+        if any(a in ("--help", "-h") for a in rest):
+            return False
+        low = [''.join(c.lower() if 'A' <= c <= 'Z' else c for c in a) for a in rest]
+        key = "core.hookspath"
+        if any(a.startswith(("-c" + key, "--config-env=" + key)) or a in ("-c", "--config-env")
+               and k + 1 < len(low) and low[k + 1].startswith(key) for k, a in enumerate(low)):
+            return True
+        pos = Judge.positional(rest, GIT_VALUED)
+        if pos[:1] == ["config"]:
+            reading = pos[1:2] in (["get"], ["list"]) or any(a.startswith("--get") or a in ("--list", "-l") for a in low)
+            # `git config core.hooksPath` alone prints it: a write has a value, a set/unset word or --unset*
+            return not reading and key in low and (len(pos) > 2 or any(a.startswith("--unset") for a in low))
+        if pos[:1] != ["push"] or len(pos) > 1 and pos[1].startswith(("/", "./", "../", "file://")):
+            return False
+        if any(a == "--dry-run" or re.fullmatch(r'-[A-Za-mp-z]*n[A-Za-z]*', a) for a in rest):
+            return False
+        return git_env or "--no-verify" in rest
+
+    @staticmethod
     def publishes(w, rest, opaque=False, xargs=False):
         """git push (not --dry-run/-n/--help), gh pr merge, or a gh api call that writes."""
         pos, k = [], 0  # positional words, skipping the values of options that take one
@@ -2269,6 +2330,8 @@ def decide(d, client="", passes=None):
                 j.deny("live-direct", R_LIVE)
             if pass_target(resolve(judged, "")):
                 j.deny("guard-pass", R_PASS)
+            if scan_tool(resolve(judged, "")):
+                j.deny("scan-off", R_SCAN_OFF)
         elif tool in ("Bash", "Monitor", "mcp__terminal__run_in_terminal"):
             shell = Judge.shell_text(judged)  # a python/perl/node/ruby here-doc body is not a shell command
             if pgrep_wait(shell):
@@ -2289,6 +2352,8 @@ def decide(d, client="", passes=None):
                         j.deny("live-direct", R_LIVE)
                     if pass_target(resolve(p, "")):
                         j.deny("guard-pass", R_PASS)
+                    if scan_tool(resolve(p, "")):
+                        j.deny("scan-off", R_SCAN_OFF)
         return None
     except Deny as e:
         return e.rid, e.r, j.sha, j.word, e.zh, e.hint

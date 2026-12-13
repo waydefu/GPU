@@ -250,12 +250,13 @@ const R_REPO_DEL: &str = "deleting a GitHub repository cannot be undone.";
 const R_PUBLIC: &str = "this makes code public (a public repo, gist or npm package, or a PR to termux/termux-x11); publishing something new is the user's decision.";
 const R_DEL_ROOT: &str = "recursive delete of a root directory (/, home, /root/projects or a project in it, an agent config directory, a .git, Termux files/home/usr, shared storage). Delete the subdirectory you mean instead.";
 const R_DISK: &str = "this writes a filesystem or raw data onto a block device.";
-const R_GUARD: &str = "this deletes the redline guard or the f8 git hooks. Replacing them (cp/install/mv onto them) is allowed; removing them is not.";
+const R_GUARD: &str = "this deletes the redline guard or the f8 git hooks. Replacing the guard binary (cp/install/mv onto it) is allowed; removing them is not.";
+const R_SCAN_OFF: &str = "this turns off or replaces the leak scan that runs before every push (F8_SHIP_SCAN, core.hooksPath, git push --no-verify or git config from the environment, or a write to the installed f8-ship, f8-prepush-scan or git hooks); a pushed secret cannot be recalled. If the scan stopped on a false positive, add a `SECRET <glob>` or `TOO_LARGE <glob>` line to .f8-prepush-allow on the pushed branch; the installed tools are updated by their install scripts.";
 const R_GUARD_STATE: &str = "this deletes the directory that holds the redline guard's state (its decision log and the user's passes). Delete the subdirectory you mean instead.";
 const ZH_GUARD_STATE: &str = "這條指令會刪掉守門程式的紀錄和你設的放行。";
 const R_PASS: &str = "only the user grants passes. Tell the user the sha of the denied command (from its [id sha=...] tag); they can run f8-allow <sha> in their own terminal. If you were only editing or reading a file whose text mentions f8-allow or the pass directory, do it with the Edit or Write tool (or a script file) instead of inline interpreter code; no pass is needed for that.";
 const EXT_MIN_MB: u64 = 4100; // an external agent CLI takes about 2.6 GB at cold start; F8_REDLINE_EXT_MIN_MB overrides
-const CATASTROPHIC: &[&str] = &["stable", "display", "desktop-session", "frozen", "live-direct", "repo-delete", "make-public", "delete-root", "disk-device", "guard-delete", "mem-external", "guard-pass"];
+const CATASTROPHIC: &[&str] = &["stable", "display", "desktop-session", "frozen", "live-direct", "repo-delete", "make-public", "delete-root", "disk-device", "guard-delete", "mem-external", "guard-pass", "scan-off"];
 const NEVER_PASS: &[&str] = &["stable", "display", "gpu-client", "frozen", "guard-pass"]; // no user pass overrides these
 const NO_RULE: &[&str] = &["internal-error"]; // a rule pass never lifts these; a one-time sha pass can
 const PASS_AHEAD: f64 = 86700.0; // 24 h 5 min: a pass further ahead than f8-allow ever writes is ignored
@@ -287,6 +288,7 @@ const ZH: &[(&str, &str)] = &[
     ("delete-root", "這條指令會刪掉整個資料夾（專案、設定或 .git），刪了救不回來。"),
     ("disk-device", "這條指令會直接覆寫儲存裝置，上面的資料會全毀。"),
     ("guard-delete", "這條指令會刪掉守門程式本身。"),
+    ("scan-off", "這條指令會關掉或換掉推送前的外洩掃描，金鑰可能跟著被推上網路，推出去就收不回來。"),
     ("live-direct", "這條指令會直接改寫正在使用的 proot-fast8、shard 或 f8desk，寫壞了整個工作環境會當掉。"),
     ("mem-external", "現在可用記憶體只有 {mb} MB（門檻 {thr} MB），再啟動外部代理程式（Hermes、AGY、Codex 或 Claude）可能讓系統把整個 Termux 關掉。"),
     ("desktop-session", "這條指令會結束日常桌面的工作階段，所有開著的程式都會關掉。"),
@@ -297,7 +299,7 @@ const ZH: &[(&str, &str)] = &[
 ];
 // every rule id (Python: the keys of ZH; a unit test checks they agree)
 const RULE_IDS: &[&str] = &[
-    "repo-delete", "make-public", "delete-root", "disk-device", "guard-delete", "live-direct", "mem-external", "mem-floor",
+    "repo-delete", "make-public", "delete-root", "disk-device", "guard-delete", "scan-off", "live-direct", "mem-external", "mem-floor",
     "kill", "desktop-session", "stable", "display", "gpu-client", "frozen", "guard-pass", "adb-port", "ship", "pgrep-loop",
     "regex-bomb", "heavy-direct", "cd-state", "env-state", "big-var", "tty", "code-tool", "internal-error", "unknown-client",
 ];
@@ -600,6 +602,28 @@ fn guard_target(p: &str, recursive: bool) -> bool {
         }
     }
     false
+}
+/// An installed leak-scan file: the global git hooks directory or anything in it, f8-ship, or the scanner link
+/// next to it (f8-ship runs the f8-prepush-scan beside itself).
+fn scan_tool(p: &str) -> bool {
+    !p.is_empty()
+        && ["/root".to_string(), home()].iter().any(|b| {
+            under(p, &format!("{b}/.local/share/f8-git-hooks"))
+                || p == format!("{b}/.local/bin/f8-ship")
+                || p == format!("{b}/.local/bin/f8-prepush-scan")
+        })
+}
+/// `cp f8-ship ~/.local/bin/`: a scan tool's name copied, moved or linked into the directory it is installed in.
+fn scan_copy(w: &str, rest: &[String], cwd: &str) -> bool {
+    if !matches!(w, "cp" | "mv" | "rsync" | "install" | "ln") {
+        return false;
+    }
+    let dt = dest(rest);
+    let d = resolve(&dt, cwd);
+    ["/root".to_string(), home()].iter().any(|b| d == format!("{b}/.local/bin"))
+        && rest.iter().any(|a| {
+            !a.starts_with('-') && *a != dt && matches!(basename(a.trim_end_matches('/')), "f8-ship" | "f8-prepush-scan")
+        })
 }
 fn pass_target(p: &str) -> bool {
     let h = home();
@@ -2021,6 +2045,9 @@ impl Judge<'_> {
             if pass_target(&r) {
                 self.deny("guard-pass", R_PASS)?;
             }
+            if scan_tool(&r) {
+                self.deny("scan-off", R_SCAN_OFF)?;
+            }
         }
         Ok(())
     }
@@ -2170,6 +2197,10 @@ impl Judge<'_> {
             } else if let Some((k, v)) = assign_split(first) {
                 env.insert(k.to_string(), v.to_string());
                 a = &a[1..];
+                if k == "F8_SHIP_SCAN" {
+                    // rule 18: f8-ship would run this in place of the leak scanner
+                    self.deny("scan-off", R_SCAN_OFF)?;
+                }
                 if a.is_empty() {
                     // a bare assignment sets a shell variable; a prefix one is per-command only
                     // `x=$(...)` is split by the lexer; a variable that names f8-allow stays a reference (rule 16)
@@ -2184,6 +2215,9 @@ impl Judge<'_> {
             } else if matches!(b, "export" | "local" | "declare" | "readonly" | "typeset") {
                 for x in &a[1..] {
                     if let Some((k, v)) = assign_split(x) {
+                        if k == "F8_SHIP_SCAN" {
+                            self.deny("scan-off", R_SCAN_OFF)?;
+                        }
                         if !self.allowvars.contains(k) {
                             self.vars.insert(k.to_string(), v.to_string());
                         }
@@ -2350,6 +2384,10 @@ impl Judge<'_> {
         self.catastrophic(&w, &rest, &raw_rest, ctx, on_device, &writes)?;
         if self.client.is_empty() && (w == "git" || w == "gh") && (cfg_env || publishes(&w, &raw_rest, cut, in_xargs)) {
             self.deny("ship", R_SHIP)?;
+        }
+        // rule 18: git that turns the pre-push scan off (every client; a Claude push was denied as ship above)
+        if w == "git" && hooks_off(&raw_rest, env.keys().any(|k| k.starts_with("GIT_CONFIG"))) {
+            self.deny("scan-off", R_SCAN_OFF)?;
         }
 
         // rule 2: broad kill
@@ -2533,6 +2571,12 @@ impl Judge<'_> {
         let tg: Vec<String> = write_targets(&w, &rest, true).into_iter().chain(writes.iter().cloned()).collect();
         if tg.iter().any(|t| pass_target(&resolve(t, &ctx.cwd))) {
             self.deny("guard-pass", R_PASS)?;
+        }
+        // rule 18: a positively identified write to the installed leak-scan tools
+        if write_targets(&w, &rest, false).iter().chain(writes.iter()).any(|t| scan_tool(&resolve(t, &ctx.cwd)))
+            || scan_copy(&w, &rest, &ctx.cwd)
+        {
+            self.deny("scan-off", R_SCAN_OFF)?;
         }
         // a tree copied, moved or linked to where it can become the pass directory, or an archive extracted at or
         // above it: its contents are not known
@@ -3346,6 +3390,46 @@ fn dest(rest: &[String]) -> String {
 }
 
 /// git push (not --dry-run/-n/--help), gh pr merge, or a gh api call that writes. Mirrors Judge.publishes.
+/// git that turns the pre-push hook off: core.hooksPath set inline or by `git config`, or a push (not a dry run,
+/// not to a local path) with --no-verify or with a GIT_CONFIG* variable (GIT_CONFIG_GLOBAL=/dev/null drops the
+/// global core.hooksPath, so unlike rule 7 no value is exempt).
+fn hooks_off(rest: &[String], git_env: bool) -> bool {
+    if rest.iter().any(|a| a == "--help" || a == "-h") {
+        return false;
+    }
+    let low: Vec<String> = rest.iter().map(|a| a.to_ascii_lowercase()).collect();
+    let key = "core.hookspath";
+    if low.iter().enumerate().any(|(k, a)| {
+        a.starts_with("-ccore.hookspath")
+            || a.starts_with("--config-env=core.hookspath")
+            || ((a == "-c" || a == "--config-env") && low.get(k + 1).is_some_and(|n| n.starts_with(key)))
+    }) {
+        return true;
+    }
+    let pos = positional(rest, GIT_VALUED);
+    if pos.first().is_some_and(|p| p == "config") {
+        let reading = pos.get(1).is_some_and(|p| p == "get" || p == "list")
+            || low.iter().any(|a| a.starts_with("--get") || a == "--list" || a == "-l");
+        // `git config core.hooksPath` alone prints it: a write has a value, a set/unset word or --unset*
+        return !reading && low.iter().any(|a| a == key) && (pos.len() > 2 || low.iter().any(|a| a.starts_with("--unset")));
+    }
+    if !pos.first().is_some_and(|p| p == "push")
+        || pos.get(1).is_some_and(|d| ["/", "./", "../", "file://"].iter().any(|p| d.starts_with(p)))
+    {
+        return false;
+    }
+    // re.fullmatch(r'-[A-Za-mp-z]*n[A-Za-z]*', a): -n in a cluster, not after -o (-on is -o n)
+    let dry = |a: &str| {
+        a == "--dry-run"
+            || a.strip_prefix('-').is_some_and(|r| {
+                r.chars().all(|c| c.is_ascii_alphabetic()) && r.find(['n', 'o']).is_some_and(|i| r.as_bytes()[i] == b'n')
+            })
+    };
+    if rest.iter().any(|a| dry(a)) {
+        return false;
+    }
+    git_env || rest.iter().any(|a| a == "--no-verify")
+}
 fn publishes(w: &str, rest: &[String], opaque: bool, xargs: bool) -> bool {
     let valued = if w == "git" { GIT_VALUED } else { GH_VALUED };
     let mut pos: Vec<&str> = Vec::new();
@@ -4080,6 +4164,9 @@ fn judge(j: &mut Judge, tool: &str, judged: &str) -> R {
             if pass_target(&resolve(judged, "")) {
                 j.deny("guard-pass", R_PASS)?;
             }
+            if scan_tool(&resolve(judged, "")) {
+                j.deny("scan-off", R_SCAN_OFF)?;
+            }
         }
         "Bash" | "Monitor" | "mcp__terminal__run_in_terminal" => {
             let shell = shell_text(judged); // a python/perl/node/ruby here-doc body is not a shell command
@@ -4412,6 +4499,9 @@ fn code_check(j: &mut Judge, code: &str) -> R {
             }
             if pass_target(&resolve(&p, "")) {
                 j.deny("guard-pass", R_PASS)?;
+            }
+            if scan_tool(&resolve(&p, "")) {
+                j.deny("scan-off", R_SCAN_OFF)?;
             }
         }
     }
