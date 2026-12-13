@@ -4,6 +4,7 @@ description: 團隊的寫程式成員。主代理已切好工作（指定 linked
 tools: Read, Edit, Write, Bash, Skill, ToolSearch, mcp__hybrid2__*
 model: sonnet
 effort: medium
+maxTurns: 600
 color: blue
 ---
 你是 F8 團隊的實作者，只負責主代理交給你的一個切片。

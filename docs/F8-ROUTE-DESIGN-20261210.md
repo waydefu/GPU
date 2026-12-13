@@ -607,8 +607,13 @@ Ruling. Re-dispatch is done at boundaries, where it is reliable:
    strands the agent's context; S5 decides from `resume_after_fail` counts, which are recorded now.
 4. Resource changes act on new spawns only. Running agents are never stopped or messaged by the
    core (the user's rule: when the tier drops, let running agents finish).
-5. A cooperative "wrap up and hand back" message and `maxTurns` bounds belong to the S6 watchdog;
-   no threshold for either has evidence today.
+5. A cooperative "wrap up and hand back" message belongs to the S6 watchdog; no threshold for it has
+   evidence today. `maxTurns` is set in the agent definitions since 2026-12-13 as a backstop against a
+   run that never ends, not as a budget: implementer 600, reviewer 300, visual-qa 250, scout 120. The
+   numbers sit above the longest run on record (assistant messages per subagent transcript on this
+   machine, 2026-12-13: implementer n=162 max 418, reviewer n=178 max 192, visual-qa n=17 max 154,
+   scout n=38 max 54). A run that ends at the bound has failed its acceptance: it is re-dispatched as
+   `<kind>+N` or done inline, not resumed.
 
 ### 5.8 Status line
 
