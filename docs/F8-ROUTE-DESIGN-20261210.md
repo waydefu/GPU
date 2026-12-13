@@ -932,7 +932,7 @@ The CLI accepts the current schema and the one before it (a schema-1 request has
 of `prompt`: features that need the whole brief are then `null`, the guard and the arm do not apply,
 and the answer has the schema-1 shape); any other `schema` is `bad request` (14.2).
 
-*Retired by 14.10: only schema 2 is accepted; the answer has no `assign`; `skills.source` is `table` or `unavailable`.*
+*Retired by 14.10: the answer has no `assign`; `skills.source` is `table` or `unavailable`. Request schema 1 stays (14.10).*
 
 ### 8.3 Mod
 
@@ -1429,7 +1429,7 @@ sides disagree. No rule stops dispatching.
 | Constants | Parameters ↔ redline, `f8-heavy` | Drift test in CI; `f8-rules check` on the machine | — | Check FAIL; no effect on a dispatch |
 | Release | All of the above | `release.json`: pinned agent-skills commit, `contracts`, `min_engine`; the GPU commit is the argument of `f8-deploy apply` and is recorded in `DEPLOYED.json` (a file cannot name the commit that contains it) | — | `f8-deploy status` |
 
-*Retired by 14.10: `decide` answers schema 2 only, and the worker-slice seam is gone (the table holds the worker's answers).*
+*Retired by 14.10: the worker-slice seam is gone (the table holds the worker's answers). `decide` still accepts request schemas 1 and 2 (14.10).*
 
 A schema is removed from the CLI no sooner than two releases after its successor shipped.
 
@@ -1743,6 +1743,14 @@ audits found three counting defects. Five changes, one commit each.
    when the temperature cannot be read (caps unchanged), and the two brief-check fixes (the hold
    template's Check line has no bracket in a bracket; an empty label reads only the next line or
    the one after a single blank line).
+6. **A fault of the wait lifts nothing** (review of #203, BLOCK). In the Workflow wait loop the
+   clock was read outside the inner `try`, and the outer `catch` reset the answer and the count:
+   a rejected `$.clock.now()` after a hold started the agent with no ceiling, which the loop
+   before 14.11 did not do. Now the read falls back to `Date.now()`, and the outer `catch` keeps
+   a hold already given (error row `where: wait`) and, without an answer, keeps the count, never
+   below the agents remembered. Tests W2d and F4b fail on the code before this item. The outer
+   `catch` has no test of its own: with the clock read guarded, the test harness offers no fault
+   that reaches it (a failing `env.get` hook is skipped by the engine, not rejected).
 
 ### 14.12 What is frozen, and until when (2026-12-13)
 

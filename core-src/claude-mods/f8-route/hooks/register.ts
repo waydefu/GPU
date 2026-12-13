@@ -278,7 +278,7 @@ export const register: Register = on => {
           // with the last hold instead of leaving the spawn to the host's overrun handling.
           const canAsk = next.budget.remainingMs >= DECIDE_TIMEOUT_MS + 1_000
           if (d && !canAsk) break
-          const at = await $.clock.now()
+          const at = await $.clock.now().catch(() => Date.now())
           if (canAsk) {
             try {
               d = await decide($, e, earlier, at)
@@ -294,10 +294,16 @@ export const register: Register = on => {
           if (!d) n = next.budget.remainingMs >= COUNT_TIMEOUT_MS + 1_000 ? await known($, earlier, at) : remembered(earlier)
         }
       } catch (err) {
-        if (lost === undefined) void note($, 'error', { where: 'decide', kind: kindOf(err) })
-        lost ??= kindOf(err)
-        d = undefined
-        n = 0
+        // A fault of the wait itself lifts nothing: a hold already given stands, and without an answer the count stands,
+        // never below the agents remembered.
+        const kind = kindOf(err)
+        if (d?.hold) void note($, 'error', { where: 'wait', kind })
+        else {
+          if (lost === undefined) void note($, 'error', { where: 'decide', kind })
+          lost ??= kind
+          d = undefined
+          n = Math.max(n, remembered(earlier))
+        }
       }
       if (d?.hold) return { deny: d.hold }
       if (!d && n >= FAULT_MAX_AGENTS) {

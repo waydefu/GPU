@@ -42,8 +42,14 @@ const ended = (agentId: string, answer = 'done', over: Json = {}) =>
   ({ answer, durationMs: 1, isAborted: false, turnId: 't', agentId, reason: 'answer', ...over }) as TurnCompleteInput
 
 /** The world beneath the plugin: the CLI (`decide` answers each request), the host's agents and the engine's own spawn. */
-const world = (on: On, decide: (req: Json, n: number) => Reply = () => proceed(), over: { status?: () => Reply; notes?: () => Reply; list?: () => AgentInfo[] | Promise<AgentInfo[]>; version?: () => any; spawn?: (e: AgentSpawnInput) => any; sleepFails?: number } = {}) => {
-  const clock = mock.clock(on)
+const world = (on: On, decide: (req: Json, n: number) => Reply = () => proceed(), over: { status?: () => Reply; notes?: () => Reply; list?: () => AgentInfo[] | Promise<AgentInfo[]>; version?: () => any; spawn?: (e: AgentSpawnInput) => any; sleepFails?: number; fails?: () => string | undefined } = {}) => {
+  // `fails` names a call of the clock (clock.now) that rejects from then on: the mock is registered through this wrapper.
+  const faulty = ((name: string, handler: (...a: any[]) => any) =>
+    on(name as any, (async (...a: any[]) => {
+      if (over.fails?.() === name) throw new Error(`${name} failed`)
+      return handler(...a)
+    }) as any)) as On
+  const clock = mock.clock(faulty)
   mock.env(on, { HOME: '/home/u' })
   const seen = { asked: [] as Json[], notes: [] as { what: string; row: Json }[], spawned: [] as AgentSpawnInput[], slept: 0, argv: [] as string[][], inits: [] as Json[], toasts: 0 }
   on('session.id', () => ({ value: 's-1' }) as any)
@@ -251,6 +257,19 @@ test('F4 RED no answer with 2 running throughout: a workflow agent is refused af
 })
 
 const tried = ($: any, e = input()) => $.agent.spawn(e).then(() => 'started', () => 'refused')
+
+test('F4b RED no answer with 2 running, and the clock cannot be read during the wait: refused at the ceiling, not started', async ($, on) => {
+  let fails: string | undefined
+  const w = world(on, () => ({ exitCode: 2, stdout: '' }), { list: two, fails: () => fails })
+  const out = $.agent.spawn(inWorkflow(1))
+  await w.clock.advance(1)
+  fails = 'clock.now'
+  for (let i = 0; i < 6; i++) await w.clock.advance(15_000)
+  expect((await out).deny).toStartWith('f8-route HOLD fault: f8-route gave no answer (exit_2), and 2 agents are already running;')
+  await w.clock.settle()
+  expect([w.seen.slept, w.spawned.length, w.seen.toasts]).toEqual([90, 0, 0])
+  expect(w.noted('error').map(r => [r.where, r.kind])).toEqual([['decide', 'exit_2'], ['fault_ceiling', 'exit_2']])
+})
 
 test('4b RED a spawn sent as a variant that fails is lost once, is said, and that base gets no variant again', async ($, on) => {
   const w = world(on, () => proceed({ model: 'sonnet', type: HIGH, skills_line: LINE }), {
@@ -506,6 +525,17 @@ test('W2b RED a question without an answer keeps the last hold', async ($, on) =
   expect((await out).agentId).toBe('a1')
   await w.clock.settle()
   expect(w.noted('error').map(r => [r.where, r.kind])).toEqual([['decide_again', 'failed'], ['decide_again', 'timeout']])
+})
+
+test('W2d RED a clock that cannot be read during the wait does not lift the hold', async ($, on) => {
+  let fails: string | undefined
+  const w = world(on, () => held(), { fails: () => fails })
+  const out = $.agent.spawn(inWorkflow(1))
+  await w.clock.advance(1)
+  fails = 'clock.now'
+  for (let i = 0; i < 6; i++) await w.clock.advance(15_000)
+  expect(await out).toEqual({ deny: HOLD })
+  expect([w.seen.slept, w.spawned.length]).toEqual([90, 0])
 })
 
 test('W2c RED a sleep that cannot start ends the wait with the hold', async ($, on) => {
