@@ -1,7 +1,7 @@
 ---
 name: f8-implementer-high
 description: 團隊的寫程式成員。主代理已切好工作（指定 linked worktree、分支、擁有的檔案、規格、測試指令）時用它實作一個切片。預設 sonnet；跨檔案或難的切片由主代理在呼叫時改 model 為 opus。不做視覺判定、不推送、不合併。
-tools: Read, Edit, Write, Bash, Skill, ToolSearch, mcp__hybrid2__*
+tools: Read, Edit, Write, Bash, ToolSearch, mcp__hybrid2__*
 model: sonnet
 effort: high
 color: blue
