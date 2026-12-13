@@ -38,7 +38,26 @@ SECRET = re.compile(
     r"|hf_[A-Za-z0-9]{34,}"
     r"|npm_[A-Za-z0-9]{36,}"
     r"|[rs]k_live_[A-Za-z0-9]{24,}"
+    # 2026-12-14, adapted from gitleaks config/gitleaks.toml (ASCII classes; Grafana upper bounds dropped to keep repeats <= 200).
+    r"|SG\.[A-Za-z0-9=_.-]{66}"
+    r"|shp(?:at|ca|pa|ss)_[a-fA-F0-9]{32}"
+    r"|do[opr]_v1_[a-f0-9]{64}"
+    r"|dapi[a-f0-9]{32}(?:-[0-9])?"
+    r"|[A-Za-z0-9]{14}\.atlasv1\.[A-Za-z0-9_=-]{60,70}"
+    r"|glc_[A-Za-z0-9+/]{32,}={0,3}"
+    r"|glsa_[A-Za-z0-9]{32}_[A-Fa-f0-9]{8}"
+    r"|eyJrIjoi[A-Za-z0-9]{70,}={0,3}"
+    r"|PMAK-[A-Fa-f0-9]{24}-[A-Fa-f0-9]{34}"
+    r"|pul-[a-f0-9]{40}"
+    r"|sntryu_[a-f0-9]{64}"
+    r"|sntrys_eyJpYXQiO[A-Za-z0-9+/]{10,200}(?:LCJyZWdpb25fdXJs|InJlZ2lvbl91cmwi|cmVnaW9uX3VybCI6)"
+    r"[A-Za-z0-9+/]{10,200}={0,2}_[A-Za-z0-9+/]{43}"
+    r"|pypi-AgEIcHlwaS5vcmc[A-Za-z0-9_-]{50,}"
     r")(?![A-Za-z0-9])"
+    # Telegram bot token: own ASCII word bounds (gitleaks also wants a nearby "telegr"; see README 2026-12-14).
+    r"|(?<![A-Za-z0-9_])[0-9]{5,16}:A[A-Za-z0-9_-]{34}(?![A-Za-z0-9_-])"
+    # Azure AD client secret: gitleaks' start/end delimiter sets; (?<![^...]) also accepts start of line.
+    r"|(?<![^'\"`\s>=:(,)])[A-Za-z0-9_~.]{3}[0-9]Q~[A-Za-z0-9_~.-]{31,34}(?![^'\"`\s<),])"
 )
 
 
