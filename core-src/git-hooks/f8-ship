@@ -34,6 +34,9 @@ PROTECTED = ("main", "master")
 REFUSED_PUSH = ("-f", "--force", "--mirror", "--all", "--prune", "--no-verify", "--force-if-includes")
 FORBIDDEN_DIRS = {".claude", ".github", ".codex", ".gemini", "skills", "hooks"}
 INSTRUCTION_FILES = {"claude.md", "agents.md", "gemini.md", "soul.md", "skill.md"}
+# Directories whose Markdown is what an agent is told to do (agent definitions, prompts, rules, the snapshot of
+# them for cloud sessions): a change there changes behaviour, so it is reviewed like code.
+INSTRUCTION_DIRS = {"agents", "claude-agents", "commands", "prompts", "output-styles", "rules", "local-context"}
 EVIDENCE_EXT = {".md", ".txt", ".json", ".jsonl", ".tsv", ".csv", ".log", ".png", ".jpg", ".jpeg", ".zst", ".gz", ".xz"}
 GOOD_CHECK = {"SUCCESS", "NEUTRAL", "SKIPPED"}
 # Ledger statuses that still owe something: a review not reported yet, or a BLOCK not reverted yet.
@@ -107,7 +110,7 @@ def repo_check(top):
 # ---- classification (pure) ----
 def path_exempt(path):
     parts = [p.lower() for p in path.split("/")]
-    if FORBIDDEN_DIRS & set(parts):
+    if FORBIDDEN_DIRS & set(parts) or INSTRUCTION_DIRS & set(parts[:-1]):
         return False
     ext = os.path.splitext(parts[-1])[1]
     if ext == ".md" and parts[-1] not in INSTRUCTION_FILES:

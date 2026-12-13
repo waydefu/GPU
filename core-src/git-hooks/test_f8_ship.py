@@ -50,12 +50,16 @@ elif sys.argv[1:3] == ["pr", "create"]:
 
 class Classify(unittest.TestCase):
     def test_exempt(self):
-        for paths in (["docs/a.md", "README.MD"], ["evidence/x/result.json", "evidence/a/b.png"], []):
+        for paths in (["docs/a.md", "README.MD"], ["docs/agents.txt.md", "docs/rules.md", "core-src/claude-hooks/README.md"],
+                      ["evidence/x/result.json", "evidence/a/b.png"], []):
             self.assertEqual(M.classify(paths), (False, []), paths)
 
     def test_review(self):
         for p in ("x.py", "evidence/a/run.sh", ".github/workflows/x.yml", "CLAUDE.md", "skills/x/SKILL.md",
-                  "docs/hooks/a.md", "settings.json", "evidence/.claude/a.json"):
+                  "docs/hooks/a.md", "settings.json", "evidence/.claude/a.json",
+                  "core-src/claude-agents/f8-reviewer.md", "core-src/claude-mods/f8-route/agents/f8-scout-high.md",
+                  "docs/local-context/subagent/agent-f8-reviewer.md", "x/Prompts/system.md", "a/rules/b.md",
+                  "evidence/agents/result.json"):
             self.assertEqual(M.classify(["docs/a.md", p]), (True, [p]), p)
 
 

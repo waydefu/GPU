@@ -4,5 +4,8 @@
   "author": {
     "name": "waydefu"
   },
-  "repository": "https://github.com/waydefu/GPU"
+  "repository": "https://github.com/waydefu/GPU",
+  "engines": {
+    "claude-code": ">=2.1.335"
+  }
 }
