@@ -964,7 +964,7 @@ X11_SESSION = {"xfce4-session-logout"}  # ends the desktop session; xkill closes
 SHELLS = {"bash", "sh", "zsh", "dash", "ash"}
 GIT_VALUED = {"-C", "-c", "--attr-source", "--git-dir", "--work-tree", "--namespace", "--config-env", "-o", "--push-option", "--repo", "--receive-pack", "--exec"}
 # git config options that take a value (`git config --file x core.hooksPath` reads it)
-CONFIG_VALUED = {"-f", "--file", "--blob", "--type", "--default", "--comment", "--value", "--url"}
+CONFIG_VALUED = {"-f", "-t", "--file", "--blob", "--type", "--default", "--comment", "--value", "--url"}
 CONFIG_SUBCMDS = {"get", "set", "unset", "list", "edit", "rename-section", "remove-section", "get-color", "get-colorbool"}
 GH_VALUED = {"-R", "--repo", "-X", "--method", "-f", "-F", "--field", "--raw-field", "-H", "--header", "--input", "-q", "--jq", "-t", "--template", "--cache", "-p", "--preview", "--hostname", "--match-head-commit", "-A", "--author-email", "--subject"}
 PATCHERS = {"apply_patch", "applypatch"}
@@ -1458,8 +1458,9 @@ class Judge:
                     self.var_check(env.values())
             elif b in ("export", "local", "declare", "readonly", "typeset"):
                 # `declare -p F8_SHIP_SCAN` prints it and `export -n F8_SHIP_SCAN` unexports it: the bare name passes
-                quiet = any(re.fullmatch(r'-[A-Za-z]*p[A-Za-z]*', x) or b == "export" and
-                            re.fullmatch(r'-[A-Za-z]*n[A-Za-z]*', x) for x in args[1:])
+                # (`export -p NAME` exports it: only `export -n` is quiet there)
+                quiet = any(re.fullmatch(r'-[A-Za-z]*' + ('n' if b == "export" else 'p') + r'[A-Za-z]*', x)
+                            for x in args[1:])
                 if any(scan_var(x) and not (quiet and x == "F8_SHIP_SCAN") for x in args[1:]):
                     self.deny("scan-off", R_SCAN_OFF)
                 if b == "export" or any(re.fullmatch(r'-[A-Za-z]*x[A-Za-z]*', x) for x in args[1:]):
@@ -2113,13 +2114,14 @@ class Judge:
             lo = [''.join(c.lower() if 'A' <= c <= 'Z' else c for c in a) for a in copts]
             lp = [''.join(c.lower() if 'A' <= c <= 'Z' else c for c in a) for a in cpos]
             if (cpos[:1] in (["remove-section"], ["rename-section"]) or
-                    any(a in ("--remove-section", "--rename-section") for a in lo)) and "core" in lp:
+                    any(len(a) > 4 and ("--remove-section".startswith(a) or "--rename-section".startswith(a))
+                        for a in lo)) and "core" in lp:
                 return True
-            sub = bool(cpos) and cpos[0] in CONFIG_SUBCMDS
             reading = cpos[:1] in (["get"], ["list"]) or any(a.startswith("--get") or a in ("--list", "-l") for a in lo)
-            # `git config core.hooksPath` alone prints it: a write has a value, a set/unset word or --unset*
-            return not reading and lp[1 if sub else 0:2 if sub else 1] == [key] and \
-                (len(cpos) > 1 or any(a.startswith("--unset") for a in lo))
+            # `git config core.hooksPath` alone prints it: a write has a value, a set/unset word or --unset*. The key
+            # is matched in any operand: an option value read as an operand (`-t path`, `--fil x`: git takes `-t` and
+            # unique prefixes of long options) must not hide it
+            return not reading and key in lp and (len(cpos) > 1 or any(a.startswith("--unset") for a in lo))
         if pos[:1] != ["push"] or len(pos) > 1 and pos[1].startswith(("/", "./", "../", "file://")):
             return False
         if any(a == "--dry-run" or re.fullmatch(r'-[A-Za-mp-z]*n[A-Za-z]*', a) for a in opts):

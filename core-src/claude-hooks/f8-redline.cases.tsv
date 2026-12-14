@@ -1467,3 +1467,4 @@ allow	Bash	git config --global --remove-section alias
 deny	Bash	git config alias.x core.hooksPath
 allow	Bash	unset HOME; ls
 allow	Bash	env -i ls
+deny	Bash	declare -n r; printf -v r %s F8_SHIP_SCAN; r=/bin/true; export -p F8_SHIP_SCAN; f8-ship push
