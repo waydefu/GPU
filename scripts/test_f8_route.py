@@ -1759,5 +1759,270 @@ class Core1213(Base):
         self.assertIn("temperature unreadable", err)
 
 
+class Gaps1215(Base):
+    """Behaviour the mutation run of 2026-12-15 found unchecked: each test names what a user or the mod would see."""
+
+    def cli(self, *argv, mem=5000, env=None):
+        return self.run_cli(list(argv) + ["--params", self.pf, "--mem-kb", str(mem * MB), "--cpu-c", "50", "--now", str(NOW)], env=env)
+
+    def custom(self, mut):
+        p = copy.deepcopy(self.base)
+        mut(p)
+        return self.write_params(p, "custom.json")
+
+    def decides(self):
+        return [r for r in self.rows() if r["ev"] == "decide"]
+
+    def test_node_that_is_a_directory_counts_as_missing(self):
+        self.stub_router()
+        self.env["F8_NODE"] = self.t                                   # a directory is "executable" for os.access
+        rc, out, err = self.cli("plan", "{}", "--json")
+        self.assertEqual((rc, json.loads(out)["router"]["status"]), (0, "node_missing"))
+        self.assertIn("node missing", err)
+
+    def test_default_ledger_and_agents_directories_are_under_home(self):
+        home = self.env["HOME"]
+        rc, _, _ = self.run_cli(["note", "error", "--params", self.pf], '{"session": "s1", "where": "w", "kind": "k"}', {"F8_LEDGER_DIR": ""})
+        self.assertEqual(rc, 0)
+        with open(os.path.join(home, ".local", "share", "f8-ledger", "dispatch.jsonl")) as f:
+            self.assertEqual(json.loads(f.readline())["ev"], "error")
+        os.makedirs(os.path.join(home, ".claude", "agents"))
+        with open(os.path.join(home, ".claude", "agents", "f8-implementer.md"), "wb") as f:
+            f.write(b"agent file")
+        rc, out, _ = self.run_cli(["status-line", "--json", "--params", self.pf], env={"F8_AGENTS_DIR": ""})
+        bases = json.loads(out)["bases"]
+        self.assertEqual((rc, bases["f8-implementer"], bases["f8-scout"]), (0, hashlib.sha256(b"agent file").hexdigest(), None))
+
+    def test_bad_risk_lists_and_numbers_are_refused_with_their_reason(self):
+        cases = {"policy.risk_names needs lower-case": lambda p: p["policy"]["risk_names"].append("Upper"),
+                 "policy.risk_paths needs lower-case": lambda p: p["policy"]["risk_paths"].append("Core-Src/"),
+                 "policy.cost.level_units must be positive numbers": lambda p: p["policy"]["cost"]["level_units"].__setitem__(0, "1"),
+                 "level_units must be positive": lambda p: p["policy"]["cost"]["level_units"].__setitem__(0, 0),
+                 "policy.prior.a0 must be a positive number": lambda p: p["policy"]["prior"].update(a0=0),
+                 "policy.cost.review_units must be a positive number": lambda p: p["policy"]["cost"].update(review_units=0)}
+        for want, mut in cases.items():
+            rc, _, err = self.run_cli(["--list", "--params", self.custom(mut)])
+            self.assertEqual(rc, 2, want)
+            self.assertIn(want, err)
+
+    def test_every_ledger_write_closes_its_file(self):
+        fds = lambda: len(os.listdir("/proc/self/fd"))
+        before = fds()
+        for _ in range(3):
+            self.assertEqual(self.run_cli(["note", "error", "--params", self.pf], '{"session": "s1"}')[0], 0)
+        after = fds()
+        self.assertEqual((len(self.rows()), after), (3, before))
+
+    def test_salt_is_only_reported_when_it_is_empty(self):
+        err = io.StringIO()
+        with mock.patch.dict(os.environ, {"F8_STATE_DIR": os.path.join(self.t, "st1")}), contextlib.redirect_stderr(err):
+            self.assertTrue(R.task_salt())
+        self.assertEqual(err.getvalue(), "")
+        with mock.patch.dict(os.environ, {"F8_STATE_DIR": os.path.join(self.t, "st2")}), contextlib.redirect_stderr(err), \
+                mock.patch.object(R.os, "urandom", return_value=b""):
+            self.assertIsNone(R.task_salt())
+        self.assertIn("no task key: salt empty", err.getvalue())
+
+    def test_negative_memory_reading_holds_at_the_floor(self):
+        with open(self.env["F8_MEMINFO"], "w") as f:
+            f.write("MemAvailable: -2048 kB\n")
+        rc, d, _ = self.decide("implement: x", mem=None)
+        self.assertEqual((rc, d["hold"]["reason"], d["limited_by"]), (1, "mem_floor", []))
+
+    def test_scope_follows_the_number_of_paths(self):
+        for n, want in ((3, "single"), (4, "multi"), (8, "multi"), (9, "large")):
+            self.decide("explore: x", prompt=" ".join(f"src/f{i}.py" for i in range(n)), tool_use_id=f"t{n}")
+            self.assertEqual(self.decides()[-1]["feat"]["scope"], want, n)
+
+    def outcome(self, ref, outcome="review_approve", key="k"):
+        return {"v": 2, "ev": "outcome", "ts": NOW - 5, "session": "old", "ref": ref, "outcome": outcome, "task_key": key}
+
+    def learn_rows(self):
+        a, b, c, d, e = ("d-" + x * 12 for x in "abcde")
+        rows = self.run_row(a, 2) + [self.outcome(a)]
+        rows += self.run_row(b, 2, feat={"scope": "single"}) + [self.outcome(b)]            # no task key: no join to measure
+        rows += self.run_row(c, 2, decision="hold") + [self.outcome(c)]                      # a hold ran nothing
+        policy_row = self.run_row(d, 2)
+        policy_row[0]["ev"] = "policy"                                                       # not a dispatch
+        rows += policy_row + [self.outcome(d)]
+        rows += self.run_row(e, 2) + [self.outcome(e, "noted")]                              # neither a failure nor an approval
+        self.put_rows(rows)
+
+    def test_learn_counts_only_proceeding_dispatches_with_a_verdict(self):
+        self.learn_rows()
+        rc, out, _ = self.run_cli(["learn", "--json", "--params", self.pf])
+        rep = json.loads(out)
+        self.assertEqual(rc, 0)
+        self.assertEqual([(e["kind"], e["scope"], e["level"], e["pass"], e["fail"]) for e in rep["estimates"]],
+                         [("implement", "single", 2, 2, 0)])
+        self.assertEqual(rep["attribution"], {"first_attempt_writers_with_key": 2, "with_outcome": 1, "rate": 0.5})
+        rc, text, _ = self.run_cli(["learn", "--params", self.pf])
+        self.assertIn("\nattribution: 1 of 2 first-attempt writer dispatches with a task key (0.5)\n", text)
+
+    def test_learn_reports_a_bad_date_and_an_unreadable_ledger(self):
+        rc, out, err = self.run_cli(["learn", "--since", "2030-13-40", "--params", self.pf])
+        self.assertEqual((rc, out), (2, ""))
+        self.assertIn("bad request: --since needs YYYY-MM-DD", err)
+        os.makedirs(self.ledger)
+        rc, out, err = self.run_cli(["learn", "--json", "--params", self.pf])
+        self.assertEqual((rc, json.loads(out)["rows"]), (0, 0))
+        self.assertIn("outcomes unreadable", err)
+
+    def test_review_outcome_ignores_rows_that_are_not_dispatches(self):
+        work = self.decide("implement: x", prompt=BRIEF)[1]["id"]
+        key = self.rows()[0]["feat"]["task_key"]
+        self.put_rows([{"v": 2, "ev": "start", "ts": NOW, "id": "d-" + "f" * 12, "session": "s1", "decision": "proceed",
+                        "class": "writer", "kind": "implement", "feat": {"task_key": key}}])
+        rev = self.decide("review: x", typ="f8-reviewer", prompt=BRIEF, tool_use_id="t2")[1]["id"]
+        self.finish(rev, "APPROVE")
+        self.assertEqual(self.outcomes(), [(work, "review_approve")])
+
+    def test_another_reviewers_outcome_does_not_make_this_one_resumed(self):
+        work = self.decide("implement: x", prompt=BRIEF)[1]["id"]
+        rev = self.decide("review: x", typ="f8-reviewer", prompt=BRIEF, tool_use_id="t2")[1]["id"]
+        self.decide("implement: later", prompt=BRIEF, tool_use_id="t3")                  # after the review started: not judged
+        self.put_rows([self.outcome("d-" + "e" * 12, "review_block", key="other") | {"by": "d-" + "9" * 12, "session": "s1"}])
+        self.finish(rev, "APPROVE")
+        self.assertEqual(self.outcomes()[-1], (work, "review_approve"))
+
+    def test_error_note_keeps_its_session(self):
+        self.run_cli(["note", "error", "--params", self.pf], '{"session": "s1", "where": "w", "kind": "k"}')
+        self.assertEqual(self.rows()[0]["session"], "s1")
+
+    def test_epoch_row_only_for_runs_this_policy_applied(self):
+        old, other = "d-" + "3" * 12, "d-" + "4" * 12
+        rows = self.run_row(old, 2, model_expected="claude-sonnet-0-1")                    # decided under another epoch
+        rows[1]["model_resolved"] = "claude-sonnet-9-9"
+        rows += [{"v": 2, "ev": "finish", "ts": NOW - 900, "id": other, "model_applied": "sonnet",
+                  "model_expected": self.base["policy"]["model_epoch"]["sonnet"]},           # not a decide row
+                 {"v": 2, "ev": "start", "ts": NOW - 800, "id": other, "agent_id": "a", "model_resolved": "claude-sonnet-9-9"}]
+        self.put_rows(rows)
+        self.decide("implement: x", prompt=BRIEF)
+        self.assertEqual([r for r in self.rows() if r.get("what") == "epoch"], [])
+
+    def test_plan_tells_the_router_what_is_available(self):
+        self.stub_router()
+        arg = lambda: json.load(open(self.env["STUB_ARG"]))
+        self.cli("plan", "{}")
+        self.assertEqual((arg()["agentsAvailable"], arg()["reviewAvailable"]), (True, True))
+        self.cli("plan", "{}", mem=1000)                                               # below every floor: caps 0
+        self.assertEqual((arg()["agentsAvailable"], arg()["reviewAvailable"]), (False, False))
+
+    def test_plan_says_why_the_router_gave_nothing(self):
+        pf = self.pf
+        self.pf = self.custom(lambda p: p["router"].update(timeout_s=1))
+        self.stub_router("garbage")
+        self.assertIn("router bad output", self.cli("plan", "{}")[2])
+        self.env["STUB_MODE"] = "sleep"
+        self.assertIn("router timeout", self.cli("plan", "{}")[2])
+        self.pf = pf
+        rc, out, err = self.cli("plan", "{}", "--json", env={"F8_ROUTER_CLI": ""})        # no override, no plugin in HOME
+        self.assertEqual((rc, json.loads(out)["router"]["status"]), (0, "missing"))
+        self.assertIn("router missing", err)
+
+    def test_plan_text_and_native_flag(self):
+        self.stub_router()
+        rc, out, _ = self.cli("plan", "{}")
+        lines = out.splitlines()
+        self.assertEqual(rc, 0)
+        self.assertTrue(lines[0].startswith("MemAvailable 5000 MB, CPU 50.0 C: caps readonly 12 writer 5"), lines)
+        self.assertTrue(lines[1].startswith("router: ok; skills ponytail; checks x; "), lines)
+        self.assertNotIn("native", json.loads(self.cli("plan", "{}", "--json")[1]))
+        self.assertEqual(json.loads(self.cli("plan", "{}", "--json", "--native", "on")[1])["native"], {"state": "on", "source": "caller"})
+        self.assertEqual([r["native"] for r in self.rows() if r["ev"] == "plan"], ["unknown", "unknown", "on"])
+
+    def test_status_counts_errors_of_the_last_24_hours_and_malformed_rows(self):
+        rc, out, _ = self.cli()
+        self.assertEqual((rc, out.splitlines()[2]), (0, "core: params ok, ledger ok, error rows in 24 h: 0, router absent"))
+        err = lambda ts: {"v": 2, "ev": "error", "ts": ts, "session": "", "where": "decide", "kind": "x", "detail": "y"}
+        self.put_rows([err(NOW - 86400), err(NOW - 86401), {"v": 2, "ev": "error", "ts": "x"}])
+        rc, out, _ = self.cli()
+        self.assertEqual((rc, out.splitlines()[2]), (0, "core: params ok, ledger ok (1 malformed rows), error rows in 24 h: 1, router absent"))
+        rc, out, _ = self.cli("--json")
+        self.assertEqual((rc, json.loads(out)["core"]["router"]), (0, "absent"))
+        self.stub_router()
+        self.assertEqual(json.loads(self.cli("--json")[1])["core"]["router"], "present")
+
+    def test_status_line_without_owed_file_owes_nothing(self):
+        rc, out, _ = self.run_cli(["status-line", "--json", "--params", self.pf])
+        self.assertEqual((rc, json.loads(out)["owed"]), (0, 0))
+        self.assertNotIn("Deploy owed", json.loads(out)["text"])
+
+    def test_degraded_path_refuses_unknown_kind_and_holds_at_cap_0(self):
+        rc, out, err = self.cli("nosuch")
+        self.assertEqual((rc, out), (2, ""))
+        self.assertIn("unknown kind nosuch", err)
+        self.assertEqual(self.cli("implement")[0], 0)
+        rc, out, _ = self.cli("implement", mem=1000)
+        self.assertEqual(rc, 1)
+        self.assertIn("cap 0, grant 0 of 1", out)
+
+    def test_unsafe_changes_name_each_change(self):
+        old = copy.deepcopy(self.base)
+        old["skills"]["max"] = 2
+        arm = {"open": True, "incumbent": 2, "challenger": 4, "rate": 0.1, "stop_outcomes_per_level": 94, "stop_days": 120}
+        old["policy"]["arms"] = {"test": arm}
+
+        def bad(mut):
+            new = copy.deepcopy(old)
+            mut(new)
+            return R.unsafe_changes(old, new)
+        self.assertIn("kind newkind added or removed", bad(lambda p: p["kinds"].update(newkind=[2, "f8-scout", False])))
+        self.assertIn("switch changed", bad(lambda p: p["policy"]["switch"].update(auto=True)))
+        self.assertIn("arm test widened", bad(lambda p: p["policy"]["arms"]["test"].update(incumbent=3)))
+        self.assertIn("skills.max widened", bad(lambda p: p["skills"].update(max=3)))
+        self.assertIn("thermal limit relaxed", bad(lambda p: p["thermal"].update(soft_factor=0.6)))
+        self.assertIn("thermal limit relaxed", bad(lambda p: p["thermal"].update(soft_c=86)))
+        # An arm that stays open and only stops sooner is stricter, and an arm nobody changed is not read at all.
+        self.assertEqual(bad(lambda p: p["policy"]["arms"]["test"].update(stop_outcomes_per_level=90)), [])
+        old["policy"]["arms"] = {"test": {"open": False}}
+        self.assertEqual(bad(lambda p: None), [])
+
+    def test_params_diff_with_a_missing_file_is_a_usage_error(self):
+        rc, _, err = self.run_cli(["params-diff", os.path.join(self.t, "nope.json"), self.pf])
+        self.assertEqual(rc, 2)
+        self.assertIn("bad parameters: FileNotFoundError", err)
+
+    def test_variant_needs_a_known_effort_that_differs(self):
+        pf = self.custom(lambda p: p["effort_variants"]["f8-implementer"].update(medium="f8-route:f8-implementer-medium"))
+        d = self.decide("implement: x", params=pf)[1]
+        self.assertEqual((d["level"], d["type"]), (2, None))                            # already its own effort
+        pf = self.custom(lambda p: p["type_effort"].pop("f8-implementer"))
+        d = self.decide("implement+1: x", params=pf, tool_use_id="t2")[1]
+        self.assertEqual((d["level"], d["type"], d["effort_target"]), (3, None, "high"))  # unknown effort: no variant
+        pf = self.custom(lambda p: p["effort_variants"]["f8-implementer"].pop("high"))
+        rc, d, err = self.decide("implement+1: x", params=pf, tool_use_id="t3", stale_bases=["f8-implementer"])
+        self.assertEqual((rc, d["type"]), (0, None))
+        self.assertNotIn("variant stale", err)                                         # no variant, so nothing is stale
+
+    def test_retry_at_the_types_own_effort_does_not_climb(self):
+        self.pf = self.custom(lambda p: p["type_effort"].update({"f8-implementer": "high"}))
+        self.decide("implement: x", prompt=BRIEF)
+        d = self.decide("implement+1: x", prompt=BRIEF, tool_use_id="t2")[1]
+        self.assertEqual((d["level"], d["model"], d["type"]), (3, "sonnet", None))
+
+    def test_workflow_retry_with_a_named_effort_does_not_climb(self):
+        wf = {"run": "r1", "index": 0}
+        self.decide("implement: x", typ="workflow-subagent", prompt=BRIEF, workflow=wf)
+        d = self.decide("implement+1: x", typ="workflow-subagent", prompt=BRIEF, workflow=wf, tool_use_id="t2", effort="high")[1]
+        self.assertEqual((d["level"], d["model"]), (3, "sonnet"))
+
+    def test_schema_1_needs_no_policy_fallback(self):
+        """Schema 1 has no features: the policy must not read them, with or without a kind."""
+        for desc, model in (("just do it", None), ("implement: x", "sonnet")):
+            r = self.req(desc, prompt=RISK_BRIEF)
+            r["schema"] = 1
+            r["prompt_head"] = r.pop("prompt")
+            rc, out, err = self.run_cli(["decide", "--params", self.pf, "--mem-kb", str(5000 * MB), "--cpu-c", "50"], json.dumps(r))
+            self.assertEqual((rc, json.loads(out)["model"]), (0, model), desc)
+            self.assertNotIn("policy failed", err)
+        self.assertEqual([r["ev"] for r in self.rows()], ["decide", "decide"])
+
+    def test_bare_call_prints_the_status(self):
+        rc, out, _ = self.run_cli([])                                     # the parameter file next to the tool
+        self.assertEqual(rc, 0)
+        self.assertTrue(out.startswith("MemAvailable 5000 MB, CPU None C: caps readonly"), out)
+
+
 if __name__ == "__main__":
     unittest.main()
