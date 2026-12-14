@@ -342,6 +342,8 @@ const X11_GPU: &[&str] = &[
 const X11_SESSION: &[&str] = &["xfce4-session-logout"]; // ends the desktop session; xkill closes one program
 const SHELLS: &[&str] = &["bash", "sh", "zsh", "dash", "ash"];
 const GIT_VALUED: &[&str] = &["-C", "-c", "--attr-source", "--git-dir", "--work-tree", "--namespace", "--config-env", "-o", "--push-option", "--repo", "--receive-pack", "--exec"];
+// git config options that take a value (`git config --file x core.hooksPath` reads it)
+const CONFIG_VALUED: &[&str] = &["-f", "--file", "--blob", "--type", "--default", "--comment", "--value", "--url"];
 const GH_VALUED: &[&str] = &[
     "-R", "--repo", "-X", "--method", "-f", "-F", "--field", "--raw-field", "-H", "--header", "--input", "-q", "--jq", "-t",
     "--template", "--cache", "-p", "--preview", "--hostname", "--match-head-commit", "-A", "--author-email", "--subject",
@@ -614,6 +616,22 @@ fn scan_tool(p: &str) -> bool {
         })
 }
 /// `cp f8-ship ~/.local/bin/`: a scan tool's name copied, moved or linked into the directory it is installed in.
+/// A word that sets F8_SHIP_SCAN or points at it, as scan_var: `F8_SHIP_SCAN[+]=v`, the bare name, `-vF8_SHIP_SCAN`
+/// (printf), or a nameref `r=F8_SHIP_SCAN`.
+fn scan_var(t: &str) -> bool {
+    let u = t.strip_prefix("-v").unwrap_or(t);
+    u == "F8_SHIP_SCAN"
+        || u.starts_with("F8_SHIP_SCAN=")
+        || u.starts_with("F8_SHIP_SCAN+=")
+        || assign_split(t).is_some_and(|(_, v)| v == "F8_SHIP_SCAN")
+}
+
+/// `re.fullmatch(r'HOME|GIT_CONFIG\w*', x.split('=', 1)[0])`
+fn cfg_name(x: &str) -> bool {
+    let n = x.split('=').next().unwrap_or("");
+    n == "HOME" || n.strip_prefix("GIT_CONFIG").is_some_and(|r| r.chars().all(is_word))
+}
+
 fn scan_copy(w: &str, rest: &[String], cwd: &str) -> bool {
     if !matches!(w, "cp" | "mv" | "rsync" | "install" | "ln") {
         return false;
@@ -1826,6 +1844,7 @@ struct Judge<'a> {
     procvars: HashSet<String>,
     tmpvars: HashSet<String>, // variables assigned a fresh `$(mktemp …)` directory (see tail_here)
     allowvars: HashSet<String>, // variables filled from a substitution that names f8-allow (rule 16)
+    cfg_home: bool,             // HOME or a GIT_CONFIG* variable exported in an earlier segment (rule 18)
     head: Option<String>,       // command word of the last simple command once wrappers are stripped ("" when none)
     cwd0: String, // the session's cwd from the hook input; commands without a `cd` run there
     seg_end: String, // separator after the current segment: a word cut by a backtick continues with unknown output
@@ -2194,12 +2213,19 @@ impl Judge<'_> {
                 a = &a[1..];
             } else if has(SKIP_SEG, first) {
                 return Ok(());
+            } else if first.starts_with("F8_SHIP_SCAN+=") {
+                // rule 18: += sets it when it was unset
+                self.deny("scan-off", R_SCAN_OFF)?;
             } else if let Some((k, v)) = assign_split(first) {
                 env.insert(k.to_string(), v.to_string());
                 a = &a[1..];
-                if k == "F8_SHIP_SCAN" {
+                if k == "F8_SHIP_SCAN" || v == "F8_SHIP_SCAN" {
                     // rule 18: f8-ship would run this in place of the leak scanner
                     self.deny("scan-off", R_SCAN_OFF)?;
+                }
+                if a.is_empty() && k == "HOME" {
+                    // HOME is exported already: a later git reads another ~/.gitconfig
+                    self.cfg_home = true;
                 }
                 if a.is_empty() {
                     // a bare assignment sets a shell variable; a prefix one is per-command only
@@ -2213,11 +2239,14 @@ impl Judge<'_> {
                     self.var_check(&vals)?;
                 }
             } else if matches!(b, "export" | "local" | "declare" | "readonly" | "typeset") {
+                if a[1..].iter().any(|x| scan_var(x)) {
+                    self.deny("scan-off", R_SCAN_OFF)?;
+                }
+                if (b == "export" || a[1..].iter().any(|x| dash_letters(x, 'x', true))) && a[1..].iter().any(|x| cfg_name(x)) {
+                    self.cfg_home = true;
+                }
                 for x in &a[1..] {
                     if let Some((k, v)) = assign_split(x) {
-                        if k == "F8_SHIP_SCAN" {
-                            self.deny("scan-off", R_SCAN_OFF)?;
-                        }
                         if !self.allowvars.contains(k) {
                             self.vars.insert(k.to_string(), v.to_string());
                         }
@@ -2386,7 +2415,10 @@ impl Judge<'_> {
             self.deny("ship", R_SHIP)?;
         }
         // rule 18: git that turns the pre-push scan off (every client; a Claude push was denied as ship above)
-        if w == "git" && hooks_off(&raw_rest, env.keys().any(|k| k.starts_with("GIT_CONFIG"))) {
+        if w == "git" && hooks_off(&raw_rest, self.cfg_home || env.keys().any(|k| k.starts_with("GIT_CONFIG") || k == "HOME")) {
+            self.deny("scan-off", R_SCAN_OFF)?;
+        }
+        if matches!(w.as_str(), "printf" | "read" | "mapfile" | "readarray") && raw_rest.iter().any(|x| scan_var(x)) {
             self.deny("scan-off", R_SCAN_OFF)?;
         }
 
@@ -3336,6 +3368,20 @@ fn heavy_log(rows: &str) {
     }
 }
 
+/// The option words, without the values of options in `valued` (`--repo -n` is a repository named -n).
+fn options<'a>(rest: &'a [String], valued: &[&str]) -> Vec<&'a str> {
+    let (mut out, mut k) = (Vec::new(), 0);
+    while k < rest.len() {
+        if rest[k].starts_with('-') {
+            out.push(rest[k].as_str());
+            k += if has(valued, &rest[k]) { 2 } else { 1 };
+        } else {
+            k += 1;
+        }
+    }
+    out
+}
+
 /// Positional words, skipping the values of options in `valued`.
 fn positional(rest: &[String], valued: &[&str]) -> Vec<String> {
     let (mut pos, mut k) = (Vec::new(), 0);
@@ -3394,7 +3440,8 @@ fn dest(rest: &[String]) -> String {
 /// not to a local path) with --no-verify or with a GIT_CONFIG* variable (GIT_CONFIG_GLOBAL=/dev/null drops the
 /// global core.hooksPath, so unlike rule 7 no value is exempt).
 fn hooks_off(rest: &[String], git_env: bool) -> bool {
-    if rest.iter().any(|a| a == "--help" || a == "-h") {
+    let opts = options(rest, GIT_VALUED);
+    if opts.iter().any(|a| *a == "--help" || *a == "-h") {
         return false;
     }
     let low: Vec<String> = rest.iter().map(|a| a.to_ascii_lowercase()).collect();
@@ -3408,6 +3455,16 @@ fn hooks_off(rest: &[String], git_env: bool) -> bool {
     }
     let pos = positional(rest, GIT_VALUED);
     if pos.first().is_some_and(|p| p == "config") {
+        // `--file x core.hooksPath` only reads it
+        let valued: Vec<&str> = GIT_VALUED.iter().chain(CONFIG_VALUED.iter()).copied().collect();
+        let pos = positional(rest, &valued);
+        let lpos: Vec<String> = pos.iter().map(|a| a.to_ascii_lowercase()).collect();
+        if (lpos.get(1).is_some_and(|p| p == "remove-section" || p == "rename-section")
+            || low.iter().any(|a| a == "--remove-section" || a == "--rename-section"))
+            && lpos[1..].iter().any(|p| p == "core")
+        {
+            return true;
+        }
         let reading = pos.get(1).is_some_and(|p| p == "get" || p == "list")
             || low.iter().any(|a| a.starts_with("--get") || a == "--list" || a == "-l");
         // `git config core.hooksPath` alone prints it: a write has a value, a set/unset word or --unset*
@@ -3425,10 +3482,10 @@ fn hooks_off(rest: &[String], git_env: bool) -> bool {
                 r.chars().all(|c| c.is_ascii_alphabetic()) && r.find(['n', 'o']).is_some_and(|i| r.as_bytes()[i] == b'n')
             })
     };
-    if rest.iter().any(|a| dry(a)) {
+    if opts.iter().any(|a| dry(a)) {
         return false;
     }
-    git_env || rest.iter().any(|a| a == "--no-verify")
+    git_env || opts.iter().any(|a| a.starts_with("--no-veri") && "--no-verify".starts_with(a))
 }
 fn publishes(w: &str, rest: &[String], opaque: bool, xargs: bool) -> bool {
     let valued = if w == "git" { GIT_VALUED } else { GH_VALUED };
@@ -3443,7 +3500,7 @@ fn publishes(w: &str, rest: &[String], opaque: bool, xargs: bool) -> bool {
         pos.push(a);
         k += 1;
     }
-    if rest.iter().any(|a| a == "--help" || a == "-h") {
+    if options(rest, valued).iter().any(|a| *a == "--help" || *a == "-h") {
         return false;
     }
     if w == "git" {
@@ -3476,7 +3533,7 @@ fn publishes(w: &str, rest: &[String], opaque: bool, xargs: bool) -> bool {
                     r.chars().all(|c| c.is_ascii_alphabetic()) && r.find(['n', 'o']).is_some_and(|i| r.as_bytes()[i] == b'n')
                 })
         };
-        return !rest.iter().any(|a| dry(a));
+        return !options(rest, valued).iter().any(|a| dry(a));
     }
     if (opaque || xargs)
         && (pos.is_empty()
@@ -4129,6 +4186,7 @@ fn decide(d: &[(String, J)], client: &str, ps: &mut Passes) -> Option<Denied> {
         procvars: HashSet::new(),
         tmpvars: HashSet::new(),
         allowvars: HashSet::new(),
+        cfg_home: false,
         head: None,
         cwd0,
         seg_end: String::new(),
