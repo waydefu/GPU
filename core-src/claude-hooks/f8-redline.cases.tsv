@@ -1445,3 +1445,25 @@ allow	Bash	printf -v x %s y
 allow	Bash	read -r line < f
 allow	Bash	HOME=/tmp/x ls
 allow	Bash	export HOME=/tmp/x; ls
+deny	Bash	set -a; for F8_SHIP_SCAN in /bin/true; do f8-ship push origin feat; done
+deny	Bash	select F8_SHIP_SCAN in /bin/true; do break; done
+deny	Bash	F8_SHIP_SCAN[0]=/bin/true f8-ship push origin feat
+deny	Bash	export F8_SHIP_SCAN[0]=/bin/true
+deny	Bash	printf -v 'F8_SHIP_SCAN[0]' /bin/true
+deny	Bash	read -a F8_SHIP_SCAN <<< /bin/true
+deny	Bash	read -raF8_SHIP_SCAN <<< /bin/true
+deny	Bash	: ${F8_SHIP_SCAN:=/bin/true}; export F8_SHIP_SCAN
+deny	Bash	echo ${F8_SHIP_SCAN=/bin/true}
+deny	Bash	git config core.hooksPath --comment x
+deny	Bash	git config core.hooksPath -x
+deny	Bash	git config --global core.hooksPath --get
+allow	Bash	declare -p F8_SHIP_SCAN
+allow	Bash	printf '%s\n' F8_SHIP_SCAN
+allow	Bash	read -p F8_SHIP_SCAN x
+allow	Bash	export -n F8_SHIP_SCAN
+allow	Bash	echo ${F8_SHIP_SCAN:-unset}
+allow	Bash	mapfile -t arr < f
+allow	Bash	git config --global --remove-section alias
+deny	Bash	git config alias.x core.hooksPath
+allow	Bash	unset HOME; ls
+allow	Bash	env -i ls
