@@ -344,6 +344,14 @@ const SHELLS: &[&str] = &["bash", "sh", "zsh", "dash", "ash"];
 const GIT_VALUED: &[&str] = &["-C", "-c", "--attr-source", "--git-dir", "--work-tree", "--namespace", "--config-env", "-o", "--push-option", "--repo", "--receive-pack", "--exec"];
 // git config options that take a value (`git config --file x core.hooksPath` reads it)
 const CONFIG_VALUED: &[&str] = &["-f", "-t", "--file", "--blob", "--type", "--default", "--comment", "--value", "--url"];
+// long `git config` options without a value, git 2.43-2.47: a prefix shared with one of these is not a valued option
+const CONFIG_FLAGS: &[&str] = &[
+    "--global", "--system", "--local", "--worktree", "--get", "--get-all", "--get-regexp", "--get-urlmatch", "--replace-all",
+    "--add", "--unset", "--unset-all", "--rename-section", "--remove-section", "--list", "--fixed-value", "--edit",
+    "--get-color", "--get-colorbool", "--bool", "--int", "--bool-or-int", "--path", "--expiry-date", "--no-type", "--null",
+    "--name-only", "--includes", "--no-includes", "--show-origin", "--show-scope", "--show-names", "--all", "--regexp",
+    "--append",
+];
 const CONFIG_SUBCMDS: &[&str] = &["get", "set", "unset", "list", "edit", "rename-section", "remove-section", "get-color", "get-colorbool"];
 const GH_VALUED: &[&str] = &[
     "-R", "--repo", "-X", "--method", "-f", "-F", "--field", "--raw-field", "-H", "--header", "--input", "-q", "--jq", "-t",
@@ -627,6 +635,26 @@ fn scan_var(t: &str) -> bool {
 }
 
 /// F8_SHIP_SCAN or an element of it (`F8_SHIP_SCAN[0]` is the scalar's value), as scan_name.
+/// The option words a bash builtin reads: those before its first operand or `--` (as lead_opts).
+fn lead_opts(args: &[String]) -> &[String] {
+    let n = args
+        .iter()
+        .position(|x| x == "--" || x.chars().count() < 2 || !(x.starts_with('-') || x.starts_with('+')))
+        .unwrap_or(args.len());
+    &args[..n]
+}
+
+/// A `git config` option that takes the next word as its value, as config_valued: git also takes a unique prefix of
+/// a long option (`--fil x` is `--file x`); a prefix shared with a flag is ambiguous, so git refuses it.
+fn config_valued(a: &str) -> bool {
+    has(CONFIG_VALUED, a)
+        || (a.len() > 2
+            && a.starts_with("--")
+            && !a.contains('=')
+            && CONFIG_VALUED.iter().any(|v| v.starts_with("--") && v.starts_with(a))
+            && !CONFIG_FLAGS.iter().any(|f| f.starts_with(a)))
+}
+
 fn scan_name(t: &str) -> bool {
     t == "F8_SHIP_SCAN" || t.starts_with("F8_SHIP_SCAN[")
 }
@@ -2284,7 +2312,8 @@ impl Judge<'_> {
             } else if matches!(b, "export" | "local" | "declare" | "readonly" | "typeset") {
                 // `declare -p F8_SHIP_SCAN` prints it and `export -n F8_SHIP_SCAN` unexports it: the bare name passes
                 // (`export -p NAME` exports it: only `export -n` is quiet there)
-                let quiet = a[1..].iter().any(|x| dash_letters(x, if b == "export" { 'n' } else { 'p' }, true));
+                // bash reads options only up to the first operand or `--`: `export F8_SHIP_SCAN -n` exports it
+                let quiet = lead_opts(&a[1..]).iter().any(|x| dash_letters(x, if b == "export" { 'n' } else { 'p' }, true));
                 if a[1..].iter().any(|x| scan_var(x) && !(quiet && x == "F8_SHIP_SCAN")) {
                     self.deny("scan-off", R_SCAN_OFF)?;
                 }
@@ -3450,7 +3479,7 @@ fn config_words(rest: &[String]) -> (Vec<String>, Vec<String>) {
             pos.push(a.clone());
         } else {
             opts.push(a.clone());
-            k += if has(CONFIG_VALUED, a) { 2 } else { 1 };
+            k += if config_valued(a) { 2 } else { 1 };
             continue;
         }
         k += 1;
@@ -3557,7 +3586,7 @@ fn hooks_off(rest: &[String], git_env: bool) -> bool {
         let reading = cpos.first().is_some_and(|p| p == "get" || p == "list")
             || lo.iter().any(|a| a.starts_with("--get") || a == "--list" || a == "-l");
         // `git config core.hooksPath` alone prints it: a write has a value, a set/unset word or --unset*. The key is
-        // matched in any operand: an option value read as an operand (`-t path`, `--fil x`) must not hide it
+        // matched in any operand: the value of an option this guard does not know must not hide it
         return !reading && lp.iter().any(|k| k == key) && (cpos.len() > 1 || lo.iter().any(|a| a.starts_with("--unset")));
     }
     if !pos.first().is_some_and(|p| p == "push")

@@ -1468,3 +1468,17 @@ deny	Bash	git config alias.x core.hooksPath
 allow	Bash	unset HOME; ls
 allow	Bash	env -i ls
 deny	Bash	declare -n r; printf -v r %s F8_SHIP_SCAN; r=/bin/true; export -p F8_SHIP_SCAN; f8-ship push
+allow	Bash	git config --fil ~/.gitconfig core.hooksPath
+allow	Bash	git config --ty path core.hooksPath
+allow	Bash	git config --defa x --get core.hooksPath
+allow	Bash	git config --blo HEAD:x core.hooksPath
+allow	Bash	git config --ty path core.editor vim
+deny	Bash	git config --fil x core.hooksPath /tmp
+deny	Bash	git config --comm --get core.hooksPath /tmp
+deny	Bash	git config --b x core.hooksPath
+deny	Bash	declare -n r; printf -v r %s F8_SHIP_SCAN; r=/bin/true; export F8_SHIP_SCAN -n; f8-ship push
+deny	Bash	declare -n r; printf -v r %s F8_SHIP_SCAN; r=/bin/true; export -- -n F8_SHIP_SCAN; f8-ship push
+deny	Bash	declare -n r; printf -v r %s F8_SHIP_SCAN; r=/bin/true; declare -x F8_SHIP_SCAN -p; f8-ship push
+deny	Bash	declare -n r; printf -v r %s F8_SHIP_SCAN; r=/bin/true; declare -x -- -p F8_SHIP_SCAN; f8-ship push
+allow	Bash	export -n F8_SHIP_SCAN
+allow	Bash	declare -p F8_SHIP_SCAN
