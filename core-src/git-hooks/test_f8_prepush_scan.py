@@ -297,12 +297,14 @@ class PrePush(unittest.TestCase):
         bindir = os.path.join(self.tmp.name, "fakebin")
         os.makedirs(bindir)
         with open(os.path.join(bindir, "git"), "w") as handle:
-            handle.write(f'#!/bin/sh\nif [ "$1" = ls-remote ]; then setsid sleep 4 & exit 0; fi\n'
+            handle.write(f'#!/bin/sh\nif [ "$1" = ls-remote ]; then setsid sleep 20 & exit 0; fi\n'
                          f'exec "{shutil.which("git", path=ENV["PATH"])}" "$@"\n')
         os.chmod(os.path.join(bindir, "git"), 0o755)
         env = dict(ENV, PATH=bindir + os.pathsep + ENV["PATH"], F8_PREPUSH_LSREMOTE_TIMEOUT="1")
+        start = time.monotonic()
         proc = subprocess.run([sys.executable, SCAN, "origin", self.remote], cwd=self.repo, env=env, input=stdin,
                               capture_output=True, text=True, timeout=50)
+        self.assertLess(time.monotonic() - start, 10)  # does not wait for the helper to close its output
         self.assertEqual(proc.returncode, 1, proc.stderr)
         self.assertIn("cannot list", proc.stderr)
         self.assertIn(f"SECRET {old[:10]} 'k.txt'", proc.stderr)
