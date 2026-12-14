@@ -343,7 +343,7 @@ const X11_SESSION: &[&str] = &["xfce4-session-logout"]; // ends the desktop sess
 const SHELLS: &[&str] = &["bash", "sh", "zsh", "dash", "ash"];
 const GIT_VALUED: &[&str] = &["-C", "-c", "--attr-source", "--git-dir", "--work-tree", "--namespace", "--config-env", "-o", "--push-option", "--repo", "--receive-pack", "--exec"];
 // git config options that take a value (`git config --file x core.hooksPath` reads it)
-const CONFIG_VALUED: &[&str] = &["-f", "--file", "--blob", "--type", "--default", "--comment", "--value", "--url"];
+const CONFIG_VALUED: &[&str] = &["-f", "-t", "--file", "--blob", "--type", "--default", "--comment", "--value", "--url"];
 const CONFIG_SUBCMDS: &[&str] = &["get", "set", "unset", "list", "edit", "rename-section", "remove-section", "get-color", "get-colorbool"];
 const GH_VALUED: &[&str] = &[
     "-R", "--repo", "-X", "--method", "-f", "-F", "--field", "--raw-field", "-H", "--header", "--input", "-q", "--jq", "-t",
@@ -2283,7 +2283,8 @@ impl Judge<'_> {
                 }
             } else if matches!(b, "export" | "local" | "declare" | "readonly" | "typeset") {
                 // `declare -p F8_SHIP_SCAN` prints it and `export -n F8_SHIP_SCAN` unexports it: the bare name passes
-                let quiet = a[1..].iter().any(|x| dash_letters(x, 'p', true) || (b == "export" && dash_letters(x, 'n', true)));
+                // (`export -p NAME` exports it: only `export -n` is quiet there)
+                let quiet = a[1..].iter().any(|x| dash_letters(x, if b == "export" { 'n' } else { 'p' }, true));
                 if a[1..].iter().any(|x| scan_var(x) && !(quiet && x == "F8_SHIP_SCAN")) {
                     self.deny("scan-off", R_SCAN_OFF)?;
                 }
@@ -3548,19 +3549,16 @@ fn hooks_off(rest: &[String], git_env: bool) -> bool {
         let lo: Vec<String> = copts.iter().map(|a| a.to_ascii_lowercase()).collect();
         let lp: Vec<String> = cpos.iter().map(|a| a.to_ascii_lowercase()).collect();
         if (cpos.first().is_some_and(|p| p == "remove-section" || p == "rename-section")
-            || lo.iter().any(|a| a == "--remove-section" || a == "--rename-section"))
+            || lo.iter().any(|a| a.len() > 4 && ("--remove-section".starts_with(a.as_str()) || "--rename-section".starts_with(a.as_str()))))
             && lp.iter().any(|p| p == "core")
         {
             return true;
         }
-        let sub = cpos.first().is_some_and(|p| has(CONFIG_SUBCMDS, p));
         let reading = cpos.first().is_some_and(|p| p == "get" || p == "list")
             || lo.iter().any(|a| a.starts_with("--get") || a == "--list" || a == "-l");
-        // `git config core.hooksPath` alone prints it: a write has a value, a set/unset word or --unset*
-        let keyw = if sub { lp.get(1) } else { lp.first() };
-        return !reading
-            && keyw.is_some_and(|k| k == key)
-            && (cpos.len() > 1 || lo.iter().any(|a| a.starts_with("--unset")));
+        // `git config core.hooksPath` alone prints it: a write has a value, a set/unset word or --unset*. The key is
+        // matched in any operand: an option value read as an operand (`-t path`, `--fil x`) must not hide it
+        return !reading && lp.iter().any(|k| k == key) && (cpos.len() > 1 || lo.iter().any(|a| a.starts_with("--unset")));
     }
     if !pos.first().is_some_and(|p| p == "push")
         || pos.get(1).is_some_and(|d| ["/", "./", "../", "file://"].iter().any(|p| d.starts_with(p)))
