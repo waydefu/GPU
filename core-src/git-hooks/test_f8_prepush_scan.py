@@ -290,6 +290,23 @@ class PrePush(unittest.TestCase):
         self.assertEqual(proc.returncode, 1)
         self.assertIn(f"SECRET {old[:10]} 'k.txt'", proc.stderr)
 
+    def test_new_branch_helper_holding_output_after_git_exits_0_scans_everything(self):
+        # git itself exits 0 but leaves a helper in its own session holding stdout open: the listing times out,
+        # the kill finds only git (already exited, status 0), and the scan must still fall back to full history.
+        old, stdin = self.scan_new_topic_after_public_secret()
+        bindir = os.path.join(self.tmp.name, "fakebin")
+        os.makedirs(bindir)
+        with open(os.path.join(bindir, "git"), "w") as handle:
+            handle.write(f'#!/bin/sh\nif [ "$1" = ls-remote ]; then setsid sleep 4 & exit 0; fi\n'
+                         f'exec "{shutil.which("git", path=ENV["PATH"])}" "$@"\n')
+        os.chmod(os.path.join(bindir, "git"), 0o755)
+        env = dict(ENV, PATH=bindir + os.pathsep + ENV["PATH"], F8_PREPUSH_LSREMOTE_TIMEOUT="1")
+        proc = subprocess.run([sys.executable, SCAN, "origin", self.remote], cwd=self.repo, env=env, input=stdin,
+                              capture_output=True, text=True, timeout=50)
+        self.assertEqual(proc.returncode, 1, proc.stderr)
+        self.assertIn("cannot list", proc.stderr)
+        self.assertIn(f"SECRET {old[:10]} 'k.txt'", proc.stderr)
+
     def test_new_branch_ignores_advertised_sha_missing_locally(self):
         other = os.path.join(self.tmp.name, "other")
         subprocess.run(["git", "clone", "-q", "-b", "main", self.remote, other], check=True, env=ENV)
