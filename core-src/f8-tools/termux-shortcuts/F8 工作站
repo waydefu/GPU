@@ -12,7 +12,8 @@ PROC=${F8_PROC:-/proc}
 xfce_running() {
     local c n
     for c in "$PROC"/[0-9]*/comm; do
-        read -r n < "$c" 2>/dev/null || continue
+        # The braces matter: `read < "$c" 2>/dev/null` still prints the error when the process has just ended.
+        { read -r n < "$c"; } 2>/dev/null || continue
         [ "$n" = xfce4-session ] && return 0
     done
     return 1
