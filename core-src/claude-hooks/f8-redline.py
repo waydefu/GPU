@@ -306,6 +306,12 @@ def scan_tool(p):
                            for b in ("/root", home()))
 
 
+def scan_var(t):
+    """A word that sets F8_SHIP_SCAN or points at it: `F8_SHIP_SCAN[+]=v`, the bare name (`export F8_SHIP_SCAN`,
+    `read F8_SHIP_SCAN`, `mapfile F8_SHIP_SCAN`), `-vF8_SHIP_SCAN` (printf), or a nameref `r=F8_SHIP_SCAN`."""
+    return bool(re.fullmatch(r'(?:-v)?F8_SHIP_SCAN(?:\+?=.*)?|[A-Za-z_]\w*=F8_SHIP_SCAN', t, re.S))
+
+
 def scan_copy(w, rest, cwd):
     """`cp f8-ship ~/.local/bin/`: a scan tool's name copied, moved or linked into the directory it is installed in."""
     if w not in ("cp", "mv", "rsync", "install", "ln"):
@@ -925,6 +931,8 @@ X11_GPU = {"glxgears", "glxinfo", "eglinfo", "es2gears", "es2_info", "vkcube", "
 X11_SESSION = {"xfce4-session-logout"}  # ends the desktop session; xkill closes one program
 SHELLS = {"bash", "sh", "zsh", "dash", "ash"}
 GIT_VALUED = {"-C", "-c", "--attr-source", "--git-dir", "--work-tree", "--namespace", "--config-env", "-o", "--push-option", "--repo", "--receive-pack", "--exec"}
+# git config options that take a value (`git config --file x core.hooksPath` reads it)
+CONFIG_VALUED = {"-f", "--file", "--blob", "--type", "--default", "--comment", "--value", "--url"}
 GH_VALUED = {"-R", "--repo", "-X", "--method", "-f", "-F", "--field", "--raw-field", "-H", "--header", "--input", "-q", "--jq", "-t", "--template", "--cache", "-p", "--preview", "--hostname", "--match-head-commit", "-A", "--author-email", "--subject"}
 PATCHERS = {"apply_patch", "applypatch"}
 # Codex apply_patch and Hermes V4A headers, leniently (indent, spacing, `Move File: a -> b`)
@@ -1058,6 +1066,7 @@ class Judge:
         self.procvars = set()
         self.tmpvars = set()  # variables assigned a fresh `$(mktemp …)` directory (see tail_here)
         self.allowvars = set()
+        self.cfg_home = False  # HOME or a GIT_CONFIG* variable exported in an earlier segment (rule 18)
         self.head = None
         self.seg_end = ""
         self.cwd0 = ""  # the session's cwd from the hook input; commands without a `cd` run there
@@ -1400,20 +1409,27 @@ class Judge:
                 args = args[1:]
             elif a in SKIP_SEG:
                 return
+            elif a.startswith("F8_SHIP_SCAN+="):  # rule 18: += sets it when it was unset
+                self.deny("scan-off", R_SCAN_OFF)
             elif re.match(r'^[A-Za-z_]\w*=', a):
                 k, v = a.split('=', 1); env[k] = v; args = args[1:]
-                if k == "F8_SHIP_SCAN":  # rule 18: f8-ship would run this in place of the leak scanner
+                if k == "F8_SHIP_SCAN" or v == "F8_SHIP_SCAN":  # rule 18: f8-ship would run this in place of the scanner
                     self.deny("scan-off", R_SCAN_OFF)
+                if not args and k == "HOME":  # HOME is exported already: a later git reads another ~/.gitconfig
+                    self.cfg_home = True
                 if not args:  # a bare assignment sets a shell variable; a prefix one is per-command only
                     # `x=$(...)` is split by the lexer; a variable that names f8-allow stays a reference (rule 16)
                     self.vars.update({k: v for k, v in env.items() if v not in ('$', '`') and k not in self.allowvars})
                     self.var_check(env.values())
             elif b in ("export", "local", "declare", "readonly", "typeset"):
+                if any(scan_var(x) for x in args[1:]):
+                    self.deny("scan-off", R_SCAN_OFF)
+                if b == "export" or any(re.fullmatch(r'-[A-Za-z]*x[A-Za-z]*', x) for x in args[1:]):
+                    if any(re.fullmatch(r'HOME|GIT_CONFIG\w*', x.split('=', 1)[0]) for x in args[1:]):
+                        self.cfg_home = True
                 for x in args[1:]:
                     if re.match(r'^[A-Za-z_]\w*=', x):
                         k, v = x.split('=', 1)
-                        if k == "F8_SHIP_SCAN":
-                            self.deny("scan-off", R_SCAN_OFF)
                         if k not in self.allowvars:
                             self.vars[k] = v
                         self.var_check([v])
@@ -1511,7 +1527,10 @@ class Judge:
         if not self.client and w in ("git", "gh") and (cfg_env or self.publishes(w, raw_rest, cut, in_xargs)):
             self.deny("ship", R_SHIP)
         # rule 18: git that turns the pre-push scan off (every client; a Claude push was denied as ship above)
-        if w == "git" and self.hooks_off(raw_rest, any(k.startswith("GIT_CONFIG") for k in env)):
+        if w == "git" and self.hooks_off(raw_rest, self.cfg_home or any(k.startswith("GIT_CONFIG") or k == "HOME"
+                                                                         for k in env)):
+            self.deny("scan-off", R_SCAN_OFF)
+        if w in ("printf", "read", "mapfile", "readarray") and any(scan_var(x) for x in raw_rest):
             self.deny("scan-off", R_SCAN_OFF)
 
         # rule 2: broad kill
@@ -1823,6 +1842,18 @@ class Judge:
         return []
 
     @staticmethod
+    def options(rest, valued):
+        """The option words, without the values of options in `valued` (`--repo -n` is a repository named -n)."""
+        out, k = [], 0
+        while k < len(rest):
+            if rest[k].startswith('-'):
+                out.append(rest[k])
+                k += 2 if rest[k] in valued else 1
+            else:
+                k += 1
+        return out
+
+    @staticmethod
     def positional(rest, valued):
         pos, k = [], 0
         while k < len(rest):
@@ -1998,9 +2029,11 @@ class Judge:
     @staticmethod
     def hooks_off(rest, git_env):
         """git that turns the pre-push hook off: core.hooksPath set inline or by `git config`, or a push (not a dry
-        run, not to a local path) with --no-verify or with a GIT_CONFIG* variable (GIT_CONFIG_GLOBAL=/dev/null drops
-        the global core.hooksPath, so unlike rule 7 no value is exempt)."""
-        if any(a in ("--help", "-h") for a in rest):
+        run, not to a local path) with --no-verify (or a prefix git accepts for it) or with HOME or a GIT_CONFIG*
+        variable (GIT_CONFIG_GLOBAL=/dev/null or another HOME drops the global core.hooksPath, so unlike rule 7 no
+        value is exempt). `git config --remove-section core` / `--rename-section core x` drop it too."""
+        opts = Judge.options(rest, GIT_VALUED)
+        if any(a in ("--help", "-h") for a in opts):
             return False
         low = [''.join(c.lower() if 'A' <= c <= 'Z' else c for c in a) for a in rest]
         key = "core.hookspath"
@@ -2009,14 +2042,19 @@ class Judge:
             return True
         pos = Judge.positional(rest, GIT_VALUED)
         if pos[:1] == ["config"]:
+            pos = Judge.positional(rest, GIT_VALUED | CONFIG_VALUED)  # `--file x core.hooksPath` only reads it
+            lpos = [''.join(c.lower() if 'A' <= c <= 'Z' else c for c in a) for a in pos]
+            if (lpos[1:2] in (["remove-section"], ["rename-section"]) or
+                    any(a in ("--remove-section", "--rename-section") for a in low)) and "core" in lpos[1:]:
+                return True
             reading = pos[1:2] in (["get"], ["list"]) or any(a.startswith("--get") or a in ("--list", "-l") for a in low)
             # `git config core.hooksPath` alone prints it: a write has a value, a set/unset word or --unset*
             return not reading and key in low and (len(pos) > 2 or any(a.startswith("--unset") for a in low))
         if pos[:1] != ["push"] or len(pos) > 1 and pos[1].startswith(("/", "./", "../", "file://")):
             return False
-        if any(a == "--dry-run" or re.fullmatch(r'-[A-Za-mp-z]*n[A-Za-z]*', a) for a in rest):
+        if any(a == "--dry-run" or re.fullmatch(r'-[A-Za-mp-z]*n[A-Za-z]*', a) for a in opts):
             return False
-        return git_env or "--no-verify" in rest
+        return git_env or any(a.startswith("--no-veri") and "--no-verify".startswith(a) for a in opts)
 
     @staticmethod
     def publishes(w, rest, opaque=False, xargs=False):
@@ -2030,7 +2068,7 @@ class Judge:
                 continue
             pos.append(a)
             k += 1
-        if any(a in ("--help", "-h") for a in rest):
+        if any(a in ("--help", "-h") for a in Judge.options(rest, valued)):
             return False
         if w == "git":
             if (opaque or xargs) and not pos:  # xargs or a backtick supplies the subcommand
@@ -2047,7 +2085,8 @@ class Judge:
             if len(pos) > 1 and pos[1].startswith(("/", "./", "../", "file://")):  # a local path publishes nothing
                 return False
             # -n in a short cluster, but not after -o, whose value the rest of the cluster is (-on is -o n)
-            return not any(a == "--dry-run" or re.fullmatch(r'-[A-Za-mp-z]*n[A-Za-z]*', a) for a in rest)
+            return not any(a == "--dry-run" or re.fullmatch(r'-[A-Za-mp-z]*n[A-Za-z]*', a)
+                           for a in Judge.options(rest, valued))
         if (opaque or xargs) and (not pos or pos[0] == "alias" or pos[0] == "api" and xargs  # words added unseen
                                   or pos[0] == "pr" and (len(pos) < 2 or pos[1] == "merge")
                                   or pos[0] == "repo" and (len(pos) < 2 or pos[1] in ("create", "edit", "sync"))):

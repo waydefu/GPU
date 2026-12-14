@@ -1417,3 +1417,31 @@ deny	Bash	git config unset core.hooksPath
 deny	Bash	git config --global core.hooksPath ''
 allow	Bash	GIT_CONFIG_GLOBAL=/dev/null git status
 allow	Bash	GIT_CONFIG_NOSYSTEM=1 git push /tmp/r.git main
+deny	Bash	F8_SHIP_SCAN+=/bin/true f8-ship push origin feat
+deny	Bash	export F8_SHIP_SCAN+=/bin/true
+deny	Bash	printf -v F8_SHIP_SCAN /bin/true; export F8_SHIP_SCAN
+deny	Bash	printf -vF8_SHIP_SCAN /bin/true
+deny	Bash	read -r F8_SHIP_SCAN <<< /bin/true
+deny	Bash	mapfile -t F8_SHIP_SCAN < f
+deny	Bash	readarray F8_SHIP_SCAN < f
+deny	Bash	declare -n r=F8_SHIP_SCAN; r=/bin/true
+deny	Bash	export F8_SHIP_SCAN
+deny	Bash	declare -x F8_SHIP_SCAN
+deny	Bash	r=F8_SHIP_SCAN
+deny	Bash	git config --global --rename-section core xx
+deny	Bash	git config --global --remove-section core
+deny	Bash	git config --global remove-section Core
+deny	Bash	git config --global rename-section core x
+deny	Bash	git config --file ~/.gitconfig --remove-section core
+deny	Bash	git config -f ~/.gitconfig core.hooksPath /dev/null
+allow	Bash	git config --file x core.hooksPath
+allow	Bash	git config -f ~/.gitconfig core.hooksPath
+allow	Bash	git config --blob HEAD:x core.hooksPath
+allow	Bash	git config --global --rename-section alias aliases
+allow	Bash	git config --global --remove-section core.x
+allow	Bash	grep -n F8_SHIP_SCAN core-src/f8-tools/f8-ship
+allow	Bash	echo $F8_SHIP_SCAN
+allow	Bash	printf -v x %s y
+allow	Bash	read -r line < f
+allow	Bash	HOME=/tmp/x ls
+allow	Bash	export HOME=/tmp/x; ls
