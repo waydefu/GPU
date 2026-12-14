@@ -56,8 +56,9 @@ SECRET = re.compile(
     r")(?![A-Za-z0-9])"
     # Telegram bot token: own ASCII word bounds (gitleaks also wants a nearby "telegr"; see README 2026-12-14).
     r"|(?<![A-Za-z0-9_])[0-9]{5,16}:A[A-Za-z0-9_-]{34}(?![A-Za-z0-9_-])"
-    # Azure AD client secret: gitleaks' start/end delimiter sets; (?<![^...]) also accepts start of line.
-    r"|(?<![^'\"`\s>=:(,)])[A-Za-z0-9_~.]{3}[0-9]Q~[A-Za-z0-9_~.-]{31,34}(?![^'\"`\s<),])"
+    # Azure AD client secret: gitleaks' start/end delimiter sets, backslash included (escaped JSON, review of #213);
+    # (?<![^...]) also accepts start of line.
+    r"|(?<![^\\'\"`\s>=:(,)])[A-Za-z0-9_~.]{3}[0-9]Q~[A-Za-z0-9_~.-]{31,34}(?![^\\'\"`\s<),])"
 )
 
 

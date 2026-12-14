@@ -78,6 +78,8 @@ NEW_FAKES = {
     # Quoted: the Azure end set excludes `;`, which the harness appends.
     "azure_ad": ("'FAK" + "8Q~" + F10 * 3 + "F'", ["'FAK" + "8Q~" + F10 * 3 + "'", "'FAK" + "8Q-" + F10 * 3 + "F'",
                                                     "xFAK" + "8Q~" + F10 * 3 + "F'"]),
+    # Escaped JSON (`{\"clientSecret\":\"<secret>\"}`): a backslash on either side is a delimiter, as in gitleaks.
+    "azure_ad_escaped": ('{\\"s\\":\\"FAK' + "8Q~" + F10 * 3 + 'F\\"}', ['{\\"s\\":\\"xFAK' + "8Q~" + F10 * 3 + 'F\\"}']),
     "pypi": ("py" + "pi-AgEIcHlwaS5vcmc" + F10 * 5, ["py" + "pi-AgEIcHlwaS5vcmc" + F10 * 4 + "FAKE0TEST",
                                                     "py" + "pi-AgEJcHlwaS5vcmc" + F10 * 5]),
 }

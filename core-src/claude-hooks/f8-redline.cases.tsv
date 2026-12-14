@@ -1346,3 +1346,74 @@ allow	Bash	cat > run.sh <<'E'\npnpm build\nE\nf8-heavy bash run.sh
 allow	Bash	vitest list -t x
 allow	Bash	npx playwright test --list -- a
 allow	Bash	bash <<'E'; f8-heavy bash <<'F'\npnpm build\nE\ntrue\nF
+deny	Bash	F8_SHIP_SCAN=/bin/true f8-ship push origin feat
+deny	Bash	export F8_SHIP_SCAN=/bin/true; f8-ship push
+deny	Bash	env F8_SHIP_SCAN=true f8-ship push origin feat
+deny	Bash	F8_SHIP_SCAN=/bin/true
+deny	Bash	cd repo && F8_SHIP_SCAN=$PWD/noop.sh f8-ship pr --title x --body y
+deny	Bash	bash -c 'F8_SHIP_SCAN=/bin/true f8-ship push'
+deny	Bash	git config core.hooksPath /dev/null
+deny	Bash	git config --global --unset core.hooksPath
+deny	Bash	git config --local core.hookspath .githooks
+deny	Bash	git config set core.hooksPath .githooks
+deny	Bash	git -C /root/projects/x config core.hooksPath .husky
+deny	Bash	git -c core.hooksPath=/dev/null status
+deny	Bash	git -ccore.hookspath=/dev/null commit -m x
+deny	Bash	git --config-env=core.hooksPath=X commit -m x
+deny	Bash	git push --no-verify origin feat
+deny	Bash	cp /bin/true ~/.local/share/f8-git-hooks/f8-prepush-scan
+deny	Bash	printf x > ~/.local/bin/f8-prepush-scan
+deny	Bash	ln -sf /bin/true ~/.local/bin/f8-prepush-scan
+deny	Bash	sed -i 's/a/b/' /root/.local/share/f8-git-hooks/pre-push
+deny	Bash	echo x | tee -a $HOME/.local/share/f8-git-hooks/pre-push
+deny	Bash	cp core-src/git-hooks/f8-ship ~/.local/bin/
+deny	Bash	install -m755 core-src/git-hooks/f8-ship /root/.local/bin/f8-ship
+deny	Bash	mv /tmp/f8-prepush-scan ~/.local/bin
+deny	Bash	chmod -x ~/.local/bin/f8-ship
+deny	Bash	cd ~/.local/bin && cp /tmp/x f8-ship
+allow	Bash	F8_SHIP_GH=gh f8-ship push origin feat
+allow	Bash	F8_SHIP_SCANNER=x f8-ship push
+allow	Bash	unset F8_SHIP_SCAN; f8-ship push
+allow	Bash	grep -n F8_SHIP_SCAN= core-src/git-hooks/f8-ship
+allow	Bash	echo F8_SHIP_SCAN=/bin/true
+allow	Bash	git config user.email a@example.invalid
+allow	Bash	git config --global user.name x
+allow	Bash	git config --get core.hooksPath
+allow	Bash	git config --global --get core.hooksPath
+allow	Bash	git config get core.hooksPath
+allow	Bash	git config --list --show-origin
+allow	Bash	git config core.quotepath off
+allow	Bash	git worktree add ../wt -b feat/x
+allow	Bash	git -c core.quotepath=off status
+allow	Bash	git -c core.hooksPath=/dev/null push --help
+allow	Bash	git commit --no-verify -m x
+allow	Bash	git commit -m 'git config core.hooksPath is denied'
+allow	Bash	git log --grep core.hooksPath
+allow	Bash	git push --no-verify /tmp/x.git main
+allow	Bash	git push --dry-run --no-verify origin feat
+allow	Bash	cat ~/.local/share/f8-git-hooks/pre-push
+allow	Bash	cp ~/.local/bin/f8-ship /tmp/f8-ship.bak
+allow	Bash	diff core-src/git-hooks/f8-ship ~/.local/bin/f8-ship
+allow	Bash	sha256sum ~/.local/share/f8-git-hooks/f8-prepush-scan core-src/git-hooks/f8-prepush-scan
+allow	Bash	bash core-src/git-hooks/install-global-hooks.sh
+allow	Bash	cp core-src/git-hooks/f8-ship /tmp/bin/
+allow	Bash	cp notes.txt ~/.local/bin/
+allow	Bash	cp /tmp/x ~/.local/bin/f8-ship-old
+allow	Bash	sed -i 's/a/b/' core-src/git-hooks/f8-ship
+allow	Bash	chmod +x .git/hooks/pre-push
+deny	Write	/root/.local/bin/f8-ship
+deny	Edit	/root/.local/share/f8-git-hooks/f8-prepush-scan
+deny	Write	/root/.local/share/f8-git-hooks/pre-commit
+deny	Edit	/root/.local/bin/f8-prepush-scan
+allow	Write	/root/projects/waydefu-GPU/core-src/git-hooks/f8-ship
+allow	Edit	/root/projects/waydefu-GPU/core-src/git-hooks/f8-prepush-scan
+allow	Write	/root/projects/x/.git/hooks/pre-push
+allow	Write	/root/.local/bin/f8-ship.new
+allow	Write	/root/projects/x/.f8-prepush-allow
+allow	Bash	git config core.hooksPath
+allow	Bash	git config --global core.hooksPath
+deny	Bash	git config --unset core.hooksPath
+deny	Bash	git config unset core.hooksPath
+deny	Bash	git config --global core.hooksPath ''
+allow	Bash	GIT_CONFIG_GLOBAL=/dev/null git status
+allow	Bash	GIT_CONFIG_NOSYSTEM=1 git push /tmp/r.git main
