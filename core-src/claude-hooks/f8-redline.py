@@ -306,6 +306,24 @@ def scan_tool(p):
                            for b in ("/root", home()))
 
 
+def lead_opts(args):
+    """The option words a bash builtin reads: those before its first operand or `--`."""
+    out = []
+    for x in args:
+        if x == "--" or len(x) < 2 or x[0] not in "-+":
+            break
+        out.append(x)
+    return out
+
+
+def config_valued(a):
+    """A `git config` option that takes the next word as its value: git also takes a unique prefix of a long option
+    (`--fil x` is `--file x`); a prefix shared with a flag is ambiguous, so git refuses it."""
+    return a in CONFIG_VALUED or (len(a) > 2 and a.startswith("--") and "=" not in a and
+                                  any(v.startswith(a) for v in CONFIG_VALUED if v.startswith("--")) and
+                                  not any(f.startswith(a) for f in CONFIG_FLAGS))
+
+
 def scan_name(t):
     """F8_SHIP_SCAN or an element of it (`F8_SHIP_SCAN[0]` is the scalar's value)."""
     return t == "F8_SHIP_SCAN" or t.startswith("F8_SHIP_SCAN[")
@@ -965,6 +983,12 @@ SHELLS = {"bash", "sh", "zsh", "dash", "ash"}
 GIT_VALUED = {"-C", "-c", "--attr-source", "--git-dir", "--work-tree", "--namespace", "--config-env", "-o", "--push-option", "--repo", "--receive-pack", "--exec"}
 # git config options that take a value (`git config --file x core.hooksPath` reads it)
 CONFIG_VALUED = {"-f", "-t", "--file", "--blob", "--type", "--default", "--comment", "--value", "--url"}
+# long `git config` options without a value, git 2.43-2.47: a prefix shared with one of these is not a valued option
+CONFIG_FLAGS = ("--global", "--system", "--local", "--worktree", "--get", "--get-all", "--get-regexp", "--get-urlmatch",
+                "--replace-all", "--add", "--unset", "--unset-all", "--rename-section", "--remove-section", "--list",
+                "--fixed-value", "--edit", "--get-color", "--get-colorbool", "--bool", "--int", "--bool-or-int", "--path",
+                "--expiry-date", "--no-type", "--null", "--name-only", "--includes", "--no-includes", "--show-origin",
+                "--show-scope", "--show-names", "--all", "--regexp", "--append")
 CONFIG_SUBCMDS = {"get", "set", "unset", "list", "edit", "rename-section", "remove-section", "get-color", "get-colorbool"}
 GH_VALUED = {"-R", "--repo", "-X", "--method", "-f", "-F", "--field", "--raw-field", "-H", "--header", "--input", "-q", "--jq", "-t", "--template", "--cache", "-p", "--preview", "--hostname", "--match-head-commit", "-A", "--author-email", "--subject"}
 PATCHERS = {"apply_patch", "applypatch"}
@@ -1459,8 +1483,9 @@ class Judge:
             elif b in ("export", "local", "declare", "readonly", "typeset"):
                 # `declare -p F8_SHIP_SCAN` prints it and `export -n F8_SHIP_SCAN` unexports it: the bare name passes
                 # (`export -p NAME` exports it: only `export -n` is quiet there)
+                # bash reads options only up to the first operand or `--`: `export F8_SHIP_SCAN -n` exports it
                 quiet = any(re.fullmatch(r'-[A-Za-z]*' + ('n' if b == "export" else 'p') + r'[A-Za-z]*', x)
-                            for x in args[1:])
+                            for x in lead_opts(args[1:]))
                 if any(scan_var(x) and not (quiet and x == "F8_SHIP_SCAN") for x in args[1:]):
                     self.deny("scan-off", R_SCAN_OFF)
                 if b == "export" or any(re.fullmatch(r'-[A-Za-z]*x[A-Za-z]*', x) for x in args[1:]):
@@ -1904,7 +1929,7 @@ class Judge:
                 pos.append(a)
             else:
                 opts.append(a)
-                k += 1 if a not in CONFIG_VALUED else 2
+                k += 2 if config_valued(a) else 1
                 continue
             k += 1
         return opts, pos
@@ -2119,8 +2144,7 @@ class Judge:
                 return True
             reading = cpos[:1] in (["get"], ["list"]) or any(a.startswith("--get") or a in ("--list", "-l") for a in lo)
             # `git config core.hooksPath` alone prints it: a write has a value, a set/unset word or --unset*. The key
-            # is matched in any operand: an option value read as an operand (`-t path`, `--fil x`: git takes `-t` and
-            # unique prefixes of long options) must not hide it
+            # is matched in any operand: the value of an option this guard does not know must not hide it
             return not reading and key in lp and (len(cpos) > 1 or any(a.startswith("--unset") for a in lo))
         if pos[:1] != ["push"] or len(pos) > 1 and pos[1].startswith(("/", "./", "../", "file://")):
             return False
