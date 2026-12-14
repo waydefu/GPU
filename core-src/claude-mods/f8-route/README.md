@@ -5,17 +5,23 @@ turning it off: [`../README.md`](../README.md).
 
 | Event | What the mod does |
 |---|---|
-| `agent.spawn` | Sends the request of design 8.2 (the brief on stdin, cut at 64 kB). Sets the model and the effort variant when the call named no model, appends the one skills line, or refuses with the text of a `hold`. Then `note start`. Resumes, forks and teammates pass untouched. |
+| `agent.spawn` | Sends the request of design 8.2 (the brief on stdin, cut at 64 kB). Sets the model and the effort variant when the call named no model, appends the one skills line, or refuses with the text of a `hold`. Then `note start`. Since 2026-12-13 the appended line may also carry the note about an implement or test brief that lacks its `Worktree:`, `Interface:` or `Check:` line, and a `hold` may be such a brief hold (design 8.5). Resumes, forks and teammates pass untouched. |
 | `agent.report` | Passes the report on unchanged; `note finish` with status, model, effort, tokens and the verdict of a closing `F8-REVIEW:` line |
 | `turn.complete` | A workflow agent raises no `agent.report`, so its finish is noted here; its slot is free again |
 | `session.start`, `prompt.compose` | `f8-route status-line` once; its text becomes the last section of the system prompt |
 
 **It fails open.** A missing CLI, exit 2, an answer that is not valid, no answer within 6 s (`decide.timeout_ms`) or an exception of the mod: the
-agent starts exactly as the caller wrote it, an `error` row is noted, and one toast a session says so. Only a valid `hold`
-refuses an agent.
+agent starts exactly as the caller wrote it, an `error` row is noted, and one toast a session says so. One exception (design
+14.11): without an answer the memory protection is gone, so when `FAULT_MAX_AGENTS` (2) agents the mod knows of already run
+(those it counts as running, plus earlier spawns still on their way), a main-loop spawn is refused with
+`f8-route HOLD fault: …`, and a workflow agent waits as on a hold (asking again every 15 s, up to 90 s), starting as written
+once the count is below 2 and refused only when the wait is over. Otherwise only a valid `hold` refuses an agent.
 
 **An agent list the host does not give is not an empty list.** Then the mod sends the agents it remembers and
 `running_unknown: true`, and the CLI answers with the lowest working caps (one writer at a time) until a list is readable again.
+Each `running` and `pending` slot is `{type, class, kind}`: `kind` is the lower-cased kind word of the description (`KIND_RE`
+of the CLI), the only part of a description the mod keeps, so a spawn still waiting for its own answer is classed by its kind
+and not by its type alone (design 14.11).
 
 **A refused rewrite loses the spawn**, because the host settles a spawn once. So an effort variant is named only after the host
 has offered that type in this session (`agent.offer`) and `status-line` has compared the variants with the live base files. An

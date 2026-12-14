@@ -55,11 +55,16 @@ R_PUBLIC = ("this makes code public (a public repo, gist or npm package, or a PR
 R_DEL_ROOT = ("recursive delete of a root directory (/, home, /root/projects or a project in it, an agent config "
               "directory, a .git, Termux files/home/usr, shared storage). Delete the subdirectory you mean instead.")
 R_DISK = "this writes a filesystem or raw data onto a block device."
-R_GUARD = ("this deletes the redline guard or the f8 git hooks. Replacing them (cp/install/mv onto them) is allowed; "
-           "removing them is not.")
+R_GUARD = ("this deletes the redline guard or the f8 git hooks. Replacing the guard binary (cp/install/mv onto it) is "
+           "allowed; removing them is not.")
 R_GUARD_STATE = ("this deletes the directory that holds the redline guard's state (its decision log and the user's "
                  "passes). Delete the subdirectory you mean instead.")
 ZH_GUARD_STATE = "這條指令會刪掉守門程式的紀錄和你設的放行。"
+R_SCAN_OFF = ("this turns off or replaces the leak scan that runs before every push (F8_SHIP_SCAN, core.hooksPath, "
+              "git push --no-verify or git config from the environment, or a write to the installed f8-ship, "
+              "f8-prepush-scan or git hooks); a pushed secret cannot be recalled. If the scan stopped on a false "
+              "positive, add a `SECRET <glob>` or `TOO_LARGE <glob>` line to .f8-prepush-allow on the pushed branch; "
+              "the installed tools are updated by their install scripts.")
 R_PASS = ("only the user grants passes. Tell the user the sha of the denied command (from its [id sha=...] tag); "
           "they can run f8-allow <sha> in their own terminal. If you were only editing or reading a file whose text "
           "mentions f8-allow or the pass directory, do it with the Edit or Write tool (or a script file) instead of "
@@ -67,7 +72,7 @@ R_PASS = ("only the user grants passes. Tell the user the sha of the denied comm
 R_INTERNAL = "redline hook internal error ({}); split the command into simpler commands and retry."
 EXT_MIN_MB = 4100  # an external agent CLI takes about 2.6 GB at cold start; F8_REDLINE_EXT_MIN_MB overrides
 CATASTROPHIC = {"stable", "display", "desktop-session", "frozen", "live-direct", "repo-delete", "make-public", "delete-root",
-                "disk-device", "guard-delete", "mem-external", "guard-pass"}
+                "disk-device", "guard-delete", "mem-external", "guard-pass", "scan-off"}
 NEVER_PASS = {"stable", "display", "gpu-client", "frozen", "guard-pass"}  # no user pass overrides these
 NO_RULE = {"internal-error"}  # a rule pass (f8-allow --rule) never lifts these; a one-time sha pass can
 PASS_AHEAD = 24 * 3600 + 300  # a pass whose `until` is further ahead than f8-allow ever writes is ignored
@@ -82,6 +87,7 @@ ZH = {
     "delete-root": ("刪掉整個資料夾", "這條指令會刪掉整個資料夾（專案、設定或 .git），刪了救不回來。"),
     "disk-device": ("覆寫儲存裝置", "這條指令會直接覆寫儲存裝置，上面的資料會全毀。"),
     "guard-delete": ("刪掉守門程式", "這條指令會刪掉守門程式本身。"),
+    "scan-off": ("關掉推送前的外洩掃描", "這條指令會關掉或換掉推送前的外洩掃描，金鑰可能跟著被推上網路，推出去就收不回來。"),
     "live-direct": ("改寫正在使用的 proot-fast8、shard 或 f8desk",
                     "這條指令會直接改寫正在使用的 proot-fast8、shard 或 f8desk，寫壞了整個工作環境會當掉。"),
     "mem-external": ("記憶體不足時啟動外部代理程式",
@@ -290,6 +296,81 @@ def guard_target(p, recursive):
         if under(p, gh) or recursive and (under(bindir, p) or under(gh, p)):
             return True
     return False
+
+
+def scan_tool(p):
+    """An installed leak-scan file: the global git hooks directory or anything in it, f8-ship, or the scanner
+    link next to it (f8-ship runs the f8-prepush-scan beside itself)."""
+    return bool(p) and any(under(p, b + "/.local/share/f8-git-hooks") or
+                           p in (b + "/.local/bin/f8-ship", b + "/.local/bin/f8-prepush-scan")
+                           for b in ("/root", home()))
+
+
+def lead_opts(args):
+    """The option words a bash builtin reads: those before its first operand or `--`."""
+    out = []
+    for x in args:
+        if x == "--" or len(x) < 2 or x[0] not in "-+":
+            break
+        out.append(x)
+    return out
+
+
+def config_valued(a):
+    """A `git config` option that takes the next word as its value: git also takes a unique prefix of a long option
+    (`--fil x` is `--file x`); a prefix shared with a flag is ambiguous, so git refuses it."""
+    return a in CONFIG_VALUED or (len(a) > 2 and a.startswith("--") and "=" not in a and
+                                  any(v.startswith(a) for v in CONFIG_VALUED if v.startswith("--")) and
+                                  not any(f.startswith(a) for f in CONFIG_FLAGS))
+
+
+def scan_name(t):
+    """F8_SHIP_SCAN or an element of it (`F8_SHIP_SCAN[0]` is the scalar's value)."""
+    return t == "F8_SHIP_SCAN" or t.startswith("F8_SHIP_SCAN[")
+
+
+def scan_var(t):
+    """An export/declare/local/readonly/typeset word that sets F8_SHIP_SCAN or points at it: the name or an element,
+    alone or with `=`/`+=` a value, or a nameref or value `r=F8_SHIP_SCAN`."""
+    return scan_name(t) or t.startswith(("F8_SHIP_SCAN=", "F8_SHIP_SCAN+=")) or \
+        bool(re.match(r'^[A-Za-z_]\w*=', t)) and t.split('=', 1)[1] == "F8_SHIP_SCAN"
+
+
+def getopt_words(rest, takes, name=""):
+    """A bash builtin's words, as its getopts reads them: (values of option `name`, operands). A letter in `takes`
+    takes the rest of its cluster or the next word; the first operand or `--` ends the options."""
+    named, pos, k = [], [], 0
+    while k < len(rest):
+        a = rest[k]
+        if pos or a == "-" or not a.startswith('-'):
+            pos.append(a)
+        elif a == "--":
+            pos += rest[k + 1:]
+            break
+        else:
+            for i in range(1, len(a)):
+                if a[i] in takes:
+                    if i + 1 < len(a):
+                        v = a[i + 1:]
+                    else:
+                        v = rest[k + 1] if k + 1 < len(rest) else ""
+                        k += 1
+                    if a[i] == name:
+                        named.append(v)
+                    break
+        k += 1
+    return named, pos
+
+
+def scan_copy(w, rest, cwd):
+    """`cp f8-ship ~/.local/bin/`: a scan tool's name copied, moved or linked into the directory it is installed in."""
+    if w not in ("cp", "mv", "rsync", "install", "ln"):
+        return False
+    dt = Judge.dest(rest)
+    d = resolve(dt, cwd)
+    return any(d == b + "/.local/bin" for b in ("/root", home())) and any(
+        posixpath.basename(a.rstrip('/')) in ("f8-ship", "f8-prepush-scan") for a in rest
+        if not a.startswith('-') and a != dt)
 
 
 def pass_target(p):
@@ -900,6 +981,15 @@ X11_GPU = {"glxgears", "glxinfo", "eglinfo", "es2gears", "es2_info", "vkcube", "
 X11_SESSION = {"xfce4-session-logout"}  # ends the desktop session; xkill closes one program
 SHELLS = {"bash", "sh", "zsh", "dash", "ash"}
 GIT_VALUED = {"-C", "-c", "--attr-source", "--git-dir", "--work-tree", "--namespace", "--config-env", "-o", "--push-option", "--repo", "--receive-pack", "--exec"}
+# git config options that take a value (`git config --file x core.hooksPath` reads it)
+CONFIG_VALUED = {"-f", "-t", "--file", "--blob", "--type", "--default", "--comment", "--value", "--url"}
+# long `git config` options without a value, git 2.43-2.47: a prefix shared with one of these is not a valued option
+CONFIG_FLAGS = ("--global", "--system", "--local", "--worktree", "--get", "--get-all", "--get-regexp", "--get-urlmatch",
+                "--replace-all", "--add", "--unset", "--unset-all", "--rename-section", "--remove-section", "--list",
+                "--fixed-value", "--edit", "--get-color", "--get-colorbool", "--bool", "--int", "--bool-or-int", "--path",
+                "--expiry-date", "--no-type", "--null", "--name-only", "--includes", "--no-includes", "--show-origin",
+                "--show-scope", "--show-names", "--all", "--regexp", "--append")
+CONFIG_SUBCMDS = {"get", "set", "unset", "list", "edit", "rename-section", "remove-section", "get-color", "get-colorbool"}
 GH_VALUED = {"-R", "--repo", "-X", "--method", "-f", "-F", "--field", "--raw-field", "-H", "--header", "--input", "-q", "--jq", "-t", "--template", "--cache", "-p", "--preview", "--hostname", "--match-head-commit", "-A", "--author-email", "--subject"}
 PATCHERS = {"apply_patch", "applypatch"}
 # Codex apply_patch and Hermes V4A headers, leniently (indent, spacing, `Move File: a -> b`)
@@ -1033,6 +1123,7 @@ class Judge:
         self.procvars = set()
         self.tmpvars = set()  # variables assigned a fresh `$(mktemp …)` directory (see tail_here)
         self.allowvars = set()
+        self.cfg_home = False  # HOME or a GIT_CONFIG* variable exported in an earlier segment (rule 18)
         self.head = None
         self.seg_end = ""
         self.cwd0 = ""  # the session's cwd from the hook input; commands without a `cd` run there
@@ -1298,6 +1389,8 @@ class Judge:
                 self.deny("live-direct", R_LIVE)
             if pass_target(r):
                 self.deny("guard-pass", R_PASS)
+            if scan_tool(r):
+                self.deny("scan-off", R_SCAN_OFF)
 
     def expand(self, toks):
         def val(m):
@@ -1366,20 +1459,38 @@ class Judge:
             if any(pass_target(resolve(t, ctx["cwd"])) for t in writes):
                 self.deny("guard-pass", R_PASS)
         # keywords, assignments, wrappers
-        env, in_xargs, queued = {}, False, False
+        env, in_xargs, queued, home_off = {}, False, False, False
         while args:
             a, b = args[0], os.path.basename(args[0])
             if a in KEYWORDS:
                 args = args[1:]
             elif a in SKIP_SEG:
+                if a in ("for", "select") and len(args) > 1 and scan_name(args[1]):  # `set -a` exports the loop variable
+                    self.deny("scan-off", R_SCAN_OFF)
                 return
+            elif a.startswith(("F8_SHIP_SCAN+=", "F8_SHIP_SCAN[")):  # rule 18: += and an element set it too
+                self.deny("scan-off", R_SCAN_OFF)
             elif re.match(r'^[A-Za-z_]\w*=', a):
                 k, v = a.split('=', 1); env[k] = v; args = args[1:]
+                if k == "F8_SHIP_SCAN" or v == "F8_SHIP_SCAN":  # rule 18: f8-ship would run this in place of the scanner
+                    self.deny("scan-off", R_SCAN_OFF)
+                if not args and k == "HOME":  # HOME is exported already: a later git reads another ~/.gitconfig
+                    self.cfg_home = True
                 if not args:  # a bare assignment sets a shell variable; a prefix one is per-command only
                     # `x=$(...)` is split by the lexer; a variable that names f8-allow stays a reference (rule 16)
                     self.vars.update({k: v for k, v in env.items() if v not in ('$', '`') and k not in self.allowvars})
                     self.var_check(env.values())
             elif b in ("export", "local", "declare", "readonly", "typeset"):
+                # `declare -p F8_SHIP_SCAN` prints it and `export -n F8_SHIP_SCAN` unexports it: the bare name passes
+                # (`export -p NAME` exports it: only `export -n` is quiet there)
+                # bash reads options only up to the first operand or `--`: `export F8_SHIP_SCAN -n` exports it
+                quiet = any(re.fullmatch(r'-[A-Za-z]*' + ('n' if b == "export" else 'p') + r'[A-Za-z]*', x)
+                            for x in lead_opts(args[1:]))
+                if any(scan_var(x) and not (quiet and x == "F8_SHIP_SCAN") for x in args[1:]):
+                    self.deny("scan-off", R_SCAN_OFF)
+                if b == "export" or any(re.fullmatch(r'-[A-Za-z]*x[A-Za-z]*', x) for x in args[1:]):
+                    if any(re.fullmatch(r'HOME|GIT_CONFIG\w*', x.split('=', 1)[0]) for x in args[1:]):
+                        self.cfg_home = True
                 for x in args[1:]:
                     if re.match(r'^[A-Za-z_]\w*=', x):
                         k, v = x.split('=', 1)
@@ -1388,6 +1499,8 @@ class Judge:
                         self.var_check([v])
                 return
             elif b == "unset":
+                if "HOME" in args[1:]:  # a later git reads no ~/.gitconfig
+                    self.cfg_home = True
                 return
             elif b in ("command", "exec", "nohup", "time", "f8-heavy", "f8-shot", "builtin"):
                 queued = queued or b in HEAVY_QUEUE
@@ -1401,7 +1514,10 @@ class Judge:
                     if b == "env" and (o in ("-S", "--split-string") or o.startswith(("--split-string=", "-S"))):
                         head = o.split('=', 1)[1] if o.startswith("--split-string=") else o[2:] if o.startswith("-S") else ""
                         return self.nested(' '.join(([head] if head else []) + args[1:]), on_device, depth + 1, queued)
-                    args = args[2:] if o in ('-u', '-n', '-g', '-c', '-C', '-p') else args[1:]
+                    if b == "env" and (o in ("-", "-i", "--ignore-environment", "-uHOME", "--unset=HOME") or
+                                       o in ("-u", "--unset") and args[1:2] == ["HOME"]):
+                        home_off = True  # git reads no ~/.gitconfig without HOME
+                    args = args[2:] if o in ('-u', '--unset', '-n', '-g', '-c', '-C', '-p') else args[1:]
             elif b == "timeout":
                 args = args[1:]
                 while args and args[0].startswith('-'):
@@ -1479,6 +1595,16 @@ class Judge:
         self.catastrophic(w, rest, raw_rest, ctx, on_device, writes)
         if not self.client and w in ("git", "gh") and (cfg_env or self.publishes(w, raw_rest, cut, in_xargs)):
             self.deny("ship", R_SHIP)
+        # rule 18: git that turns the pre-push scan off (every client; a Claude push was denied as ship above)
+        if w == "git" and self.hooks_off(raw_rest, self.cfg_home or home_off or
+                                         any(k.startswith("GIT_CONFIG") or k == "HOME" for k in env)):
+            self.deny("scan-off", R_SCAN_OFF)
+        # the variables these builtins set: printf -v NAME, read [-a NAME] NAME..., mapfile/readarray [ARRAY]
+        if w in ("printf", "read", "mapfile", "readarray"):
+            named, pos = getopt_words(raw_rest, {"printf": "v", "read": "adinNptu"}.get(w, "dnOsuCc"),
+                                      {"printf": "v", "read": "a"}.get(w, ""))
+            if any(scan_name(x) for x in named + ([] if w == "printf" else pos)):
+                self.deny("scan-off", R_SCAN_OFF)
 
         # rule 2: broad kill
         if not ro:
@@ -1600,6 +1726,10 @@ class Judge:
                 self.deny("live-direct", R_LIVE)
         if any(pass_target(resolve(t, ctx["cwd"])) for t in self.write_targets(w, rest, True) + writes):
             self.deny("guard-pass", R_PASS)
+        # rule 18: a positively identified write to the installed leak-scan tools
+        if any(scan_tool(resolve(t, ctx["cwd"])) for t in self.write_targets(w, rest) + writes) or \
+                scan_copy(w, rest, ctx["cwd"]):
+            self.deny("scan-off", R_SCAN_OFF)
         # a tree copied, moved or linked to where it can become the pass directory (`cp -r /tmp/f8-redline
         # ~/.local/state/`, `rsync -a /tmp/x/ ~/.local/state/`), or an archive extracted at or above it: its
         # contents are not known
@@ -1785,6 +1915,38 @@ class Judge:
         return []
 
     @staticmethod
+    def config_words(rest):
+        """`git config` (after git's own options): (options, operands). The form without a subcommand stops reading
+        options at its first operand (git's PARSE_OPT_STOP_AT_NON_OPTION), so in `git config core.hooksPath --comment
+        x` the words after the key are its value; with a subcommand (get, set, unset…) options may come anywhere."""
+        k = 0
+        while k < len(rest) and rest[k].startswith('-'):
+            k += 2 if rest[k] in GIT_VALUED else 1
+        opts, pos, k = [], [], k + 1
+        while k < len(rest):
+            a = rest[k]
+            if pos and pos[0] not in CONFIG_SUBCMDS or not a.startswith('-'):
+                pos.append(a)
+            else:
+                opts.append(a)
+                k += 2 if config_valued(a) else 1
+                continue
+            k += 1
+        return opts, pos
+
+    @staticmethod
+    def options(rest, valued):
+        """The option words, without the values of options in `valued` (`--repo -n` is a repository named -n)."""
+        out, k = [], 0
+        while k < len(rest):
+            if rest[k].startswith('-'):
+                out.append(rest[k])
+                k += 2 if rest[k] in valued else 1
+            else:
+                k += 1
+        return out
+
+    @staticmethod
     def positional(rest, valued):
         pos, k = [], 0
         while k < len(rest):
@@ -1958,6 +2120,39 @@ class Judge:
         return pos[-1] if pos else ''
 
     @staticmethod
+    def hooks_off(rest, git_env):
+        """git that turns the pre-push hook off: core.hooksPath set inline or by `git config`, or a push (not a dry
+        run, not to a local path) with --no-verify (or a prefix git accepts for it) or with HOME or a GIT_CONFIG*
+        variable (GIT_CONFIG_GLOBAL=/dev/null or another HOME drops the global core.hooksPath, so unlike rule 7 no
+        value is exempt). `git config --remove-section core` / `--rename-section core x` drop it too."""
+        opts = Judge.options(rest, GIT_VALUED)
+        if any(a in ("--help", "-h") for a in opts):
+            return False
+        low = [''.join(c.lower() if 'A' <= c <= 'Z' else c for c in a) for a in rest]
+        key = "core.hookspath"
+        if any(a.startswith(("-c" + key, "--config-env=" + key)) or a in ("-c", "--config-env")
+               and k + 1 < len(low) and low[k + 1].startswith(key) for k, a in enumerate(low)):
+            return True
+        pos = Judge.positional(rest, GIT_VALUED)
+        if pos[:1] == ["config"]:
+            copts, cpos = Judge.config_words(rest)
+            lo = [''.join(c.lower() if 'A' <= c <= 'Z' else c for c in a) for a in copts]
+            lp = [''.join(c.lower() if 'A' <= c <= 'Z' else c for c in a) for a in cpos]
+            if (cpos[:1] in (["remove-section"], ["rename-section"]) or
+                    any(len(a) > 4 and ("--remove-section".startswith(a) or "--rename-section".startswith(a))
+                        for a in lo)) and "core" in lp:
+                return True
+            reading = cpos[:1] in (["get"], ["list"]) or any(a.startswith("--get") or a in ("--list", "-l") for a in lo)
+            # `git config core.hooksPath` alone prints it: a write has a value, a set/unset word or --unset*. The key
+            # is matched in any operand: the value of an option this guard does not know must not hide it
+            return not reading and key in lp and (len(cpos) > 1 or any(a.startswith("--unset") for a in lo))
+        if pos[:1] != ["push"] or len(pos) > 1 and pos[1].startswith(("/", "./", "../", "file://")):
+            return False
+        if any(a == "--dry-run" or re.fullmatch(r'-[A-Za-mp-z]*n[A-Za-z]*', a) for a in opts):
+            return False
+        return git_env or any(a.startswith("--no-veri") and "--no-verify".startswith(a) for a in opts)
+
+    @staticmethod
     def publishes(w, rest, opaque=False, xargs=False):
         """git push (not --dry-run/-n/--help), gh pr merge, or a gh api call that writes."""
         pos, k = [], 0  # positional words, skipping the values of options that take one
@@ -1969,7 +2164,7 @@ class Judge:
                 continue
             pos.append(a)
             k += 1
-        if any(a in ("--help", "-h") for a in rest):
+        if any(a in ("--help", "-h") for a in Judge.options(rest, valued)):
             return False
         if w == "git":
             if (opaque or xargs) and not pos:  # xargs or a backtick supplies the subcommand
@@ -1986,7 +2181,8 @@ class Judge:
             if len(pos) > 1 and pos[1].startswith(("/", "./", "../", "file://")):  # a local path publishes nothing
                 return False
             # -n in a short cluster, but not after -o, whose value the rest of the cluster is (-on is -o n)
-            return not any(a == "--dry-run" or re.fullmatch(r'-[A-Za-mp-z]*n[A-Za-z]*', a) for a in rest)
+            return not any(a == "--dry-run" or re.fullmatch(r'-[A-Za-mp-z]*n[A-Za-z]*', a)
+                           for a in Judge.options(rest, valued))
         if (opaque or xargs) and (not pos or pos[0] == "alias" or pos[0] == "api" and xargs  # words added unseen
                                   or pos[0] == "pr" and (len(pos) < 2 or pos[1] == "merge")
                                   or pos[0] == "repo" and (len(pos) < 2 or pos[1] in ("create", "edit", "sync"))):
@@ -2269,12 +2465,16 @@ def decide(d, client="", passes=None):
                 j.deny("live-direct", R_LIVE)
             if pass_target(resolve(judged, "")):
                 j.deny("guard-pass", R_PASS)
+            if scan_tool(resolve(judged, "")):
+                j.deny("scan-off", R_SCAN_OFF)
         elif tool in ("Bash", "Monitor", "mcp__terminal__run_in_terminal"):
             shell = Judge.shell_text(judged)  # a python/perl/node/ruby here-doc body is not a shell command
             if pgrep_wait(shell):
                 j.deny("pgrep-loop", R_PGREP)
             if regex_bomb(shell):
                 j.deny("regex-bomb", R_REGEX)
+            if "${F8_SHIP_SCAN=" in shell or "${F8_SHIP_SCAN:=" in shell:  # rule 18: an expansion that assigns it
+                j.deny("scan-off", R_SCAN_OFF)
             j.evaluate(judged)
             j.heavy_direct()
         elif tool == "F8Code":
@@ -2289,6 +2489,8 @@ def decide(d, client="", passes=None):
                         j.deny("live-direct", R_LIVE)
                     if pass_target(resolve(p, "")):
                         j.deny("guard-pass", R_PASS)
+                    if scan_tool(resolve(p, "")):
+                        j.deny("scan-off", R_SCAN_OFF)
         return None
     except Deny as e:
         return e.rid, e.r, j.sha, j.word, e.zh, e.hint

@@ -178,6 +178,8 @@ Cost is counted per finished piece of work, not per call. Every writer attempt h
  offline:     f8-route learn ── ledger ──► estimate per stratum and level; a report, nothing is applied
 ```
 
+*Retired by 14.10: the arm, the worker slice and the stored plan facts; the skills line comes from `skills.table`.*
+
 Division of authority:
 
 | Decision | Decided by | Applied by |
@@ -261,6 +263,8 @@ else:
                                                                                  # and a marked retry never below the last run
     model, effort_target = ladder[level - 1]; model_source = "policy"
 ```
+
+*Retired by 14.10: the arm and `assign`; `start` is `max(base, floor)`.*
 
 What each line is for:
 
@@ -476,6 +480,8 @@ against. The file's presence is the capability signal: a router without it (the 
 `(router commit, phase, writes, risk, size, plan id)`, so node starts once per distinct key (about
 75–150 ms) and not per spawn.
 
+*Retired by 14.10: the worker slice, its cache and the plan facts; `decide` reads the skills from `skills.table`.*
+
 **Device skills (S4 seam, not built).** `decide` returns `skills: {"routed": […], "device": []}`.
 `policy.touch_rules` (patterns → tags such as `adb`, `termux`, `x11`) and `device_skills` (tag →
 path under `library/`) are both empty in S3, so `device` is always empty and the line has no device
@@ -532,6 +538,8 @@ because it is the one open question with a break-even inside the plausible range
 (111 eligible dispatches in 30 days **[M]**). Its extra spend is bounded: a quarter of eligible
 dispatches at 2.15 instead of 1.0 units, about 32 units (about 10 USD at list prices) a month at the
 past rate. Opening it is a deployment decision put to the user with that figure.
+
+*Retired by 14.10: the arms, their stop, `arm_closed` rows and the arms part of `learn`.*
 
 **The estimate.** Per `(kind, scope, level)`, over first attempts with a non-null outcome, a row
 counting only if its `model_resolved` equals `policy.model_epoch` for that family and its `feat_v`
@@ -599,8 +607,13 @@ Ruling. Re-dispatch is done at boundaries, where it is reliable:
    strands the agent's context; S5 decides from `resume_after_fail` counts, which are recorded now.
 4. Resource changes act on new spawns only. Running agents are never stopped or messaged by the
    core (the user's rule: when the tier drops, let running agents finish).
-5. A cooperative "wrap up and hand back" message and `maxTurns` bounds belong to the S6 watchdog;
-   no threshold for either has evidence today.
+5. A cooperative "wrap up and hand back" message belongs to the S6 watchdog; no threshold for it has
+   evidence today. `maxTurns` is set in the agent definitions since 2026-12-13 as a backstop against a
+   run that never ends, not as a budget: implementer 600, reviewer 300, visual-qa 250, scout 120. The
+   numbers sit above the longest run on record (assistant messages per subagent transcript on this
+   machine, 2026-12-13: implementer n=162 max 418, reviewer n=178 max 192, visual-qa n=17 max 154,
+   scout n=38 max 54). A run that ends at the bound has failed its acceptance: it is re-dispatched as
+   `<kind>+N` or done inline, not resumed.
 
 ### 5.8 Status line
 
@@ -612,7 +625,7 @@ F8-ROUTE on. Dispatch with Agent or Workflow; start description with <kind>: (af
 Kinds: find inventory log checklist counter-check read doc-compare git-trace explore implement test review
 blind-test root-cause security ci research-lead design. Model, effort, skills and caps are applied at spawn: do not
 pass model or effort unless the user named one (effort xhigh: allowed for the hardest root-cause, security, design;
-required on f8-reviewer after +1). In a brief, name the worktree, the interface and the check that must pass.
+required on f8-reviewer after +1). An implement or test brief needs the lines Worktree:, Interface: and Check:, or it is held.
 Do not read MemAvailable; a HOLD states the fallback.
 ```
 
@@ -757,6 +770,7 @@ the request (the reserve-then-commit idea from oh-my-claudecode's pool, without 
   `~/.local/state/f8-route/plans/<session>.json` with a plan id. Later worker slices of that session
   receive them as `task` (5.5). A new `plan` call replaces them; files older than 7 days are removed
   by the next `plan`.
+  *Retired by 14.10: `plan` stores nothing and `decide` reads no plan.*
 - The dispatch kinds are not translated into router task kinds anywhere. `policy.kind_phase` maps
   each of the 18 kinds to one of the router's phase names (`find`, `inventory`, `log`, `checklist`,
   `read`, `doc-compare`, `git-trace`, `explore`, `research-lead` → `discover`; `design` → `design`;
@@ -914,12 +928,16 @@ never change the exit code. Stderr keywords (prefix `f8-route:`): `bad parameter
  "note":null,"hold":null}
 ```
 
-`hold` when set: `{"reason":"cap|mem_floor|thermal_hard","text":"…","retry_after_s":120,"max_retries":7}`.
+`hold` when set: `{"reason":"cap|mem_floor|thermal_hard","text":"…","retry_after_s":120,"max_retries":7}`, or a brief hold
+(`"reason":"brief"`, 8.5). `brief_gaps` (since 2026-12-13, schema 2 only) lists what an implement or test brief does not state, or is
+`null` when the brief was not checked.
 An entry of `running` or `pending` is a type name, or `{type, class}` with the class an earlier answer gave that agent; a variant
 type counts as its base. `model: null`, `type: null` and `skills_line: null` mean "do not set". Unknown request keys are ignored.
 The CLI accepts the current schema and the one before it (a schema-1 request has `prompt_head` instead
 of `prompt`: features that need the whole brief are then `null`, the guard and the arm do not apply,
 and the answer has the schema-1 shape); any other `schema` is `bad request` (14.2).
+
+*Retired by 14.10: the answer has no `assign`; `skills.source` is `table` or `unavailable`. Request schema 1 stays (14.10).*
 
 ### 8.3 Mod
 
@@ -970,6 +988,47 @@ Shared rules: `dispatch-limits` is split as v2 specified. A new block `dispatch-
 table, rendered from params) goes to Codex, AGY, Hermes and the roster; Claude's file does not get it.
 `f8-rules check` compares the rendered table with the deployed params.
 
+### 8.5 Brief check (2026-12-13)
+
+E1 measured 2/9 passes when the brief did not state the interface and the check, 9/9 when it did, and
+6 of 21 implement dispatches in the ledger named neither a worktree nor a check. So `decide` checks the brief
+of a writer whose kind is in `brief.kinds` (`implement` and `test`) for three parts, in this order:
+
+- **worktree**: the task key was found (a `worktrees/<name>` path or a named branch, `task_key` of 5.1), or a label `Worktree` / `工作樹`;
+- **interface**: a label `Interface` / `介面` only;
+- **check**: a label `Check` / `Acceptance` / `驗收`, or a test file or runner the prompt names (`ACCEPT_RE`).
+
+A label is a line of the prompt (not the description) that starts, after spaces and any of `> * # -`, an
+optional list number (`1.`, `2)`) or task box (`[ ]`, `[x]`) and an optional `**`, with the word, an optional
+`**`, then `:` or `：`, any case, with text after the colon on that line or on the next line that has text.
+An empty label straight above the next label states nothing, and neither does the hold text's own template
+pasted back (`Interface: <...>`). Other spellings are not labels (a plural, a heading without a colon, a
+table): the hold text shows the three lines, so a miss costs one round. `brief_gaps(prompt, desc, task_key)`
+in `scripts/f8_route.py` returns the parts missing.
+
+- **Hold.** Parts missing, no resource hold (which keeps its reason and text), `brief.hold` true, no `workflow`
+  in the request, and fewer than `brief.max_holds` brief holds standing for the session: the answer is a hold
+  with `reason: "brief"`, `retry_after_s: 0` and a text naming the missing lines and the three lines to add.
+  The standing holds are the brief holds among the session's writer `decide` rows since its last writer that
+  proceeded; a resource hold in between does not end the run (review of `a8de126`: with it the same bare brief
+  was held six times in a row). A workflow agent is never held for its brief: a refusal makes
+  `agent()` throw and loses the piece.
+- **Note.** Parts missing but not held (a workflow agent, `brief.hold` false, `max_holds` reached, or a ledger
+  that cannot be read): the worker gets one sentence through `skills_line`, telling it to take the missing
+  parts from the tests and the callers, state them in its report and stop with `NEEDS_SPEC` rather than
+  guess. With a skills line it is appended to that line when both fit in the mod's 400 characters; otherwise
+  the note replaces it and `skills.applied` is false. A prompt that already holds `[f8-route]` gets no note.
+- **Fail open.** At most `brief.max_holds` (2) holds in a row per session, then the dispatch goes through with
+  the note. The count lives in the ledger, so an unreadable ledger holds nothing for the brief. A ledger that
+  cannot be written is not detected: the holds then never add up, and each retry is held until the brief is fixed.
+- **Parameters.** `brief: {"kinds": [...], "hold": true, "max_holds": 2}`; `validate` refuses unknown kinds, a
+  `hold` that is not a boolean and `max_holds` outside 0 to 5. A file without the key behaves as that default.
+  `params_schema` stays 1; a change under `brief` is outside the reviewed-safe set of `params-diff --safe`.
+- **Ledger.** The `decide` row records `brief_gaps` and `hold_reason: "brief"`; no brief text. Schema 1 requests
+  are not checked and their answer and row are unchanged.
+- The status line (5.8) says that an implement or test brief needs the three lines. Its sentence is shorter
+  than the one first proposed, which took the text past the 700 characters of test 17.
+
 ## 9. Probe results (2026-12-10)
 
 Run in a live desktop session (engine 2.1.335, auto mode) with a session-scoped throwaway mod that acted
@@ -1017,13 +1076,13 @@ workflow agent, which asks again every 15 s, stops waiting with its last hold wh
 
 | Failure | Effect | Visible as |
 |---|---|---|
-| `decide` exits 2, times out (`decide.timeout_ms`, 6 s since 2026-12-10; 3 s before), prints non-JSON | Spawn proceeds unchanged (definition model, native ceiling, redline floor) | `error` row; one toast per session; `f8-rules check` (14.8): FAIL on an error row newer than the deployment, WARN on an older one of the last 24 h; a `decide` timeout is a WARN while timeouts stay within 10% of the day's `decide` rows |
+| `decide` exits 2, times out (`decide.timeout_ms`, 6 s since 2026-12-10; 3 s before), prints non-JSON | Spawn proceeds unchanged (definition model, native ceiling, redline floor) while the mod knows of fewer than 2 agents; at 2 it is refused, a workflow agent after its wait (14.11 item 2) | `error` row; one toast per session; `f8-rules check` (14.8): FAIL on an error row newer than the deployment, WARN on an older one of the last 24 h; a `decide` timeout is a WARN while timeouts stay within 10% of the day's `decide` rows |
 | Mod hook throws or overruns its 10 s own-time budget | Host skips the hook; spawn proceeds **[V]** | Host's failure line; missing `decide` row for a `start` |
 | Mod not loaded (plugin off, older engine) | Nothing applied | No `F8-ROUTE on` line → rule line sends the model to the CLI; `f8-rules check` FAIL |
 | CLI missing | `status-line` fails → no status line → same as above | same |
 | Ledger not writable | Decision unaffected; outcomes are lost, so the estimate stops moving | stderr `f8-route:` line; `f8-rules check` |
 | Ledger tail unreadable at `decide` | `failed_auto` 0; the caller's `+N` still counts | `limited_by: ["outcomes_unreadable"]` |
-| Worker slice missing, failing, slower than `router.worker_timeout_s`, or of an unknown contract | No skills line; model, effort and caps unaffected | `skills_source: "unavailable"`; `f8-rules check` WARN |
+| No entry in `skills.table` for the phase (the worker slice of this row was retired by 14.10) | No skills line; model, effort and caps unaffected | `skills_source: "unavailable"` |
 | Variant stale against the live base agent file, not offered in the session, or not checked (`status-line` failed) | No type rewrite for that base in this session; model still applied | `effort_gap` rows; `f8-rules check` FAIL |
 | Mod and CLI of different releases | Previous schema: answered in its shape. Any other: exit 2 → pass-through | `error` row `bad request`; toast |
 | Outcome attribution low or wrong | Nothing switches (`switch.auto` off); the arm keeps assigning until its stop | `f8-route learn` shows the attribution rate; target below |
@@ -1375,6 +1434,8 @@ sides disagree. No rule stops dispatching.
 | Constants | Parameters ↔ redline, `f8-heavy` | Drift test in CI; `f8-rules check` on the machine | — | Check FAIL; no effect on a dispatch |
 | Release | All of the above | `release.json`: pinned agent-skills commit, `contracts`, `min_engine`; the GPU commit is the argument of `f8-deploy apply` and is recorded in `DEPLOYED.json` (a file cannot name the commit that contains it) | — | `f8-deploy status` |
 
+*Retired by 14.10: the worker-slice seam is gone (the table holds the worker's answers). `decide` still accepts request schemas 1 and 2 (14.10).*
+
 A schema is removed from the CLI no sooner than two releases after its successor shipped.
 
 *A session that stays open across an update.* It keeps the hooks module it loaded (assumed; probe P8)
@@ -1607,6 +1668,123 @@ sections 8.4, 11 and 12, and why:
 10. **`f8-rules` is `local`** (14.7): the new checks run on the machine only once it is copied by hand at
    step 4. Until steps 3 and 4 are done, the copy in the repository reports FAIL there for the rule line,
    the `dispatch-table` block and the environment key, which is expected.
+
+### 14.10 Reduction (2026-12-13)
+
+Two independent architecture reviews and the ledger (100 `decide` rows in 2.4 days) found two
+mechanisms that cost more than they gave; the user approved removing them. They held 12 of the 21
+fix commits of `scripts/f8_route.py`.
+
+**Removed, and why.**
+
+- *The level experiment* (`policy.arms`, 5.6): about 2.6 eligible dispatches a day against 94
+  outcomes per level, so only its 120-day stop could have ended it. Gone: the arms in the parameters
+  (an older file that has them loads; the key is ignored), `arm_state`, `arm_key`, the 16 MB scan, the
+  draw, `assign` and `assign_u` on `decide` rows and answers, `arm_closed` rows, and the arms part of
+  `learn`. Old rows with these fields are read and count for nothing. `policy_rev` hashes the retired
+  arms as a constant, so rows written before keep their stratum. A dispatch gets the level it got
+  outside the experiment (`assign: "prior"`).
+- *The worker call per spawn* (5.5): applied 20 times, 19 of them the same three skills; 76 of 80
+  answers were phase defaults; `plan` ran 3 times. Gone: node from `decide`, `slices/` and `plans/`,
+  `router.worker_timeout_s`, `router_rev`, and the `f8-rules` check for `worker-cli.mjs`.
+- *Request schema 1* (8.2) stays for now, although 0 of 100 requests used it: the deployment contract
+  (`release.json` `contracts.decide`) and about 70 cases of `test_f8_deploy.py` are written against it,
+  so its removal is a change to the deployment tool, to be made there.
+
+**What replaced it.** `skills.table`, keyed `<phase>|w` or `<phase>|r`: the answers of the installed
+`worker-cli.mjs` (agent-skills `dd852216cd6c`) to all 72 combinations of phase, writes, risk and size,
+with provenance in the parameters. The skills varied only by phase and writes; the Ponytail mode only
+for `implement|w`, by risk and size (`lite` at medium risk and size `single`, else `full`).
+`verification-integrity` and `safe-git-ci-discipline` come first, so the cut to `skills.max` keeps
+them. Everything else about the line is unchanged; `skills_source` is `table` or `unavailable`.
+`plan` stays advisory and stores nothing; its capacity check now reads
+`execution.resources.maxConcurrent` (`execution.maxConcurrent` is the number of workers the router
+plans, 0 or 1, which made it report a writer cap of 0).
+
+**What would bring each back.**
+
+- The experiment: a paired offline comparison of the two levels on a task bank first, showing a gap
+  worth live spend; only then a live arm, sized to finish within weeks at the measured rate.
+- Dynamic skills: evidence that workers load the skills the line names, and that loading them changes
+  review outcomes. Until then a table change is a reviewed parameter change.
+
+### 14.11 Protection apart from the policy (2026-12-13)
+
+The memory, thermal and count protection used to depend on everything else in `decide`, and two
+audits found three counting defects. Five changes, one commit each.
+
+1. **Gate first.** `gate()` computes the hold (`thermal_hard`, `mem_floor`, `cap`) from the request,
+   the kind of its description (for the class), the caps and the count, before features, the ledger,
+   the level, skills or the brief check. If `policy()` raises, `decide` still answers: the gate's
+   hold, otherwise proceed at the kind's table level with no skills line, no brief hold, no variant,
+   plus an `error` row `policy_failed`; stderr gets only the exception's class name. Why: an
+   exception anywhere used to end in exit 2, on which the mod starts the agent as written, so a
+   bug in statistics code switched the memory protection off. The normal path is byte-identical.
+2. **A fixed ceiling in the mod.** When the first `decide` of a spawn gives no answer, the mod counts
+   the agents it knows of (`running()` plus earlier spawns still pending). Below
+   `FAULT_MAX_AGENTS = 2` the agent starts as written, as before; at the ceiling a main-loop spawn
+   is denied with `f8-route HOLD fault: …`, and a workflow agent waits in the hold loop, asking
+   again and counting again, and is denied only when the wait is over. A first question that timed
+   out has spent 6 s of the hook's 10 s budget (section 9), so the wait does not depend on asking:
+   when the budget no longer covers a question it only counts, and when it does not cover the
+   host's list either it counts the agents the module remembers, which costs none. This stop is
+   not covered by `register.test.ts` (`claude plugin test` meters the budget in real time). Rows:
+   one `error` row for the question without an answer, none per step of the wait, and one
+   `where: "fault_ceiling"` when the spawn is refused. Why: a CLI that is broken or slow under
+   load otherwise lets any number of agents start with no protection at all.
+3. **A waiting spawn tells its kind.** Each `running` and `pending` slot carries the kind word of
+   its description (`{type, class, kind}`, nothing else of the text); the CLI classes a slot
+   without a class by `class_of(type, kind)`. Why: a pending `workflow-subagent` or
+   `general-purpose` fell to `"*"` = writer, so six parallel `explore:` workflow agents at 2000 MB
+   all started (read-only cap 4), and a reader sent with an implementer held the writer slot.
+4. **A retry changes what runs.** When the ledger knows a failed level, the caller named no model,
+   the chosen level's effort cannot be applied (no variant: a workflow agent, a type without
+   variants, a stale base) and its model is that of the highest failed level, the level rises to
+   the lowest one above it with another model, if there is one. Why: a workflow `implement+1:` ran
+   sonnet at the definition's effort again (3 of the 9 retries in the ledger). A `+N` without a
+   task key (no failed level known) keeps its level, and so does a call that names a variant type
+   itself (it carries its effort); failure counting is unchanged.
+5. **Ported from `1ab51c4`.** `thermal_unknown` in the limits and a `thermal_unreadable` error row
+   when the temperature cannot be read (caps unchanged), and the two brief-check fixes (the hold
+   template's Check line has no bracket in a bracket; an empty label reads only the next line or
+   the one after a single blank line).
+6. **A fault of the wait lifts nothing** (review of #203, BLOCK). In the Workflow wait loop the
+   clock was read outside the inner `try`, and the outer `catch` reset the answer and the count:
+   a rejected `$.clock.now()` after a hold started the agent with no ceiling, which the loop
+   before 14.11 did not do. Now the read falls back to `Date.now()`, and the outer `catch` keeps
+   a hold already given (error row `where: wait`) and, without an answer, keeps the count, never
+   below the agents remembered. Tests W2d and F4b fail on the code before this item. The outer
+   `catch` has no test of its own: with the clock read guarded, the test harness offers no fault
+   that reaches it (a failing `env.get` hook is skipped by the engine, not rejected).
+
+### 14.12 What is frozen, and until when (2026-12-13)
+
+Two architecture reviews of 2026-12-13 found that 12 of the 21 fix commits of `scripts/f8_route.py` went
+into mechanisms with no evidence of a better outcome, and VISION principles 9 and 10 ask for a
+retirement condition and an end of the building phase. 14.10 removed two of them. For the rest:
+
+| Mechanism | State | Frozen until |
+|---|---|---|
+| Kind → start level, risk floor, caps and holds, brief check, ledger | kept | tier numbers and label grammar change only on a measured fault |
+| Failure counting (`standing_failures`, `+N`, `failed_auto`, `redispatched`) | frozen | 30 escalation events checked by hand against what really ran. The next defect a review finds here makes `failed_auto` record-only instead of being fixed |
+| Verdict → outcome rows (`cmd_note`) | frozen | 30 review verdicts recorded on first-attempt writers (2 on 2026-12-13) |
+| `learn`, `switch`, `prior`, `cost`, model epochs | report only | never a source for a parameter change before the row above is met; `switch.auto` stays false |
+| Effort variants | frozen | no new variant, no `turn.step` for workflow agents |
+| The skills line | on trial | `f8-implementer` gets the Skill tool with this change (until now it had none: 0 of 9 workers that got the line could load a skill). After 20 implement dispatches: if under a quarter load a named skill, or review outcomes do not differ, remove the line and `skills.table` |
+
+Known and left open on purpose (each is in a frozen row):
+
+- A review verdict is written on the last piece of work only (implement, test, review: the implement
+  gets none). Two attempts to write one row per judged piece were merged, blocked in review and
+  reverted on 2026-12-13 (#199 by #200, #201 by #202): every reader that replays outcome rows assumes
+  one row per verdict. A next attempt keeps one row per verdict.
+- A verdict given inside a Workflow is never recorded: the mod reads the end of the agent's answer,
+  and a workflow reviewer delivers its verdict through structured output (15 of 15 finish rows).
+- `+N` marks the latest writer of the worktree as failed whatever its kind (an `implement+1:` after
+  implement and test marks the test dispatch).
+- `review+1:` marks the blocking reviewer as failed; a reader kind can only get failed outcomes.
+- A retry without a task key (a brief that names no worktree) keeps its level in a workflow (14.11
+  item 4 needs a failed level the ledger knows).
 
 ## 15. Community and open-source comparison
 

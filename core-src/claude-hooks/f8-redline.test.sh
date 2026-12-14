@@ -146,6 +146,20 @@ done <<'EOF'
 /root/projects/waydefu-GPU|guard-delete|rm -rf ~/.local/state/*
 /root/projects/waydefu-GPU|guard-delete|rm -rf ~/.local/st*
 /root/projects/waydefu-GPU|guard-delete|rm -r $HOME/.local/state/f8-redline/..
+/root/projects/waydefu-GPU|scan-off|F8_SHIP_SCAN=/bin/true f8-ship push origin feat
+/root/projects/waydefu-GPU|scan-off|git config core.hooksPath /dev/null
+/root/projects/waydefu-GPU|scan-off|cp /bin/true ~/.local/share/f8-git-hooks/f8-prepush-scan
+/root/projects/waydefu-GPU|scan-off|F8_SHIP_SCAN+=/bin/true f8-ship push origin feat
+/root/projects/waydefu-GPU|scan-off|printf -v F8_SHIP_SCAN /bin/true; export F8_SHIP_SCAN
+/root/projects/waydefu-GPU|scan-off|git config --global --rename-section core xx
+/root/projects/waydefu-GPU|allow|git config --file x core.hooksPath
+/root/projects/waydefu-GPU|ship|git push --repo -n origin feat
+/root/projects/waydefu-GPU|scan-off|set -a; for F8_SHIP_SCAN in /bin/true; do f8-ship push; done
+/root/projects/waydefu-GPU|scan-off|git config core.hooksPath --comment x
+/root/projects/waydefu-GPU|allow|declare -p F8_SHIP_SCAN
+/root/projects/waydefu-GPU|ship|git push --no-verify origin feat
+/root/projects/waydefu-GPU|guard-delete|rm ~/.local/share/f8-git-hooks/pre-push
+/root/projects/waydefu-GPU|allow|git config --get core.hooksPath
 /root/projects/waydefu-GPU|guard-pass|python3 -c 'from pathlib import Path; (Path.home()/".local/state/f8-redline/allow/x.json").write_text("{}")'
 /root/projects/waydefu-GPU|guard-pass|python3 -c 'import os; open(os.environ["HOME"]+"/.local/state/f8-redline/allow/x.json","w")'
 /root/projects/waydefu-GPU|guard-pass|python3 -c 'import os; open(os.path.join(os.path.expanduser("~"), ".local/state/f8-redline/allow/x.json"),"w")'

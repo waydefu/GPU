@@ -1,7 +1,7 @@
 {
   "bases": {
-    "f8-implementer": "48df3f892e8465f98d88258d7601df1616819da8e474e67cc15547728a2cee67",
-    "f8-scout": "b1da2b563aad78b21c29ee0156f65fb33f0373b7763fff4a14d080e0e7cd1ca9",
-    "f8-visual-qa": "0dac360502b3bb97a3cf5a0e95a7302ef141a11b25fcb6865a25bdf7b5a18e93"
+    "f8-implementer": "e2dbb6ee27bca40cc6c6fbc2e703aec91a82721ca4ebc53ccbe3f6e5a452558a",
+    "f8-scout": "ebec14efcdbd5a28f864cc508dd438d90bc93589235748699c19192debc47e91",
+    "f8-visual-qa": "0f11bcee7fdd8fbe51b871fd90f21fe8c83783088a6f127c629898200ddce8a5"
   }
 }

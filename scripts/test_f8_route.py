@@ -51,8 +51,12 @@ ROUTER_STUB = textwrap.dedent('''
     out = {"mode": "single", "workflow": "inline", "skills": ["ponytail"], "phases": [], "checks": ["x"], "blockers": [],
            "independentReview": "conditional", "advisoryOnly": True, "assignments": [], "estimatedUnits": 1, "plannedMode": "single"}
     if "execution" in inp:
-        ex = inp["execution"]
-        out["execution"] = {"maxConcurrent": 1 if m == "lowcap" else ex["maxConcurrent"], "resources": {"status": "fresh"}}
+        # As the router answers: execution.maxConcurrent is how many workers it plans to run (0 when it works inline); the
+        # capacity it computed from the resources the caller sent is execution.resources.maxConcurrent.
+        ex, res = inp["execution"], {"status": "fresh"}
+        if m != "noresources":
+            res["maxConcurrent"] = 1 if m == "lowcap" else ex["maxConcurrent"]
+        out["execution"] = {"maxConcurrent": 0, "resources": res}
     print(json.dumps(out))
 ''')
 WORKER_STUB = textwrap.dedent('''
@@ -91,7 +95,9 @@ class Base(unittest.TestCase):
                     "F8_AGENTS_DIR": os.path.join(t, "agents"), "F8_DEPLOY_STATE_DIR": os.path.join(t, "deploy"),
                     "STUB_ARG": os.path.join(t, "arg.json"), "STUB_COUNT": os.path.join(t, "count.txt")}
         self.base = json.load(open(REAL_PARAMS))
-        self.base["policy"]["arms"] = {}
+        self.rev = R.policy_rev(self.base)
+        # The brief check is off for the tests that are about something else: their briefs are one line. Class Brief turns it on.
+        self.base["brief"] = {"kinds": [], "hold": True, "max_holds": 2}
         self.pf = self.write_params(self.base)
         self.ledger = os.path.join(t, "ledger", "dispatch.jsonl")
 
@@ -121,7 +127,7 @@ class Base(unittest.TestCase):
 
     def decide(self, desc, typ="f8-implementer", prompt="", mem=5000, cpu=50, params=None, env=None, extra=None, **kw):
         argv = ["decide", "--params", params or self.pf, "--now", str(NOW)] + ([] if mem is None else ["--mem-kb", str(mem * MB)]) \
-            + ["--cpu-c", str(cpu)] + (extra or [])
+            + ([] if cpu is None else ["--cpu-c", str(cpu)]) + (extra or [])
         rc, out, err = self.run_cli(argv, json.dumps(self.req(desc, typ, prompt, **kw)), env)
         return rc, (json.loads(out) if out.strip() else None), err
 
@@ -136,16 +142,6 @@ class Base(unittest.TestCase):
         with open(self.ledger, "a") as f:
             for r in rows:
                 f.write(json.dumps(r) + "\n")
-
-    def with_arms(self, kinds=("implement",), **over):
-        p = copy.deepcopy(self.base)
-        for k in kinds:
-            p["policy"]["arms"][k] = {"open": True, "incumbent": 2, "challenger": 4, "rate": 0.25, "stop_outcomes_per_level": 94,
-                                      "stop_days": 120}
-            p["policy"]["arms"][k].update(over)
-        self.rev = R.policy_rev(p)
-        self.arm_key = R.arm_key(kinds[0], p["policy"]["arms"][kinds[0]], p)
-        return self.write_params(p, "arms.json")
 
     def stub_router(self, mode="ok"):
         self.env.update({"F8_ROUTER_CLI": os.path.join(self.t, "router.py"), "F8_NODE": sys.executable, "STUB_MODE": mode})
@@ -164,12 +160,12 @@ class Base(unittest.TestCase):
     def outcomes(self):
         return [(r["ref"], r["outcome"]) for r in self.rows() if r["ev"] == "outcome"]
 
-    def arm_row(self, did, level, assign, ts=NOW - 1000, **kw):
+    def run_row(self, did, level, ts=NOW - 1000, **kw):
         """A decide row and its start row, as `decide` and `note start` write them for a run that got the model of its level."""
         fam = self.base["ladder"][level - 1][0]
         mid = self.base["policy"]["model_epoch"][fam]
         d = {"v": 2, "ev": "decide", "ts": ts, "session": "old", "id": did, "kind": "implement", "class": "writer", "decision": "proceed",
-             "assign": assign, "level": level, "feat_v": 1, "feat": {"task_key": "k", "scope": "single"}, "failed": 0, "failed_auto": 0,
+             "level": level, "feat_v": 1, "feat": {"task_key": "k", "scope": "single"}, "failed": 0, "failed_auto": 0,
              "model_applied": fam, "model_expected": mid, "policy_rev": self.rev}
         d.update(kw)
         return [d, {"v": 2, "ev": "start", "ts": ts, "id": did, "agent_id": "a", "model_resolved": mid}]
@@ -232,9 +228,6 @@ class Decide(Base):
         self.assertEqual(d["running"], {"readonly": 3, "writer": 1})
         d = self.decide("implement: x", running=[{}, {"type": None}, {"type": 3}, 7, "_provenance"])[1]
         self.assertEqual(d["running"], {"readonly": 0, "writer": 4})                  # an unreadable type takes the lower cap
-
-    def test_15_worker_timeout_fits_inside_decide(self):
-        self.assertLessEqual(self.base["router"]["worker_timeout_s"] * 1000, self.base["decide"]["timeout_ms"] / 2)
 
     def test_08_red_floor_and_thermal(self):
         rc, d, _ = self.decide("implement: x", mem=1400)
@@ -385,14 +378,35 @@ class Plan(Base):
         self.assertEqual(self.plan(params=pf)[1].splitlines()[0], first)
 
     def test_14_red_lower_router_cap_wins(self):
+        """The router's capacity is execution.resources.maxConcurrent; execution.maxConcurrent is the workers it plans (0 or 1)."""
         self.stub_router("lowcap")
         rc, out, err = self.plan("--native", "off", "--json")
         d = json.loads(out)
         self.assertEqual((d["caps"]["writer"], "router_caps" in d["limited_by"]), (1, True))
-        self.assertIn("caps mismatch", err)
-        self.stub_router("ok")
-        d = json.loads(self.plan("--native", "off", "--json")[1])
-        self.assertEqual(d["caps"]["writer"], 5)
+        self.assertIn("caps mismatch: router 1, local 5", err)
+        for mode in ("ok", "noresources"):                       # the same capacity, or none stated: nothing to say
+            self.stub_router(mode)
+            rc, out, err = self.plan("--native", "on", "--json")
+            d = json.loads(out)
+            self.assertEqual((rc, d["caps"]["writer"], "router_caps" in d["limited_by"]), (0, 5, False), mode)
+            self.assertNotIn("caps mismatch", err, mode)
+
+    def test_14_plan_stores_nothing(self):
+        """Design 14.10: plan is advisory; it writes no plans/ file and leaves an old one alone."""
+        self.stub_router()
+        self.env["CLAUDE_CODE_SESSION_ID"] = "s1"
+        old = os.path.join(self.env["F8_STATE_DIR"], "plans", "s1.json")
+        os.makedirs(os.path.dirname(old))
+        with open(old, "w") as f:
+            f.write('{"id": "p-000000000000", "ts": 1, "facts": {"kind": "edit"}}')
+        os.utime(old, (NOW - 30 * 86400,) * 2)
+        before = os.stat(old)
+        self.env["CLAUDE_CODE_SESSION_ID"] = "s2"
+        rc, out, _ = self.plan("--native", "off", "--json")
+        self.assertEqual((rc, json.loads(out)["router"]["status"]), (0, "ok"))
+        self.assertEqual(os.listdir(os.path.dirname(old)), ["s1.json"])
+        self.assertEqual((os.stat(old).st_mtime, os.stat(old).st_size), (before.st_mtime, before.st_size))
+        self.assertEqual([r["ev"] for r in self.rows()], ["plan"])
 
     def test_19_live_router(self):
         ent = ((json.load(open(os.path.join(REAL_HOME, ".claude/plugins/installed_plugins.json"))).get("plugins") or {})
@@ -514,10 +528,7 @@ class Policy(Base):
             mut(p)
             rc, _, err = self.run_cli(["--list", "--params", self.write_params(p, "bad.json")])
             return rc, err
-        arm = {"open": False, "incumbent": 2, "challenger": 4, "rate": 0.25, "stop_outcomes_per_level": 94, "stop_days": 120}
-        cases = {"challenger below incumbent": lambda p: p["policy"]["arms"].update(implement=dict(arm, challenger=1)),
-                 "arm on a floor kind": lambda p: p["policy"]["arms"].update(review=dict(arm, incumbent=5, challenger=6)),
-                 "risk_floor below 5": lambda p: p["policy"].update(risk_floor=4),
+        cases = {"risk_floor below 5": lambda p: p["policy"].update(risk_floor=4),
                  "switch.auto true": lambda p: p["policy"]["switch"].update(auto=True)}
         for name, mut in cases.items():
             rc, err = bad(mut)
@@ -525,19 +536,37 @@ class Policy(Base):
             self.assertIn("bad parameters", err, name)
         self.assertEqual(self.run_cli(["--list", "--params", self.pf])[0], 0)
 
+    def test_21_old_arms_key_is_ignored(self):
+        """Design 14.10: a parameter file that still has policy.arms, even one the old check refused, loads and decides as without."""
+        p = copy.deepcopy(self.base)
+        p["policy"]["arms"] = {"implement": {"open": True, "incumbent": 2, "challenger": 1, "rate": 7, "stop_outcomes_per_level": 0, "stop_days": 0},
+                               "review": "x"}
+        pf = self.write_params(p, "old-arms.json")
+        self.assertEqual(self.run_cli(["--list", "--params", pf])[0], 0)
+        self.assertEqual(R.policy_rev(p), self.rev)
+        for i in range(40):
+            self.assertEqual(self.decide("implement: x", prompt=BRIEF, params=pf, tool_use_id=f"t{i}")[1]["level"], 2)
+
+    def test_21_level_is_the_table_without_the_experiment(self):
+        """Design 14.10: with the default parameters an implement or test dispatch that the experiment could have drawn (first
+        attempt, task key, tool_use_id, normal risk, no model named) gets the level of its kind, as a dispatch outside it did."""
+        good = "Worktree: .claude/worktrees/wt1\nInterface: f(x)\nCheck: python3 -m unittest scripts/test_x.py"
+        for kind in ("implement", "test"):
+            for i in range(60):
+                rc, d, _ = self.decide(f"{kind}: x", prompt=good, params=REAL_PARAMS, tool_use_id=f"{kind}{i}")
+                self.assertEqual((rc, d["level"], d["model"], d["effort_target"]), (0, 2, "sonnet", "medium"), (kind, i))
+        self.assertFalse(any("assign" in r or "assign_u" in r or r["ev"] == "policy" for r in self.rows()))
+
     def test_22_guard(self):
         _, d, _ = self.decide("implement: x", prompt=RISK_BRIEF)
-        self.assertEqual((d["level"], d["model"], d["type"], d["floor"], d["assign"]),
-                         (5, "opus", "f8-route:f8-implementer-high", 5, "prior"))
+        self.assertEqual((d["level"], d["model"], d["type"], d["floor"]), (5, "opus", "f8-route:f8-implementer-high", 5))
         _, d, _ = self.decide("read: x", typ="f8-scout", prompt=RISK_BRIEF)
         self.assertEqual(d["level"], 2)
 
     def test_22_red_property_floors_hold(self):
         rnd = random.Random(20261210)
-        p = copy.deepcopy(self.base)
-        for k in ("implement", "test"):
-            p["policy"]["arms"][k] = {"open": True, "incumbent": 2, "challenger": 4, "rate": 1.0, "stop_outcomes_per_level": 94, "stop_days": 120}
-        pf = self.write_params(p, "prop.json")
+        p = self.base
+        pf = self.pf
         keys = [self.key_of(f".claude/worktrees/wt{i}") for i in range(3)]
         rows = []
         for i in range(60):          # any ledger content: random outcomes, starts and policy rows for the keys used below
@@ -568,76 +597,6 @@ class Policy(Base):
                     checked += 1
         self.assertGreater(checked, 150)
         self.assertGreater(raised, 20)                # the ledger content did take part
-
-    def test_23_arm_assignment(self):
-        pf = self.with_arms()
-        brief = "work in .claude/worktrees/wt1"
-
-        def u(tid):
-            return int(hashlib.sha256(("s1" + tid).encode()).hexdigest()[:8], 16) / 2 ** 32
-        lo = next(f"t{i}" for i in range(999) if u(f"t{i}") < 0.25)
-        hi = next(f"t{i}" for i in range(999) if u(f"t{i}") >= 0.25)
-        _, d, _ = self.decide("implement: x", prompt=brief, params=pf, tool_use_id=lo)
-        self.assertEqual((d["level"], d["assign"]), (4, "challenger"))
-        _, d, _ = self.decide("implement: x", prompt=brief, params=pf, tool_use_id=hi)
-        self.assertEqual((d["level"], d["assign"]), (2, "incumbent"))
-        self.assertEqual(self.decide("implement: x", prompt=brief, params=pf, tool_use_id=lo)[1]["assign"], "challenger")
-        self.assertAlmostEqual(self.rows()[0]["assign_u"], u(lo), places=9)
-        for why, kw in (("no key", {"prompt": "no worktree here"}), ("+1", {"prompt": brief, "desc": "implement+1: x"}),
-                        ("risk", {"prompt": RISK_BRIEF}), ("model", {"prompt": brief, "model": "haiku"})):
-            kw = dict(kw)
-            desc = kw.pop("desc", "implement: x")
-            _, d, _ = self.decide(desc, params=pf, tool_use_id=lo, **kw)
-            self.assertNotIn(d["assign"], ("challenger", "incumbent"), why)
-        c = R.Ctx(R.load_params(pf), 5000 * MB, 50.0, NOW)
-        n = 0
-        self.env["F8_LEDGER_DIR"] = os.path.join(self.t, "fresh")
-        with mock.patch.dict(os.environ, self.env, clear=True):
-            for i in range(4000):
-                n += R.decide(self.req("implement: x", prompt=brief, tool_use_id=f"id{i}"), c)[0]["assign"] == "challenger"
-        self.assertAlmostEqual(n / 4000, 0.25, delta=0.03)
-
-    def test_23_workflow_agents_are_drawn_one_by_one(self):
-        """All agents of a run carry the run's tool_use_id: without the index they would all get the same level."""
-        c = R.Ctx(R.load_params(self.with_arms()), 5000 * MB, 50.0, NOW)
-        brief = "work in .claude/worktrees/wt1"
-
-        def u(text):
-            return int(hashlib.sha256(text.encode()).hexdigest()[:8], 16) / 2 ** 32
-
-        def drawn(workflow):
-            d, rows = R.decide(self.req("implement: x", "workflow-subagent", brief, tool_use_id="run1", workflow=workflow), c)
-            return d["assign"], rows[0]["assign_u"]
-        with mock.patch.dict(os.environ, self.env, clear=True):
-            got = [drawn({"run": "wf_1", "index": i}) for i in range(400)]
-            self.assertEqual([x[1] for x in got], [u(f"s1run1:{i}") for i in range(400)])
-            self.assertAlmostEqual(sum(x[0] == "challenger" for x in got) / 400, 0.25, delta=0.07)
-            for wf in (None, {"run": "wf_1"}, {"run": "wf_1", "index": None}, {"run": "wf_1", "index": True}, {"run": "wf_1", "index": "3"}):
-                self.assertEqual(drawn(wf)[1], u("s1run1"), wf)          # the draw of an agent without an index is unchanged
-
-    def test_24_arm_stop(self):
-        pf = self.with_arms()
-        brief = "work in .claude/worktrees/wt1"
-        rows = []
-        for lvl, assign in ((2, "incumbent"), (4, "challenger")):
-            for i in range(94):
-                did = f"d-{lvl}{i:011x}"
-                rows += self.arm_row(did, lvl, assign)
-                rows.append({"v": 2, "ev": "outcome", "ts": NOW - 999, "session": "old", "ref": did, "outcome": "review_approve", "task_key": "k"})
-        self.put_rows(rows)
-        for i in range(2):
-            _, d, _ = self.decide("implement: x", prompt=brief, params=pf, tool_use_id=f"x{i}")
-            self.assertEqual(d["assign"], "prior")
-        self.assertEqual(sum(1 for r in self.rows() if r["ev"] == "policy" and r["what"] == "arm_closed"), 1)
-        # by age
-        self.td2 = tempfile.TemporaryDirectory()
-        self.addCleanup(self.td2.cleanup)
-        self.env["F8_LEDGER_DIR"] = self.td2.name
-        self.ledger = os.path.join(self.td2.name, "dispatch.jsonl")
-        self.put_rows(self.arm_row("d-" + "1" * 12, 2, "incumbent", NOW - 121 * 86400))
-        _, d, _ = self.decide("implement: x", prompt=brief, params=pf)
-        self.assertEqual(d["assign"], "prior")
-        self.assertEqual(sum(1 for r in self.rows() if r.get("what") == "arm_closed"), 1)
 
     def block(self, ref, key="K", session="s1", outcome="review_block"):
         return {"v": 2, "ev": "outcome", "ts": NOW - 5, "session": session, "ref": ref, "outcome": outcome, "task_key": key}
@@ -684,8 +643,6 @@ class Policy(Base):
         self.assertEqual((rc, d["level"]), (0, 2))
         self.assertIn("outcomes_unreadable", d["limited_by"])
         self.assertIn("outcomes unreadable", err)
-        rc, d, _ = self.decide("implement: x", prompt=BRIEF, params=self.with_arms())
-        self.assertEqual((rc, d["assign"]), (0, "prior"))                     # no arm when nothing can be attributed
 
     def test_26_outcome_rows(self):
         brief = "work in .claude/worktrees/wt1"
@@ -709,14 +666,14 @@ class Policy(Base):
         self.assertEqual((last["ev"], last["outcome"], last["ref"], last["by"]), ("outcome", "redispatched", impl["id"], again["id"]))
 
     def test_28_epoch(self):
-        pf = self.with_arms()
+        pf = self.pf
         brief = "work in .claude/worktrees/wt1"
         did = "d-" + "2" * 12
-        self.put_rows([self.arm_row(did, 2, "prior")[0],
+        self.put_rows([self.run_row(did, 2)[0],
                        {"v": 2, "ev": "start", "ts": NOW - 10, "id": did, "agent_id": "a", "model_resolved": "claude-sonnet-9-9"},
                        self.block(did, "k", outcome="review_approve")])
         _, d, _ = self.decide("implement: x", prompt=brief, params=pf, tool_use_id="x")
-        self.assertEqual(d["assign"], "prior")
+        self.assertEqual(d["level"], 2)
         _, d, _ = self.decide("implement: x", prompt=brief, params=pf, tool_use_id="y")
         self.assertEqual(sum(1 for r in self.rows() if r.get("what") == "epoch"), 1)
         e = next(r for r in self.rows() if r.get("what") == "epoch")
@@ -734,43 +691,75 @@ class Skills(Base):
         rc, d, err = self.decide("implement: x", prompt=kw.pop("prompt", "work in .claude/worktrees/wt1"), **kw)
         return d
 
-    def test_29_skills_line_and_cache(self):
-        self.stub_worker()
+    def table(self, entries):
+        p = copy.deepcopy(self.base)
+        p["skills"]["table"] = entries
+        return self.write_params(p, "table.json")
+
+    def test_29_skills_line_from_the_table(self):
         d = self.sk()
-        self.assertEqual(d["skills"]["routed"], ["a", "b", "c"])
+        self.assertEqual(d["skills"], {"routed": ["safe-git-ci-discipline", "verification-integrity", "ponytail"], "device": [],
+                                       "source": "table", "applied": True})
         self.assertRegex(d["skills_line"], self.LINE)
-        self.assertTrue(d["skills"]["applied"])
-        reqs = [json.loads(x) for x in open(self.env["STUB_COUNT"] + ".req").read().split("\n") if x]
-        self.assertTrue(reqs and all(r["risk"] in ("low", "medium", "high") and "normal" not in json.dumps(r) for r in reqs))
-        self.assertEqual(sorted(reqs[0]), ["phase", "risk", "size", "writes"])
-        n = self.count()
-        self.sk()
-        self.assertEqual(self.count(), n)                                    # a second identical request does not start the stub
-        d = self.decide("review: x", typ="f8-reviewer", prompt="w")[1]
-        self.assertEqual((d["skills"]["applied"], d["skills_line"]), (False, None))
-        d = self.sk(prompt="work in .claude/worktrees/wt1 use a and agent-skills:b")
-        self.assertEqual(d["skills"]["routed"], ["c", "d"])
+        self.assertTrue(d["skills_line"].endswith(" Ponytail mode: lite."), d["skills_line"])
+        self.assertLessEqual(len(d["skills_line"]), 400)
+        r = self.rows()[-1]
+        self.assertEqual((r["skills"], r["skills_source"], r["skills_applied"], "router_rev" in r), (d["skills"]["routed"], "table", True, False))
+        d = self.decide("review: x", typ="f8-reviewer", prompt="w")[1]            # not an apply type: recorded, no line
+        self.assertEqual((d["skills"]["routed"], d["skills"]["applied"], d["skills_line"]), (["ponytail-review"], False, None))
+        d = self.decide("explore: x", typ="general-purpose", prompt="w")[1]       # an empty entry answers too
+        self.assertEqual((d["skills"]["source"], d["skills"]["routed"], d["skills_line"]), ("table", [], None))
+        d = self.sk(prompt="work in .claude/worktrees/wt1 use ponytail and agent-skills:safe-git-ci-discipline")
+        self.assertEqual(d["skills"]["routed"], ["verification-integrity"])
         d = self.sk(prompt="work in .claude/worktrees/wt1\n[f8-route] Skills for this piece: x")
         self.assertIsNone(d["skills_line"])
+        pf = self.table({"implement|w": {"skills": ["a", "b", "c", "d"]}})
+        self.assertEqual(self.sk(params=pf)["skills"]["routed"], ["a", "b", "c"])  # skills.max
 
-    def test_29_red_slice_trouble_changes_nothing_else(self):
-        self.env.update({"F8_ROUTER_CLI": os.path.join(self.t, "none.mjs"), "F8_WORKER_CLI": os.path.join(self.t, "absent.py")})
+    def test_29_red_no_entry_changes_nothing_else(self):
         base = self.sk()
-        self.assertEqual((base["skills_line"], base["skills"]["source"]), (None, "unavailable"))
+        pf = self.table({"implement|r": {"skills": ["ponytail"]}, "review|w": {"skills": ["x"]}})
+        d = self.sk(params=pf)
+        self.assertEqual((d["skills_line"], d["skills"]), (None, {"routed": [], "device": [], "source": "unavailable", "applied": False}))
+        self.assertEqual({k: v for k, v in d.items() if k not in ("id", "skills", "skills_line")},
+                         {k: v for k, v in base.items() if k not in ("id", "skills", "skills_line")})
+        self.assertEqual(self.rows()[-1]["skills_source"], "unavailable")
         p = copy.deepcopy(self.base)
-        p["router"]["worker_timeout_s"] = 1
-        pf = self.write_params(p, "fast.json")
-        cases = [("exit2", None), ("sleep", None), ("contract3", None), ("ok", ["has space"]), ("ok", ["x" * 65]), ("ok", ["UPPER"])]
-        for i, (mode, skills) in enumerate(cases):
-            self.stub_worker(mode, skills)
-            self.env["F8_STATE_DIR"] = os.path.join(self.t, f"st{i}")
-            d = self.sk(params=pf)
-            self.assertEqual((d["skills_line"], d["skills"]["source"]), (None, "unavailable"), (mode, skills))
-            self.assertEqual({k: v for k, v in d.items() if k != "id"}, {k: v for k, v in base.items() if k != "id"}, (mode, skills))
-        self.assertEqual([r for r in self.rows() if r["ev"] == "error"], [])           # a missing worker slice is not an error row
+        del p["skills"]["table"]                                                    # an older parameter file: no line
+        self.assertEqual(self.sk(params=self.write_params(p, "old.json"))["skills"]["source"], "unavailable")
+        self.assertEqual([r for r in self.rows() if r["ev"] == "error"], [])
+        for bad in ({"implement": {"skills": []}}, {"implement|w": {"skills": ["Has Space"]}}, {"implement|w": {"skills": "ponytail"}},
+                    {"implement|w": {"skills": [], "mode": "loud"}}, {"implement|w": {"skills": [], "mode": {"*": "loud"}}}, []):
+            rc, _, err = self.run_cli(["--list", "--params", self.table(bad)])
+            self.assertEqual(rc, 2, bad)
+            self.assertIn("skills.table", err, bad)
+
+    def test_29_safety_skills_come_first_in_every_entry(self):
+        """The cut to skills.max keeps verification-integrity and safe-git-ci-discipline wherever the worker named them."""
+        safety = ("verification-integrity", "safe-git-ci-discipline")
+        table = {k: v for k, v in self.base["skills"]["table"].items() if not k.startswith("_")}
+        self.assertEqual(sorted(table), sorted({f"{ph}|{w}" for ph in self.base["policy"]["kind_phase"].values() for w in "rw"}))
+        for k, e in table.items():
+            n = sum(s in safety for s in e["skills"])
+            self.assertTrue(all(s in safety for s in e["skills"][:n]), k)
+            self.assertLessEqual(n, self.base["skills"]["max"], k)
+
+    def test_29_red_decide_starts_no_process_and_writes_no_state(self):
+        """Design 14.10: the skills come from the table; decide neither runs the worker nor reads or writes plans/ and slices/."""
+        self.stub_worker()
+        self.env["CLAUDE_CODE_SESSION_ID"] = "s1"
+        plans = os.path.join(self.env["F8_STATE_DIR"], "plans")
+        os.makedirs(plans)
+        with open(os.path.join(plans, "s1.json"), "w") as f:                    # an old plan of this session is ignored
+            json.dump({"id": "p-000000000000", "ts": NOW, "facts": {"kind": "bug", "risk": "high"}}, f)
+        got = [self.decide(desc, typ=typ, prompt=BRIEF) for desc, typ in (("implement: x", "f8-implementer"), ("root-cause: x", "general-purpose"),
+                                                                           ("review: x", "f8-reviewer"), ("test+1: x", "workflow-subagent"))]
+        self.assertEqual(self.count(), 0)
+        self.assertEqual(sorted(os.listdir(self.env["F8_STATE_DIR"])), ["plans", "salt"])
+        self.assertEqual(os.listdir(plans), ["s1.json"])
+        self.assertEqual([(rc, d["skills"]["source"]) for rc, d, _ in got], [(0, "table")] * 4)
 
     def test_30_device_seam_stays_empty(self):
-        self.stub_worker()
         rnd = random.Random(30)
         c = R.Ctx(R.load_params(self.pf), 5000 * MB, 50.0, NOW)
         words = ["adb", "termux", "x11", "pulseaudio", "Android", "device", "gpu", "/data/data/com.termux", "vulkan"]
@@ -801,15 +790,15 @@ class Schema(Base):
 class Learn(Base):
     def setup_fixture(self):
         os.makedirs(os.path.dirname(self.ledger))
-        p = copy.deepcopy(self.base)
-        for k in ("implement", "test", "read"):
-            p["policy"]["arms"][k] = {"open": True, "incumbent": 2, "challenger": 4, "rate": 0.25, "stop_outcomes_per_level": 94, "stop_days": 120}
         with open(FIXTURE) as f, open(self.ledger, "w") as g:          # the fixture says CURRENT where a row must match today's parameters
-            g.write(f.read().replace('"policy_rev":"CURRENT"', f'"policy_rev":"{R.policy_rev(p)}"'))
-        return self.write_params(p, "learn.json")
+            g.write(f.read().replace('"policy_rev":"CURRENT"', f'"policy_rev":"{self.rev}"'))
+        return self.pf
 
     def test_27_learn_on_fixture(self):
         pf = self.setup_fixture()
+        # The fixture's decide rows carry the experiment's `assign`; a row that closed an arm is read and counts for nothing.
+        self.put_rows([{"v": 2, "ev": "policy", "ts": NOW, "what": "arm_closed", "kind": "implement", "arm_key": "0123456789ab",
+                        "counts": {"2": 94, "4": 94}}])
         before = (open(self.ledger, "rb").read(), open(pf, "rb").read())
         rc, out1, _ = self.run_cli(["learn", "--json", "--params", pf])
         _, out2, _ = self.run_cli(["learn", "--json", "--params", pf])
@@ -822,16 +811,11 @@ class Learn(Base):
         self.assertEqual(est[("implement", 2)], (10, 10, 0.52))                    # (3 + 10) / (5 + 20)
         self.assertEqual(est[("implement", 4)], (18, 2, 0.84))
         self.assertEqual(est[("test", 2)], (24, 6, round(27 / 35, 3)))
-        self.assertEqual({k: v["verdict"] for k, v in rep["arms"].items()}, {"implement": "up", "test": "keep", "read": "undecided"})
-        self.assertEqual((rep["arms"]["implement"]["delta_star"], rep["arms"]["implement"]["challenger_dispatches"]), (0.122, 21))      # 20 counted, and one that ran on the wrong model
         self.assertEqual(rep["attribution"], {"first_attempt_writers_with_key": 105, "with_outcome": 105, "rate": 1.0})
-        # the probabilities agree with an independent Monte Carlo estimate
-        rnd = random.Random(7)
-        for k, lo, hi in (("implement", (10, 10), (18, 2)), ("test", (24, 6), (21, 9)), ("read", (5, 3), (5, 3))):
-            n = sum(rnd.betavariate(3 + hi[0], 2 + hi[1]) - rnd.betavariate(3 + lo[0], 2 + lo[1]) > rep["arms"][k]["delta_star"] for _ in range(40000))
-            self.assertAlmostEqual(rep["arms"][k]["p_gain"], n / 40000, delta=0.02, msg=k)
+        self.assertEqual(sorted(rep), ["attribution", "estimates", "excluded", "rows"])          # the arms part is gone (14.10)
         rc, text, _ = self.run_cli(["learn", "--params", pf])
-        self.assertIn("arm implement: 2 against 4", text)
+        self.assertEqual(rc, 0)
+        self.assertNotIn("arm ", text)
 
     def test_27_red_epoch_feat_and_version_rows_excluded(self):
         pf = self.setup_fixture()
@@ -859,8 +843,8 @@ class Tools(Base):
 
     def test_params_diff_safe(self):
         self.base["policy"]["risk_floor"] = 6
-        self.base["policy"]["arms"]["test"] = {"open": False, "incumbent": 2, "challenger": 4, "rate": 0.1, "stop_outcomes_per_level": 94,
-                                               "stop_days": 120}
+        self.base["policy"]["arms"] = {"test": {"open": False, "incumbent": 2, "challenger": 4, "rate": 0.1, "stop_outcomes_per_level": 94,
+                                                "stop_days": 120}}          # params-diff still compares the arms of older files
         self.pf = self.write_params(self.base)
 
         def diff(mut):
@@ -1042,7 +1026,7 @@ class ReviewMajor(Base):
                 "not utf-8": "\udcff\udcfe", "a number": "7", "no ev": '{"v":2,"ts":1}'}
 
     def test_m2_red_one_bad_row_breaks_nothing(self):
-        pf = self.with_arms()
+        pf = self.pf
         key = self.decide("implement: x", prompt=BRIEF)[1] and self.rows()[0]["feat"]["task_key"]
         for name, text in self.BAD_ROWS.items():
             shutil.rmtree(self.env["F8_LEDGER_DIR"])
@@ -1050,7 +1034,7 @@ class ReviewMajor(Base):
             with open(self.ledger, "wb") as f:
                 f.write((text.replace("KEY", key) + "\n").encode("utf-8", "surrogateescape"))
             rc, d, err = self.decide("implement: x", prompt=BRIEF, params=pf)
-            self.assertEqual((rc, d and d["level"] in (2, 4), d and d["failed_auto"]), (0, True, 0), name)
+            self.assertEqual((rc, d and d["level"], d and d["failed_auto"]), (0, 2, 0), name)
             self.assertIn("1 malformed", err, name)
             self.assertEqual(self.decide("implement+1: x", prompt=BRIEF, params=pf)[0], 0, name)
             rc, out, _ = self.run_cli(["learn", "--json", "--params", pf])
@@ -1076,19 +1060,6 @@ class ReviewMajor(Base):
             f.write('{"plugins": ["x"]}')
         self.env["F8_ROUTER_CLI"] = ""
         self.assertEqual(self.decide("implement: x")[0], 0)
-
-    def test_m2_red_broken_slice_cache_is_asked_again(self):
-        self.stub_worker()
-        self.decide("implement: x", prompt=BRIEF)
-        cache = os.path.join(self.env["F8_STATE_DIR"], "slices", "s1.json")
-        for bad in ({}, {"skills": "ponytail"}, {"skills": ["Has Space"]}, []):
-            with open(cache) as f:
-                old = json.load(f)
-            with open(cache, "w") as f:
-                json.dump({k: bad for k in old}, f)
-            n = self.count()
-            rc, d, _ = self.decide("implement: x", prompt=BRIEF)
-            self.assertEqual((rc, d and d["skills"]["routed"], self.count()), (0, ["a", "b", "c"], n + 1), bad)
 
     def test_m2_red_stdin(self):
         for text in (b"\xff\xfe{}", b"[" * 100000, b'{"schema":2,"x":' + b"[" * 100000):
@@ -1191,19 +1162,6 @@ class ReviewMajor(Base):
         self.assertEqual(self.outcomes(), [(impl, "review_block")])
         self.assertEqual(self.decide("look", typ="Explore", prompt=BRIEF)[1]["class"], "readonly")
 
-    def test_n3_closed_arm_stays_closed(self):
-        pf = self.with_arms()
-        self.put_rows([{"v": 2, "ev": "policy", "ts": NOW - 40 * 86400, "what": "arm_closed", "kind": "implement", "arm_key": self.arm_key}])
-        for i, n in (("x", 2), ("y", 2)):                                             # said again once, because the first row is old
-            self.assertEqual(self.decide("implement: x", prompt=BRIEF, params=pf, tool_use_id=i)[1]["assign"], "prior")
-            self.assertEqual(sum(1 for r in self.rows() if r.get("what") == "arm_closed"), n)
-        for mut in (lambda q: q["model_epoch"].update(sonnet="claude-sonnet-9"), lambda q: q["arms"]["implement"].update(stop_days=200),
-                    lambda q: q.update(feat_v=q["feat_v"] + 1)):                      # each starts a new run of the arm
-            p = json.load(open(pf))
-            mut(p["policy"])
-            self.assertIn(self.decide("implement: x", prompt=BRIEF, params=self.write_params(p, "new.json"), session="n")[1]["assign"],
-                          ("incumbent", "challenger"))
-
     def test_n4_params_that_break_later_are_refused(self):
         for mut in (lambda p: p["skills"].pop("apply_types"), lambda p: p["policy"]["cost"].update(review_units=None),
                     lambda p: p["policy"]["prior"].update(a0=None)):
@@ -1278,18 +1236,16 @@ class ReviewMajor(Base):
         self.assertEqual(d["failed_level"], 4)
 
     def learn_of(self, rows):
-        return R.learn(rows, R.load_params(self.with_arms()))
+        return R.learn(rows, R.load_params(self.pf))
 
     def test_m7_red_learn_takes_only_the_exact_model_and_policy(self):
-        self.with_arms()
-
         def pair(did, **kw):
-            return self.arm_row(did, 2, "incumbent", **kw)
+            return self.run_row(did, 2, assign="incumbent", **kw)                    # rows of the retired experiment still read
         opus, haiku, nores, oldrev, good = (pair(f"d-{i}") for i in range(5))
         opus[1]["model_resolved"], haiku[1]["model_resolved"] = "claude-opus-5-5", "claude-haiku-5-5"
         nores.pop()
         oldrev[0]["policy_rev"] = "000000000000"
-        chal = self.arm_row("d-5", 4, "challenger")
+        chal = self.run_row("d-5", 4)
         chal[1]["model_resolved"] = "claude-sonnet-5-5"                                # the override did not take effect
         rows = sum((opus, haiku, nores, oldrev, good, chal), [])
         rows += [{"v": 2, "ev": "outcome", "ts": NOW, "ref": f"d-{i}", "outcome": "review_approve"} for i in range(6)]
@@ -1297,23 +1253,12 @@ class ReviewMajor(Base):
         self.assertEqual([(e["level"], e["n"]) for e in rep["estimates"]], [(2, 1)])
         self.assertEqual({k: v for k, v in rep["excluded"].items() if v}, {"model_epoch": 3, "no_start": 1, "policy_rev": 1})
 
-    def test_learn_first_attempts_failure_wins_and_thresholds(self):
-        self.with_arms()
-        rows = self.arm_row("d-a", 2, "incumbent") + self.arm_row("d-b", 2, "incumbent", failed=1) + self.arm_row("d-c", 2, "incumbent", failed_auto=1)
+    def test_learn_first_attempts_failure_wins(self):
+        rows = self.run_row("d-a", 2) + self.run_row("d-b", 2, failed=1) + self.run_row("d-c", 2, failed_auto=1)
         rows += [{"v": 2, "ev": "outcome", "ts": NOW, "ref": r, "outcome": o} for r, o in
                  (("d-a", "review_approve"), ("d-a", "review_block"), ("d-a", "review_approve"), ("d-b", "review_approve"), ("d-c", "review_approve"))]
         e = self.learn_of(rows)["estimates"]
         self.assertEqual([(x["pass"], x["fail"]) for x in e], [(0, 1)])                # later attempts do not count; a failure wins over an approval
-
-        def verdict(lo, hi):
-            rows = []
-            for lv, assign, (good, bad) in ((2, "incumbent", lo), (4, "challenger", hi)):
-                for i in range(good + bad):
-                    rows += self.arm_row(f"d-{lv}-{i}", lv, assign)
-                    rows.append({"v": 2, "ev": "outcome", "ts": NOW, "ref": f"d-{lv}-{i}", "outcome": "review_approve" if i < good else "review_block"})
-            return self.learn_of(rows)["arms"]["implement"]["verdict"]
-        self.assertEqual((verdict((0, 7), (7, 0)), verdict((0, 8), (8, 0))), ("undecided", "up"))          # at least 8 per level
-        self.assertEqual((verdict((29, 0), (10, 19)), verdict((30, 0), (10, 20))), ("undecided", "keep"))  # at least 30 per level
 
     def test_m8_red_unsafe_parameter_changes(self):
         def diff(mut):
@@ -1376,44 +1321,11 @@ class ReviewMinor(Base):
             self.assertIn("bad parameters", r.stderr)
             self.assertNotIn("Traceback", r.stderr)
 
-    def test_n3_red_arm_reads_a_bounded_window(self):
-        pf = self.with_arms()
-        done = []
-        for lv, assign in ((2, "incumbent"), (4, "challenger")):
-            for i in range(94):
-                done += self.arm_row(f"d-{lv}-{i}", lv, assign)
-                done.append({"v": 2, "ev": "outcome", "ts": NOW, "ref": f"d-{lv}-{i}", "outcome": "review_approve"})
-        self.put_rows(done + [{"v": 2, "ev": "finish", "ts": NOW, "type": "x" * 50}] * 600)
-        with mock.patch.object(R, "ARM_BYTES", 40_000, create=True):                   # the arm's rows lie before the window
-            self.assertIn(self.decide("implement: x", prompt=BRIEF, params=pf)[1]["assign"], ("incumbent", "challenger"))
-        self.assertEqual(self.decide("implement: x", prompt=BRIEF, params=pf)[1]["assign"], "prior")
-        self.assertLessEqual(R.ARM_BYTES, 16_000_000)
-
-    def test_n4_red_counters_restart_with_the_model(self):
-        pf = self.with_arms()
-        rows = []
-        for lv, assign in ((2, "incumbent"), (4, "challenger")):
-            for i in range(94):
-                rows += self.arm_row(f"d-{lv}-{i}", lv, assign, NOW - 130 * 86400)
-                rows[-1]["model_resolved"] = f"claude-{rows[-2]['model_applied']}-old"
-                rows[-2]["model_expected"] = rows[-1]["model_resolved"]
-                rows.append({"v": 2, "ev": "outcome", "ts": NOW, "ref": f"d-{lv}-{i}", "outcome": "review_approve"})
-        self.put_rows(rows)                                                           # parameters already name the new ids
-        self.assertIn(self.decide("implement: x", prompt=BRIEF, params=pf)[1]["assign"], ("incumbent", "challenger"))
-        self.assertEqual([r for r in self.rows() if r["ev"] == "policy"], [])         # no reversed epoch row, no early stop
-
     def test_n4_red_a_model_the_user_chose_is_no_epoch(self):
-        pf = self.with_arms()
-        d, st = self.arm_row("d-u", 4, "prior", model_call="claude-opus-4-1", model_applied=None, model_expected=None)
+        d, st = self.run_row("d-u", 4, model_call="claude-opus-4-1", model_applied=None, model_expected=None)
         self.put_rows([d, dict(st, model_resolved="claude-opus-4-1")])
-        self.assertIn(self.decide("implement: x", prompt=BRIEF, params=pf)[1]["assign"], ("incumbent", "challenger"))
+        self.assertEqual(self.decide("implement: x", prompt=BRIEF)[0], 0)
         self.assertEqual([r for r in self.rows() if r["ev"] == "policy"], [])
-
-    def test_n5_red_no_tool_use_id_no_arm(self):
-        pf = self.with_arms()
-        for tid in (None, ""):
-            for wf in (None, {"run": "wf_1", "index": 1}):
-                self.assertEqual(self.decide("implement: x", prompt=BRIEF, params=pf, tool_use_id=tid, workflow=wf)[1]["assign"], "prior")
 
     def test_n6_red_paths_and_project_names_stay_out(self):
         for detail in ("ENOENT: spawn /root/projects/acme-secret/worktrees/launch-x", "ENOENT: open C:\\work\\acme-secret\\launch-x",
@@ -1516,36 +1428,335 @@ class ReviewMinor(Base):
         self.assertIsNone(json.loads(self.run_cli(["status-line", "--json", "--params", self.pf])[1])["stale_bases"])
 
     def test_ponytail_mode_ends_the_line(self):
-        self.stub_worker(skills=["ponytail", "b"])
-        for i, (mode, tail) in enumerate((("lite", " Ponytail mode: lite."), ("loud", " does not apply."), ("", " does not apply."))):
-            self.env.update(STUB_PONYTAIL=mode, F8_STATE_DIR=os.path.join(self.t, f"m{i}"))
-            for _ in range(2):                                                        # the second answer comes from the cache
-                d = self.decide("implement: x", prompt=BRIEF)[1]
-                self.assertRegex(d["skills_line"], Skills.LINE)
-                self.assertTrue(d["skills_line"].endswith(tail), d["skills_line"])
-            self.assertEqual(self.count(), i + 1)
-        self.env["STUB_PONYTAIL"], self.env["F8_STATE_DIR"] = "full", os.path.join(self.t, "m9")
+        multi = BRIEF + " a/1.py a/2.py a/3.py a/4.py"
+        for prompt, tail in ((BRIEF, " Ponytail mode: lite."), (RISK_BRIEF, " Ponytail mode: full."), (multi, " Ponytail mode: full.")):
+            d = self.decide("implement: x", prompt=prompt)[1]
+            self.assertRegex(d["skills_line"], Skills.LINE)
+            self.assertTrue(d["skills_line"].endswith(tail), (prompt, d["skills_line"]))
+        p = copy.deepcopy(self.base)
+        p["skills"]["table"]["implement|w"].pop("mode")
+        d = self.decide("implement: x", prompt=BRIEF, params=self.write_params(p, "nomode.json"))[1]
+        self.assertTrue(d["skills_line"].endswith(" does not apply."), d["skills_line"])
         d = self.decide("implement: x", prompt=BRIEF + " with ponytail")[1]
         self.assertNotIn("mode", d["skills_line"])                                    # not named in the line: no mode either
 
-    def test_live_worker_slice(self):
-        cli = os.environ.get("F8_WORKER_CLI")
-        if not cli:
-            with mock.patch.dict(os.environ, {"HOME": REAL_HOME}):
-                cli = R.router_paths()[1]
-        node = shutil.which("node")
-        if not (cli and os.path.isfile(cli) and node):
-            self.skipTest("no worker-cli.mjs installed, or no node")
-        self.env.update(F8_WORKER_CLI=cli, F8_NODE=node)
-        for kind, typ, prompt in (("implement", "f8-implementer", BRIEF), ("implement", "f8-implementer", RISK_BRIEF), ("root-cause", "general-purpose", BRIEF)):
-            t0 = time.perf_counter()
-            rc, d, err = self.decide(f"{kind}: x", typ=typ, prompt=prompt)
-            ms = round((time.perf_counter() - t0) * 1000)
-            self.assertEqual((rc, d["skills"]["source"]), (0, "phase-default"), err)
-            self.assertRegex(d["skills_line"], Skills.LINE)
-            if "ponytail" in d["skills"]["routed"]:
-                self.assertIn(" Ponytail mode: ", d["skills_line"])
-            print(f"live worker slice, {kind}: {d['skills']['routed']} in {ms} ms", file=sys.stderr)
+class Brief(Base):
+    """An implement or test brief must state where (Worktree), what (Interface) and how it is checked (Check): E1 measured 2/9
+    without them and 9/9 with them. Held when one is missing; a workflow agent, or the third hold in a row, gets a note instead."""
+    ON = {"kinds": ["implement", "test"], "hold": True, "max_holds": 2}
+    GOOD = "Worktree: .claude/worktrees/wt1\nInterface: brief_gaps(prompt, desc, task_key)\nCheck: python3 -m pytest scripts/test_x.py"
+    BARE = "make the status line shorter"
+    ALL = ["worktree", "interface", "check"]
+
+    def setUp(self):
+        super().setUp()
+        self.base["brief"] = dict(self.ON)
+        self.pf = self.write_params(self.base)
+
+    def drow(self, d):
+        return next(r for r in self.rows() if r["ev"] == "decide" and r["id"] == d["id"])
+
+    def params(self, **brief):
+        p = copy.deepcopy(self.base)
+        p["brief"] = dict(self.ON, **brief)
+        return self.write_params(p, "brief.json")
+
+    def assert_note(self, line, missing):
+        self.assertTrue(line.startswith("[f8-route] "), line)
+        self.assertLessEqual(len(line), 400)
+        self.assertNotIn("\n", line)
+        self.assertIn("NEEDS_SPEC", line)
+        self.assertIn(f"This brief names no {missing}.", line)
+
+    def test_a_full_brief_proceeds(self):
+        rc, d, _ = self.decide("implement: x", prompt=self.GOOD)
+        self.assertEqual((rc, d["decision"], d["brief_gaps"]), (0, "proceed", []))
+        self.assertNotIn("This brief names", d["skills_line"])                # the skills line alone, no note
+        self.assertEqual(self.drow(d)["brief_gaps"], [])
+
+    def test_b_bare_brief_is_held(self):
+        rc, d, _ = self.decide("implement: x", prompt=self.BARE)
+        self.assertEqual((rc, d["decision"], d["hold"]["reason"], d["brief_gaps"]), (1, "hold", "brief", self.ALL))
+        t = d["hold"]["text"]
+        for want in ("Worktree:", "Interface:", "Check:", f"[{d['id']}]", "this implement brief has no Worktree, Interface, Check line.",
+                     "Nothing was started."):
+            self.assertIn(want, t)
+        self.assertTrue(t.startswith("f8-route HOLD brief: "), t)
+        self.assertEqual((d["hold"]["retry_after_s"], d["hold"]["max_retries"]), (0, 2))
+        r = self.drow(d)
+        self.assertEqual((r["hold_reason"], r["brief_gaps"], r["decision"]), ("brief", self.ALL, "hold"))
+        self.assertNotIn(self.BARE, json.dumps(self.rows()))                 # no brief text in the ledger
+
+    def test_c_one_label_missing(self):
+        rc, d, _ = self.decide("test: x", prompt="work in .claude/worktrees/wt1 and run pytest on it")
+        self.assertEqual((rc, d["hold"]["reason"], d["brief_gaps"]), (1, "brief", ["interface"]))
+        self.assertIn("this test brief has no Interface line.", d["hold"]["text"])
+
+    def test_d_chinese_and_markdown_labels(self):
+        for prompt in ("工作樹：主代理給的那個\n介面：brief_gaps(prompt, desc, task_key)\n驗收：全部測試綠燈",
+                       "> **Worktree:** the linked one\n- **Interface**: x\n# acceptance： green",
+                       "  * WORKTREE : a\n**INTERFACE**：b\n- **Check:** c"):
+            rc, d, _ = self.decide("implement: x", prompt=prompt)
+            self.assertEqual((rc, d["brief_gaps"]), (0, []), prompt)
+
+    def test_e_empty_label_does_not_count(self):
+        g = R.brief_gaps
+        self.assertEqual(g("Worktree: a\nInterface:\n\nCheck: b", "", None), ["interface"])
+        self.assertEqual(g("Worktree: a\nInterface:   \n   \nCheck: b", "", None), ["interface"])
+        self.assertEqual(g("Worktree: a\nCheck: b\nInterface:", "", None), ["interface"])       # the last line
+        self.assertEqual(g("Worktree: a\nInterface:\n  status_line() -> str\nCheck: b", "", None), [])   # on the next line
+        self.assertEqual(g("Worktree a\nthe Interface: x\nChecks: y", "", None), self.ALL)              # not labels
+        self.assertEqual(g("Interface: x", "", "k"), ["check"])                       # a task key states the worktree
+        self.assertEqual(g("Interface: x\nrun scripts/test_f8_route.py", "", None), ["worktree"])     # ACCEPT_RE states the check
+        self.assertEqual(g("", "Worktree: a\nInterface: b\nCheck: c", None), self.ALL)  # labels count in the prompt only
+        rc, d, _ = self.decide("implement: x", prompt="Worktree: .claude/worktrees/wt1\nInterface:\n\nCheck: pytest")
+        self.assertEqual((rc, d["brief_gaps"]), (1, ["interface"]))
+
+    def test_e2_label_spellings_from_the_review(self):
+        """Review of a8de126: a numbered item and a task box are labels; an empty label above the next label, and the hold
+        text's own template pasted back, state nothing."""
+        g = R.brief_gaps
+        self.assertEqual(g("1. Worktree: a\n2. Interface: b\n3) Check: c", "", None), [])
+        self.assertEqual(g("- [ ] Worktree: a\n- [x] Interface: b\n* [ ] **Check:** c", "", None), [])
+        self.assertEqual(g("**Worktree:**\n\n.claude/x\nInterface: b\nCheck: c", "", None), [])      # the value after a blank line
+        self.assertEqual(g("Worktree: a\nInterface:\nCheck: b", "", None), ["interface"])              # red: the next label was its value
+        self.assertEqual(g("Worktree: a\nInterface: <files, exported names>\nCheck: b", "", None), ["interface"])   # red: the template
+        self.assertEqual(g("Worktree: a\nInterface: Map<string, T> get(key)\nCheck: b", "", None), [])  # not a bare placeholder
+
+    def test_e3_second_review_of_the_labels(self):
+        """Review of 0d31eed: the hold text pasted back unfilled states nothing (its Check line had a bracket inside a
+        bracket), and text far below an empty label is not its value."""
+        rc, d, _ = self.decide("implement: x", prompt=self.BARE)
+        template = "\n".join(l for l in d["hold"]["text"].split("\n") if l.startswith("  "))
+        self.assertEqual(template.count("\n"), 2)
+        self.assertEqual(R.brief_gaps(template, "", None), self.ALL)                                    # red on 0d31eed: check passed
+        g = R.brief_gaps
+        self.assertEqual(g("Worktree: a\nCheck: c\nInterface:\n\n\n\nThe rest of this brief explains the bug.", "", None), ["interface"])
+        self.assertEqual(g("Worktree: a\nCheck: c\nInterface:\n\nstatus_line() -> str", "", None), [])   # one blank line is fine
+
+    def test_f_workflow_agent_gets_the_note(self):
+        rc, d, _ = self.decide("implement: x", prompt=self.BARE, workflow={"run": "r1", "index": 0})
+        self.assertEqual((rc, d["decision"], d["hold"], d["brief_gaps"]), (0, "proceed", None, self.ALL))
+        self.assert_note(d["skills_line"], "Worktree, Interface, Check")
+        self.assertIsNone(self.drow(d)["hold_reason"])
+
+    def test_g_other_kinds_are_not_checked(self):
+        for desc, typ in (("review: x", "f8-reviewer"), ("explore: x", "f8-scout"), ("design: x", "f8-implementer"),
+                          ("just do it", "f8-implementer"), ("implement: x", "f8-scout")):
+            rc, d, _ = self.decide(desc, typ=typ, prompt=self.BARE)
+            self.assertEqual((rc, d["brief_gaps"]), (0, None), desc + " " + typ)
+            self.assertNotIn("This brief names", d["skills_line"] or "", desc + " " + typ)
+            self.assertIsNone(self.drow(d)["brief_gaps"])
+
+    def test_h_holds_stop_after_max_holds(self):
+        def go(session, prompt=self.BARE, desc="implement: x", typ="f8-implementer"):
+            return self.decide(desc, typ=typ, prompt=prompt, session=session)
+        rc, d, _ = go("s1")
+        self.assertEqual([rc, go("s1")[0]], [1, 1])
+        rc, d, _ = go("s1")
+        self.assertEqual(rc, 0)
+        self.assert_note(d["skills_line"], "Worktree, Interface, Check")
+        self.assertEqual(go("s1")[0], 1)                  # the dispatch that went through ends the run of holds: the count restarts
+        self.assertEqual(go("s2")[0], 1)                                              # another session is held
+        # a writer that proceeded resets the count; a reader in between does not
+        seq = [go("s3")[0], go("s3")[0], go("s3", self.GOOD)[0], go("s3")[0], go("s3", desc="review: x", typ="f8-reviewer")[0],
+               go("s3")[0], go("s3")[0]]
+        self.assertEqual(seq, [1, 1, 0, 1, 0, 1, 0])
+
+    def test_h2_a_resource_hold_does_not_restart_the_count(self):
+        """Review of a8de126 (red on it): brief, brief, cap, brief, brief, cap, ... never reached max_holds."""
+        def go(**kw):
+            return self.decide("implement: x", prompt=self.BARE, session="s9", **kw)[0:2]
+        self.assertEqual([go()[0], go()[0]], [1, 1])
+        rc, d = go(mem=1400)
+        self.assertEqual((rc, d["hold"]["reason"]), (1, "mem_floor"))
+        rc, d = go()
+        self.assertEqual((rc, d["decision"]), (0, "proceed"))               # the third brief hold: the note instead
+        self.assert_note(d["skills_line"], "Worktree, Interface, Check")
+
+    def test_i_resource_hold_wins(self):
+        rc, d, _ = self.decide("implement: x", prompt=self.BARE, mem=1400)
+        self.assertEqual((rc, d["hold"]["reason"], d["brief_gaps"]), (1, "mem_floor", self.ALL))
+        self.assertIn("leaves no room for a writer agent", d["hold"]["text"])
+        self.assertNotIn("Interface:", d["hold"]["text"])
+        self.assertEqual(self.drow(d)["hold_reason"], "mem_floor")
+
+    def test_j_params(self):
+        rc, d, _ = self.decide("implement: x", prompt=self.BARE, params=self.params(hold=False))
+        self.assertEqual((rc, d["brief_gaps"]), (0, self.ALL))
+        self.assert_note(d["skills_line"], "Worktree, Interface, Check")
+        rc, d, _ = self.decide("implement: x", prompt=self.BARE, params=self.params(max_holds=0))
+        self.assertEqual(rc, 0)
+        p = copy.deepcopy(self.base)
+        del p["brief"]                                                    # an older parameter file: the default applies
+        rc, d, _ = self.decide("implement: x", prompt=self.BARE, params=self.write_params(p, "old.json"))
+        self.assertEqual((rc, d["hold"]["reason"], d["hold"]["max_retries"]), (1, "brief", 2))
+        self.assertEqual(json.load(open(REAL_PARAMS))["brief"], dict(self.ON, _provenance=mock.ANY))
+        for bad in ({"kinds": ["implement", "fix"]}, {"max_holds": 9}, {"max_holds": True}, {"hold": "yes"}, {"kinds": "implement"}):
+            rc, _, err = self.run_cli(["--list", "--params", self.params(**bad)])
+            self.assertEqual(rc, 2, bad)
+            self.assertIn("bad parameters", err, bad)
+
+    def test_k_no_second_note(self):
+        rc, d, _ = self.decide("implement: x", prompt=self.BARE + "\n[f8-route] Skills for this piece: x",
+                               workflow={"run": "r1", "index": 0})
+        self.assertEqual((rc, d["brief_gaps"], d["skills_line"]), (0, self.ALL, None))
+
+    def test_l_note_and_skills_line_fit(self):
+        self.base["skills"]["table"] = {"implement|w": {"skills": ["a", "b", "c", "d"]}}
+        d = self.decide("implement: x", prompt="work in .claude/worktrees/wt1", params=self.params(hold=False))[1]
+        line = d["skills_line"]
+        self.assert_note(line, "Interface, Check")
+        self.assertTrue(line.startswith("[f8-route] Skills for this piece: agent-skills:a, "), line)
+        self.assertEqual(line.count("[f8-route]"), 1)
+        self.assertTrue(d["skills"]["applied"])
+
+    def test_l_note_alone_when_both_do_not_fit(self):
+        rc, d, err = self.decide("implement: x", prompt="work in .claude/worktrees/wt1", params=self.params(hold=False))
+        self.assertEqual(d["skills"]["routed"], ["safe-git-ci-discipline", "verification-integrity", "ponytail"])   # the real table
+        self.assertFalse(d["skills"]["applied"])
+        self.base["skills"]["table"] = {"implement|w": {"skills": ["a" * 60, "b" * 60, "c" * 60]}}
+        rc, d, err = self.decide("implement: x", prompt="work in .claude/worktrees/wt1", params=self.params(hold=False))
+        self.assertTrue(d["skills_line"].startswith("[f8-route] This brief names no Interface, Check."), d["skills_line"])
+        self.assert_note(d["skills_line"], "Interface, Check")
+        self.assertEqual(d["skills"]["routed"], ["a" * 60, "b" * 60, "c" * 60])
+        self.assertFalse(d["skills"]["applied"])
+        self.assertFalse(self.drow(d)["skills_applied"])
+        self.assertIn("skills line dropped for the brief note", err)
+
+    def test_m_schema_1_is_unchanged(self):
+        r = self.req("implement: x", prompt=self.BARE)
+        r["schema"] = 1
+        r["prompt_head"] = r.pop("prompt")
+        rc, out, _ = self.run_cli(["decide", "--params", self.pf, "--mem-kb", str(5000 * MB), "--cpu-c", "50"], json.dumps(r))
+        d = json.loads(out)
+        self.assertEqual((rc, d["decision"]), (0, "proceed"))
+        self.assertNotIn("brief_gaps", d)
+
+    def test_n_status_line_names_the_labels(self):
+        out = self.run_cli(["status-line", "--params", self.pf])[1]
+        for want in ("Worktree:", "Interface:", "Check:", "held"):
+            self.assertIn(want, out)
+
+    def test_o_unreadable_ledger_never_holds_for_the_brief(self):
+        """The count of standing holds lives in the ledger: without it nothing would ever end the holds."""
+        os.makedirs(self.ledger)
+        rc, d, _ = self.decide("implement: x", prompt=self.BARE)
+        self.assertEqual((rc, d["brief_gaps"]), (0, self.ALL))
+        self.assert_note(d["skills_line"], "Worktree, Interface, Check")
+
+
+class Core1213(Base):
+    """Design 14.11: the protection does not depend on the rest of the policy, and three counting defects."""
+
+    def broken(self, name="features"):
+        return mock.patch.object(R, name, side_effect=RuntimeError("SECRET brief text"))
+
+    def errors(self):
+        return [(r["where"], r["kind"]) for r in self.rows() if r["ev"] == "error"]
+
+    def test_1a_a_policy_fault_keeps_the_memory_floor(self):
+        with self.broken():
+            rc, d, _ = self.decide("implement: x", prompt=BRIEF, mem=1000)
+        self.assertEqual((rc, d["decision"], d["hold"]["reason"]), (1, "hold", "mem_floor"))
+        self.assertEqual(self.rows()[0]["hold_reason"], "mem_floor")
+
+    def test_1b_a_policy_fault_keeps_the_cap(self):
+        with self.broken("standing_failures"):
+            rc, d, _ = self.decide("implement: x", prompt=BRIEF, mem=3500, running=["f8-implementer"] * 3)
+        self.assertEqual((rc, d["decision"], d["hold"]["reason"]), (1, "hold", "cap"))
+
+    def test_1c_a_policy_fault_proceeds_at_the_table_level(self):
+        normal = self.decide("implement: x", prompt=BRIEF)[1]
+        self.assertIsNotNone(normal["skills_line"])                    # what the fault drops
+        for name in ("features", "standing_failures"):
+            with self.subTest(name), self.broken(name):
+                rc, d, _ = self.decide("implement+1: x", prompt=BRIEF, workflow={"run": "r", "index": 0}, tool_use_id="t-" + name)
+            self.assertEqual((rc, d["decision"], d["model"], d["effort_target"], d["level"]), (0, "proceed", "sonnet", "medium", 2))
+            self.assertEqual((d["skills_line"], d["type"], d["hold"], d["brief_gaps"]), (None, None, None, None))
+            self.assertEqual(set(d), set(normal))
+            self.assertEqual(self.rows()[-2]["decision"], "proceed")
+            self.assertEqual(set(self.rows()[-2]) - {"ms"}, set(self.rows()[0]) - {"ms"})
+            self.assertEqual(self.errors()[-1], ("decide", "policy_failed"))
+        with self.broken():
+            rc, d, _ = self.decide("just do it", tool_use_id="t9")             # no kind: no model, as for an unknown kind
+        self.assertEqual((rc, d["model"], d["level"]), (0, None, None))
+
+    def test_1d_stderr_names_the_class_not_the_message(self):
+        with self.broken():
+            rc, d, err = self.decide("implement: x", prompt=BRIEF)
+        self.assertEqual(rc, 0)
+        self.assertIn("policy failed: RuntimeError", err)
+        self.assertNotIn("SECRET", err)
+        self.assertNotIn("SECRET", open(self.ledger).read())
+
+    WF = {"run": "r1", "index": 0}
+
+    def test_3a_a_waiting_spawn_is_classed_by_its_kind(self):
+        pend = [{"type": "workflow-subagent", "kind": "explore"}] * 4
+        rc, d, _ = self.decide("explore: x", typ="workflow-subagent", mem=2000, pending=pend, workflow=self.WF)
+        self.assertEqual((rc, d["class"], d["caps"]["readonly"], d["hold"]["reason"]), (1, "readonly", 4, "cap"))
+        self.assertEqual(d["running"], {"readonly": 4, "writer": 0})
+
+    def test_3b_red_control_without_kind_as_before(self):
+        pend = [{"type": "workflow-subagent"}] * 4
+        rc, d, _ = self.decide("explore: x", typ="workflow-subagent", mem=2000, pending=pend, workflow=self.WF)
+        self.assertEqual((rc, d["decision"], d["running"]), (0, "proceed", {"readonly": 0, "writer": 4}))
+
+    def test_3c_a_reader_does_not_take_the_writer_slot(self):
+        rc, d, _ = self.decide("implement: x", mem=2000, pending=[{"type": "general-purpose", "kind": "explore"}])
+        self.assertEqual((rc, d["decision"], d["running"]), (0, "proceed", {"readonly": 1, "writer": 0}))
+
+    def test_3d_class_wins_and_a_strange_kind_is_ignored(self):
+        d = self.decide("explore: x", pending=[{"type": "general-purpose", "class": "writer", "kind": "explore"},
+                                               {"type": "f8-implementer", "kind": "explore"},
+                                               {"type": "general-purpose", "kind": "fix"}, {"type": "general-purpose", "kind": ["x"]},
+                                               {"type": "f8-scout", "kind": "implement"}])[1]
+        self.assertEqual(d["running"], {"readonly": 1, "writer": 4})
+
+    def wf(self, desc, tid, prompt=BRIEF, **kw):
+        return self.decide(desc, typ="workflow-subagent", prompt=prompt, workflow=self.WF, tool_use_id=tid, **kw)[1]
+
+    def test_4e_a_type_that_is_a_variant_is_left_alone(self):
+        """Pre-review of bc2583e: a caller may name a variant type itself. It carries its effort, so nothing is stepped over
+        (red before the fix: level 4, opus, although the variant already runs at high)."""
+        self.assertEqual(self.decide("implement: x", prompt=BRIEF)[1]["level"], 2)
+        d = self.decide("implement+1: x", typ="f8-route:f8-implementer-high", prompt=BRIEF, tool_use_id="t2")[1]
+        self.assertEqual((d["level"], d["model"]), (3, "sonnet"))
+
+    def test_4a_a_workflow_retry_changes_the_model(self):
+        self.assertEqual(self.wf("implement: x", "t1")["level"], 2)
+        d = self.wf("implement+1: x", "t2")
+        self.assertEqual((d["level"], d["model"], d["effort_target"], d["type"]), (4, "opus", "medium", None))   # red: 3, sonnet
+        self.assertEqual((self.rows()[-2]["level"], self.rows()[-2]["effort_gap"]), (4, "medium"))
+        d = self.wf("implement+2: x", "t3")                          # level 4 failed: 5 and 6 are opus too
+        self.assertEqual((d["level"], d["model"], d["note"]), (5, "opus", None))
+
+    def test_4b_a_retry_whose_variant_applies_is_unchanged(self):
+        self.decide("implement: x", prompt=BRIEF)
+        d = self.decide("implement+1: x", prompt=BRIEF, tool_use_id="t2")[1]
+        self.assertEqual((d["level"], d["model"], d["type"]), (3, "sonnet", "f8-route:f8-implementer-high"))
+
+    def test_4c_level_4_failed_keeps_5(self):
+        self.wf("implement: x", "t1", model="opus")                  # the call named opus: that run stood for level 4
+        d = self.wf("implement+2: x", "t2")
+        self.assertEqual((d["level"], d["model"], self.rows()[-2]["failed_level"]), (5, "opus", 4))
+
+    def test_4d_first_attempt_and_named_model_are_unchanged(self):
+        self.assertEqual(self.wf("review: x", "t1")["level"], 5)     # opus/high without its effort: no retry, no change
+        self.wf("implement: y", "t2", prompt="work in .claude/worktrees/wt2")
+        d = self.decide("implement+1: y", typ="workflow-subagent", prompt="work in .claude/worktrees/wt2", workflow=self.WF,
+                        tool_use_id="t3", model="sonnet")[1]
+        self.assertEqual((d["level"], d["model"], d["effort_target"]), (3, None, "high"))
+
+    def test_5_unreadable_temperature_is_visible(self):
+        """Ported from 1ab51c4 (its test_7)."""
+        rc, d, err = self.decide("implement: x", cpu=None)                         # the test's thermal directory is empty
+        known = self.decide("implement: x", tool_use_id="t2")[1]
+        self.assertEqual((rc, d["caps"], d["limited_by"]), (0, known["caps"], ["thermal_unknown"]))
+        self.assertEqual((self.rows()[0]["limited_by"], known["limited_by"]), (["thermal_unknown"], []))
+        self.assertEqual(self.errors(), [("decide", "thermal_unreadable")])
+        self.assertIn("temperature unreadable", err)
 
 
 if __name__ == "__main__":

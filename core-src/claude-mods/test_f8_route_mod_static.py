@@ -109,6 +109,23 @@ class Static(unittest.TestCase):
         self.assertEqual(int(tests.group(1).replace("_", "")), PARAMS["decide"]["timeout_ms"])  # the mod's tests follow it
         self.assertEqual(self.number("WORKFLOW_WAIT_S"), PARAMS["hold"]["workflow_wait_s"])
 
+    def test_the_plugin_states_the_engine_it_needs(self):
+        """f8-deploy refuses an older engine at deploy time; this range keeps the host from loading the mod on one."""
+        manifest = json.loads(read(PLUGIN, ".claude-plugin", "plugin.json"))
+        self.assertRegex(manifest["engines"]["claude-code"], r"^>=\d+\.\d+\.\d+$")
+        release = os.path.join(ROOT, "core-src", "f8-tools", "release.json")
+        if os.path.exists(release):  # the installer stages this file without f8-tools: the mirror is held in the repository
+            self.assertEqual(manifest["engines"], {"claude-code": ">=" + json.loads(read(release))["min_engine"]})
+        # A stated version would key the plugin cache; f8-deploy tells versions apart by commit.
+        self.assertNotIn("version", manifest)
+
+    def test_every_agent_run_is_bounded(self):
+        names = [n for n in sorted(os.listdir(BASES)) if n.startswith("agent-f8-")]  # the copies the installer stages
+        self.assertEqual(len(names), 4)
+        for name in names:
+            head = read(BASES, name).split("\n---\n", 1)[0]
+            self.assertRegex(head, r"(?m)^maxTurns: [1-9][0-9]+$", name)
+
     def test_variants(self):
         self.assertEqual(sorted(os.listdir(AGENTS)), sorted([n + ".md" for _, _, n in VARIANTS] + ["variants.json"]))
         self.assertNotIn("f8-reviewer", {b for b, _, _ in VARIANTS})

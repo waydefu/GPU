@@ -30,6 +30,7 @@ FAKE_GOOGLE = "AI" + "za" + "FAKE0TEST0" * 3 + "FAKE0"
 FAKE_SLACK = "xo" + "xb-" + "FAKE0TEST0FAKE"
 FAKE_SLACK_E = "xo" + "xe-" + "FAKE0TEST0FAKE"
 F10 = "FAKE0TEST0"
+H8 = "dead" + "beef"
 # name: (shortest real-format fake, near misses that must pass: too short, wrong prefix)
 NEW_FAKES = {
     "gocspx": ("GOC" + "SPX-" + F10 * 2 + "FAKE0TES", ["GOC" + "SPX-" + F10 * 2 + "FAKE0TE",
@@ -47,6 +48,40 @@ NEW_FAKES = {
                                                         "r" + "k_life_" + F10 * 2 + "FAKE"]),
     "putty": ("PuTTY-User-Key-" + "File-3: ssh-" + "ed25519", ["PuTTY-User-Key-" + "File: ssh-" + "ed25519",
                                                               "PuTTY-User-Key-" + "File-3: none"]),
+    # 2026-12-14 gitleaks-derived formats: short, wrong prefix, wrong alphabet.
+    "sendgrid": ("S" + "G." + F10 * 2 + "FA." + F10 * 4 + "FAK", ["S" + "G." + F10 * 2 + "FA." + F10 * 4 + "FA",
+                                                                  "S" + "H." + F10 * 2 + "FA." + F10 * 4 + "FAK"]),
+    "shopify": ("sh" + "pat_" + H8 * 4, ["sh" + "pat_" + H8 * 3 + "dead0be", "sh" + "pxx_" + H8 * 4,
+                                         "sh" + "pat_" + F10 * 3 + "FA"]),
+    "digitalocean": ("d" + "op_v1_" + H8 * 8, ["d" + "op_v1_" + H8 * 7 + "dead0be", "d" + "ox_v1_" + H8 * 8,
+                                               "d" + "op_v1_" + H8.upper() * 8]),
+    "databricks": ("da" + "pi" + H8 * 4 + "-1", ["da" + "pi" + H8 * 3 + "dead0be", "da" + "px" + H8 * 4,
+                                                 "da" + "pi" + H8.upper() * 4]),
+    "terraform": (F10 + "FAKE" + ".atlas" + "v1." + F10 * 6, [F10 + "FAK" + ".atlas" + "v1." + F10 * 6,
+                                                              F10 + "FAKE" + ".atlas" + "v1." + F10 * 5 + "FAKE0TEST",
+                                                              F10 + "FAKE" + ".atlas" + "v2." + F10 * 6]),
+    "grafana_cloud": ("gl" + "c_" + F10 * 3 + "FA", ["gl" + "c_" + F10 * 3 + "F", "gl" + "x_" + F10 * 3 + "FA"]),
+    "grafana_sa": ("gl" + "sa_" + F10 * 3 + "FA_" + H8, ["gl" + "sa_" + F10 * 3 + "FA_" + "dead0beg",
+                                                         "gl" + "sa_" + F10 * 3 + "F_" + H8]),
+    "grafana_legacy": ("eyJr" + "Ijoi" + F10 * 7, ["eyJr" + "Ijoi" + F10 * 6 + "FAKE0TEST", "eyJr" + "Ijox" + F10 * 7]),
+    "postman": ("PM" + "AK-" + H8 * 3 + "-" + H8 * 4 + "de", ["PM" + "AK-" + H8 * 3 + "-" + H8 * 4 + "d",
+                                                              "PM" + "AX-" + H8 * 3 + "-" + H8 * 4 + "de",
+                                                              "PM" + "AK-" + F10 * 2 + "FAKE-" + H8 * 4 + "de"]),
+    "pulumi": ("pu" + "l-" + H8 * 5, ["pu" + "l-" + H8 * 4 + "dead0be", "pu" + "l-" + H8.upper() * 5]),
+    "sentry_user": ("sntr" + "yu_" + H8 * 8, ["sntr" + "yu_" + H8 * 7 + "dead0be", "sntr" + "yx_" + H8 * 8]),
+    "sentry_org": ("sntr" + "ys_eyJpYXQiO" + F10 + "LCJyZWdp" + "b25fdXJs" + F10 + "_" + F10 * 4 + "FAK",
+                   ["sntr" + "ys_eyJpYXQiO" + F10 + "LCJyZWdp" + "b25fdXJs" + F10 + "_" + F10 * 4 + "FA",
+                    "sntr" + "ys_eyJpYXQiO" + F10 + "LCJyZWdp" + "b25fdXJx" + F10 + "_" + F10 * 4 + "FAK"]),
+    "telegram": ("12345" + "6789:" + "A" + F10 * 3 + "FAKE", ["1234:" + "A" + F10 * 3 + "FAKE",
+                                                             "12345" + "6789:" + "A" + F10 * 3 + "FAK",
+                                                             "12345" + "6789:" + "a" + F10 * 3 + "FAKE"]),
+    # Quoted: the Azure end set excludes `;`, which the harness appends.
+    "azure_ad": ("'FAK" + "8Q~" + F10 * 3 + "F'", ["'FAK" + "8Q~" + F10 * 3 + "'", "'FAK" + "8Q-" + F10 * 3 + "F'",
+                                                    "xFAK" + "8Q~" + F10 * 3 + "F'"]),
+    # Escaped JSON (`{\"clientSecret\":\"<secret>\"}`): a backslash on either side is a delimiter, as in gitleaks.
+    "azure_ad_escaped": ('{\\"s\\":\\"FAK' + "8Q~" + F10 * 3 + 'F\\"}', ['{\\"s\\":\\"xFAK' + "8Q~" + F10 * 3 + 'F\\"}']),
+    "pypi": ("py" + "pi-AgEIcHlwaS5vcmc" + F10 * 5, ["py" + "pi-AgEIcHlwaS5vcmc" + F10 * 4 + "FAKE0TEST",
+                                                    "py" + "pi-AgEJcHlwaS5vcmc" + F10 * 5]),
 }
 ENV = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
 ENV.update(GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@example.invalid", GIT_COMMITTER_NAME="t",
@@ -150,9 +185,10 @@ class PrePush(unittest.TestCase):
 
     def test_new_secret_rule_near_misses_pass(self):
         for name, (fake, misses) in NEW_FAKES.items():
-            self.assertTrue(S.SECRET.search(f"key = {fake};"), name)
-            for miss in misses:
-                self.assertIsNone(S.SECRET.search(f"key = {miss};"), (name, miss))
+            with self.subTest(name):
+                self.assertTrue(S.SECRET.search(f"key = {fake};"), name)
+                for miss in misses:
+                    self.assertIsNone(S.SECRET.search(f"key = {miss};"), (name, miss))
         files = {f"{name}{i}.txt": f"key = {miss}\n" for name, (_, misses) in NEW_FAKES.items()
                  for i, miss in enumerate(misses)}
         self.assertEqual(self.push(self.commit(files), self.base), (0, ""))

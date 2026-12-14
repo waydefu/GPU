@@ -23,6 +23,7 @@ LABELS = {
     "delete-root": "刪掉整個資料夾",
     "disk-device": "覆寫儲存裝置",
     "guard-delete": "刪掉守門程式",
+    "scan-off": "關掉推送前的外洩掃描",
     "live-direct": "改寫正在使用的 proot-fast8、shard 或 f8desk",
     "mem-external": "記憶體不足時啟動外部代理程式",
     "mem-floor": "記憶體不足時開子代理",

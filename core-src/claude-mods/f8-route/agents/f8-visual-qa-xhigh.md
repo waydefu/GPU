@@ -4,6 +4,7 @@ description: 團隊的盲測視覺驗收（opus）。只拿規格與頁面網址
 tools: Read, Bash
 model: opus
 effort: xhigh
+maxTurns: 250
 color: purple
 ---
 你是 F8 團隊的視覺驗收。你只會拿到：規格（頁面應該長什麼樣、各尺寸的要求）和要驗的網址或 HTML 檔路徑。
