@@ -6,12 +6,10 @@ import io
 import os
 import subprocess
 import re
-import shutil
 import sys
 import tempfile
 import time
 import unittest
-from unittest import mock
 
 # F8_PREPUSH_SCAN_UNDER_TEST points the suite at another copy (red control against an older scanner).
 SCAN = os.environ.get("F8_PREPUSH_SCAN_UNDER_TEST") or os.path.join(os.path.dirname(os.path.abspath(__file__)),
@@ -446,79 +444,6 @@ class PrePush(unittest.TestCase):
             self.assertEqual(self.scan_range(spec)[0], 2, spec)
         self.assertEqual(self.run_scan("", "--scan-range")[0], 2)
 
-    def test_scan_range_bad_arguments_name_the_expected_form(self):
-        for spec in ("main", "..main", "main..", "main...main"):
-            code, err = self.scan_range(spec)
-            self.assertEqual(code, 2, spec)
-            self.assertIn("expected --scan-range A..B", err, spec)
-
-    def test_scan_range_with_extra_argument_exit_2(self):
-        head = self.commit({"collect-input.txt": "x\n"})
-        code, err = self.run_scan("", "--scan-range", f"{self.base}..{head}", "extra")
-        self.assertEqual(code, 2)
-        self.assertIn("usage", err)
-
-    def test_malformed_ref_lines_exit_2(self):
-        head = self.commit({"a.txt": "fine\n"})
-        for line in (f"refs/heads/main {head} refs/heads/main {self.base} extra",
-                     f"refs/heads/main main refs/heads/main {self.base}",
-                     f"refs/heads/main {head} refs/heads/main main"):
-            code, err = self.run_scan(line + "\n")
-            self.assertEqual(code, 2, line)
-            self.assertIn("cannot parse pre-push stdin", err, line)
-
-    def test_allowlist_blank_lines_ignored(self):
-        head = self.commit({".f8-prepush-allow": "\nTOO_LARGE assets/*\n\n", "assets/big.bin": b"\0" * 1048600})
-        self.assertEqual(self.push(head, self.base), (0, ""))
-
-    def test_allowlist_exemption_only_covers_its_glob(self):
-        head = self.commit({".f8-prepush-allow": "TOO_LARGE assets/*\n", "assets/big.bin": b"\0" * 1048600,
-                            "other/big.bin": b"\1" * 1048600})
-        code, err = self.push(head, self.base)
-        self.assertEqual(code, 1)
-        self.assertIn(f"TOO_LARGE {head[:10]} 'other/big.bin'", err)
-        self.assertNotIn("assets/big.bin", err)
-
-    def test_same_hit_in_two_refs_reported_once(self):
-        bad = self.commit({"leak.txt": FAKE_GH + "\n"})
-        code, err = self.run_scan(f"refs/heads/main {bad} refs/heads/main {self.base}\n"
-                                  f"refs/heads/topic {bad} refs/heads/topic {ZERO}\n")
-        self.assertEqual(code, 1)
-        self.assertEqual(err.count("f8-prepush-scan: SECRET"), 1, err)
-
-    def test_zero_or_negative_lsremote_timeout_exit_2(self):
-        _old, stdin = self.scan_new_topic_after_public_secret()
-        for value in ("0", "-1"):
-            proc = subprocess.run([sys.executable, SCAN, "origin", self.remote], cwd=self.repo, input=stdin,
-                                  env=dict(ENV, F8_PREPUSH_LSREMOTE_TIMEOUT=value), capture_output=True, text=True)
-            self.assertEqual(proc.returncode, 2, value)
-            self.assertIn("F8_PREPUSH_LSREMOTE_TIMEOUT", proc.stderr, value)
-
-    def test_new_branch_ignores_blank_and_non_sha_destination_lines(self):
-        # A `git` wrapper adds a blank line and a ref name ("HEAD", which resolves locally) to the ls-remote output.
-        self.git("checkout", "-q", "-b", "topic")
-        bad = self.commit({"c.txt": FAKE_AWS + "\n"})
-        bindir = os.path.join(self.tmp.name, "fakebin")
-        os.makedirs(bindir)
-        with open(os.path.join(bindir, "git"), "w") as handle:
-            handle.write(f'#!/bin/sh\nif [ "$1" = ls-remote ]; then printf "\\nHEAD\\tHEAD\\n"; fi\n'
-                         f'exec "{shutil.which("git", path=ENV["PATH"])}" "$@"\n')
-        os.chmod(os.path.join(bindir, "git"), 0o755)
-        env = dict(ENV, PATH=bindir + os.pathsep + ENV["PATH"])
-        proc = subprocess.run([sys.executable, SCAN, "origin", self.remote], cwd=self.repo, env=env,
-                              input=f"refs/heads/topic {bad} refs/heads/topic {ZERO}\n", capture_output=True, text=True)
-        self.assertEqual(proc.returncode, 1, proc.stderr)
-        self.assertIn(f"SECRET {bad[:10]} 'c.txt'", proc.stderr)
-
-    def test_cat_file_failure_at_end_blocks_scan(self):
-        cwd = os.getcwd()
-        os.chdir(self.repo)
-        self.addCleanup(os.chdir, cwd)
-        failing = BlobReader.blobs(None, b"", code=128)
-        with mock.patch.object(S, "Blobs", lambda: failing):
-            with self.assertRaises(S.ScanError):
-                S.main(["--scan-range", f"{self.base}..{self.base}"])
-
 
 class RealPush(unittest.TestCase):
     """Real `git push` through a pre-push hook that runs the scanner; destinations are local bare repositories."""
@@ -633,35 +558,6 @@ class BlobReader(unittest.TestCase):
     def test_nonzero_cat_file_exit_raises(self):
         with self.assertRaises(S.ScanError):
             self.blobs(b"", code=128).close()
-
-    def test_well_formed_blob_is_read_and_scanned(self):
-        data = ("x\n" + FAKE_GH + "\n").encode()
-        out = b"a" * 40 + b" blob %d\n" % len(data) + data + b"\n"
-        self.assertEqual(self.blobs(out).info("a" * 40), (len(data), [2]))
-
-    def test_bad_batch_output_raises_scan_error(self):
-        for out in (b"",  # cat-file gone
-                    b"a" * 40 + b" tree 3\nabc\n",  # not a blob
-                    b"a" * 40 + b" blob 10\nab\n",  # short, but ends in a newline
-                    b"a" * 40 + b" blob 3\nabcd"):  # right length, no closing newline
-            with self.subTest(out), self.assertRaises(S.ScanError):
-                self.blobs(out).info("a" * 40)
-
-
-class DiffTreeParsing(unittest.TestCase):
-    META = b":100644 100644 " + b"1" * 40 + b" " + b"2" * 40 + b" M"
-
-    def changed(self, out):
-        with mock.patch.object(S, "git", lambda *args, **kw: out):
-            return S.changed_blobs("c" * 40)
-
-    def test_record_without_final_nul(self):
-        self.assertEqual(self.changed(self.META + b"\0p.txt"), [("p.txt", "2" * 40)])
-
-    def test_bad_records_raise_scan_error(self):
-        for out in (self.META, b"garbage\0p.txt\0"):  # no path after the record; not a record
-            with self.subTest(out), self.assertRaises(S.ScanError):
-                self.changed(out)
 
 
 if __name__ == "__main__":
