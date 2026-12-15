@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 """SubagentStop hook: record an f8-reviewer verdict on an f8-ship merge in the review ledger.
 
-f8-ship merge appends {"status": "pending", "head_sha": ...} and asks the main agent to dispatch f8-reviewer with
-a prompt naming that sha; the reviewer ends its report with `F8-REVIEW: APPROVE <sha>` or `F8-REVIEW: BLOCK <sha>`.
-This hook reads that line from the reviewer's final report and appends {"status": "approve"|"block"} for the sha,
-which releases (or keeps holding) f8-ship merge and deployment. Only an f8-reviewer counts, only for a pending sha
-its own task prompt named. A reviewer dispatched for a pending sha that stops without the line is sent back once
+f8-ship review-request (or a merge attempt) appends {"status": "requested", "head_sha": ...} for an open PR's head
+and asks the main agent to dispatch f8-reviewer with a prompt naming that sha; the reviewer ends its report with
+`F8-REVIEW: APPROVE <sha>` or `F8-REVIEW: BLOCK <sha>`. This hook reads that line from the reviewer's final report
+and appends {"status": "pre_approve"|"pre_block"} for the sha, which lets f8-ship merge merge it (or keeps it out).
+A sha merged before the pre-merge review existed is `pending`; its verdict is appended as "approve"|"block", which
+releases (or keeps holding) f8-ship merge and deployment. Only an f8-reviewer counts, only for a pending or requested
+sha its own task prompt named. A reviewer dispatched for such a sha that stops without the line is sent back once
 (exit 2) to add it. Anything unexpected leaves the ledger alone: the merge gate then simply stays closed.
 
 The main agent is the party under review and writes the reviewer's prompt, so a verdict must prove something:
@@ -15,9 +17,9 @@ The main agent is the party under review and writes the reviewer's prompt, so a 
 - an APPROVE needs an Opus or Fable reviewer (model from the agent's .meta.json, else from its transcript) and a
   transcript that looked at the change: a Bash command naming the sha or its diff_base (first 7 characters), or
   `gh pr diff|view <pr>`, plus at least 3 tool calls besides the hand-back. A BLOCK needs no proof.
-A rejected verdict leaves the ledger alone (the sha stays pending) and is appended to review-rejects.jsonl next to
-the ledger; the reviewer is sent back once (exit 2) to do the missing part, except for a wrong model, which only a
-new reviewer can fix.
+A rejected verdict leaves the ledger alone (the sha stays pending or requested) and is appended to
+review-rejects.jsonl next to the ledger; the reviewer is sent back once (exit 2) to do the missing part, except for a
+wrong model, which only a new reviewer can fix.
 """
 import datetime
 import json
@@ -37,8 +39,12 @@ def ledger_path():
     return os.environ.get("F8_SHIP_LEDGER") or os.path.expanduser("~/.local/state/f8-ship/ledger.jsonl")
 
 
+WAITING = {"pending": "", "requested": "pre_"}  # status awaiting a verdict -> prefix of the status it gets
+
+
 def pending():
-    """{head_sha: merged record} whose latest status is pending (same merge rule as f8-ship's ledger_state)."""
+    """{head_sha: merged record} whose latest status is pending or requested (same merge rule as f8-ship's
+    ledger_state)."""
     state = {}
     try:
         with open(ledger_path(), encoding="utf-8") as fh:
@@ -53,7 +59,7 @@ def pending():
                     state[sha] = dict(rec)
     except FileNotFoundError:
         return {}
-    return {sha: e for sha, e in state.items() if e.get("status") == "pending"}
+    return {sha: e for sha, e in state.items() if e.get("status") in WAITING}
 
 
 def texts(content):
@@ -224,7 +230,8 @@ def main():
         if accepted:
             with open(ledger_path(), "a", encoding="utf-8") as fh:
                 fh.write("".join(json.dumps({
-                    "ts": ts, "head_sha": sha, "status": v, "agent_id": d.get("agent_id"), "transcript": tp,
+                    "ts": ts, "head_sha": sha, "status": WAITING[asked[sha]["status"]] + v,
+                    "agent_id": d.get("agent_id"), "transcript": tp,
                     "source": "SubagentStop", "model": model, "effort": effort, "tool_calls": len(calls)}) + "\n"
                     for v, sha in accepted))
         if rejects:

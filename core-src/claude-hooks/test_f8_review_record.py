@@ -26,7 +26,9 @@ def review_calls():
     return [bash("git status -sb"), bash(f"git diff {BASE}..{A}"), bash(f"git diff {BASE}..{B}"), read("/x/f.py")]
 
 
-class Record(unittest.TestCase):
+class Base(unittest.TestCase):
+    STATUS = "pending"  # what A and B wait for: a merged head's review
+
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
@@ -34,7 +36,7 @@ class Record(unittest.TestCase):
         self.rejects = os.path.join(self.tmp.name, "review-rejects.jsonl")
         self.tp = os.path.join(self.tmp.name, "agent-x.jsonl")
         for sha, pr in ((A, 1), (B, 2)):
-            self.append({"head_sha": sha, "url": f"u/{sha[0]}", "pr": pr, "status": "pending", "remote_url": "r",
+            self.append({"head_sha": sha, "url": f"u/{sha[0]}", "pr": pr, "status": self.STATUS, "remote_url": "r",
                          "diff_base": BASE})
 
     def append(self, rec):
@@ -89,6 +91,8 @@ class Record(unittest.TestCase):
         with open(self.rejects) as fh:
             return [json.loads(line) for line in fh]
 
+
+class Record(Base):
     # --- recorded verdicts ---
 
     def test_approve_and_block_recorded(self):
@@ -459,6 +463,65 @@ class Record(unittest.TestCase):
         env = dict(os.environ, F8_SHIP_LEDGER=self.ledger)
         for raw in ("[1]", "{}", json.dumps({"agent_transcript_path": ""})):
             self.assertEqual(self.run_hook(raw, env), (0, ""), raw)
+
+class PreMerge(Base):
+    """A and B are open PRs' heads waiting for their pre-merge review (f8-ship review-request, 2026-12-15): the
+    same proof rules, recorded as pre_approve / pre_block. P is an old-flow merged head still pending."""
+    STATUS = "requested"
+    P = "c" * 40
+
+    def setUp(self):
+        super().setUp()
+        self.append({"head_sha": self.P, "url": "u/c", "pr": 3, "status": "pending", "remote_url": "r", "diff_base": BASE})
+
+    def test_proper_approve_and_block(self):
+        self.transcript(f"Review u/a at {A}: git diff {BASE}..{A}", f"no findings\nF8-REVIEW: APPROVE {A}")
+        self.assertEqual(self.hook(), (0, ""))
+        rec = self.records()[A]
+        self.assertEqual((rec["status"], rec["model"], rec["tool_calls"], rec["source"]),
+                         ("pre_approve", "opus", 4, "SubagentStop"))
+        self.transcript(f"Review u/b at {B}", f"bad\nF8-REVIEW: BLOCK {B}")
+        self.assertEqual(self.hook(), (0, ""))
+        self.assertEqual(self.statuses(), {A: "pre_approve", B: "pre_block", self.P: "pending"})
+        self.assertEqual(self.reject_lines(), [])
+
+    def test_pending_sha_still_gets_approve_or_block(self):
+        calls = [bash("git status -sb"), bash(f"git diff {BASE}..{self.P}"), read("/x/f.py")]
+        self.transcript(f"Review u/c at {self.P}", f"fine\nF8-REVIEW: APPROVE {self.P}", calls=calls)
+        self.assertEqual(self.hook(), (0, ""))
+        self.assertEqual(self.statuses()[self.P], "approve")
+        self.setUp()
+        self.transcript(f"Review u/c at {self.P}", f"bad\nF8-REVIEW: BLOCK {self.P}")
+        self.assertEqual(self.hook(), (0, ""))
+        self.assertEqual(self.statuses()[self.P], "block")
+
+    def test_red_approve_without_proof_is_rejected(self):
+        """T7 RED: a Sonnet reviewer, no command naming the change, fewer than 3 tool calls"""
+        for kwargs, reason in (({"model": "claude-sonnet-4-5"}, "model"),
+                               ({"calls": [bash("git status -sb"), bash("ls"), read("/x/f.py")]}, "no-evidence"),
+                               ({"calls": [bash(f"git diff {BASE}..{A}"), read("/x/f.py")]}, "no-evidence")):
+            with self.subTest(reason=reason, kwargs=kwargs):
+                self.setUp()
+                self.transcript(f"Review u/a at {A}", f"fine\nF8-REVIEW: APPROVE {A}", **kwargs)
+                code, err = self.hook()
+                self.assertEqual(code, 0 if reason == "model" else 2, err)
+                self.assertEqual(self.statuses()[A], "requested")
+                self.assertEqual([(r["head_sha"], r["reason"]) for r in self.reject_lines()], [(A, reason)])
+
+    def test_red_verdict_for_another_pr_or_an_unknown_sha(self):
+        """T8 RED: B's verdict changes only B; a sha the ledger does not know is ignored"""
+        self.transcript(f"Review u/b at {B}", f"fine\nF8-REVIEW: APPROVE {B}")
+        self.assertEqual(self.hook(), (0, ""))
+        self.assertEqual(self.statuses(), {A: "requested", B: "pre_approve", self.P: "pending"})
+        unknown = "e" * 40
+        with open(self.ledger) as fh:
+            before = fh.read()
+        self.transcript(f"Review u/e at {unknown}: git diff {BASE}..{unknown}", f"fine\nF8-REVIEW: APPROVE {unknown}")
+        self.assertEqual(self.hook(), (0, ""))
+        with open(self.ledger) as fh:
+            self.assertEqual(fh.read(), before)
+        self.assertEqual(self.reject_lines(), [])
+
 
 if __name__ == "__main__":
     unittest.main()
