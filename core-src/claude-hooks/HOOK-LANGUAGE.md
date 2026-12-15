@@ -45,6 +45,7 @@ one run.
 | f8-resource-sample.sh (S2, second session) | SubagentStart event, same method, notifier and battery paths missing | 22.4 ms (`true` 3.1 ms, `python3 -I -c pass` 27.1 ms in that run) |
 | f8-notify.py | Notification `permission_prompt`, `F8_NOTIFY_CMD` missing (the notifier itself runs detached) | 57.7 ms (same run) |
 | f8-notify.py (Stop, 2026-12-10 third session) | Stop event, notifier `/bin/true`, real ledger (256 KiB tail searched) | 66.3 ms (`python3 -I -c pass` 29.8 ms in that run) |
+| f8-notify.py (Stop, 2026-12-15, chat name and reply) | Stop event, notifier `/bin/true`, a 17 MB transcript (256 KiB tail searched for `custom-title`), a 1 KB reply ending in a question; median of 15, two runs | 73.8 / 52.8 ms; the 2026-12-10 version 62.2 / 54.0 ms in the same runs (`python3 -I -c pass` 28.5 / 21.2 ms) |
 | `rtk hook claude` (2026-12-10, fourth session) | PreToolUse with rtk's default pipeline, `git status` (the wiring until then) | 25.7 ms (`true` 3.6 ms in that run) |
 | `rtk hook claude` (same run) | PostToolUse with `rtk-pipeline.toml`: a 20-line output; a 400-line output that is cut | 11.1 ms; 29.3 ms |
 
@@ -56,7 +57,7 @@ one run.
 | f8-lang-guard | every prompt (`--prompt`), tool batch (`--batch`), turn end (Stop) and SessionStart after a compaction (`--compact`) | yes (hook JSON, transcript tail, prompt) | Rust | keep |
 | f8-review-record.py | SubagentStop of f8-reviewer only (tens per day) | yes (transcript) | Python | keep |
 | f8-resource-sample.sh | every prompt and turn end; since S2 also SubagentStart/SubagentStop, StopFailure, PermissionDenied, Notification | copies identifier-shaped values only (`[A-Za-z0-9_.:-]`, 1–128 chars) | shell | keep for now |
-| f8-notify.py | Notification (a few to a few dozen times a day); since 2026-12-10 also Stop and StopFailure (every turn end, about 300 a day) | yes (message text; for Stop only the event name, session id, folder, error type and the length of `background_tasks`) | Python | keep; re-evaluate if turn ends feel slow |
+| f8-notify.py | Notification (a few to a few dozen times a day); since 2026-12-10 also Stop and StopFailure (every turn end, about 300 a day) | yes (message text; for Stop the reply `last_assistant_message` and the `custom-title` record of the transcript tail since 2026-12-15, plus the event name, session id, folder, error type and the length of `background_tasks`) | Python | keep; re-evaluate if turn ends feel slow |
 | f8-redline-client | PreToolUse of Codex, Hermes, AGY | passes stdin on unread | POSIX sh | keep (no parsing) |
 | hybrid2-prompt-hint.py | (was every prompt) | - | Python | unregistered 2026-12-09 by the user's decision |
 | f8-route mod (`core-src/claude-mods/f8-route/hooks/register.ts`) | every agent spawn (`agent.spawn`, also each Workflow agent), its report or finish, each session start (about 80–200 dispatches a day) | yes (host event objects; the description and the brief go to `f8-route decide` as JSON on stdin, never through a shell) | TypeScript function hook; the decision itself in Python (`scripts/f8_route.py`) | keep |
@@ -103,6 +104,15 @@ Notes (judgement unless marked measured):
   a Rust port means a second crate to build and deploy for a delay nobody sees. Python stays. The prompt time
   is read from the resource ledger instead of a second hook on UserPromptSubmit, which would add a Python
   start to every prompt, where the delay is felt.
+- **f8-notify.py names the chat and the reply (2026-12-15).** The user asked that the notification say which chat
+  and what. Frequency is unchanged (about 300 a day); the cost stayed within run-to-run noise (table: 53–74 ms
+  against 54–62 ms for the earlier version in the same runs). New untrusted input: `last_assistant_message`
+  (not capped by Claude Code: 2.1.337 passes the whole reply) and the `customTitle` of the transcript tail; both
+  go through `json`, are reduced to printable single-line text and passed as one argv element. Two of the regexes
+  are quadratic on hostile text (unclosed `[`, long whitespace runs; the review of 325bbcb measured 4 s for 30 000
+  `[`, past the 5 s hook timeout at about 40 000), so a long reply is cut to its first 8000 and last 2000
+  characters, each line to 400 before the Markdown regexes, and the clip marker is searched in the last 64
+  only; 100 000 hostile characters now run in normal time (test_long_hostile_reply_stays_fast). Python stays for the reasons above. `F8_NOTIFY_PLAIN=1` turns the new reading off.
 - **f8-redline-client (2026-12-10).** Wraps another judge and does no parsing; `sh` keeps it free of an
   interpreter start on the common path (the binary's verdict).
 - **f8-route mod (2026-12-10, slice D of `docs/F8-ROUTE-DESIGN-20261210.md`).** Fires per dispatch: about 80–200 a day

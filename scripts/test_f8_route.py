@@ -98,6 +98,9 @@ class Base(unittest.TestCase):
         self.rev = R.policy_rev(self.base)
         # The brief check is off for the tests that are about something else: their briefs are one line. Class Brief turns it on.
         self.base["brief"] = {"kinds": [], "hold": True, "max_holds": 2}
+        # The shipped file suggests skills to nobody since 2026-12-15 (test_29b). The tests of the suggestion line turn it
+        # on for the population it had, so the mechanism stays covered.
+        self.base["skills"]["apply_types"] = ["f8-implementer", "general-purpose", "workflow-subagent"]
         self.pf = self.write_params(self.base)
         self.ledger = os.path.join(t, "ledger", "dispatch.jsonl")
 
@@ -695,6 +698,18 @@ class Skills(Base):
         p = copy.deepcopy(self.base)
         p["skills"]["table"] = entries
         return self.write_params(p, "table.json")
+
+    def test_29b_the_shipped_parameters_suggest_no_skills(self):
+        # 2026-12-15: no dispatch gets the line; f8-implementer preloads its skills through its definition instead.
+        p = json.load(open(REAL_PARAMS))
+        self.assertEqual(p["skills"]["apply_types"], [])
+        p["brief"] = {"kinds": [], "hold": True, "max_holds": 2}
+        d = self.sk(params=self.write_params(p, "shipped.json"))
+        self.assertEqual((d["skills_line"], d["skills"]["applied"]), (None, False))
+        self.assertEqual(d["skills"]["routed"], ["safe-git-ci-discipline", "verification-integrity", "ponytail"])  # still logged
+        with open(os.path.join(HERE, "..", "core-src", "claude-agents", "f8-implementer.md"), encoding="utf-8") as f:
+            front = f.read().split("---")[1]
+        self.assertRegex(front, r"(?m)^skills:\n  - agent-skills:ponytail\n  - agent-skills:verification-integrity$")
 
     def test_29_skills_line_from_the_table(self):
         d = self.sk()
