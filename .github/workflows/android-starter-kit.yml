@@ -1,0 +1,95 @@
+name: Android starter kit
+
+# Runs the Ubuntu half of kits/android-starter/install.sh in the same ubuntu:24.04 image that
+# proot-distro installs on the phone, on an arm64 runner, then starts the desktop on a virtual display.
+# The Termux half cannot run off-device; it is linted here and checked to refuse a non-Termux host.
+on:
+  pull_request:
+    paths: ["kits/android-starter/**", ".github/workflows/android-starter-kit.yml"]
+  push:
+    branches: [main]
+    paths: ["kits/android-starter/**", ".github/workflows/android-starter-kit.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  kit:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Lint the installer and the Ubuntu stage
+        run: |
+          command -v shellcheck || sudo apt-get install -y shellcheck
+          cd kits/android-starter
+          bash install.sh --print-ubuntu-stage > "$RUNNER_TEMP/stage.sh"
+          shellcheck -S warning install.sh "$RUNNER_TEMP/stage.sh"
+
+      - name: The installer refuses to run outside Termux (expected red)
+        run: |
+          if bash kits/android-starter/install.sh; then
+            echo "installer ran on a non-Termux host"; exit 1
+          fi
+
+      - name: Run the Ubuntu stage in ubuntu:24.04 and start the desktop on a virtual display
+        run: |
+          mkdir -p "$RUNNER_TEMP/out"
+          bash kits/android-starter/install.sh --print-ubuntu-stage > "$RUNNER_TEMP/out/stage.sh"
+          docker run --rm --platform linux/arm64 -v "$RUNNER_TEMP/out:/out" ubuntu:24.04 bash -c '
+            set -euo pipefail
+            bash /out/stage.sh
+            echo "--- simulate a run cut off inside dpkg, and a user edit to the rules file"
+            cd /tmp && apt-get download hello fortune-mod >/dev/null
+            dpkg --unpack hello_*.deb >/dev/null
+            # fortune-mod needs librecode0, which is not installed: dpkg alone cannot configure it.
+            dpkg --unpack fortune-mod_*.deb >/dev/null
+            if [ "$(dpkg-query -W -f="\${Status}" librecode0 2>/dev/null)" = "install ok installed" ]; then
+              echo "control failed: librecode0 already installed"; exit 1
+            fi
+            dpkg-query -s tzdata > /var/lib/dpkg/updates/0001
+            if apt-get -y upgrade >/tmp/apt-broken.log 2>&1; then
+              echo "control failed: apt accepted an interrupted dpkg"; exit 1
+            fi
+            grep -q "dpkg was interrupted" /tmp/apt-broken.log
+            echo "my own rule" >> /root/.claude/CLAUDE.md
+            echo "--- second run must recover and pass"
+            bash /out/stage.sh > /out/second-run.log 2>&1 || { tail -50 /out/second-run.log; exit 1; }
+            for p in hello fortune-mod; do
+              test "$(dpkg-query -W -f="\${Status}" "$p")" = "install ok installed" || { echo "not configured: $p"; exit 1; }
+            done
+            grep -q "my own rule" /root/.claude/CLAUDE.md
+            . /etc/profile.d/android-starter.sh
+            claude --version; codex --version; fd --version; rg --version | head -1; gh --version | head -1
+            locale -a | grep -qi "zh_TW.utf8"
+            for mo in xfce4-panel xfce4-session thunar; do
+              test -f "/usr/share/locale/zh_TW/LC_MESSAGES/$mo.mo" || { echo "no zh_TW translation: $mo"; exit 1; }
+            done
+            grep -q android-starter-rules /root/.claude/CLAUDE.md /root/.codex/AGENTS.md
+            apt-get install -y --no-install-recommends xvfb x11-apps imagemagick >/dev/null
+            Xvfb :0 -screen 0 1280x800x24 >/tmp/xvfb.log 2>&1 &
+            sleep 2
+            DISPLAY=:0 android-starter-session >/tmp/session.log 2>&1 &
+            sleep 30
+            ok=1
+            for p in xfce4-session xfwm4 xfce4-panel xfdesktop fcitx5; do
+              if pgrep -x "$p" >/dev/null; then echo "running: $p"; else echo "MISSING: $p"; ok=0; fi
+            done
+            DISPLAY=:0 import -window root /out/desktop.png || true
+            cp /tmp/session.log /out/ || true
+            [ "$ok" = 1 ]
+          '
+
+      - name: Keep the desktop screenshot
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: android-starter-desktop
+          path: |
+            ${{ runner.temp }}/out/desktop.png
+            ${{ runner.temp }}/out/session.log
+          if-no-files-found: ignore
