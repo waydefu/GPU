@@ -44,7 +44,11 @@ jobs:
             set -euo pipefail
             bash /out/stage.sh
             echo "--- simulate a run cut off inside dpkg, and a user edit to the rules file"
-            cd /tmp && apt-get download hello >/dev/null && dpkg --unpack hello_*.deb >/dev/null
+            cd /tmp && apt-get download hello fortune-mod >/dev/null
+            dpkg --unpack hello_*.deb >/dev/null
+            # fortune-mod needs librecode0, which is not installed: dpkg alone cannot configure it.
+            dpkg --unpack fortune-mod_*.deb >/dev/null
+            if dpkg-query -W librecode0 >/dev/null 2>&1; then echo "control failed: librecode0 already installed"; exit 1; fi
             dpkg-query -s tzdata > /var/lib/dpkg/updates/0001
             if apt-get -y upgrade >/tmp/apt-broken.log 2>&1; then
               echo "control failed: apt accepted an interrupted dpkg"; exit 1
@@ -53,7 +57,9 @@ jobs:
             echo "my own rule" >> /root/.claude/CLAUDE.md
             echo "--- second run must recover and pass"
             bash /out/stage.sh > /out/second-run.log 2>&1 || { tail -50 /out/second-run.log; exit 1; }
-            test "$(dpkg-query -W -f="\${Status}" hello)" = "install ok installed"
+            for p in hello fortune-mod; do
+              test "$(dpkg-query -W -f="\${Status}" "$p")" = "install ok installed" || { echo "not configured: $p"; exit 1; }
+            done
             grep -q "my own rule" /root/.claude/CLAUDE.md
             . /etc/profile.d/android-starter.sh
             claude --version; codex --version; fd --version; rg --version | head -1; gh --version | head -1

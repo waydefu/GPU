@@ -12,7 +12,8 @@
 # Everything sits inside main() so that `curl ... | bash` has read the whole file before any step runs.
 
 KIT_VERSION=1
-DISTRO=ubuntu
+# A container of its own: a user's existing "ubuntu" container is never touched.
+DISTRO=starter-ubuntu
 IMAGE=ubuntu:24.04
 
 ubuntu_stage() {
@@ -36,7 +37,8 @@ fi
 step "更新 Ubuntu 套件清單"
 # A previous run cut off while dpkg was unpacking (phone asleep, Android killing processes) leaves
 # dpkg half-done, and apt then refuses every command until it is finished.
-dpkg --configure -a --force-confdef --force-confold
+# dpkg fails here when a cut-off package still lacks a dependency; apt-get -f install below fetches it.
+dpkg --configure -a --force-confdef --force-confold || true
 apt-get update
 apt-get -y -f -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold install
 apt-get -y -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold upgrade
@@ -197,8 +199,10 @@ main() {
     local apt_keep=(-o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold)
 
     step "1/5 更新 Termux 套件"
-    dpkg --configure -a --force-confdef --force-confold
+    # Finish a run that was cut off inside dpkg; apt-get -f install fetches what it still lacks.
+    dpkg --configure -a --force-confdef --force-confold || true
     pkg update -y
+    apt-get -y "${apt_keep[@]}" -f install
     apt-get -y "${apt_keep[@]}" full-upgrade
 
     step "2/5 安裝 Termux 端元件（Ubuntu 管理工具、X11 顯示、音訊）"
@@ -207,15 +211,16 @@ main() {
 
     step "3/5 安裝 Ubuntu 24.04"
     local box="$prefix/var/lib/proot-distro/containers/$DISTRO"
-    if [ -e "$box/manifest.json" ] && [ -e "$box/rootfs/bin/bash" ]; then
-        echo "已經有名為 $DISTRO 的 Ubuntu，沿用它。"
-    elif [ -e "$box" ]; then
-        echo "上次安裝 Ubuntu 時被中斷，留下不完整的資料。" >&2
-        echo "請先執行下面這行清掉它（只會刪掉這個沒裝完的 Ubuntu），再重新貼一次安裝指令：" >&2
-        echo "  proot-distro remove $DISTRO" >&2
-        return 1
+    # proot-distro v5 writes manifest.json only after the image is fully unpacked, and only this kit
+    # creates a container with this name, so a container without it is this kit's own cut-off install.
+    if [ -e "$box" ] && [ ! -e "$box/manifest.json" ]; then
+        echo "上次安裝 Ubuntu 時被中斷，清掉沒裝完的部分後重裝。"
+        proot-distro remove "$DISTRO"
+    fi
+    if [ -e "$box/manifest.json" ]; then
+        echo "已經裝好 Ubuntu（$DISTRO），沿用它。"
     else
-        proot-distro install "$IMAGE"
+        proot-distro install --name "$DISTRO" "$IMAGE"
     fi
 
     step "4/5 在 Ubuntu 裡安裝桌面、中文輸入、常用工具、Claude Code、Codex"
@@ -246,12 +251,12 @@ if pgrep -f xfce4-session >/dev/null 2>&1; then
 fi
 ( sleep 4; show ) &
 echo "桌面啟動中，會自動切到 Termux:X11。要關掉桌面：回到 Termux 輸入 desktop-stop"
-exec proot-distro login ubuntu --shared-tmp -- /usr/local/bin/android-starter-session
+exec proot-distro login starter-ubuntu --shared-tmp -- /usr/local/bin/android-starter-session
 DESKTOP
     cat > "$prefix/bin/desktop-stop" <<'STOP'
 #!/data/data/com.termux/files/usr/bin/bash
 # Android starter kit: close the Ubuntu desktop and the Termux:X11 display.
-proot-distro login ubuntu --shared-tmp -- /bin/bash -c 'pkill -TERM -x xfce4-session 2>/dev/null; pkill -TERM -x fcitx5 2>/dev/null; true' >/dev/null 2>&1
+proot-distro login starter-ubuntu --shared-tmp -- /bin/bash -c 'pkill -TERM -x xfce4-session 2>/dev/null; pkill -TERM -x fcitx5 2>/dev/null; true' >/dev/null 2>&1
 sleep 2
 pkill -f 'termux-x11.*:0' 2>/dev/null || true
 rm -f "$TMPDIR/.X0-lock" "$TMPDIR/.X11-unix/X0"
@@ -261,7 +266,7 @@ STOP
     cat > "$prefix/bin/ubuntu" <<'UBU'
 #!/data/data/com.termux/files/usr/bin/bash
 # Android starter kit: open an Ubuntu shell (claude, codex, git ... live here).
-exec proot-distro login ubuntu --shared-tmp "$@"
+exec proot-distro login starter-ubuntu --shared-tmp "$@"
 UBU
     chmod 755 "$prefix/bin/desktop" "$prefix/bin/desktop-stop" "$prefix/bin/ubuntu"
 

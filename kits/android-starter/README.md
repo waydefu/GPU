@@ -9,7 +9,7 @@
 - **通用技能包** agent-skills（讓 Claude Code 照固定流程除錯、審查、規劃）
 - 一份給 AI 助手的**基本規則**：一律繁中、講白話、危險操作先問（`~/.claude/CLAUDE.md`、`~/.codex/AGENTS.md`，可以自己改；重跑安裝不會覆寫）
 
-不需要 root，不會動到手機原本的系統。
+不需要 root，不會動到手機原本的系統。Ubuntu 裝在專屬的容器 `starter-ubuntu`，手機上原本若有別的 Ubuntu 也不會被動到。
 
 ## 需要準備
 
@@ -98,7 +98,7 @@ Ubuntu 24.04 的 Firefox／Chromium 套件需要 snap，在這個環境不能用
 在 Termux 執行（會刪掉 Ubuntu 裡所有資料，無法復原）：
 
 ```bash
-desktop-stop; proot-distro remove ubuntu; rm -f $PREFIX/bin/desktop $PREFIX/bin/desktop-stop $PREFIX/bin/ubuntu
+desktop-stop; proot-distro remove starter-ubuntu; rm -f $PREFIX/bin/desktop $PREFIX/bin/desktop-stop $PREFIX/bin/ubuntu
 ```
 
 要全部清掉的話，直接解除安裝 Termux 與 Termux:X11 兩個 App。
