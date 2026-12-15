@@ -12,7 +12,7 @@
 | 4 | 已部署未驗收的排在新工作之前 | 規則生效 | `AGENTS.md`；清單見下 |
 | 5 | redline 加保護 `.git/hooks`、`.git/config` | **不做，結案** | 規則 18（#214–#218）已擋住主要路徑；剩下的是「直接改設定檔」與「把指令包進腳本檔」，守門只看指令文字、擋不住；`f8-ship` 會再掃一次，GitHub 推送保護是最後一道 |
 | 6 | 系統倉庫（`waydefu/GPU` 的 `core-src/`、`scripts/` 與 `waydefu/agent-skills`）只修不加 | 規則生效 | `AGENTS.md` |
-| 7 | `f8-ship` 改成先審再合併 | **已部署**，尚未驗收：[PR #225](https://github.com/waydefu/GPU/pull/225) 同日合併（合併前審查 BLOCK 一次、修正後 APPROVE，CI 通過）；先裝審查 hook、再裝 `f8-ship`（`f8-ship` 受守門 `scan-off` 規則保護，由使用者放行後安裝） | [PR #225](https://github.com/waydefu/GPU/pull/225)；設計 [`REVIEW-GOVERNANCE-DESIGN`](REVIEW-GOVERNANCE-DESIGN-20261210.md) 4.1.2 |
+| 7 | `f8-ship` 改成先審再合併 | **已驗收**（2026-12-15，使用者確認）：[PR #225](https://github.com/waydefu/GPU/pull/225) 同日合併（合併前審查 BLOCK 一次、修正後 APPROVE，CI 通過）；先裝審查 hook、再裝 `f8-ship`（`f8-ship` 受守門 `scan-off` 規則保護，由使用者放行後安裝） | [PR #225](https://github.com/waydefu/GPU/pull/225)；設計 [`REVIEW-GOVERNANCE-DESIGN`](REVIEW-GOVERNANCE-DESIGN-20261210.md) 4.1.2 |
 | 8 | GPU 兩條線結案；規則檔整併 | 已部署（全域規則 12-15 套用，`f8-rules check` 64 項通過；紅線與人工關卡經獨立逐條比對，文意不變） | `HANDOFF.md` 總表的 Gate A 與主線 #3 兩列改 CLOSED，重開條件在 `AGENTS.md`；GPU 細則搬到 `.claude/rules/gpu-gates.md`（碰到相關路徑才載入）；舊檔備份在 `~/.local/state/f8-rules/backup-20261215/` |
 | 9 | 夜間工作改做產品，先試三晚 | 阻塞：等使用者指定專案 | — |
 | 10 | #118 總表重寫、#153 記錄決定 | 見 [#118](https://github.com/waydefu/GPU/issues/118)、[#153](https://github.com/waydefu/GPU/issues/153) | — |
@@ -20,13 +20,13 @@
 **已部署、尚未驗收（依決定 4，排在新工作之前）**
 
 - `f8-heavy` 的 CI 鐵律：驗收＝診所下一個改程式的會話裡，整套檢查被擋（`~/.local/state/f8-heavy/queue.tsv` 出現 `ci-only` 行），代理改跑指定的測試檔並以 CI 結果收尾，沒有用 `F8_HEAVY_LOCAL` 硬跑。
-- `f8-ship` 先審再合併：驗收＝部署後第一個需要審查的 PR，帳本依序出現 `requested` → `pre_approve` → `approve`（`phase: pre`），中間沒有 `pending`。
 - 規則檔整併：沒有自動檢查能代替；驗收＝幾個新會話照新規則行事，使用者沒有再遇到「規則互相打架」。
 - 12-15 之前部署的項目（redline v2 與規則 18、`f8-route`、`f8-adb` 等）的驗收狀態以 [#153](https://github.com/waydefu/GPU/issues/153) 為準。
 
 **已驗收**
 
 - 技能預載（2026-12-15）：部署後派出的 `f8-implementer`，紀錄檔在任務說明之前就有 `agent-skills:ponytail` 與 `agent-skills:verification-integrity` 的全文，沒有任何工具呼叫；同一個會話就生效，不必等新會話。
+- `f8-ship` 先審再合併（2026-12-15）：部署後需要審查的 PR（本倉庫 #226、#227，`waydefu/agent-skills` #100，以及其他會話的四個 PR），帳本都依序是 `requested` → `pre_approve` → `approve`（`phase: pre`），沒有再出現 `pending`；審查者改過 commit 的 PR 每個新 head 都重新審過。
 
 **已知限制與順手發現（沒有動）**
 
