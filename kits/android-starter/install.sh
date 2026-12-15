@@ -211,16 +211,18 @@ main() {
 
     step "3/5 安裝 Ubuntu 24.04"
     local box="$prefix/var/lib/proot-distro/containers/$DISTRO"
-    # proot-distro v5 writes manifest.json only after the image is fully unpacked, and only this kit
-    # creates a container with this name, so a container without it is this kit's own cut-off install.
-    if [ -e "$box" ] && [ ! -e "$box/manifest.json" ]; then
+    # The kit writes its own marker once `proot-distro install` has returned 0, and only this kit creates
+    # a container with this name, so a container without the marker is this kit's own cut-off install.
+    local done_mark="$box/.android-starter-installed"
+    if [ -e "$box" ] && [ ! -e "$done_mark" ]; then
         echo "上次安裝 Ubuntu 時被中斷，清掉沒裝完的部分後重裝。"
         proot-distro remove "$DISTRO"
     fi
-    if [ -e "$box/manifest.json" ]; then
+    if [ -e "$done_mark" ]; then
         echo "已經裝好 Ubuntu（$DISTRO），沿用它。"
     else
         proot-distro install --name "$DISTRO" "$IMAGE"
+        touch "$done_mark"
     fi
 
     step "4/5 在 Ubuntu 裡安裝桌面、中文輸入、常用工具、Claude Code、Codex"
