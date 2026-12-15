@@ -61,6 +61,7 @@ one run.
 | hybrid2-prompt-hint.py | (was every prompt) | - | Python | unregistered 2026-12-09 by the user's decision |
 | f8-route mod (`core-src/claude-mods/f8-route/hooks/register.ts`) | every agent spawn (`agent.spawn`, also each Workflow agent), its report or finish, each session start (about 80–200 dispatches a day) | yes (host event objects; the description and the brief go to `f8-route decide` as JSON on stdin, never through a shell) | TypeScript function hook; the decision itself in Python (`scripts/f8_route.py`) | keep |
 | f8-redline rule 17 `heavy-direct` | inside f8-redline: every judged Bash call, after every other rule | yes (tool input JSON) | Rust plus the Python reference, like the rest of f8-redline | keep |
+| f8-heavy CI-only judgment (not a hook: a part of `f8-heavy`) | only an `f8-heavy` call that names a token of its table; `f8-heavy` itself runs about 160 times a day | yes (agent-written command lines, also whole `bash -c` strings) | shell builtins for the per-call test, Python for the judgment | new 2026-12-15 |
 
 Notes (judgement unless marked measured):
 
@@ -115,6 +116,24 @@ Notes (judgement unless marked measured):
   module holds no policy and parses no files. For the decision, Rust would save the Python start (about 25–60 ms of the
   115–625 ms) at the price of a JSON dependency, a second build to deploy and a rewrite of the tested `f8_dispatch.py`;
   shell cannot parse this input safely; C adds hand-written memory safety for untrusted JSON. Python stays.
+- **f8-heavy CI-only judgment (2026-12-15).** Not a hook; the same rule applied, and the user asked for C and Rust
+  to be weighed. The work is tokenizing an agent-written shell string (quotes, `;`, `&&`, `|`) and judging each of
+  its commands. Measured, 15 runs each, median, two rounds, this machine (`python3 -c pass`: 32.9 ms):
+  - shell only (reviewed as f804ffc): hand-written word splitting. Two reviews found wrong refusals and whole runs
+    let through in `bash -c` chains, and it ran `git` on every `f8-heavy` call: 106 ms a call against 73–86 ms on
+    origin/main.
+  - shell test plus Python judgment (chosen): the per-call part is builtins only, 82–83 ms, no extra process for a
+    command that names no token. Python (shlex) starts only when a token is named: 143–153 ms for a command that
+    turns out to start no run, 127–205 ms with the `git` call for a judged one.
+  - Rust or C (judgement): about 4 ms of start instead of about 65 ms on the judged path. The log shows about 2
+    judged calls a day (an undercount: its command column is cut at 80 characters); at a few dozen a day the gain
+    is a few seconds a day in front of commands that run for seconds to minutes. The price is a hand-written shell
+    lexer (this repository's Rust has no crate dependencies and std has no lexer), a second build, and a new
+    deployed binary with its own drift check, while the system only gets repairs (the user's decision of 2026-12-15, until 2027-01-31).
+    C adds hand-written memory safety for agent-written input.
+  The rule of thumb above (rare events: Python) holds. Re-evaluate when the judged path passes a few hundred calls
+  a day, or when the judgment moves into a per-tool-call hook: then it belongs in f8-redline's Rust tokenizer, which
+  already classifies test runs for rule 17, not in a second implementation.
 - **f8-redline rule 17 `heavy-direct` (2026-12-10).** Not a hook of its own: a rule inside f8-redline, so it fires
   wherever f8-redline does and takes its languages (the Rust binary, with the Python file as reference and fallback,
   compared by `diff.py`). Cost measured in `core-src/claude-hooks/README.md`: Rust 4.8 → 4.8 ms for a command that does
