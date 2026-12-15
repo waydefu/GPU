@@ -191,6 +191,13 @@ B 與 C 的規則（凍結在第 7 節的測試裡）：
 
 這個修訂只會更嚴：原本沿用的情況，現在不是照樣沿用就是重審，沒有任何原本要重審的情況變成沿用，所以不放寬第 7 節凍結的門檻。樹相同只證明內容相同；依賴、工作流程與權限的變動仍由整合檢查在最新候選上把關。
 
+### 4.1.2 實作（2026-12-15）
+
+- 做了什麼：`f8-ship review-request [<pr>]` 對需審 PR 的 head sha 記 `requested`（含 `base_sha`、`diff_base`）並印出派審查者的指示；`f8-review-record.py` 與 `f8-ship review` 把 `requested` 的結論記成 `pre_approve`／`pre_block`（證明條件不變）；`f8-ship merge` 只合併有可用 `pre_approve` 的 head，記 `approve`、`phase: "pre"`，不再產生 `pending`；沒有核准時不合併、退出 7，必要時自動補記 `requested`。`pre_block` 只擋那個 sha，不算欠債，`f8-ship revert` 對它拒絕。舊帳本裡合併後的 `pending`／`block` 照舊處理。
+- 使用者 2026-12-15 決定：**所有需審的 PR 都在合併前審**，也就是本節「嚴格級」的要求套用到全部；4.2 的分級與 7.3（R3）沒有做。上面「沒有先請求就合併：標準級照現在的流程走」因此不適用。
+- 需審的 PR 不接受 `--auto` 排隊：check 都已通過就直接合併；還在跑就退出 6，等通過再執行一次。原因：GitHub 只在**開啟**自動合併時比對 `--match-head-commit`，真正合併時不再比，排隊期間推上去的 commit 會沒審就合併。這一條取代 7.4 第 9 項（排隊期間 head 變動的測試改成「不排隊」的測試）。
+- 沿用規則就是 4.1.1 的樹等價：`git merge-tree --write-tree H1 <目前基底>` 結束碼 0 且樹等於 `H2^{tree}`，再加上基底重疊檢查；算不出來就不沿用，帳本記 `carried_from`。基底重疊時（head 沒變也一樣）核准作廢，新的 `requested` 記 `voided`。
+
 ### 4.2 審查深度依風險
 
 | 選項 | 做法 | 成本 | 風險 | 什麼證據會改變選擇 |
