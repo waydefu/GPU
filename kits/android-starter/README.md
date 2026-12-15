@@ -7,7 +7,7 @@
 - **AI 助手**：Claude Code（Anthropic）與 Codex CLI（OpenAI，GPT 系列），各用自己的帳號登入
 - **常用小工具**：git、GitHub CLI（`gh`）、Python、Node.js、ripgrep、fd、jq、htop、tmux、nano
 - **通用技能包** agent-skills（讓 Claude Code 照固定流程除錯、審查、規劃）
-- 一份給 AI 助手的**基本規則**：一律繁中、講白話、危險操作先問（`~/.claude/CLAUDE.md`、`~/.codex/AGENTS.md`，可以自己改）
+- 一份給 AI 助手的**基本規則**：一律繁中、講白話、危險操作先問（`~/.claude/CLAUDE.md`、`~/.codex/AGENTS.md`，可以自己改；重跑安裝不會覆寫）
 
 不需要 root，不會動到手機原本的系統。
 
@@ -23,11 +23,11 @@
 
 | App | 下載 | 選哪個檔 |
 |---|---|---|
-| **Termux**（手機上的 Linux 終端機） | [GitHub Releases](https://github.com/termux/termux-app/releases/latest) 或 [F-Droid](https://f-droid.org/packages/com.termux/) | GitHub：`termux-app_…_arm64-v8a.apk` |
+| **Termux**（手機上的 Linux 終端機） | [GitHub Releases](https://github.com/termux/termux-app/releases/latest) | `termux-app_…_arm64-v8a.apk` |
 | **Termux:X11**（顯示 Linux 桌面） | [GitHub nightly](https://github.com/termux/termux-x11/releases/tag/nightly) | `termux-x11-default-release.apk` |
 | Termux:Widget（可選：桌面捷徑按鈕） | [GitHub Releases](https://github.com/termux/termux-widget/releases/latest) | `termux-widget-app_…+github.debug.apk` |
 
-> 請用上面的來源，不要用 Google Play 上的 Termux。三個 App 要從同一個來源（都從 GitHub）下載，Termux:Widget 才能跟 Termux 搭配。安裝時若手機說「不明來源」，允許瀏覽器安裝 App 即可。
+> 三個 App 都從上面的 GitHub 連結下載，不要混用 Google Play 或 F-Droid 的版本（簽章不同，App 之間會無法搭配）。手機上已經有別的來源裝的 Termux，請先解除安裝。安裝時若手機說「不明來源」，允許瀏覽器安裝 App 即可。
 
 ### 2. 打開 Termux，貼上這一行，按 Enter
 

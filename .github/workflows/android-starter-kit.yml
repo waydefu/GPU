@@ -43,8 +43,18 @@ jobs:
           docker run --rm --platform linux/arm64 -v "$RUNNER_TEMP/out:/out" ubuntu:24.04 bash -c '
             set -euo pipefail
             bash /out/stage.sh
-            echo "--- second run must also pass (re-runs are allowed)"
+            echo "--- simulate a run cut off inside dpkg, and a user edit to the rules file"
+            cd /tmp && apt-get download hello >/dev/null && dpkg --unpack hello_*.deb >/dev/null
+            dpkg-query -s tzdata > /var/lib/dpkg/updates/0001
+            if apt-get -y upgrade >/tmp/apt-broken.log 2>&1; then
+              echo "control failed: apt accepted an interrupted dpkg"; exit 1
+            fi
+            grep -q "dpkg was interrupted" /tmp/apt-broken.log
+            echo "my own rule" >> /root/.claude/CLAUDE.md
+            echo "--- second run must recover and pass"
             bash /out/stage.sh > /out/second-run.log 2>&1 || { tail -50 /out/second-run.log; exit 1; }
+            test "$(dpkg-query -W -f="\${Status}" hello)" = "install ok installed"
+            grep -q "my own rule" /root/.claude/CLAUDE.md
             . /etc/profile.d/android-starter.sh
             claude --version; codex --version; fd --version; rg --version | head -1; gh --version | head -1
             locale -a | grep -qi "zh_TW.utf8"

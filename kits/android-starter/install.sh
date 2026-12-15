@@ -34,7 +34,11 @@ if [ -f /etc/dpkg/dpkg.cfg.d/excludes ]; then
 fi
 
 step "更新 Ubuntu 套件清單"
+# A previous run cut off while dpkg was unpacking (phone asleep, Android killing processes) leaves
+# dpkg half-done, and apt then refuses every command until it is finished.
+dpkg --configure -a --force-confdef --force-confold
 apt-get update
+apt-get -y -f -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold install
 apt-get -y -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold upgrade
 
 step "安裝桌面、中文字型與輸入法、常用工具（第一次約 1–2 GB，視網速要 10–30 分鐘）"
@@ -131,9 +135,9 @@ step "寫入 AI 助手的基本規則（繁體中文、白話、危險操作先�
 write_rules() {
     local dest=$1
     mkdir -p "$(dirname "$dest")"
-    if [ -e "$dest" ] && ! grep -q 'android-starter-rules' "$dest"; then
-        dest="$dest.android-starter-sample"
-        echo "已有自己的規則檔，範本另存為 $dest"
+    if [ -e "$dest" ]; then
+        echo "已經有 $dest，保留原檔不覆寫。"
+        return 0
     fi
     cat > "$dest" <<'RULES'
 <!-- android-starter-rules v1: 可以自由修改這個檔案 -->
@@ -193,6 +197,7 @@ main() {
     local apt_keep=(-o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold)
 
     step "1/5 更新 Termux 套件"
+    dpkg --configure -a --force-confdef --force-confold
     pkg update -y
     apt-get -y "${apt_keep[@]}" full-upgrade
 
@@ -201,8 +206,14 @@ main() {
     pkg install -y proot-distro termux-x11-nightly pulseaudio
 
     step "3/5 安裝 Ubuntu 24.04"
-    if [ -d "$prefix/var/lib/proot-distro/containers/$DISTRO" ]; then
+    local box="$prefix/var/lib/proot-distro/containers/$DISTRO"
+    if [ -e "$box/manifest.json" ] && [ -e "$box/rootfs/bin/bash" ]; then
         echo "已經有名為 $DISTRO 的 Ubuntu，沿用它。"
+    elif [ -e "$box" ]; then
+        echo "上次安裝 Ubuntu 時被中斷，留下不完整的資料。" >&2
+        echo "請先執行下面這行清掉它（只會刪掉這個沒裝完的 Ubuntu），再重新貼一次安裝指令：" >&2
+        echo "  proot-distro remove $DISTRO" >&2
+        return 1
     else
         proot-distro install "$IMAGE"
     fi
@@ -240,7 +251,7 @@ DESKTOP
     cat > "$prefix/bin/desktop-stop" <<'STOP'
 #!/data/data/com.termux/files/usr/bin/bash
 # Android starter kit: close the Ubuntu desktop and the Termux:X11 display.
-proot-distro login ubuntu --shared-tmp -- /bin/bash -c 'pkill -TERM -x xfce4-session 2>/dev/null || true' >/dev/null 2>&1
+proot-distro login ubuntu --shared-tmp -- /bin/bash -c 'pkill -TERM -x xfce4-session 2>/dev/null; pkill -TERM -x fcitx5 2>/dev/null; true' >/dev/null 2>&1
 sleep 2
 pkill -f 'termux-x11.*:0' 2>/dev/null || true
 rm -f "$TMPDIR/.X0-lock" "$TMPDIR/.X11-unix/X0"
