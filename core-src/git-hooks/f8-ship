@@ -15,7 +15,8 @@ A PR that needs a review is reviewed BEFORE it is merged: review-request (or a m
 for its head sha and prints how to dispatch the reviewer; its verdict becomes `pre_approve` or `pre_block`; merge
 merges only a head with a usable pre_approve (exit 7 otherwise), and never queues such a PR with --auto. An approval
 carries to a new head only when that head's tree is the approved head merged with the current base, and lapses when
-the base has since changed a file the PR changes. Exempt PRs and exact reverts merge as before.
+the base has since changed a file the PR changes. A head that already has a merge record gets no request: owed
+(pending / block) exits 7, merged (approve, reverted) exits 3. Exempt PRs and exact reverts merge as before.
 Details: waydefu/GPU core-src/git-hooks/README.md
 
 Exit: 0 ok, 2 usage/env, 3 policy refusal, 4 repo check failed, 5 leak scan blocked, 6 PR not mergeable,
@@ -49,6 +50,7 @@ GOOD_CHECK = {"SUCCESS", "NEUTRAL", "SKIPPED"}
 # Ledger statuses that still owe something: a review not reported yet, or a BLOCK not reverted yet.
 # requested / pre_approve / pre_block belong to a PR not merged yet: they never hold back anything else.
 OWED = ("pending", "block")
+PRE = ("requested", "pre_approve", "pre_block")
 # The head commit's checks with isRequired: an auto-merge is only queued when GitHub itself waits for every
 # check that has not passed yet.
 CHECKS_QUERY = """query($owner: String!, $repo: String!, $n: Int!) { repository(owner: $owner, name: $repo) {
@@ -444,14 +446,27 @@ def changed_names(top, a, b):
 
 
 def base_overlap(top, e, base_tip):
-    """None when the base has changed no file of the approved diff since the review was requested; else why the
-    approval no longer counts. The reviewer read diff_base..head only: base changes to those files are unreviewed."""
+    """(None, []) when the base has changed no file of the approved diff since the review was requested; else (why
+    the approval no longer counts, the overlapping paths). The reviewer read diff_base..head only: base changes to
+    those files are unreviewed."""
     since = changed_names(top, e.get("base_sha"), base_tip)
     mine = changed_names(top, e.get("diff_base"), e["head_sha"])
     if since is None or mine is None:
-        return "base change could not be computed"
+        return "base change could not be computed", []
     common = sorted(set(since) & set(mine))
-    return f"base changed {common[0]}" if common else None
+    return (f"base changed {common[0]}", common) if common else (None, [])
+
+
+def check_head(state, sha):
+    """A `requested` record may only be written for a head with no ledger record or one still before its merge
+    (requested / pre_approve / pre_block): ledger_state keeps the latest record per sha, so a request would overwrite
+    an old-flow merge's owed review or BLOCK (clearing f8-ship owed) or a finished merge's record."""
+    status = state.get(sha, {}).get("status")
+    if status is None or status in PRE:
+        return
+    if status in OWED:
+        raise Exit(7, "f8-ship: review owed: " + owed_message(state[sha]))
+    refuse(f"{sha} already has a merge record ({status}): push a new commit to get a new review")
 
 
 def same_tree(top, approved, base_tip, head):
@@ -483,9 +498,17 @@ def pr_diff(top, number, sha, base_sha, reverting):
     return mb, paths, review, hits, exact
 
 
-def dispatch_line(pr, sha, diff_base, top, reverting):
+def lapse_command(e, base_tip, paths):
+    """What the base changed in the PR's files since the lapsed approval was requested: the part nobody reviewed."""
+    return f"git diff {e['base_sha']}..{base_tip} -- {shlex.join(paths[:10])}" if paths else None
+
+
+def dispatch_line(pr, sha, diff_base, top, reverting, voided=None, lapse=None):
     blocked = ", ".join(e["url"] for e in reverting)
     also = f" It replaces the blocked {blocked}: check that it undoes each of them." if reverting else ""
+    if voided:
+        also += f" The earlier approval no longer counts ({voided})" + (
+            f"; also review what the base changed in the PR's files since: {lapse}" if lapse else "") + "."
     return (f"f8-ship: review required: dispatch f8-reviewer in the background (run_in_background) to review "
             f"{pr['url']} at {sha} (git diff {diff_base}..{sha} in {top}).{also} Its report must end with the line "
             f"'F8-REVIEW: APPROVE {sha}' or 'F8-REVIEW: BLOCK {sha}'. Outside Claude Code (Codex, Hermes, AGY) run "
@@ -493,12 +516,14 @@ def dispatch_line(pr, sha, diff_base, top, reverting):
             f"f8-ship merge {pr['number']} merges it once APPROVE is recorded.")
 
 
-def request_record(remote_url, pr, sha, base_sha, mb, hits, reverting, voided=None):
+def request_record(remote_url, pr, sha, base_sha, mb, hits, reverting, voided=None, lapse=None):
     rec = {"status": "requested", "remote_url": remote_url, "pr": pr["number"], "url": pr["url"], "head_sha": sha,
            "base": pr["baseRefName"], "base_sha": base_sha, "diff_base": mb,
            "reasons": hits[:10] or [f"inexact revert of {e['url']}" for e in reverting]}
     if voided:
         rec["voided"] = voided
+    if lapse:
+        rec["lapse"] = lapse  # printed again with the instruction while this request waits
     append_ledger(rec)
 
 
@@ -506,32 +531,38 @@ def pre_review(top, pr, sha, base_sha, mb, hits, reverting, remote_url):
     """The pre-merge review gate. Returns (approved sha, carried_from or None); raises Exit 7 with nothing merged
     when this head has no usable approval (writing a `requested` record when it has none yet)."""
     number, state = pr["number"], ledger_state()
+    check_head(state, sha)
     mine = state.get(sha, {})
-    status, voided = mine.get("status"), None
+    status, voided, lapse, want = mine.get("status"), None, None, same_repo(remote_url)
     if status == "pre_block":
         raise Exit(7, f"f8-ship: pre-merge review BLOCK on {sha}: push a fix, then run f8-ship merge {number} again "
                       "(the new commit gets its own review)")
     if status == "pre_approve":
-        why = base_overlap(top, mine, base_sha)
-        if not why:
-            return sha, None
-        voided = f"{sha}: {why}"
+        # the same head may be another PR's (or this PR against another base): that review read another diff
+        if mine.get("pr") != number or same_repo(mine.get("remote_url")) != want or mine.get("diff_base") != mb:
+            voided = f"{sha}: approved as {mine.get('url')} against another base"
+        else:
+            why, paths = base_overlap(top, mine, base_sha)
+            if not why:
+                return sha, None
+            voided, lapse = f"{sha}: {why}", lapse_command(mine, base_sha, paths)
     else:  # design 4.1.1: an approval of an earlier head carries only to that head merged with the current base
-        want = same_repo(remote_url)
         for e in reversed(list(state.values())):
             if e.get("status") != "pre_approve" or e.get("pr") != number or e["head_sha"] == sha \
                     or same_repo(e.get("remote_url")) != want or not same_tree(top, e["head_sha"], base_sha, sha):
                 continue
-            why = base_overlap(top, e, base_sha)
+            why, paths = base_overlap(top, e, base_sha)
             if not why:
                 return e["head_sha"], e["head_sha"]
-            voided = voided or f"{e['head_sha']}: {why}"
+            if not voided:
+                voided, lapse = f"{e['head_sha']}: {why}", lapse_command(e, base_sha, paths)
     if status == "requested":  # one record per head: asking again writes nothing
-        print(dispatch_line(pr, sha, mine.get("diff_base") or mb, top, reverting), flush=True)
+        print(dispatch_line(pr, sha, mine.get("diff_base") or mb, top, reverting, voided or mine.get("voided"),
+                            lapse if voided else mine.get("lapse")), flush=True)
         raise Exit(7, f"f8-ship: not merged: the review of {pr['url']} at {sha} is requested and not recorded yet"
                       + (f" (an earlier approval does not carry: {voided})" if voided else ""))
-    request_record(remote_url, pr, sha, base_sha, mb, hits, reverting, voided)
-    print(dispatch_line(pr, sha, mb, top, reverting), flush=True)
+    request_record(remote_url, pr, sha, base_sha, mb, hits, reverting, voided, lapse)
+    print(dispatch_line(pr, sha, mb, top, reverting, voided, lapse), flush=True)
     raise Exit(7, f"f8-ship: not merged: {pr['url']} at {sha} needs a pre-merge review (requested now"
                   + (f"; the earlier approval no longer counts: {voided}" if voided else "") + ")")
 
@@ -560,7 +591,9 @@ def do_review_request(args):
     if not review:
         print("f8-ship: no review needed (exact revert)" if exact else "f8-ship: review exempt (docs/evidence data only)")
         return 0
-    mine = ledger_state().get(sha, {})
+    state = ledger_state()
+    check_head(state, sha)
+    mine = state.get(sha, {})
     status = mine.get("status")
     if status == "pre_approve":
         print(f"f8-ship: {sha} already has its pre-merge APPROVE: f8-ship merge {pr['number']} merges it")
@@ -573,7 +606,7 @@ def do_review_request(args):
         mb = mine.get("diff_base") or mb
     else:
         request_record(remote_url, pr, sha, base_sha, mb, hits, reverting)
-    print(dispatch_line(pr, sha, mb, top, reverting))
+    print(dispatch_line(pr, sha, mb, top, reverting, mine.get("voided"), mine.get("lapse")))
     return 0
 
 

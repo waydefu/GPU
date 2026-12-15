@@ -1682,14 +1682,25 @@ sys.exit(main(["review"]))
         """T6 RED: same head, but the base has since changed a file the PR changes"""
         head = self.pr_setup({"x.py": "1\n", "README.md": "hello\nmore\n"})
         self.approve_first(head)
+        requested_at = self.git("rev-parse", "main")
         self.base_change({"README.md": "hello\n\nbase\n"})
         code, out, err = self.ship("merge", "7")
         self.assertEqual(code, 7, err)
         self.assertEqual(self.merge_calls(), [])
         rec = json.loads(self.ledger_lines()[-1])
         self.assertEqual((rec["status"], rec["head_sha"], rec["voided"]), ("requested", head, f"{head}: base changed README.md"))
-        self.assertEqual(rec["base_sha"], self.git("rev-parse", "main"))
+        now = self.git("rev-parse", "main")
+        self.assertEqual(rec["base_sha"], now)
         self.assertIn(f"'F8-REVIEW: APPROVE {head}'", out)
+        # m2: the reviewer is told why the approval lapsed and what the base changed in the PR's files since
+        self.assertIn(f"The earlier approval no longer counts ({head}: base changed README.md); also review what the "
+                      f"base changed in the PR's files since: git diff {requested_at}..{now} -- README.md.", out)
+        lapse = out[out.index(" The earlier approval"):out.index(" Its report must end")]
+        for args in (("merge", "7"), ("review-request", "7")):  # asked again: no second record, the same note
+            code, out, err = self.ship(*args)
+            self.assertEqual(code, 7 if args[0] == "merge" else 0, err)
+            self.assertEqual(json.loads(self.ledger_lines()[-1]), rec)
+            self.assertIn(lapse, out)
 
     def test_base_change_elsewhere_keeps_the_approval(self):
         """T6 green control"""
@@ -1754,6 +1765,104 @@ sys.exit(main(["review"]))
         self.assertIn("pre-merge review BLOCK recorded", out)
         self.assertEqual(self.status_of(head)["status"], "pre_block")
         self.assertEqual(self.status_of(old)["status"], "pending")
+
+    # review of 178f83e (M1, m1, m3)
+    def test_red_request_never_overwrites_an_old_merge(self):
+        """M1 RED: a `requested` record for a head an old-flow merge left pending would clear the debt (owed 7 -> 0)"""
+        head = self.pr_setup({"x.py": "1\n"})
+        self.legacy_pending(head)
+        before = self.ledger_lines()
+        self.assertEqual(self.ship("owed")[0], 7)
+        for args in (("review-request", "7"), ("merge", "7")):
+            code, _, err = self.ship(*args)
+            self.assertEqual(code, 7, (args, err))
+            self.assertIn(f"review of https://example.invalid/pr/7 at {head} is still pending", err)
+            self.assertEqual(self.ledger_lines(), before)
+            self.assertEqual(self.ship("owed")[0], 7)
+        self.assertEqual(self.merge_calls(), [])
+
+    def test_red_request_never_clears_the_block_of_a_queued_merge(self):
+        """M1 RED: queued with --auto by the old flow, then BLOCK; the PR is still OPEN"""
+        head = self.pr_setup({"x.py": "1\n"}, [self.RUNNING])
+        self.legacy_pending(head, auto=True)
+        self.verdict(head, "block")
+        before = self.ledger_lines()
+        for args in (("review-request", "7"), ("merge", "7"), ("merge", "7", "--auto")):
+            code, _, err = self.ship(*args)
+            self.assertEqual(code, 7, (args, err))
+            self.assertIn(f"review BLOCK on https://example.invalid/pr/7 at {head}", err)
+            self.assertEqual(self.ledger_lines(), before)
+            self.assertEqual(self.ship("owed")[0], 7)
+        self.assertEqual(self.merge_calls(), [])
+        code, out, err = self.ship("revert", "7")  # as on origin/main: the queued merge is cancelled
+        self.assertEqual(code, 0, err)
+        self.assertTrue(self.merge_calls()[-1].endswith("--disable-auto"))
+        self.assertEqual(self.ship("owed")[0], 0)
+
+    def test_red_another_pr_with_a_blocked_head_cannot_clear_it(self):
+        """M1 RED: PR 9 opened on the same head as the blocked (queued) PR 7"""
+        head = self.pr_setup({"x.py": "1\n"}, [self.RUNNING])
+        self.legacy_pending(head, auto=True)
+        self.verdict(head, "block")
+        self.git("push", "-q", "origin", f"{head}:refs/pull/9/head")
+        self.write_view(head, number=9)
+        before = self.ledger_lines()
+        for args in (("review-request", "9"), ("merge", "9")):
+            code, _, err = self.ship(*args)
+            self.assertEqual(code, 7, (args, err))
+            self.assertIn("review BLOCK on https://example.invalid/pr/7", err)
+            self.assertEqual(self.ledger_lines(), before)
+        self.assertEqual(self.ship("owed")[0], 7)
+        self.assertEqual(self.merge_calls(), [])
+
+    def test_red_merged_head_gets_no_new_request(self):
+        """M1 RED: a head that already has a merge record (approve, reverted) needs a new commit for a new review"""
+        for status in ("approve", "reverted"):
+            with self.subTest(status=status):
+                self.setUp()
+                head = self.pr_setup({"x.py": "1\n"})
+                self.legacy_pending(head)
+                self.verdict(head, status)
+                before = self.ledger_lines()
+                for args in (("review-request", "7"), ("merge", "7")):
+                    code, _, err = self.ship(*args)
+                    self.assertEqual(code, 3, (args, err))
+                    self.assertIn(f"{head} already has a merge record ({status}): push a new commit", err)
+                    self.assertEqual(self.ledger_lines(), before)
+                self.assertEqual(self.merge_calls(), [])
+
+    def test_red_approval_of_another_pr_with_the_same_head(self):
+        """m1 RED: PR 8 has PR 7's approved head but another base: that review read another diff"""
+        old_base = self.git("rev-parse", "main")
+        self.commit({"m.txt": "1\n"})
+        self.git("push", "-q", "origin", "main")
+        head = self.pr_setup({"x.py": "1\n"})
+        self.approve_first(head)
+        self.git("push", "-q", "origin", f"{old_base}:refs/heads/release", f"{head}:refs/pull/8/head")
+        self.write_view(head, number=8, baseRefName="release")
+        code, out, err = self.ship("merge", "8")
+        self.assertEqual(code, 7, err)
+        self.assertEqual(self.merge_calls(), [])
+        rec = json.loads(self.ledger_lines()[-1])
+        self.assertEqual((rec["status"], rec["pr"], rec["diff_base"], rec["voided"]),
+                         ("requested", 8, old_base, f"{head}: approved as https://example.invalid/pr/7 against another base"))
+        self.assertIn(f"git diff {old_base}..{head}", out)
+
+    def test_deploy_owed_not_for_a_queued_exempt_merge(self):
+        """m3: only an exempt PR is queued now; one that matches a deploy group still notes nothing while queued"""
+        release = json.dumps({"artefacts": [
+            {"id": "f8-route-mod", "direction": "repo", "src": ["core-src/claude-mods/f8-route/*"]}]})
+        head = self.owed_setup({"core-src/claude-mods/f8-route/README.md": "x\n"}, release)
+        self.write_view(head, [self.RUNNING])
+        code, out, err = self.ship("merge", "7", "--auto")
+        self.assertEqual(code, 0, err)
+        self.assertTrue(self.merge_calls()[-1].endswith("--auto"))
+        self.assertIn("f8-ship: auto-merge enabled", out)
+        self.assertEqual((self.deploy_rows(), self.ledger_lines()), ([], []))
+        self.write_view(head, mergeCommit={"oid": "c" * 40})  # control: merged now, the same PR owes the deployment
+        code, out, err = self.ship("merge", "7")
+        self.assertEqual(code, 0, err)
+        self.assertEqual([r["artefacts"] for r in self.deploy_rows()], [["f8-route-mod"]])
 
 
 if __name__ == "__main__":

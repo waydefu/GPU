@@ -44,8 +44,9 @@ WAITING = {"pending": "", "requested": "pre_"}  # status awaiting a verdict -> p
 
 def pending():
     """{head_sha: merged record} whose latest status is pending or requested (same merge rule as f8-ship's
-    ledger_state)."""
-    state = {}
+    ledger_state). A sha that was ever `pending` was merged: it stays `pending` here even if a `requested` record
+    came later, so its verdict is approve/block (owed until reverted), never pre_approve/pre_block."""
+    state, merged = {}, set()
     try:
         with open(ledger_path(), encoding="utf-8") as fh:
             for line in fh:
@@ -57,9 +58,12 @@ def pending():
                     state[sha].update(rec)
                 elif "url" in rec:
                     state[sha] = dict(rec)
+                if rec.get("status") == "pending":
+                    merged.add(sha)
     except FileNotFoundError:
         return {}
-    return {sha: e for sha, e in state.items() if e.get("status") in WAITING}
+    return {sha: dict(e, status="pending") if sha in merged else e
+            for sha, e in state.items() if e.get("status") in WAITING}
 
 
 def texts(content):

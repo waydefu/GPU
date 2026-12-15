@@ -522,6 +522,19 @@ class PreMerge(Base):
             self.assertEqual(fh.read(), before)
         self.assertEqual(self.reject_lines(), [])
 
+    def test_red_a_merged_sha_never_gets_a_pre_verdict(self):
+        """M1 RED: P was merged (pending); a `requested` record appended for it later does not make its BLOCK a
+        pre_block, which nothing would ever have to revert"""
+        for verdict, want in (("BLOCK", "block"), ("APPROVE", "approve")):
+            with self.subTest(verdict=verdict):
+                self.setUp()
+                self.append({"head_sha": self.P, "status": "requested", "url": "u/c2", "pr": 4, "remote_url": "r",
+                             "diff_base": BASE})
+                calls = [bash("git status -sb"), bash(f"git diff {BASE}..{self.P}"), read("/x/f.py")]
+                self.transcript(f"Review u/c at {self.P}", f"done\nF8-REVIEW: {verdict} {self.P}", calls=calls)
+                self.assertEqual(self.hook(), (0, ""))
+                self.assertEqual(self.statuses()[self.P], want)
+
 
 if __name__ == "__main__":
     unittest.main()
