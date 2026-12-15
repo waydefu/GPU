@@ -425,11 +425,11 @@ After deploying a build with rules 8 and 9, remove the two old entries from `hoo
 
 ## f8-review-record.py (SubagentStop, #99 phase 2)
 
-Records an `f8-reviewer` verdict on an `f8-ship merge` in the review ledger (`~/.local/state/f8-ship/ledger.jsonl`, or `F8_SHIP_LEDGER`). `f8-ship merge` writes a `pending` entry and prints the dispatch prompt; the reviewer ends its report with `F8-REVIEW: APPROVE <sha>` or `F8-REVIEW: BLOCK <sha>`; this hook appends `approve` or `block` for that sha, which releases or keeps holding `f8-ship merge` and deployment in that repository.
+Records an `f8-reviewer` verdict in the review ledger (`~/.local/state/f8-ship/ledger.jsonl`, or `F8_SHIP_LEDGER`). Since 2026-12-15 a PR that needs review is reviewed before it is merged: `f8-ship review-request` (or a merge attempt) writes a `requested` entry for the PR's head and prints the dispatch prompt; the reviewer ends its report with `F8-REVIEW: APPROVE <sha>` or `F8-REVIEW: BLOCK <sha>`; this hook appends `pre_approve` or `pre_block` for that sha, which lets `f8-ship merge` merge that head or keeps it out (neither holds back anything else). A head merged by the old flow is `pending`: its verdict is appended as `approve` or `block`, which releases or keeps holding `f8-ship merge` and deployment in that repository. A sha that was ever `pending` gets `approve`/`block` only, even if a `requested` entry came later.
 
-- Counts only `agent_type` `f8-reviewer` (or `agentType` in the `.meta.json` next to the transcript), only for a pending sha that the reviewer's own task prompt names, and only a verdict on a line of its own (markdown emphasis allowed).
+- Counts only `agent_type` `f8-reviewer` (or `agentType` in the `.meta.json` next to the transcript), only for a pending or requested sha that the reviewer's own task prompt names, and only a verdict on a line of its own (markdown emphasis allowed).
 - The report is the last `SubagentHandback` message in `agent_transcript_path` (on recent Claude Code `last_assistant_message` then holds only closing text), else the last assistant text, else `last_assistant_message`. The last line per sha wins.
-- A reviewer dispatched for a pending sha that stops without a verdict line is sent back once (exit 2, the format on stderr); with `stop_hook_active` it is let go and the entry stays pending.
+- A reviewer dispatched for a pending or requested sha that stops without a verdict line is sent back once (exit 2, the format on stderr); with `stop_hook_active` it is let go and the entry stays as it was.
 - Any error (bad input, unreadable transcript, malformed ledger) is reported on stderr and exits 0: the ledger stays as it was, so the merge gate stays closed rather than open.
 - Not verified yet: whether SubagentStop fires for background subagents (the docs do not say); #99 acceptance 3 is a live run after deployment.
 
