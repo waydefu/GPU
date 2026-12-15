@@ -48,7 +48,9 @@ jobs:
             dpkg --unpack hello_*.deb >/dev/null
             # fortune-mod needs librecode0, which is not installed: dpkg alone cannot configure it.
             dpkg --unpack fortune-mod_*.deb >/dev/null
-            if dpkg-query -W librecode0 >/dev/null 2>&1; then echo "control failed: librecode0 already installed"; exit 1; fi
+            if [ "$(dpkg-query -W -f="\${Status}" librecode0 2>/dev/null)" = "install ok installed" ]; then
+              echo "control failed: librecode0 already installed"; exit 1
+            fi
             dpkg-query -s tzdata > /var/lib/dpkg/updates/0001
             if apt-get -y upgrade >/tmp/apt-broken.log 2>&1; then
               echo "control failed: apt accepted an interrupted dpkg"; exit 1
