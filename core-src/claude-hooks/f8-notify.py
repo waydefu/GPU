@@ -41,11 +41,12 @@ CMD = "/data/data/com.termux/files/usr/bin/termux-notification"
 SKIP = "auth_success,computer_use_enter,computer_use_exit,quota_auto*"  # "x*" = prefix
 MAX = 300
 SUMMARY = 80  # characters of the reply shown
+HEAD, END = 8000, 2000  # characters of a long reply looked at: its start (first sentence) and its end (question)
 TITLE = 40  # characters of the chat name shown
 MIN_TURN_S = 15
 LEDGER_DIR = "/root/.local/share/f8-ledger"
 TAIL = 256 << 10  # bytes searched at the end of the ledger (about 1000 rows) and of the transcript
-CLIPPED = re.compile(r"\s*…\s*\[\+\d+ chars\]\s*$")  # how Claude Code marks a capped hook field
+CLIPPED = re.compile(r"\s*…\s*\[\+\d+ chars\]\s*$")  # how Claude Code marks a clipped hook value (not seen on this field)
 SENTENCE_END = "。！？!?"
 
 
@@ -117,8 +118,12 @@ def plain_markdown(line):
 
 def reply_summary(text):
     """What the reply says, for the notification: its question when it ends with one, else its first sentence."""
-    clipped = bool(CLIPPED.search(text))
-    text = CLIPPED.sub("", text)
+    if len(text) > HEAD + END:  # the reply is not capped: keep the regexes below on bounded text
+        text = text[:HEAD] + "\n" + text[-END:]
+    end = CLIPPED.search(text[-64:])  # the marker is short: searching only the end keeps this linear
+    clipped = end is not None
+    if clipped:
+        text = text[:len(text) - 64 + end.start()] if len(text) > 64 else text[:end.start()]
     lines, fenced = [], False
     for raw in text.split("\n"):
         s = raw.strip()
@@ -127,15 +132,16 @@ def reply_summary(text):
             continue
         if fenced or not s or s.startswith("|") or re.fullmatch(r"[-*_=\s]{3,}", s) or re.match(r"#{1,6}\s", s):
             continue  # code, tables, rules and headings say little on their own
-        s = plain_markdown(s)
+        asks = s.rstrip("*_` ").endswith(("？", "?"))  # judged before the cut below
+        s = plain_markdown(s[:400])  # the link regex is quadratic on unclosed brackets: bounded line
         if s:
-            lines.append(s)
+            lines.append((s, asks))
     if not lines:
         return "", False
-    last = lines[-1]
-    if not clipped and last[-1] in "？?":
+    last, asks = lines[-1]
+    if not clipped and asks:
         return one_line(last, SUMMARY - 5), True
-    first = lines[0]
+    first = lines[0][0]
     cut = min((first.find(c) for c in SENTENCE_END if c in first), default=-1)
     return one_line(first[:cut + 1] if cut >= 0 else first, SUMMARY), False
 

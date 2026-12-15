@@ -107,9 +107,12 @@ Notes (judgement unless marked measured):
 - **f8-notify.py names the chat and the reply (2026-12-15).** The user asked that the notification say which chat
   and what. Frequency is unchanged (about 300 a day); the cost stayed within run-to-run noise (table: 53–74 ms
   against 54–62 ms for the earlier version in the same runs). New untrusted input: `last_assistant_message`
-  (Claude Code caps it at 1000 characters) and the `customTitle` of the transcript tail; both go through `json`
-  and linear regexes without bounded repetition, are reduced to printable single-line text and passed as one argv
-  element. Python stays for the reasons above. `F8_NOTIFY_PLAIN=1` turns the new reading off.
+  (not capped by Claude Code: 2.1.337 passes the whole reply) and the `customTitle` of the transcript tail; both
+  go through `json`, are reduced to printable single-line text and passed as one argv element. Two of the regexes
+  are quadratic on hostile text (unclosed `[`, long whitespace runs; the review of 325bbcb measured 4 s for 30 000
+  `[`, past the 5 s hook timeout at about 40 000), so a long reply is cut to its first 8000 and last 2000
+  characters, each line to 400 before the Markdown regexes, and the clip marker is searched in the last 64
+  only; 100 000 hostile characters now run in normal time (test_long_hostile_reply_stays_fast). Python stays for the reasons above. `F8_NOTIFY_PLAIN=1` turns the new reading off.
 - **f8-redline-client (2026-12-10).** Wraps another judge and does no parsing; `sh` keeps it free of an
   interpreter start on the common path (the binary's verdict).
 - **f8-route mod (2026-12-10, slice D of `docs/F8-ROUTE-DESIGN-20261210.md`).** Fires per dispatch: about 80–200 a day

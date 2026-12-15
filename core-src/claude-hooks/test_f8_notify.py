@@ -152,6 +152,21 @@ class NotifyTest(unittest.TestCase):
         # a question in the middle is not the end of the turn
         self.assertEqual(self.reply("要嗎？我先做了。\n\n做完了"), "要嗎？")
 
+    def test_long_hostile_reply_stays_fast(self):
+        # last_assistant_message is not capped; unclosed brackets and whitespace runs made the regexes quadratic
+        # (review of 325bbcb: 30 000 `[` took 4 s, 100 000 took 40 s, past the 5 s hook timeout)
+        for text in ("[" * 100000, " " * 100000 + "…", "a" + " " * 100000 + "… [+5 chars]", "[" * 100000 + "？"):
+            t = time.monotonic()
+            self.assertIsNotNone(self.run_hook(dict(self.STOP, last_assistant_message=text)))
+            self.assertLess(time.monotonic() - t, 2.5, text[:3])
+
+    def test_long_reply_keeps_its_first_sentence_and_its_closing_question(self):
+        body = "\n".join(["細節" * 50] * 300)  # about 30 000 characters
+        self.assertEqual(self.reply("開頭結論。\n" + body), "開頭結論。")
+        self.assertEqual(self.reply("開頭結論。\n" + body + "\n\n要合併嗎？"), "等你決定：要合併嗎？")
+        q = self.reply("結論。\n" + "問" * 1000 + "？")  # a question line longer than the 400 characters kept
+        self.assertTrue(q.startswith("等你決定：問") and len(q) == 80, q)
+
     def test_reply_with_background_tasks_and_without_text(self):
         a = self.run_hook(dict(self.STOP, last_assistant_message="完成。", background_tasks=[{}, {}]))
         self.assertEqual(self.content(a), "完成。（背景還有 2 項在跑）")
