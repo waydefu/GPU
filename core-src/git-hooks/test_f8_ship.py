@@ -1617,7 +1617,7 @@ sys.exit(main(["review"]))
                 self.assertEqual(self.merge_calls(), [])
                 self.assertNotIn("carried", out + err)
                 self.assertEqual(self.status_of(h2)["status"], "requested")
-                self.assertNotIn("voided", self.status_of(h2))
+                self.assertIsNone(self.status_of(h2).get("voided"))
 
     def test_approval_of_an_unknown_commit_does_not_carry(self):
         """T3c RED: merge-tree cannot be computed"""
@@ -1847,6 +1847,25 @@ sys.exit(main(["review"]))
         self.assertEqual((rec["status"], rec["pr"], rec["diff_base"], rec["voided"]),
                          ("requested", 8, old_base, f"{head}: approved as https://example.invalid/pr/7 against another base"))
         self.assertIn(f"git diff {old_base}..{head}", out)
+
+    def test_red_a_lapse_note_does_not_outlive_its_request(self):
+        """n1 RED: a later request for the same head without a lapse must not print the earlier request's note"""
+        old_base = self.git("rev-parse", "main")
+        head = self.pr_setup({"x.py": "1\n", "README.md": "hello\nmore\n"})
+        self.approve_first(head)
+        self.base_change({"README.md": "hello\n\nbase\n"})
+        code, out, err = self.ship("merge", "7")  # voided with a lapse note for PR 7's base
+        self.assertEqual(code, 7, err)
+        self.assertIn("-- README.md.", out)
+        self.verdict(head, "pre_approve")  # approved again
+        self.git("push", "-q", "origin", f"{old_base}:refs/heads/release", f"{head}:refs/pull/8/head")
+        self.write_view(head, number=8, baseRefName="release")
+        for _ in range(2):  # voided again (another PR), without a lapse: neither print shows PR 7's note
+            code, out, err = self.ship("merge", "8")
+            self.assertEqual(code, 7, err)
+            self.assertNotIn("-- README.md.", out)
+        rec = json.loads(self.ledger_lines()[-1])
+        self.assertEqual((rec["pr"], rec["lapse"]), (8, None))
 
     def test_deploy_owed_not_for_a_queued_exempt_merge(self):
         """m3: only an exempt PR is queued now; one that matches a deploy group still notes nothing while queued"""
