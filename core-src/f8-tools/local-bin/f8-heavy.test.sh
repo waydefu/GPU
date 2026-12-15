@@ -167,11 +167,19 @@ is "C4 the second half of an a+b token alone is not the token" "$(rc pnpm run te
 is "C4 a longer script name is not the token" "$(rc pnpm run test:unit:watch)" 0
 is "C4-red a token matches the basename of the command" "$(rc ./venv/bin/pytest)" 76
 is "C4 python test file runs" "$(rc pytest tests/test_a.py)" 0
+is "C4 a ? in an option's value is not a pattern" "$(rc npx vitest run src/a.test.ts -t 'is it sorted?')" 0
+is "C4 a * in an option's value is not a pattern" "$(rc pnpm test:unit src/a.test.ts --coverage.include 'src/**')" 0
+is "C4-red a pattern of test files behind an option still is one" "$(rc pnpm test:unit src/a.test.ts --run 'src/*.test.ts')" 76
 
 is "C5 a package verb: the token is a package name" "$("$H" pnpm add -D vitest 2>&1)" "pnpm add -D vitest"
 is "C5 update" "$(rc pnpm update vitest @vitest/coverage-v8)" 0
 is "C5 up" "$(rc pnpm up vitest --latest)" 0
 is "C5-red exec is not a package verb" "$(rc pnpm exec vitest)" 76
+is "C5-red dlx downloads and runs: not a package verb" "$(rc pnpm dlx vitest run)" 76
+mkdir -p up
+is "C5-red after the token a directory named like a package verb is a directory" "$(rc pnpm test:unit src/a.test.ts up)" 76
+is "C5-red corepack in front" "$(rc corepack pnpm exec vitest run src/dir)" 76
+is "C5-red nice in front" "$(rc nice -n 10 pnpm verify)" 76
 is "C5 a command that starts no run: echo" "$("$H" echo verify 2>&1)" verify
 is "C5 a command that starts no run: grep" "$(rc grep -c verify "$ci")" 0
 is "C5-red env in front" "$(rc env CI=1 pnpm verify)" 76
@@ -205,8 +213,11 @@ is "C9 CRLF: the first token still works" "$(rc pnpm verify)" 76
 printf '\xef\xbb\xbfacme/shop\tverify\n' >"$ci"
 is "C9 a byte order mark does not hide the first line" "$(rc pnpm verify)" 76
 table; mkrepo glob https://github.com/acme/glob.git; cd "$T/glob"; : >hi
-is "C9 a '*' token is not expanded to the files here" "$("$H" pnpm hi 2>&1)" "pnpm hi"
+is "C9 a '*' token is the character, not a pattern" "$("$H" pnpm hi 'a*b' 2>&1)" "pnpm hi a*b"
 is "C9 the table's last line is read without a final newline" "$(rc pnpm verify)" 76
+printf 'acme/glob\tverify' >"$ci"
+is "C9 a table of one line without a final newline" "$(rc pnpm verify)" 76
+table
 
 cd "$T/unlisted"   # wrapped commands: the string's commands, each on its own, in the repository of its directory
 is "C10 bash -c: the cd target is the repository" "$(rc bash -c "cd $L && pnpm verify")" 76
@@ -234,6 +245,18 @@ is "C10 a named test file, then another command with a directory" "$("$H" bash -
 pnpm exec eslint src"
 is "C10 a token inside quoted text is not a command" "$("$H" bash -c "cd $L && pnpm build && echo 'fix verify step'" 2>&1)" "pnpm build
 fix verify step"
+is "C10 quoted text stays one word behind a launcher" "$("$H" bash -c "cd $L && node -e \"console.log('verify')\"" 2>&1)" "node -e console.log('verify')"
+is "C10 a line continued with a backslash is one command" "$(rc bash -c "cd $L && pnpm test:unit \\
+  src/a.test.ts")" 0
+is "C10-red a group in braces" "$(rc bash -c "cd $L && { pnpm verify 2>&1 | tail -40; }")" 76
+is "C10-red behind if" "$(rc bash -c "cd $L && if pnpm verify; then echo ok; fi")" 76
+is "C10-red behind !" "$(rc bash -c "cd $L && ! pnpm verify")" 76
+is "C10-red in a loop body" "$(rc bash -c "cd $L && while true; do pnpm verify; break; done")" 76
+is "C10-red a shell inside the string" "$(rc bash -c "cd $L && bash -c 'pnpm verify'")" 76
+is "C10 the cd of an inner shell does not move the outer one" "$(rc bash -c "bash -c 'cd $L'; pnpm verify")" 0
+is "C10 pushd counts like cd" "$(rc bash -c "pushd $L && pnpm verify")" 76
+is "C10 -C relative to the cd target" "$(rc bash -c "cd $T && pnpm -C listed verify")" 76
+is "C10-red an unbalanced quote does not hide the run" "$(rc bash -c "cd $L && pnpm verify 'x")" 76
 is "C10 -C names the repository" "$(rc pnpm -C "$L" verify)" 76
 is "C10 --dir" "$(rc pnpm --dir "$L" verify)" 76
 is "C10 --dir=" "$(rc pnpm --dir="$L" verify)" 76

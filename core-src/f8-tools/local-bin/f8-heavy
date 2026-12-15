@@ -28,16 +28,18 @@
 #   token         a run with no targeted form (`verify`: a chain of checks): always refused.
 #   token=files   refused unless the words after it name 1 to F8_HEAVY_CI_FILES (default 5) test files (`*.test.*`,
 #                 `*.spec.*`, `test_*.py`, `*_test.py`; a `:line` or `::name` suffix allowed) and no directory or
-#                 `*`/`?` pattern. An option's value and what follows --exclude/--ignore/--deselect/--grep-invert
-#                 do not count. --help, -h, --version, --list (and `list` right after the token) are not runs.
+#                 `*`/`?` pattern. An option's value (unless it is a pattern of test files) and what follows
+#                 --exclude/--ignore/--deselect/--grep-invert do not count. --help, -h, --version, --list (and
+#                 `list` right after the token) are not runs.
 # A token is a word of a command or its basename (`verify`, `vitest`), or `a+b` for a word a (by basename) followed
 # by b (`playwright+test`, so `playwright install` is not one). It counts only in a command that a package manager
 # or interpreter starts (pnpm, npm, yarn, bun, npx, node, python, make, ...; env, timeout and VAR=x in front are
 # skipped) or whose first word is the token itself, and not after a package verb (`pnpm add vitest`): `git log
 # --grep verify` and `echo verify` are not runs. The commands are the argument list, or, for `bash|sh -c '<string>'`
 # (also behind env or timeout, with -lc, -ec, -o pipefail), the commands of the string between ; && || | and line
-# ends, quoted text kept together. Each command is judged on its own, in the repository of its directory (after a
-# `cd`, or given by -C/--dir/--prefix/--cwd).
+# ends, quoted text kept together, a line continued with a backslash as one command, `{ ! if then else elif do
+# while until` in front of a command skipped, a shell inside the string followed. Each command is judged on its
+# own, in the repository of its directory (after a `cd`, or given by -C/--dir/--prefix/--cwd).
 # A refusal is immediate, exit 76, before any queueing: do not retry it and do not run it without f8-heavy; run the
 # test files you changed, push, and take CI's result on that commit as the full run. F8_HEAVY_LOCAL='<reason>' runs
 # it anyway: only when CI does not do this exact run or CI is down. Both are logged (`ci-only`, `override`).
@@ -45,7 +47,8 @@
 # process. The judgment is the Python between the CI_ONLY_PY lines: a shell command line needs a real tokenizer
 # (about 50 ms, only for commands that name a token). If it cannot run, the command runs as before and says so.
 # shortcut: scripts that call other scripts are not followed; a name filter (-t, --grep) is not a targeted run;
-# `"$@"`, here-documents and unset variables in a `cd` target are not followed (the directory then counts as here).
+# `"$@"`, here-documents and unset variables in a `cd` target are not followed (the directory then counts as here);
+# a run inside backquotes or behind xargs, `env -S`, flock or another wrapper that is not listed is not seen.
 [ $# -ge 1 ] || { echo "usage: f8-heavy <cmd> [args...]" >&2; exit 2; }
 L=${F8_HEAVY_LOCK:-/tmp/f8-heavy.lock}; slots=${F8_HEAVY_SLOTS:-2}; floor=${F8_HEAVY_MIN_MB:-1500}
 ramp=${F8_HEAVY_RAMP:-120}; wait=${F8_HEAVY_WAIT:-900}; need=${F8_HEAVY_NEED_MB:-}
@@ -82,7 +85,8 @@ SHELLS = {"bash", "sh", "dash", "zsh"}
 SKIP = {"env", "command", "exec", "time", "nice", "nohup", "stdbuf", "timeout", "f8-heavy"}
 LAUNCH = {"pnpm", "npm", "yarn", "bun", "npx", "pnpx", "bunx", "node", "deno", "tsx", "corepack", "turbo", "nx",
           "python", "python3", "uv", "poetry", "pipx", "make", "just"}
-VERBS = {"add", "install", "i", "update", "up", "upgrade", "remove", "rm", "uninstall", "un", "why", "outdated", "dlx"}
+VERBS = {"add", "install", "i", "update", "up", "upgrade", "remove", "rm", "uninstall", "un", "why", "outdated"}
+KEYWORDS = {"{", "!", "if", "then", "else", "elif", "do", "while", "until"}
 NORUN = {"--help", "-h", "--version", "--list"}
 DIRS = ("-C", "--dir", "--prefix", "--cwd")
 DIRS_EQ = ("--dir=", "--prefix=", "--cwd=")
@@ -93,6 +97,7 @@ SEP = re.compile(r"[;&|()]+")
 
 def split(s):
     """The simple commands of a shell string: split at ; && || | ( ) and line ends, quoted text kept together."""
+    s = s.replace("\\\n", "")  # a backslash at a line end continues the command
     lex = shlex.shlex(s.replace("\n", " ; "), posix=True, punctuation_chars=True)
     lex.whitespace_split, lex.commenters = True, ""
     try:
@@ -155,13 +160,19 @@ def path(base, p):
 
 def judge(words, st):
     """None, or (log reason, what it is, what to do instead) when this one command is a whole run that CI does."""
-    i = 0  # env, timeout and VAR=x in front of the program
+    i = 0  # env, timeout, VAR=x and shell keywords in front of the program
     while i < len(words) and (re.match(r"[A-Za-z_][A-Za-z0-9_]*=", words[i]) or os.path.basename(words[i]) in SKIP
+                              or words[i] in KEYWORDS
                               or words[i].startswith("-") or re.fullmatch(r"[0-9.]+[smhd]?", words[i])):
         i += 1
     words = words[i:]
     if not words:
         return None
+    if os.path.basename(words[0]) in SHELLS:  # a shell inside the string: its commands, with a directory of its own
+        inner = commands(words)
+        if inner != [words]:
+            sub = dict(st)
+            return next(filter(None, (judge(c, sub) for c in inner)), None)
     if words[0] in ("cd", "pushd"):  # the commands after it run there
         t = [w for w in words[1:] if not (w.startswith("-") and len(w) > 1)]
         if t and t[0] != "-":
@@ -202,8 +213,8 @@ def judge(words, st):
         if not seen and not hits and w in VERBS:
             verb = True  # `pnpm add vitest`: the token is a package name
         elif seen and not hits and not w.startswith("-") and prev not in SKIPVAL:  # what the run is aimed at
-            if "*" in w or "?" in w:
-                dirs += 1
+            if "*" in w or "?" in w:  # a pattern; as an option's value only when it names test files
+                dirs += not prev.startswith("-") or prev == "--" or bool(TESTFILE.search(w))
             elif TESTFILE.search(w):
                 files += 1
             elif (not prev.startswith("-") or prev == "--") and os.path.isdir(w if os.path.isabs(w) else os.path.join(d, w)):

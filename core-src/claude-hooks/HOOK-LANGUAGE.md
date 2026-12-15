@@ -129,7 +129,7 @@ Notes (judgement unless marked measured):
     judged calls a day (an undercount: its command column is cut at 80 characters); at a few dozen a day the gain
     is a few seconds a day in front of commands that run for seconds to minutes. The price is a hand-written shell
     lexer (this repository's Rust has no crate dependencies and std has no lexer), a second build, and a new
-    deployed binary with its own drift check, while the system only gets repairs (AGENTS.md, until 2027-01-31).
+    deployed binary with its own drift check, while the system only gets repairs (the user's decision of 2026-12-15, until 2027-01-31).
     C adds hand-written memory safety for agent-written input.
   The rule of thumb above (rare events: Python) holds. Re-evaluate when the judged path passes a few hundred calls
   a day, or when the judgment moves into a per-tool-call hook: then it belongs in f8-redline's Rust tokenizer, which
