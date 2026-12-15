@@ -213,7 +213,8 @@ main() {
     local box="$prefix/var/lib/proot-distro/containers/$DISTRO"
     # The kit writes its own marker once `proot-distro install` has returned 0, and only this kit creates
     # a container with this name, so a container without the marker is this kit's own cut-off install.
-    local done_mark="$box/.android-starter-installed"
+    # The marker sits inside the rootfs: proot-distro backup/restore carry only manifest.json and rootfs.
+    local done_mark="$box/rootfs/etc/android-starter-installed"
     if [ -e "$box" ] && [ ! -e "$done_mark" ]; then
         echo "上次安裝 Ubuntu 時被中斷，清掉沒裝完的部分後重裝。"
         proot-distro remove "$DISTRO"

@@ -9,7 +9,7 @@
 - **通用技能包** agent-skills（讓 Claude Code 照固定流程除錯、審查、規劃）
 - 一份給 AI 助手的**基本規則**：一律繁中、講白話、危險操作先問（`~/.claude/CLAUDE.md`、`~/.codex/AGENTS.md`，可以自己改；重跑安裝不會覆寫）
 
-不需要 root，不會動到手機原本的系統。Ubuntu 裝在專屬的容器 `starter-ubuntu`，手機上原本若有別的 Ubuntu，裡面的資料不會被動到（但 `desktop-stop` 會一併關掉正在跑的 XFCE 桌面，`ubuntu` 這個指令也會改成開這個新的）。
+不需要 root，不會動到手機原本的系統。Ubuntu 裝在專屬的容器 `starter-ubuntu`，手機上原本若有別的 Ubuntu，裡面的資料不會被動到；但要注意：安裝會建立（或覆寫同名的）`desktop`、`desktop-stop`、`ubuntu` 三個指令；別的 Ubuntu 的 XFCE 桌面正在跑時，`desktop` 只會切過去、不會再開一個，`desktop-stop` 也會把它關掉。
 
 ## 需要準備
 
