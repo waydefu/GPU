@@ -27,6 +27,12 @@ step "設定時區（台北）與語系（繁體中文）"
 ln -sf /usr/share/zoneinfo/Asia/Taipei /etc/localtime
 echo Asia/Taipei > /etc/timezone
 
+# The Docker ubuntu image (what proot-distro installs) is minimized and drops every translation,
+# which leaves the desktop in English. Keep translations for the packages installed from here on.
+if [ -f /etc/dpkg/dpkg.cfg.d/excludes ]; then
+    sed -i '\#/usr/share/locale/#d' /etc/dpkg/dpkg.cfg.d/excludes
+fi
+
 step "更新 Ubuntu 套件清單"
 apt-get update
 apt-get -y -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold upgrade

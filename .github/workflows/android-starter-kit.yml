@@ -48,6 +48,9 @@ jobs:
             . /etc/profile.d/android-starter.sh
             claude --version; codex --version; fd --version; rg --version | head -1; gh --version | head -1
             locale -a | grep -qi "zh_TW.utf8"
+            for mo in xfce4-panel xfce4-session thunar; do
+              test -f "/usr/share/locale/zh_TW/LC_MESSAGES/$mo.mo" || { echo "no zh_TW translation: $mo"; exit 1; }
+            done
             grep -q android-starter-rules /root/.claude/CLAUDE.md /root/.codex/AGENTS.md
             apt-get install -y --no-install-recommends xvfb x11-apps imagemagick >/dev/null
             Xvfb :0 -screen 0 1280x800x24 >/tmp/xvfb.log 2>&1 &
