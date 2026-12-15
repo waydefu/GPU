@@ -797,7 +797,7 @@ def selftest():
                 fh.write(t.replace(old, new, 1))
 
         cases = [(HERMES, "1. 使用者的原始要求", "1. 使用者的要求", "block completion-gate " + HERMES),
-                 (AGY, "lmkd 會在記憶體不足時", "lmkd 在記憶體不足時", "block dispatch-limits " + AGY),
+                 (AGY, "記憶體不足時 lmkd 會殺掉", "記憶體不足時 lmkd 殺掉", "block dispatch-limits " + AGY),
                  (AGY, "這三個客戶端自己的子代理", "這些客戶端自己的子代理", "block dispatch-table " + AGY),
                  ("/root/.codex/config.toml", "f8_hybrid2_launch.py", "f8_hybrid2_relay.py", "mcp codex"),
                  (CLAUDE, "選用", "選-用", "hybrid2-rule " + CLAUDE)]
@@ -833,7 +833,7 @@ def selftest():
         red = [n for g in groups for ok, n, _ in g() if not ok]
         assert red == ["claude hooks match deployed manifest", "claude redline wired and fails closed"], \
             f"selftest: removed redline not detected, got {red}"
-        mutate(CODEX, "3. 可執行的測試", "3. 測試")
+        mutate(CODEX, "3. 該在本機跑的測試", "3. 測試")
         sync()
         assert all(ok for ok, _, _ in check_blocks()), "selftest: sync did not repair the block"
         n = selftest_route(tmp + "/route")
