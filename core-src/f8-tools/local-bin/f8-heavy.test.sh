@@ -86,66 +86,109 @@ ok "T12 log has the refused line with its reason" "$(yes1 grep -qP '^\d+\trefuse
 mem 20000; F8_HEAVY_LOG=/proc/nope/x "$H" sh -c 'exit 3'; rc=$?
 ok "T12 unwritable log does not stop the job" "$(yes1 [ "$rc" = 3 ])" "rc $rc"
 
-# ---- CI-only: a full run that CI does anyway is refused with 76 (2026-12-15) ----
+# ---- CI-only: a whole run that CI does anyway is refused with 76 (2026-12-15) ----
 mem 20000; unset F8_HEAVY_LOCAL F8_HEAVY_CI_FILES
 ci="$T/ci-only.tsv"; export F8_HEAVY_CI_ONLY="$ci"
-printf '# <owner>/<repo><TAB>tokens\nother/repo\ttest:unit\nacme/shop\ttest:unit verify vitest+run playwright+test pytest\nacme/glob\t* verify' >"$ci"   # no final newline
+table() { printf '# <owner>/<repo> tokens\nother/repo\ttest:unit\nacme/shop\tverify test:rules test:unit=files vitest=files playwright+test=files pytest=files\nacme/glob\t* verify' >"$ci"; }   # no final newline
+table
 mkrepo() { mkdir -p "$T/$1" && git -C "$T/$1" init -q && git -C "$T/$1" remote add origin "$2"; }
 mkrepo listed https://github.com/acme/shop.git; mkrepo unlisted https://github.com/acme/blog.git
-cd "$T/listed"; : >"$F8_HEAVY_LOG"
-out=$("$H" echo run test:unit 2>"$T/err"); rc=$?
-ok "C1 full run of a CI-only script is refused with 76" "$(yes1 [ "$rc" = 76 ])" "rc $rc"
-ok "C1 refused command did not run" "$(yes1 [ -z "$out" ])" "stdout '$out'"
-ok "C1 message names the script and the repository" "$(yes1 grep -q "'test:unit' is a full run that CI does for acme/shop" "$T/err")" "$(sed -n 1p "$T/err")"
-ok "C1 message says what to do instead" "$(yes1 grep -q "run only the test files you changed" "$T/err")" "$(sed -n 2p "$T/err")"
-ok "C1 log has the ci-only line" "$(yes1 grep -qP '^\d+\tci-only\t\d+\t1500\t\ttest:unit in acme/shop, 0 test files\techo run test:unit$' "$F8_HEAVY_LOG")" "$(tail -n 1 "$F8_HEAVY_LOG")"
-out=$(cd "$T/unlisted" && "$H" echo run test:unit 2>&1); ok "C1-red the same command in a repository that is not listed runs" "$(yes1 [ "$out" = "run test:unit" ])" "$out"
-out=$(cd "$T" && "$H" echo run test:unit 2>&1); ok "C1-red outside a git repository it runs" "$(yes1 [ "$out" = "run test:unit" ])" "$out"
-out=$(F8_HEAVY_CI_ONLY="$T/none.tsv" "$H" echo run test:unit 2>&1); ok "C1-red without the table it runs" "$(yes1 [ "$out" = "run test:unit" ])" "$out"
-out=$("$H" echo run build 2>&1); ok "C1-red a command that names no token runs" "$(yes1 [ "$out" = "run build" ])" "$out"
+rc() { "$H" "$@" >/dev/null 2>&1; echo $?; }   # the exit code of f8-heavy <args>
+is() { ok "$1" "$(yes1 [ "$2" = "$3" ])" "got $2, want $3"; }
+cd "$T/listed"; mkdir -p src/dir out; : >"$F8_HEAVY_LOG"
 
-out=$("$H" echo run test:unit -- src/a.test.ts 2>&1); ok "C2 one named test file runs" "$(yes1 [ "$out" = "run test:unit -- src/a.test.ts" ])" "$out"
-"$H" echo test:unit a.test.ts b.spec.tsx c.test.mjs d.spec.js:12 tests/test_e.py::T::m >/dev/null 2>&1; rc=$?
-ok "C3 five test files of every spelling run" "$(yes1 [ "$rc" = 0 ])" "rc $rc"
-"$H" echo test:unit a.test.ts b.test.ts c.test.ts d.test.ts e.test.ts f.test.ts >/dev/null 2>&1; rc=$?
-ok "C3-red six test files are a group run: refused" "$(yes1 [ "$rc" = 76 ])" "rc $rc"
-F8_HEAVY_CI_FILES=6 "$H" echo test:unit a.test.ts b.test.ts c.test.ts d.test.ts e.test.ts f.test.ts >/dev/null 2>&1; rc=$?
-ok "C3 F8_HEAVY_CI_FILES moves the limit" "$(yes1 [ "$rc" = 0 ])" "rc $rc"
-"$H" echo test:unit src/dir src/x.ts latest.txt >/dev/null 2>&1; rc=$?
-ok "C3-red a directory or a source file is not a test file" "$(yes1 [ "$rc" = 76 ])" "rc $rc"
+out=$("$H" echo run test:unit 2>"$T/err"); r=$?
+is "C1 a =files token with no test file is refused with 76" "$r" 76
+is "C1 refused command did not run" "$out" ""
+ok "C1 message names the token, the counts and the repository" "$(yes1 grep -q "'test:unit' with 0 test files and 0 directories named is a whole run that CI does for acme/shop" "$T/err")" "$(sed -n 1p "$T/err")"
+ok "C1 message says what to do instead" "$(yes1 grep -q "instead name the test files you changed in this command" "$T/err")" "$(sed -n 2p "$T/err")"
+ok "C1 message limits the override" "$(yes1 grep -q "never because CI is slow or the work is not pushed yet" "$T/err")" "$(sed -n 3p "$T/err")"
+ok "C1 log has the ci-only line" "$(yes1 grep -qP '^\d+\tci-only\t\d+\t1500\t\ttest:unit in acme/shop, 0 test files, 0 directories\techo run test:unit$' "$F8_HEAVY_LOG")" "$(tail -n 1 "$F8_HEAVY_LOG")"
+is "C1-red the same command in a repository that is not listed runs" "$(cd "$T/unlisted" && "$H" echo run test:unit 2>&1)" "run test:unit"
+is "C1-red outside a git repository it runs" "$(cd "$T" && "$H" echo run test:unit 2>&1)" "run test:unit"
+is "C1-red without the table it runs" "$(F8_HEAVY_CI_ONLY="$T/none.tsv" "$H" echo run test:unit 2>&1)" "run test:unit"
+is "C1-red a command that names no token runs" "$("$H" echo run build 2>&1)" "run build"
 
-"$H" echo node_modules/.bin/vitest run >/dev/null 2>&1; rc=$?
-ok "C4 runner plus subcommand (a+b token, runner by basename) is refused" "$(yes1 [ "$rc" = 76 ])" "rc $rc"
-out=$("$H" echo npx playwright install chromium 2>&1); ok "C4-red the runner with another subcommand runs" "$(yes1 [ "$out" = "npx playwright install chromium" ])" "$out"
-out=$("$H" echo npx playwright test e2e/a.spec.ts 2>&1); ok "C4 the runner with one spec file runs" "$(yes1 [ "$out" = "npx playwright test e2e/a.spec.ts" ])" "$out"
-out=$("$H" echo run vitest 2>&1); ok "C4-red the second half of an a+b token alone is not the token" "$(yes1 [ "$out" = "run vitest" ])" "$out"
-out=$("$H" echo run test:unit:watch 2>&1); ok "C4-red a longer script name is not the token" "$(yes1 [ "$out" = "run test:unit:watch" ])" "$out"
-"$H" echo ./venv/bin/pytest >/dev/null 2>&1; rc=$?
-ok "C4 a token matches the basename of a path" "$(yes1 [ "$rc" = 76 ])" "rc $rc"
-out=$("$H" echo pytest tests/test_a.py 2>&1); ok "C4 python test file runs" "$(yes1 [ "$out" = "pytest tests/test_a.py" ])" "$out"
+"$H" echo verify src/a.test.ts >/dev/null 2>"$T/err"; r=$?
+is "C2 a whole-run token is refused even with a test file named" "$r" 76
+ok "C2 its message says there is no targeted form" "$(yes1 grep -q "'verify' is a whole run that CI does for acme/shop and has no targeted form" "$T/err")" "$(sed -n 1p "$T/err")"
+ok "C2 and points at the test runner, not at this command" "$(yes1 grep -q "with the test runner itself" "$T/err")" "$(sed -n 2p "$T/err")"
+is "C2 another whole-run token with a test file" "$(rc echo test:rules tests/firestore/x.test.ts)" 76
+is "C2 --help does not excuse a whole-run token" "$(rc echo verify --help)" 76
+is "C2-red the same test file with a =files token runs" "$(rc echo test:unit src/a.test.ts)" 0
+
+for f in a.test.ts b.spec.tsx c.test.mjs d.spec.js:12 e.test.cjs f.spec.jsx tests/test_e.py tests/test_e.py::T::m pkg/e_test.py; do
+  is "C3 $f is a test file" "$(rc echo test:unit "$f")" 0
+done
+for f in src/x.ts latest.txt test.ts a.test.txt contest_x.py spec.js a.test.ts.bak; do
+  is "C3-red $f is not a test file" "$(rc echo test:unit "$f")" 76
+done
+is "C3 five test files run" "$(rc echo test:unit a.test.ts b.test.ts c.test.ts d.test.ts e.test.ts)" 0
+is "C3-red six test files are a group run" "$(rc echo test:unit a.test.ts b.test.ts c.test.ts d.test.ts e.test.ts f.test.ts)" 76
+is "C3 F8_HEAVY_CI_FILES moves the limit" "$(F8_HEAVY_CI_FILES=6 rc echo test:unit a.test.ts b.test.ts c.test.ts d.test.ts e.test.ts f.test.ts)" 0
+
+is "C4-red a directory next to a test file is a directory run" "$(rc echo npx vitest run src/dir src/a.test.ts)" 76
+is "C4-red a directory after -- too" "$(rc echo test:unit -- src/dir src/a.test.ts)" 76
+is "C4-red an absolute directory too" "$(rc echo test:unit "$T/listed/src/dir" src/a.test.ts)" 76
+is "C4 a directory that is an option's value does not count" "$(rc echo test:unit --output out src/a.test.ts)" 0
+is "C4 a name that is no directory here does not count" "$(rc echo test:unit nosuchdir src/a.test.ts)" 0
+is "C4-red an excluded test file is not a named one" "$(rc echo test:unit --exclude src/slow.test.ts)" 76
+is "C4-red nor in the = form" "$(rc echo test:unit --exclude=src/slow.test.ts)" 76
+is "C4 an excluded file next to a named one" "$(rc echo test:unit --exclude src/slow.test.ts src/a.test.ts)" 0
+is "C4-red a test file before the token is not its target" "$(rc echo src/a.test.ts test:unit)" 76
+is "C4-red the bare runner is a whole run" "$(rc echo npx vitest)" 76
+is "C4-red the runner with an option only" "$(rc echo npx vitest --run)" 76
+is "C4-red the runner by basename" "$(rc echo node_modules/.bin/vitest run)" 76
+is "C4 the runner with one test file" "$(rc echo npx vitest run src/a.test.ts)" 0
+is "C4 --version is not a run" "$(rc echo npx vitest --version)" 0
+is "C4-red a+b token: runner then subcommand" "$(rc echo npx playwright test)" 76
+is "C4 a+b token: another subcommand runs" "$("$H" echo npx playwright install chromium 2>&1)" "npx playwright install chromium"
+is "C4 a+b token with one spec file" "$(rc echo npx playwright test e2e/a.spec.ts)" 0
+is "C4 the second half of an a+b token alone is not the token" "$(rc echo run test)" 0
+is "C4 a longer script name is not the token" "$(rc echo run test:unit:watch)" 0
+is "C4-red a token matches the basename of a path" "$(rc echo ./venv/bin/pytest)" 76
+is "C4 python test file runs" "$(rc echo pytest tests/test_a.py)" 0
 
 : >"$F8_HEAVY_LOG"
-out=$(F8_HEAVY_LOCAL='CI is down' "$H" echo verify 2>&1); ok "C5 F8_HEAVY_LOCAL runs it" "$(yes1 [ "$out" = verify ])" "$out"
+is "C5 F8_HEAVY_LOCAL runs it" "$(F8_HEAVY_LOCAL='CI is down' "$H" echo verify 2>&1)" verify
 ok "C5 the override and its reason are logged" "$(yes1 grep -qP '^\d+\toverride\t\d+\t1500\t\tlocal: CI is down\techo verify$' "$F8_HEAVY_LOG")" "$(sed -n 1p "$F8_HEAVY_LOG")"
-ok "C5 then it is admitted as usual" "$(yes1 grep -qP '^\d+\tadmitted\t0\t1500\t20000\t\techo verify$' "$F8_HEAVY_LOG")" "$(sed -n 2p "$F8_HEAVY_LOG")"
-F8_HEAVY_LOCAL= "$H" echo verify >/dev/null 2>&1; rc=$?
-ok "C5-red an empty F8_HEAVY_LOCAL is no override" "$(yes1 [ "$rc" = 76 ])" "rc $rc"
+ok "C5 then it is admitted as usual" "$(yes1 grep -qP '^\d+\tadmitted\t\d+\t1500\t20000\t\techo verify$' "$F8_HEAVY_LOG")" "$(sed -n 2p "$F8_HEAVY_LOG")"
+is "C5-red an empty F8_HEAVY_LOCAL is no override" "$(F8_HEAVY_LOCAL= rc echo verify)" 76
 
-mem 100; s=$SECONDS; F8_HEAVY_WAIT=30 "$H" echo verify >/dev/null 2>&1; rc=$?; d=$((SECONDS - s)); mem 20000
-ok "C6 refused before queueing (low RAM would wait 30 s and give 75)" "$(yes1 [ "$rc" = 76 ])" "rc $rc"
+mem 100; s=$SECONDS; r=$(F8_HEAVY_WAIT=30 rc echo verify); d=$((SECONDS - s)); mem 20000
+is "C6 refused before queueing (low RAM would wait 30 s and give 75)" "$r" 76
 ok "C6 refused at once" "$(yes1 [ "$d" -le 3 ])" "took ${d}s"
 
-for u in git@github.com:acme/shop.git ssh://git@github.com/acme/shop https://github.com/acme/shop/ /srv/git/acme/shop.git; do
-  git remote set-url origin "$u"; "$H" echo verify >/dev/null 2>&1; rc=$?
-  ok "C7 remote spelled $u is acme/shop" "$(yes1 [ "$rc" = 76 ])" "rc $rc"
+for u in git@github.com:acme/shop.git ssh://git@github.com/acme/shop https://github.com/acme/shop/ /srv/git/acme/shop.git https://github.com/Acme/Shop.git; do
+  git remote set-url origin "$u"; is "C7 remote spelled $u is acme/shop" "$(rc echo verify)" 76
 done
-git remote set-url origin https://github.com/acme/shop-fork.git; out=$("$H" echo verify 2>&1)
-ok "C7-red a repository whose name only starts the same is another repository" "$(yes1 [ "$out" = verify ])" "$out"
+git remote set-url origin https://github.com/acme/shop-fork.git
+is "C7-red a repository whose name only starts the same is another repository" "$(rc echo verify)" 0
+git remote set-url origin https://github.com/acme/shop.git
 
-mkrepo glob https://github.com/acme/glob.git; cd "$T/glob"; : >hi
-out=$("$H" echo hi 2>&1); ok "C8 a '*' token is not expanded to the files here" "$(yes1 [ "$out" = hi ])" "$out"
-"$H" echo verify >/dev/null 2>&1; rc=$?
-ok "C8 the table's last line is read without a final newline" "$(yes1 [ "$rc" = 76 ])" "rc $rc"
+printf 'acme/shop verify   test:unit=files\n' >"$ci"
+is "C8 spaces instead of a tab still separate the fields" "$(rc echo verify)" 76
+is "C8 and the tokens after them" "$(rc echo test:unit)" 76
+printf 'acme/shop\tverify playwright+test=files\r\n' >"$ci"
+is "C8 CRLF does not spoil the last token" "$(rc echo npx playwright test)" 76
+is "C8 CRLF: the first token still works" "$(rc echo verify)" 76
+table; mkrepo glob https://github.com/acme/glob.git; cd "$T/glob"; : >hi
+is "C8 a '*' token is not expanded to the files here" "$("$H" echo hi 2>&1)" hi
+is "C8 the table's last line is read without a final newline" "$(rc echo verify)" 76
+
+cd "$T/unlisted"
+is "C9 bash -c: the repository is the cd target, the words are the string's" "$(rc bash -c "cd $T/listed && echo verify")" 76
+is "C9 bash -lc and quotes inside the string" "$(rc bash -lc "cd '$T/listed'; echo \"test:unit\"")" 76
+is "C9 a later command in the string counts" "$(rc bash -c "cd $T/listed && echo test:unit src/a.test.ts && echo verify")" 76
+is "C9 a string of several lines" "$(rc bash -c "cd $T/listed
+echo verify")" 76
+is "C9 bash -c with a named test file runs" "$("$H" bash -c "cd $T/listed && echo test:unit src/a.test.ts" 2>&1)" "test:unit src/a.test.ts"
+is "C9 -C names the repository" "$(rc echo pnpm -C "$T/listed" verify)" 76
+is "C9 --dir= names the repository" "$(rc echo pnpm --dir="$T/listed" verify)" 76
+is "C9 a directory given by -C is not a test target" "$(rc echo pnpm -C "$T/listed" test:unit src/a.test.ts)" 0
+cd "$T/listed"
+is "C9-red a cd target that is not listed wins over this directory" "$("$H" bash -c "cd $T/unlisted && echo verify" 2>&1)" verify
+is "C9-red -C to a repository that is not listed" "$(rc echo pnpm -C "$T/unlisted" verify)" 0
 cd "$T"; export F8_HEAVY_CI_ONLY="$T/none.tsv"
 
 echo "fail=$fail"; exit $fail

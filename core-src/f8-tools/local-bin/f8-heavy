@@ -12,25 +12,24 @@
 # The command runs with the lock fds closed, so a daemon it leaves behind never blocks a slot.
 # F8_HEAVY_MIN_MB (floor, default 1500), F8_HEAVY_LOCK and F8_HEAVY_MEMINFO exist for tests and one-off tuning.
 # Test: H=/root/.local/bin/f8-heavy bash f8-heavy.test.sh (next to this file in waydefu/GPU; own lock dir, fake meminfo).
-# CI-only (2026-12-15, user's rule): a whole suite that CI runs anyway is not run on this phone. F8_HEAVY_CI_ONLY
-# (default ~/.config/f8-heavy/ci-only.tsv) has one line per repository, "<owner>/<repo><TAB><token> <token>...", matched
-# against the last two parts of `git remote get-url origin`. A token is an argument as written or its basename
-# (`test:unit`, `verify`), or `a+b` for an argument a followed by b (`vitest+run`, so `playwright install` is not one).
-# A command that names a token together with 1 to F8_HEAVY_CI_FILES (default 5) test files (`*.test.*`, `*.spec.*`,
-# `test_*.py`, `*_test.py`, a `:line` or `::name` suffix allowed) runs as before. With no test file, or more, it is
-# refused at once with exit 76: do not retry it and do not run it around f8-heavy; run the test files you changed, push,
-# and take CI's result on that commit as the full run. F8_HEAVY_LOCAL='<why CI cannot be used>' runs it anyway; both
-# cases are logged (`ci-only`, `override` with the reason). A repository that is not listed is not affected.
-# shortcut: like the browser detection, `bash -c '...'` strings and scripts that call other scripts are not followed.
-# Browser detection also reads what the args hide (2026-12-06): the cwd package.json line of any arg that is a
-# script name (`pnpm run test:e2e` is `playwright test`), and script files given as args.
-# shortcut: cwd package.json only and one level deep (a script that runs another script is not followed), and
-# `bash -c '...'` strings are not parsed; set F8_HEAVY_NEED_MB for those.
-# Every admission and refusal appends one line to F8_HEAVY_LOG (default ~/.local/state/f8-heavy/queue.tsv):
-# epoch, admitted|refused, seconds queued, need MB, MemAvailable MB, first reason it had to wait, command (80 chars).
-# shortcut: the log is never rotated (about 100 bytes a job).
-# shortcut: a job of the old one-slot version writes no .info, so a job starting right after it does not
-# reserve for it; that gap closes once the old queue has drained.
+# CI-only (2026-12-15, user's rule): a whole run that CI does anyway is not run on this phone. F8_HEAVY_CI_ONLY
+# (default ~/.config/f8-heavy/ci-only.tsv) has one line per repository: "<owner>/<repo> <token> <token>...", fields
+# separated by blanks, the repository compared without letter case against the last two parts of the origin URL of
+# the directory the command runs in (`cd <dir>` in a `bash -c` string, -C/--dir/--prefix/--cwd, else here).
+# A token is a word of the command as written or its basename (`verify`, `vitest`), or `a+b` for a word a (by
+# basename) followed by b (`playwright+test`, so `playwright install` is not one). The words are the arguments, or
+# the words of the string when the command is `bash|sh -c '<string>'`.
+#   token         a run with no targeted form (`verify`: a chain of checks): always refused.
+#   token=files   refused unless the words after it name 1 to F8_HEAVY_CI_FILES (default 5) test files (`*.test.*`,
+#                 `*.spec.*`, `test_*.py`, `*_test.py`; a `:line` or `::name` suffix allowed) and no directory. An
+#                 option's value and what follows --exclude/--ignore/--deselect do not count. --help, -h, --version
+#                 and --list are not runs.
+# A refusal is immediate, exit 76, before any queueing: do not retry it and do not run it without f8-heavy; run the
+# test files you changed, push, and take CI's result on that commit as the full run. F8_HEAVY_LOCAL='<reason>' runs
+# it anyway: only when CI does not do this exact run or CI is down. Both are logged (`ci-only`, `override`).
+# A repository that is not listed is not affected.
+# shortcut: scripts that call other scripts are not followed, a name filter (-t, --grep) is not a targeted run, and
+# variables in a `cd` target are not expanded (the directory then counts as here).
 [ $# -ge 1 ] || { echo "usage: f8-heavy <cmd> [args...]" >&2; exit 2; }
 L=${F8_HEAVY_LOCK:-/tmp/f8-heavy.lock}; slots=${F8_HEAVY_SLOTS:-2}; floor=${F8_HEAVY_MIN_MB:-1500}
 ramp=${F8_HEAVY_RAMP:-120}; wait=${F8_HEAVY_WAIT:-900}; need=${F8_HEAVY_NEED_MB:-}
@@ -52,28 +51,70 @@ log=${F8_HEAVY_LOG:-$HOME/.local/state/f8-heavy/queue.tsv}; cmd="$*"; w1=
 note() { mkdir -p "${log%/*}" 2>/dev/null && printf '%s\t%s\t%s\t%s\t%s\t%s\t%.80s\n' "$(date +%s)" "$1" "$SECONDS" "$need" "${m:-}" "$w1" "${cmd//[$'\t\n']/ }" >>"$log"; } 2>/dev/null
 lockf() { if [ "$1" = 1 ]; then echo "$L"; else echo "$L.$1"; fi; }
 ci=${F8_HEAVY_CI_ONLY:-$HOME/.config/f8-heavy/ci-only.tsv}
-if [ -r "$ci" ] && url=$(git remote get-url origin 2>/dev/null) && [ -n "$url" ]; then
-  url=${url%/}; url=${url%.git}; name=${url##*/}; rest=${url%/*}; repo="${rest##*[:/]}/$name"; toks=
-  while IFS=$'\t' read -r k v || [ -n "$k" ]; do [ "$k" = "$repo" ] && toks=$v; done <"$ci"
-  hit=; files=0; prev=; read -ra tk <<<"$toks"   # an array, so a token is never expanded as a glob
-  for a in "$@"; do
-    for t in "${tk[@]}"; do
-      case $t in
-        *+*) [ "${prev##*/}" = "${t%%+*}" ] && [ "$a" = "${t#*+}" ] && hit=${hit:-"${t%%+*} ${t#*+}"};;
-        *) { [ "$a" = "$t" ] || [ "${a##*/}" = "$t" ]; } && hit=${hit:-$t};;
-      esac
+if [ -r "$ci" ]; then
+  words=("$@"); dir=   # the words that get run: the arguments, or the words of a `bash -c '...'` string
+  if [[ ${1##*/} =~ ^(bash|sh|dash|zsh)$ ]]; then
+    for ((i = 2; i < $#; i++)); do
+      [[ ${!i} == -* ]] || break
+      if [[ ${!i} =~ ^-[a-zA-Z]*c$ ]]; then
+        j=$((i + 1)); s=${!j}; s=${s//[\'\"]/}; s=${s//[;&|()$'\n']/ }; read -ra words <<<"$s"; break
+      fi
     done
-    [[ $a =~ \.(test|spec)\.[cm]?[jt]sx?(:[0-9]+)*$ || $a =~ (^|/)test_[^/]+\.py(::.*)?$ || $a =~ _test\.py(::.*)?$ ]] && files=$((files + 1))
-    prev=$a
+  fi
+  prev=
+  for w in "${words[@]}"; do   # the repository is the one the command runs in: cd/-C/--dir, else this directory
+    case $prev in cd|-C|--dir|--prefix|--cwd) dir=${dir:-$w};; esac
+    case $w in --dir=*|--prefix=*|--cwd=*) dir=${dir:-${w#*=}};; esac
+    prev=$w
   done
-  if [ -n "$hit" ] && { [ "$files" -lt 1 ] || [ "$files" -gt "${F8_HEAVY_CI_FILES:-5}" ]; }; then
-    if [ -n "${F8_HEAVY_LOCAL:-}" ]; then
-      w1="local: ${F8_HEAVY_LOCAL//[$'\t\n']/ }"; note override; w1=
-    else
-      w1="$hit in $repo, $files test files"; note ci-only
-      echo "f8-heavy: '$hit' is a full run that CI does for $repo: not run on this machine (exit 76; do not retry, do not run it around f8-heavy)." >&2
-      echo "f8-heavy: run only the test files you changed (1 to ${F8_HEAVY_CI_FILES:-5}, named in the command), push, and take CI's result on that commit as the full run. If CI cannot be used: F8_HEAVY_LOCAL='<why>' f8-heavy ... (logged)." >&2
-      exit 76
+  dir=${dir/#\~\//$HOME/}; [ -d "$dir" ] || dir=.
+  if url=$(git -C "$dir" remote get-url origin 2>/dev/null) && [ -n "$url" ]; then
+    url=${url%/}; url=${url%.git}; name=${url##*/}; rest=${url%/*}; repo="${rest##*[:/]}/$name"; tk=()
+    while read -r k v || [ -n "$k" ]; do   # any blanks separate the fields; CRLF and letter case do not matter
+      k=${k%$'\r'}; v=${v%$'\r'}; [ "${k,,}" = "${repo,,}" ] && read -ra tk <<<"$v"   # an array: never a glob
+    done <"$ci"
+    max=${F8_HEAVY_CI_FILES:-5}; whole=; part=; files=0; dirs=0; norun=; prev=; seen=
+    testfile='(\.(test|spec)\.[cm]?[jt]sx?(:[0-9]+)*|(^|/)test_[^/]+\.py(::.*)?|_test\.py(::.*)?)$'
+    for w in "${words[@]}"; do
+      new=
+      for t in "${tk[@]}"; do
+        f=; [[ $t == *=files ]] && { f=1; t=${t%=files}; }
+        case $t in
+          *+*) [ "${prev##*/}" = "${t%%+*}" ] && [ "$w" = "${t#*+}" ] || continue; t="${t%%+*} ${t#*+}";;
+          *) [ "$w" = "$t" ] || [ "${w##*/}" = "$t" ] || continue;;
+        esac
+        new=1; if [ -n "$f" ]; then part=${part:-$t}; else whole=${whole:-$t}; fi
+      done
+      if [ -n "$seen" ] && [ -z "$new" ] && [[ $w != -* ]]; then   # what the run is aimed at, after the token
+        case $prev in
+          --exclude|--ignore|--deselect|--grep-invert) ;;
+          *) case $w in /*) p=$w;; *) p=$dir/$w;; esac
+             if [[ $w =~ $testfile ]]; then files=$((files + 1))
+             elif [[ $prev != -* || $prev == -- ]] && [ -d "$p" ]; then dirs=$((dirs + 1)); fi;;
+        esac
+      fi
+      case $w in --help|-h|--version|--list) norun=1;; esac
+      [ -n "$new" ] && seen=1
+      prev=$w
+    done
+    hit=
+    if [ -n "$whole" ]; then
+      hit=$whole; what="'$whole' is a whole run that CI does for $repo and has no targeted form"
+      how="run the test files you changed with the test runner itself (1 to $max files, no directory)"
+    elif [ -n "$part" ] && [ -z "$norun" ] && { [ "$files" -lt 1 ] || [ "$files" -gt "$max" ] || [ "$dirs" -gt 0 ]; }; then
+      hit=$part; what="'$part' with $files test files and $dirs directories named is a whole run that CI does for $repo"
+      how="name the test files you changed in this command (1 to $max files, no directory, no name filter)"
+    fi
+    if [ -n "$hit" ]; then
+      if [ -n "${F8_HEAVY_LOCAL:-}" ]; then
+        w1="local: ${F8_HEAVY_LOCAL//[$'\t\n']/ }"; note override; w1=
+      else
+        w1="$hit in $repo, $files test files, $dirs directories"; note ci-only
+        echo "f8-heavy: $what: not run on this machine (exit 76). Do not retry it; do not run it without f8-heavy." >&2
+        echo "f8-heavy: instead $how, then push: CI's result on that commit is the full run." >&2
+        echo "f8-heavy: F8_HEAVY_LOCAL='<reason>' f8-heavy ... runs it anyway and is logged: only when CI does not do this exact run (another config, a tool check) or CI is down, never because CI is slow or the work is not pushed yet." >&2
+        exit 76
+      fi
     fi
   fi
 fi
