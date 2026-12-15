@@ -207,8 +207,15 @@ notification per session (`--id`, replaced by the next one). Not forwarded: `aut
 The same hook reports the end of a turn from **Stop** and **StopFailure**, because the desktop app was never seen
 raising Notification (the hooks reference says every surface fires the same events and documents `idle_prompt` about
 60 s after a reply; on 2026-12-10 the ledger held 129 turn ends, 76 followed by more than 90 s of silence, and no
-Notification row). The text is fixed: `這一輪結束了`, with the number of background tasks still running when there
-are any, or `這一輪因錯誤中斷（<error type>）`; the transcript and `last_assistant_message` are not read. A Stop
+Notification row). Since 2026-12-15 (the user asked that it say which chat and what) the title is the chat's name,
+the last `custom-title` record in the last 256 KiB of `transcript_path` (Claude Code re-appends it every few dozen
+KiB; without one, the project folder, and a linked worktree shows its repository's name). A Stop's text is the first
+sentence of `last_assistant_message` (headings, code, tables and rules skipped, Markdown marks removed, 80
+characters), or `等你決定：<question>` when the reply's last line is a question; without a reply, `這一輪結束了`. The
+number of background tasks still running follows when there are any. StopFailure stays `這一輪因錯誤中斷（<error
+type>）`. The reply's first sentence therefore shows on the notification shade and the lock screen;
+`F8_NOTIFY_PLAIN=1` (in `settings.json` `env`) restores the fixed text and the folder title and reads neither the
+transcript nor the reply. A Stop
 less than 15 s (`F8_NOTIFY_MIN_TURN_S`, 0 = off) after the session's last UserPromptSubmit row in the resource ledger
 is not reported, since the user is still at the screen; no such row in the last 256 KiB means a long turn. Known
 limits: the ledger row is written up to about 3 s after the prompt (the sampler reads the battery first), so the

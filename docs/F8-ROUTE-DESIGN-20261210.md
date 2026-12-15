@@ -978,11 +978,16 @@ A skeleton of exactly this shape passed `claude plugin validate` on the installe
 Claude's global rules: the ladder table, the memory table and the `f8_dispatch.py` line are replaced by:
 
 > 派工：直接用 Agent 或 Workflow，`description` 以 `<類別>:` 開頭（驗收沒過重派寫 `<類別>+N:`，N＝這件工作到目前為止失敗的次數），不帶
-> `model`（使用者指定模型時才帶）。派工說明寫明工作樹、介面與要通過的檢查。模型、思考程度、技能、
+> `model`（使用者指定模型時才帶）。派工說明寫明工作樹、介面與要通過的檢查。模型、思考程度、
 > 數量上限與記憶體由 f8-route 在派出當下套用，不要自己量記憶體；
-> 回 `HOLD` 就照它寫的備案做。兩件以上同時派，用一個 Workflow 交一次結果。任務開始要選技能時跑
-> `f8-route plan '<任務事實>'`。系統提示裡沒有 `F8-ROUTE on` 時，派工前先跑 `f8-route <類別>`，照它印的
+> 回 `HOLD` 就照它寫的備案做。兩件以上同時派，用一個 Workflow 交一次結果。
+> 系統提示裡沒有 `F8-ROUTE on` 時，派工前先跑 `f8-route <類別>`，照它印的
 > 模型與上限派。
+
+2026-12-15 (user decision): the words 技能 and the `f8-route plan` sentence left this line. Skills are no longer
+suggested per dispatch (`skills.apply_types` is empty); `f8-implementer` preloads `agent-skills:ponytail` and
+`agent-skills:verification-integrity` through `skills:` in its definition. Measured reason: since 2026-12-08, 419
+subagents loaded a catalog skill 10 times, so the suggestion line cost context and changed little.
 
 Shared rules: `dispatch-limits` is split as v2 specified. A new block `dispatch-table` (sentence plus
 table, rendered from params) goes to Codex, AGY, Hermes and the roster; Claude's file does not get it.
