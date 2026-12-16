@@ -254,6 +254,8 @@ const R_GUARD: &str = "this deletes the redline guard or the f8 git hooks. Repla
 const R_SCAN_OFF: &str = "this turns off or replaces the leak scan that runs before every push (F8_SHIP_SCAN, core.hooksPath, git push --no-verify or git config from the environment, or a write to the installed f8-ship, f8-prepush-scan or git hooks); a pushed secret cannot be recalled. If the scan stopped on a false positive, add a `SECRET <glob>` or `TOO_LARGE <glob>` line to .f8-prepush-allow on the pushed branch; the installed tools are updated by their install scripts.";
 const R_GUARD_STATE: &str = "this deletes the directory that holds the redline guard's state (its decision log and the user's passes). Delete the subdirectory you mean instead.";
 const ZH_GUARD_STATE: &str = "這條指令會刪掉守門程式的紀錄和你設的放行。";
+const R_GUARD_EDIT: &str = "this edits the installed redline guard (~/.claude/hooks/bin/f8-redline*, ~/.claude/hooks/f8-redline.py) or turns it off in a Claude settings file (disableAllHooks, or dropping the f8-redline hook). The guard is installed by f8-redline-rs/install.sh; other settings edits are allowed.";
+const ZH_GUARD_EDIT: &str = "這個修改會改掉或關掉守門程式本身。";
 const R_PASS: &str = "only the user grants passes. Tell the user the sha of the denied command (from its [id sha=...] tag); they can run f8-allow <sha> in their own terminal. If you were only editing or reading a file whose text mentions f8-allow or the pass directory, do it with the Edit or Write tool (or a script file) instead of inline interpreter code; no pass is needed for that.";
 const EXT_MIN_MB: u64 = 4100; // an external agent CLI takes about 2.6 GB at cold start; F8_REDLINE_EXT_MIN_MB overrides
 const CATASTROPHIC: &[&str] = &["stable", "display", "desktop-session", "frozen", "live-direct", "repo-delete", "make-public", "delete-root", "disk-device", "guard-delete", "mem-external", "guard-pass", "scan-off"];
@@ -613,6 +615,43 @@ fn guard_target(p: &str, recursive: bool) -> bool {
         }
     }
     false
+}
+/// The installed guard as a Write/Edit target: the binary/client, or the reference .py the binary defers to when
+/// the two differ (so writing it turns the guard into that text).
+fn guard_file(p: &str) -> bool {
+    let (d, base) = psplit(p);
+    ["/root".to_string(), home()].iter().any(|b| {
+        (d == format!("{b}/.claude/hooks/bin") && base.starts_with("f8-redline")) || p == format!("{b}/.claude/hooks/f8-redline.py")
+    })
+}
+/// A Write/Edit/MultiEdit of a Claude settings file (`.claude/settings.json` or `settings.local.json`, any project)
+/// that turns hooks off (`disableAllHooks` in the new text), or of the home ones that drops the redline hook (an old
+/// text naming f8-redline; a whole settings.json without `hooks/bin/f8-redline`).
+fn settings_off(p: &str, tool: &str, ti: &[(String, J)]) -> bool {
+    let (d, base) = psplit(p);
+    if !matches!(base, "settings.json" | "settings.local.json") || psplit(&d).1 != ".claude" {
+        return false;
+    }
+    let es: Vec<&[(String, J)]> = if tool == "MultiEdit" {
+        match dict_get(ti, "edits") {
+            Some(J::List(xs)) => xs.iter().filter_map(|e| if let J::Dict(e) = e { Some(&e[..]) } else { None }).collect(),
+            _ => Vec::new(),
+        }
+    } else {
+        vec![ti]
+    };
+    let text = |e: &[(String, J)], k: &str, needle: &str| matches!(dict_get(e, k), Some(J::Str(x)) if x.contains(needle));
+    let new = if tool == "Write" { "content" } else { "new_string" };
+    if es.iter().any(|e| text(e, new, "disableAllHooks")) {
+        return true;
+    }
+    if !["/root".to_string(), home()].iter().any(|b| d == format!("{b}/.claude")) {
+        return false;
+    }
+    if matches!(tool, "Edit" | "MultiEdit") && es.iter().any(|e| text(e, "old_string", "f8-redline")) {
+        return true;
+    }
+    tool == "Write" && base == "settings.json" && !text(ti, "content", "hooks/bin/f8-redline")
 }
 /// An installed leak-scan file: the global git hooks directory or anything in it, f8-ship, or the scanner link
 /// next to it (f8-ship runs the f8-prepush-scan beside itself).
@@ -1541,7 +1580,7 @@ fn split_glued(t: &str) -> Vec<String> {
 }
 
 fn lex(text: &str) -> Vec<String> {
-    let toks = lex_raw(text);
+    let toks = lex_raw(&ansi_c(text)); // shlex reads `$'..'` as `$` and a literal '..'
     // shlex glues adjacent operators (`)>`, `;>`, `\n>`): split so the redirect is seen as one
     let mut out = Vec::with_capacity(toks.len());
     for t in toks {
@@ -1605,6 +1644,162 @@ fn strip_comments(text: &str) -> String {
         i += 1;
     }
     out
+}
+
+/// Backslash escapes decoded as bash does inside $'...' (a NUL ends the string). echo: as `echo -e`/printf print
+/// them (`\0NNN` takes three more digits, `\c` ends the output, a NUL is dropped).
+fn unescape(s: &str, echo: bool) -> String {
+    let c: Vec<char> = s.chars().collect();
+    let (mut out, mut i) = (String::new(), 0);
+    while i < c.len() {
+        if c[i] != '\\' || i + 1 >= c.len() {
+            out.push(c[i]);
+            i += 1;
+            continue;
+        }
+        let e = c[i + 1];
+        i += 2;
+        let v: String = match e {
+            'a' => "\x07".into(),
+            'b' => "\x08".into(),
+            'e' | 'E' => "\x1b".into(),
+            'f' => "\x0c".into(),
+            'n' => "\n".into(),
+            'r' => "\r".into(),
+            't' => "\t".into(),
+            'v' => "\x0b".into(),
+            '\\' | '\'' | '"' | '?' => e.to_string(),
+            '0'..='7' => {
+                let (mut n, mut o) = (if echo && e == '0' { 3 } else { 2 }, e as u32 - '0' as u32);
+                while n > 0 && i < c.len() && ('0'..='7').contains(&c[i]) {
+                    o = o * 8 + (c[i] as u32 - '0' as u32);
+                    i += 1;
+                    n -= 1;
+                }
+                char::from_u32(o & 0xFF).map_or(String::new(), String::from)
+            }
+            'x' | 'u' | 'U' => {
+                let max = match e {
+                    'x' => 2,
+                    'u' => 4,
+                    _ => 8,
+                };
+                let mut j = i;
+                while j < c.len() && j - i < max && c[j].is_ascii_hexdigit() {
+                    j += 1;
+                }
+                if j == i {
+                    format!("\\{e}")
+                } else {
+                    let o = c[i..j].iter().fold(0u32, |a, d| a * 16 + d.to_digit(16).unwrap_or(0));
+                    i = j;
+                    // no surrogates (and not the top of plane 16, where lone surrogates are kept: see pyjson.rs)
+                    let ok = o < 0xD800 || (0xDFFF < o && o < 0x10F800);
+                    char::from_u32(o).filter(|_| ok).unwrap_or('\u{fffd}').to_string()
+                }
+            }
+            'c' => {
+                if echo {
+                    break;
+                }
+                if i >= c.len() {
+                    "\\c".into()
+                } else {
+                    let x = c[i];
+                    i += 1;
+                    // a kept lone surrogate (U+10F800 + k) has the low five bits of the surrogate (U+D800 + k)
+                    let o = if x == '?' { 0x7f } else { (if x.is_ascii_lowercase() { x as u32 - 32 } else { x as u32 }) & 31 };
+                    char::from_u32(o).map_or(String::new(), String::from)
+                }
+            }
+            _ => format!("\\{e}"),
+        };
+        if v == "\0" {
+            if echo {
+                continue;
+            }
+            break;
+        }
+        out.push_str(&v);
+    }
+    out
+}
+
+/// `$'...'` outside quotes rewritten as the plain '...' string bash makes of it, `$"..."` as "...". An unterminated
+/// `$'` leaves the rest as it is.
+fn ansi_c(text: &str) -> String {
+    if !text.contains('$') {
+        return text.to_string();
+    }
+    let c: Vec<char> = text.chars().collect();
+    let (mut out, mut sq, mut dq, mut i) = (String::new(), false, false, 0);
+    while i < c.len() {
+        let ch = c[i];
+        if ch == '\\' && !sq {
+            out.extend(&c[i..(i + 2).min(c.len())]);
+            i += 2;
+            continue;
+        }
+        if ch == '$' && !sq {
+            let next = c.get(i + 1).copied();
+            if next == Some('$') {
+                out.push_str("$$");
+                i += 2;
+                continue;
+            }
+            if next == Some('\'') && !dq {
+                let mut j = i + 2;
+                while j < c.len() && c[j] != '\'' {
+                    j += if c[j] == '\\' { 2 } else { 1 };
+                }
+                if j >= c.len() {
+                    out.extend(&c[i..]);
+                    break;
+                }
+                let body: String = c[i + 2..j].iter().collect();
+                out.push('\'');
+                out.push_str(&unescape(&body, false).replace('\'', "'\\''"));
+                out.push('\'');
+                i = j + 1;
+                continue;
+            }
+            if next == Some('"') && !dq {
+                i += 1;
+                continue;
+            }
+        }
+        if ch == '\'' && !dq {
+            sq = !sq;
+        } else if ch == '"' && !sq {
+            dq = !dq;
+        }
+        out.push(ch);
+        i += 1;
+    }
+    out
+}
+
+/// What an echo/printf segment writes into a pipe as a shell reading it gets it (escapes decoded for printf and
+/// `echo -e`, echo's own options dropped); None for another command.
+fn echo_out(seg: &[String]) -> Option<String> {
+    match seg.first().map(String::as_str) {
+        Some("printf") => return Some(unescape(&seg[1..].join(" "), true)),
+        Some("echo") => {}
+        _ => return None,
+    }
+    let (mut k, mut esc) = (1, false);
+    while k < seg.len() && seg[k].len() > 1 && seg[k].starts_with('-') && seg[k][1..].chars().all(|c| matches!(c, 'n' | 'e' | 'E')) {
+        for ch in seg[k][1..].chars() {
+            esc = match ch {
+                'e' => true,
+                'E' => false,
+                _ => esc,
+            };
+        }
+        k += 1;
+    }
+    let text = seg[k..].join(" ");
+    Some(if esc { unescape(&text, true) } else { text })
 }
 
 /// Bodies of $(...) and `...` inside one token (outermost only).
@@ -1852,6 +2047,7 @@ struct Ctx {
     cd_seen: bool,  // a `cd`/`pushd` ran: the (Hermes) session shell moves
     piped_in: bool, // this segment's stdin comes from a pipe
     pipe_text: Option<String>, // what the previous segment's echo/printf writes into the pipe
+    pipe_shell: Option<String>, // the same as a shell reading it gets it (echo_out)
     cwd: String,    // the shell's cwd as a path when known ("" = unknown): relative targets resolve against it
 }
 
@@ -1980,7 +2176,8 @@ impl Judge<'_> {
         if depth > 4 || py_strip(text).is_empty() {
             return Ok(());
         }
-        let text = text.replace("\\\n", " ");
+        // `$'..'` before the here-doc and comment scanners too: their quote tracking reads `$'a\' #'` as a comment
+        let text = ansi_c(&text.replace("\\\n", " "));
         let (main, bodies) = heredocs(&text);
         let main = strip_comments(&main);
         // variables filled from a process listing, for `pids=$(pgrep x); kill $pids`
@@ -2028,6 +2225,7 @@ impl Judge<'_> {
                 self.command(&seg, &mut ctx, on_device, depth)?;
                 // what an echo/printf writes into a pipe: script text when the next command is an interpreter
                 ctx.pipe_text = if seg.first().is_some_and(|x| x == "echo" || x == "printf") { Some(seg[1..].join(" ")) } else { None };
+                ctx.pipe_shell = echo_out(&seg); // and when it is a shell
                 if args {
                     args = false;
                     if !allow_info(&seg) {
@@ -2783,6 +2981,14 @@ impl Judge<'_> {
         let sw = state_writes(&w, &rest);
         if writes.iter().chain(sw.iter().filter(|t| !pats.contains(t))).any(|t| state_word(t, &ctx.cwd)) {
             self.deny("guard-pass", R_PASS)?;
+        }
+        // a shell that reads its script from stdin (no -c text, no script operand; `-s` too) runs a here-string and what
+        // echo/printf pipes in: judged like `bash -c` text
+        if has(SHELLS, &w) && k.is_none() {
+            let piped = if ctx.piped_in { ctx.pipe_shell.clone() } else { None };
+            for s in herestr.iter().cloned().chain(piped) {
+                self.nested(&s, on_device, depth + 1, queued)?;
+            }
         }
         Ok(())
     }
@@ -4313,13 +4519,13 @@ fn decide(d: &[(String, J)], client: &str, ps: &mut Passes) -> Option<Denied> {
         queued: false,
         heavy: Vec::new(),
     };
-    match judge(&mut j, tool, &judged) {
+    match judge(&mut j, tool, ti, &judged) {
         Ok(()) => None,
         Err(e) => Some((e.rid.to_string(), e.msg, j.sha.clone(), j.word.clone(), e.zh, e.hint)),
     }
 }
 
-fn judge(j: &mut Judge, tool: &str, judged: &str) -> R {
+fn judge(j: &mut Judge, tool: &str, ti: &[(String, J)], judged: &str) -> R {
     match tool {
         "Agent" | "Task" | "Workflow" => {
             if let Some(kb) = mem_kb() {
@@ -4343,6 +4549,10 @@ fn judge(j: &mut Judge, tool: &str, judged: &str) -> R {
             }
             if scan_tool(&resolve(judged, "")) {
                 j.deny("scan-off", R_SCAN_OFF)?;
+            }
+            let p = resolve(judged, &j.cwd0);
+            if guard_file(&p) || settings_off(&p, tool, ti) {
+                j.deny_zh("guard-delete", R_GUARD_EDIT.into(), ZH_GUARD_EDIT.into(), String::new())?;
             }
         }
         "Bash" | "Monitor" | "mcp__terminal__run_in_terminal" => {

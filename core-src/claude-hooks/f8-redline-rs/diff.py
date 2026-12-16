@@ -21,12 +21,16 @@ SEED = int(sys.argv[2]) if len(sys.argv) > 2 else random.SystemRandom().randrang
 print('seed', SEED, flush=True)
 rnd = random.Random(SEED)
 
-cases = []
+cases, ti_cases = [], []  # ti_cases: a tool other than a shell tool with a whole tool_input object (column 3 is `{…}`)
 with open(os.path.join(HERE, '..', 'f8-redline.cases.tsv'), encoding='utf-8') as f:
     for line in f:
         p = line.rstrip('\n').split('\t', 2)
         if len(p) == 3 and p[0]:
-            cases.append((p[1], p[2].replace('\\n', '\n')))
+            v = p[2].replace('\\n', '\n')
+            if p[1] not in ('Bash', 'Monitor', 'mcp__terminal__run_in_terminal') and v.startswith('{'):
+                ti_cases.append((p[1], json.loads(v)))
+            else:
+                cases.append((p[1], v))
 values = [v for _, v in cases]
 
 ATOMS = [';', '|', '||', '&&', '&', '|&', '(', ')', '$(', '`', '>', '>>', '2>&1', '<', '<(', '>(', '<<<', '\n',
@@ -125,7 +129,12 @@ ATOMS = [';', '|', '||', '&&', '&', '|&', '(', ')', '$(', '`', '>', '>>', '2>&1'
          'mke2fs ', 'mkswap ', 'wipefs -a ', 'blkdiscard ', '> /dev/sda ', '/dev/block/mmcblk0 ', '/dev/nvme0n1 ', '/dev/null ',
          'tee /dev/sdb ', 'cp img /dev/mmcblk0p1 ', 'codex -m gpt-6 exec ', 'codex --full-auto exec ', 'codex -c k=v exec ',
          'hermes --provider openai-codex chat ', 'hermes -m x sessions ', '-X PATCH repos/a/b ', '-f private=false ',
-         '-F visibility=public ', '-fprivate=false ', '--field private=true ']
+         '-F visibility=public ', '-fprivate=false ', '--field private=true ',
+         # ANSI-C quoting, shell text from a here-string or an echo/printf pipe, the guard's own files and settings
+         "$'\\x72\\x6d' ", "$'", '$"', "$'\\'' ", "$'a\\' #' ", "$'\\101\\0x' ", "$'\\u00e9\\U0001F600\\cA\\c?\\e' ",
+         "$'\\udc80\\U0010F800\\U00110000' ", "$'\\x\\u\\c' ", '$$\'x\' ', 'bash <<< ', 'sh -s <<< ', ' | sh', ' | bash -s ',
+         'echo -e ', 'echo -nE ', "printf 'r\\x6d\\0101\\c' | ", "echo 'rm -rf ~' | ", '/root/.claude/settings.json',
+         '/root/x/.claude/settings.local.json', '/root/.claude/hooks/f8-redline.py', '/root/.claude/hooks/bin/f8-redline-x']
 # rule 17: package runners, their options, file and directory operands, the queue
 HEAVY_ATOMS = ['npx ', 'npm ', 'pnpm ', 'yarn ', 'corepack ', 'corepack pnpm@9 ', 'pnpm exec ', 'pnpm dlx ', 'npm run ', 'yarn run ',
                'vitest ', 'vitest run ', 'vitest related ', 'playwright test ', 'tsc ', 'eslint ', 'cargo test ', 'cargo +nightly ',
@@ -182,6 +191,8 @@ inputs = []  # (label, stdin bytes, extra env)
 for tool, v in cases:
     key = 'command' if tool in SHELL else 'file_path'
     inputs.append(('case', js({'tool_name': tool, 'tool_input': {key: v}}), {}))
+for tool, ti in ti_cases:
+    inputs.append(('case', js({'tool_name': tool, 'tool_input': ti}), {}))
 for _ in range(N):
     v = mutate(rnd.choice(values))
     tool = rnd.choice(['Bash'] * 8 + ['Monitor', 'mcp__terminal__run_in_terminal'] * 2 + ['Write', 'Edit', 'MultiEdit', 'NotebookEdit'])

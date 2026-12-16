@@ -60,6 +60,10 @@ R_GUARD = ("this deletes the redline guard or the f8 git hooks. Replacing the gu
 R_GUARD_STATE = ("this deletes the directory that holds the redline guard's state (its decision log and the user's "
                  "passes). Delete the subdirectory you mean instead.")
 ZH_GUARD_STATE = "這條指令會刪掉守門程式的紀錄和你設的放行。"
+R_GUARD_EDIT = ("this edits the installed redline guard (~/.claude/hooks/bin/f8-redline*, ~/.claude/hooks/f8-redline.py) "
+                "or turns it off in a Claude settings file (disableAllHooks, or dropping the f8-redline hook). The guard "
+                "is installed by f8-redline-rs/install.sh; other settings edits are allowed.")
+ZH_GUARD_EDIT = "這個修改會改掉或關掉守門程式本身。"
 R_SCAN_OFF = ("this turns off or replaces the leak scan that runs before every push (F8_SHIP_SCAN, core.hooksPath, "
               "git push --no-verify or git config from the environment, or a write to the installed f8-ship, "
               "f8-prepush-scan or git hooks); a pushed secret cannot be recalled. If the scan stopped on a false "
@@ -296,6 +300,36 @@ def guard_target(p, recursive):
         if under(p, gh) or recursive and (under(bindir, p) or under(gh, p)):
             return True
     return False
+
+
+def guard_file(p):
+    """The installed guard as a Write/Edit target: the binary/client, or the reference .py the binary defers to when
+    the two differ (so writing it turns the guard into that text)."""
+    return any(posixpath.dirname(p) == b + "/.claude/hooks/bin" and posixpath.basename(p).startswith("f8-redline") or
+               p == b + "/.claude/hooks/f8-redline.py" for b in ("/root", home()))
+
+
+def settings_off(p, tool, ti):
+    """A Write/Edit/MultiEdit of a Claude settings file (`.claude/settings.json` or `settings.local.json`, any project)
+    that turns hooks off (`disableAllHooks` in the new text), or of the home ones that drops the redline hook (an old
+    text naming f8-redline; a whole settings.json without `hooks/bin/f8-redline`)."""
+    d, base = posixpath.split(p)
+    if base not in ("settings.json", "settings.local.json") or posixpath.basename(d) != ".claude":
+        return False
+    if tool == "MultiEdit":
+        es = [e for e in ti.get("edits") if isinstance(e, dict)] if isinstance(ti.get("edits"), list) else []
+    else:
+        es = [ti]
+    new = [e.get("content" if tool == "Write" else "new_string") for e in es]
+    old = [e.get("old_string") for e in es] if tool in ("Edit", "MultiEdit") else []
+    if any(isinstance(x, str) and "disableAllHooks" in x for x in new):
+        return True
+    if d not in (b + "/.claude" for b in ("/root", home())):
+        return False
+    if any(isinstance(x, str) and "f8-redline" in x for x in old):
+        return True
+    c = ti.get("content")
+    return tool == "Write" and base == "settings.json" and not (isinstance(c, str) and "hooks/bin/f8-redline" in c)
 
 
 def scan_tool(p):
@@ -630,6 +664,104 @@ def interp(w):
     """A command that runs script text or its stdin as code: python*, perl, node, ruby, deno, bun, php, lua."""
     return w in ("perl", "node", "nodejs", "ruby", "deno", "bun", "php", "lua") or \
         re.fullmatch(r'python[0-9.]*', w) is not None
+
+
+ESCAPES = {'a': '\a', 'b': '\b', 'e': '\x1b', 'E': '\x1b', 'f': '\f', 'n': '\n', 'r': '\r', 't': '\t', 'v': '\v',
+           '\\': '\\', "'": "'", '"': '"', '?': '?'}
+
+
+def unescape(s, echo=False):
+    """Backslash escapes decoded as bash does inside $'...' (a NUL ends the string). echo: as `echo -e`/printf print
+    them (`\\0NNN` takes three more digits, `\\c` ends the output, a NUL is dropped)."""
+    out, i = [], 0
+    while i < len(s):
+        c = s[i]
+        if c != '\\' or i + 1 >= len(s):
+            out.append(c); i += 1; continue
+        e, i = s[i + 1], i + 2
+        if e in ESCAPES:
+            v = ESCAPES[e]
+        elif e in '01234567':
+            n, o = (3 if echo and e == '0' else 2), int(e)
+            while n and i < len(s) and s[i] in '01234567':
+                o, i, n = o * 8 + int(s[i]), i + 1, n - 1
+            v = chr(o & 0xFF)
+        elif e in 'xuU':
+            j = i
+            while j < len(s) and j - i < {'x': 2, 'u': 4, 'U': 8}[e] and s[j] in '0123456789abcdefABCDEF':
+                j += 1
+            if j == i:
+                v = '\\' + e
+            else:
+                o, i = int(s[i:j], 16), j
+                # no surrogates (and not the top of plane 16, where the Rust port keeps lone surrogates)
+                v = chr(o) if o < 0xD800 or 0xDFFF < o < 0x10F800 else '\ufffd'
+        elif e == 'c':
+            if echo:
+                break
+            if i >= len(s):
+                v = '\\c'
+            else:
+                x, i = s[i], i + 1
+                v = '\x7f' if x == '?' else chr((ord(x) - 32 if 'a' <= x <= 'z' else ord(x)) & 31)
+        else:
+            v = '\\' + e
+        if v == '\0':
+            if echo:
+                continue
+            break
+        out.append(v)
+    return ''.join(out)
+
+
+def ansi_c(text):
+    """`$'...'` outside quotes rewritten as the plain '...' string bash makes of it, `$"..."` as "...". An unterminated
+    `$'` leaves the rest as it is."""
+    if '$' not in text:
+        return text
+    out, sq, dq, i = [], False, False, 0
+    while i < len(text):
+        c = text[i]
+        if c == '\\' and not sq:
+            out.append(text[i:i + 2]); i += 2; continue
+        if c == '$' and not sq:
+            if text.startswith('$$', i):
+                out.append('$$'); i += 2; continue
+            if text.startswith("$'", i) and not dq:
+                j = i + 2
+                while j < len(text) and text[j] != "'":
+                    j += 2 if text[j] == '\\' else 1
+                if j >= len(text):
+                    out.append(text[i:])
+                    break
+                out.append("'" + unescape(text[i + 2:j]).replace("'", "'\\''") + "'")
+                i = j + 1
+                continue
+            if text.startswith('$"', i) and not dq:
+                i += 1
+                continue
+        if c == "'" and not dq:
+            sq = not sq
+        elif c == '"' and not sq:
+            dq = not dq
+        out.append(c); i += 1
+    return ''.join(out)
+
+
+def echo_out(seg):
+    """What an echo/printf segment writes into a pipe as a shell reading it gets it (escapes decoded for printf and
+    `echo -e`, echo's own options dropped); None for another command."""
+    if seg[:1] == ["printf"]:
+        return unescape(' '.join(seg[1:]), True)
+    if seg[:1] != ["echo"]:
+        return None
+    k, esc = 1, False
+    while k < len(seg) and re.fullmatch(r'-[neE]+', seg[k]):
+        for ch in seg[k][1:]:
+            esc = True if ch == 'e' else False if ch == 'E' else esc
+        k += 1
+    text = ' '.join(seg[k:])
+    return unescape(text, True) if esc else text
 
 
 def plain_subst(s):
@@ -1141,6 +1273,7 @@ class Judge:
     # ---------- lexing ----------
     @staticmethod
     def lex(text):
+        text = ansi_c(text)  # shlex reads `$'..'` as `$` and a literal '..'
         lx = shlex.shlex(text, posix=True, punctuation_chars=PUNCT)
         lx.whitespace, lx.whitespace_split, lx.commenters = ' \t\r', True, ''
         try:
@@ -1280,7 +1413,8 @@ class Judge:
     def evaluate(self, text, on_device=False, depth=0):
         if depth > 4 or not text.strip():
             return
-        text = text.replace('\\\n', ' ')
+        # `$'..'` before the here-doc and comment scanners too: their quote tracking reads `$'a\' #'` as a comment
+        text = ansi_c(text.replace('\\\n', ' '))
         main, bodies = self.heredocs(text)
         main = self.strip_comments(main)
         # variables filled from a process listing, for `pids=$(pgrep x); kill $pids`
@@ -1308,7 +1442,7 @@ class Judge:
         ctx = {"cwd_frozen": bool(here and fz(self.cwd0)),
                "cwd_live": bool(here and LIVE_DIR.search(GLOB.sub('', self.cwd0))), "pipe_frozen": False,
                "blk_frozen": 0, "cd_seen": False, "piped_in": False, "cwd": self.cwd0 if here else "",
-               "pipe_text": None}
+               "pipe_text": None, "pipe_shell": None}
         seg, piped = [], False
         # an unquoted $(…) or `…` in command position: [closer, open depth, names f8-allow]; `args` then holds
         # True while the words after it (its arguments) are collected
@@ -1321,6 +1455,7 @@ class Judge:
                 self.command(seg, ctx, on_device, depth)
                 # what an echo/printf writes into a pipe: script text when the next command is an interpreter
                 ctx["pipe_text"] = ' '.join(seg[1:]) if seg[:1] in (["echo"], ["printf"]) else None
+                ctx["pipe_shell"] = echo_out(seg)  # and when it is a shell
                 if args:
                     args = False
                     if seg not in ALLOW_INFO:
@@ -1785,6 +1920,11 @@ class Judge:
             self.deny("guard-pass", R_PASS)
         if any(state_word(t, ctx["cwd"]) for t in writes + [t for t in self.state_writes(w, rest) if t not in pats]):
             self.deny("guard-pass", R_PASS)
+        # a shell that reads its script from stdin (no -c text, no script operand; `-s` too) runs a here-string and what
+        # echo/printf pipes in: judged like `bash -c` text
+        if w in SHELLS and k is None:
+            for s in herestr + ([ctx["pipe_shell"]] if ctx["piped_in"] and ctx["pipe_shell"] is not None else []):
+                self.nested(s, on_device, depth + 1, queued)
 
     @staticmethod
     def sed_scripts(rest):
@@ -2467,6 +2607,8 @@ def decide(d, client="", passes=None):
                 j.deny("guard-pass", R_PASS)
             if scan_tool(resolve(judged, "")):
                 j.deny("scan-off", R_SCAN_OFF)
+            if guard_file(resolve(judged, cwd)) or settings_off(resolve(judged, cwd), tool, ti):
+                j.deny("guard-delete", R_GUARD_EDIT, zh=ZH_GUARD_EDIT)
         elif tool in ("Bash", "Monitor", "mcp__terminal__run_in_terminal"):
             shell = Judge.shell_text(judged)  # a python/perl/node/ruby here-doc body is not a shell command
             if pgrep_wait(shell):

@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Feeds every case in f8-redline.cases.tsv (expected<TAB>tool<TAB>command-or-path) to the hook; exit 1 on any mismatch.
+# Feeds every case in f8-redline.cases.tsv (expected<TAB>tool<TAB>command-or-path; for a tool other than Bash, Monitor
+# and the terminal tool a third column starting with `{` is the whole tool_input JSON) to the hook; exit 1 on any mismatch.
 # Then: memory gates with a fake meminfo (F8_MEMINFO), the session cwd, garbage input, the decision log and user
 # passes. HOOK overrides the hook command (default: the Python reference), CASES the cases file.
 # Never touches the real decision log or pass directory. Needs bash, python3 and jq.
@@ -21,7 +22,9 @@ while IFS=$'\t' read -r want tool val; do
   val=${val//\\n/$'\n'}
   [ -z "$want" ] && continue
   case "$tool" in Bash|Monitor|mcp__terminal__run_in_terminal) j=$(jq -cn --arg t "$tool" --arg v "$val" '{tool_name:$t,tool_input:{command:$v}}');;
-                  *) j=$(jq -cn --arg t "$tool" --arg v "$val" '{tool_name:$t,tool_input:{file_path:$v}}');; esac
+                  *) case "$val" in  # another tool: a path, or the whole tool_input object
+                       '{'*) j=$(jq -cn --arg t "$tool" --argjson ti "$val" '{tool_name:$t,tool_input:$ti}');;
+                       *) j=$(jq -cn --arg t "$tool" --arg v "$val" '{tool_name:$t,tool_input:{file_path:$v}}');; esac;; esac
   got=$($HOOK <<<"$j" | dec); check "$want" "${got:-allow}" "[$tool] $val"
 done < "$CASES"
 

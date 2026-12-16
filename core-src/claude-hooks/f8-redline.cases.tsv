@@ -1482,3 +1482,44 @@ deny	Bash	declare -n r; printf -v r %s F8_SHIP_SCAN; r=/bin/true; declare -x F8_
 deny	Bash	declare -n r; printf -v r %s F8_SHIP_SCAN; r=/bin/true; declare -x -- -p F8_SHIP_SCAN; f8-ship push
 allow	Bash	export -n F8_SHIP_SCAN
 allow	Bash	declare -p F8_SHIP_SCAN
+deny	Bash	rm -rf ~
+deny	Bash	git push origin main
+deny	Bash	$'\x72\x6d' -rf ~
+deny	Bash	git $'push' origin main
+deny	Bash	$'g\x69t' push origin main
+deny	Bash	$'\162\155' -rf ~
+deny	Bash	$'\u0072m' -rf ~
+deny	Bash	$'r\0x'm -rf ~
+deny	Bash	$"rm" -rf ~
+deny	Bash	bash -c "$'\x72m' -rf ~"
+deny	Bash	eval $'rm -rf ~'
+deny	Bash	echo $'a\' #'; rm -rf ~
+deny	Bash	echo $'\' <<E'\nrm -rf ~\nE
+deny	Bash	echo 'rm -rf ~' | sh
+deny	Bash	echo 'git push origin main' | bash
+deny	Bash	echo -n 'rm -rf ~' | sh
+deny	Bash	echo -e 'r\x6d -rf ~' | sh
+deny	Bash	printf 'r\x6d -rf ~' | sh
+deny	Bash	bash <<< 'rm -rf ~'
+deny	Bash	bash -s <<< 'rm -rf ~'
+deny	Bash	sh <<'E'\nrm -rf ~\nE
+allow	Bash	echo hi | bash
+allow	Bash	bash <<< 'ls'
+allow	Bash	$'ls' -la
+allow	Bash	printf 'a\n' | sh
+allow	Bash	bash x.sh <<< 'rm -rf ~'
+allow	Bash	echo -E 'r\x6d -rf ~' | sh
+allow	Bash	echo "$'rm -rf ~'"
+deny	Write	{"file_path":"/root/.claude/settings.json","content":"{}"}
+deny	Edit	{"file_path":"/root/.claude/hooks/bin/f8-redline","old_string":"x","new_string":"y"}
+deny	Write	{"file_path":"/root/.claude/hooks/f8-redline.py","content":""}
+deny	Write	{"file_path":"/root/.claude/hooks/bin/f8-redline-client","content":""}
+deny	Write	{"file_path":"/root/projects/x/.claude/settings.local.json","content":"{\"disableAllHooks\": true}"}
+deny	Edit	{"file_path":"/root/.claude/settings.json","old_string":"/root/.claude/hooks/bin/f8-redline","new_string":"true"}
+deny	MultiEdit	{"file_path":"/root/x/.claude/settings.json","edits":[{"old_string":"a","new_string":"b"},{"old_string":"c","new_string":"\"disableAllHooks\": true"}]}
+allow	Edit	{"file_path":"/root/.claude/settings.json","old_string":"\"allow\": [","new_string":"\"allow\": [\"Bash(ls)\", "}
+allow	Write	{"file_path":"/root/projects/x/.claude/settings.json","content":"{\"permissions\": {}}"}
+allow	Write	{"file_path":"/tmp/x","content":"disableAllHooks"}
+allow	Write	{"file_path":"/root/.claude/settings.json","content":"{\"hooks\": \"/root/.claude/hooks/bin/f8-redline\"}"}
+allow	Write	{"file_path":"/root/.claude/settings.local.json","content":"{}"}
+allow	Edit	{"file_path":"/root/projects/x/.claude/settings.json","old_string":"f8-redline","new_string":"y"}
