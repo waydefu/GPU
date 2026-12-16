@@ -2459,8 +2459,12 @@ struct Judge<'a> {
     client: String, // set for Codex/Hermes/AGY input (see to_claude)
     queued: bool, // inside the `bash -c`/eval text or here-doc of an f8-heavy/f8-shot command
     heavy: Vec<(usize, String)>, // (class 0-4 = H1-H5, word) of the heavy commands not run through f8-heavy
-    extra: VecDeque<(Extra, bool, u32, bool)>, // what extra_checks judges: (what, on_device, depth, queued)
+    extra: VecDeque<(Extra, bool, u32, bool, Vars)>, // what extra_checks judges: (what, on_device, depth, queued, variables then)
+    extra_size: usize, // characters queued, with their variables (past 64 KiB: big-var)
 }
+
+/// A copy of vars, procvars, tmpvars, allowvars, cfg_home and its size in characters (Judge.queue).
+type Vars = (HashMap<String, String>, HashSet<String>, HashSet<String>, HashSet<String>, bool, usize);
 
 impl Judge<'_> {
     /// Python Judge.deny: Err unless a user pass covers it.
@@ -2524,7 +2528,10 @@ impl Judge<'_> {
     /// can only add a deny, never take a line away from the first reading. As Judge.extra_checks.
     fn extra_checks(&mut self) -> R {
         // judging queues more: they are read too
-        while let Some((x, on_device, depth, queued)) = self.extra.pop_front() {
+        while let Some((x, on_device, depth, queued, st)) = self.extra.pop_front() {
+            if self.extra_size > 65536 {
+                break;
+            }
             let stdin = matches!(x, Extra::Stdin(..));
             let mut texts: Vec<(String, bool, bool)> = Vec::new(); // (text, queued, view)
             match x {
@@ -2562,19 +2569,28 @@ impl Judge<'_> {
                             j += 1;
                         }
                         let ctoks = if j < lines.len() { lex(&strip_comments(lines[j])) } else { Vec::new() };
-                        if ctoks.iter().any(|w| matches!(basename(w), "su" | "eval") || has(SHELLS, basename(w))) {
+                        if pipe_shell(&ctoks) {
                             let all: Vec<String> = ptoks.iter().chain(&ctoks).cloned().collect();
                             texts.push((bodies[b - 1].1.clone(), queued || heredoc_queued(&all), false));
                         }
                     }
                 }
             }
-            for (s, q, view) in texts {
+            for (n, (s, q, view)) in texts.into_iter().enumerate() {
                 if stdin && s.chars().count() > 65536 {
                     // printf's format reuse multiplies; too large to judge
                     self.deny("big-var", R_BIG)?;
                     continue;
                 }
+                if n > 0 {
+                    // another copy of the variables
+                    self.extra_size += st.5;
+                    if self.extra_size > 65536 {
+                        break;
+                    }
+                }
+                (self.vars, self.procvars, self.tmpvars, self.allowvars, self.cfg_home) =
+                    (st.0.clone(), st.1.clone(), st.2.clone(), st.3.clone(), st.4);
                 let old = self.queued;
                 self.queued = q;
                 let r = self.evaluate(&s, on_device, depth, view);
@@ -2582,26 +2598,51 @@ impl Judge<'_> {
                 r?;
             }
         }
+        if self.extra_size > 65536 {
+            // too much to judge
+            self.deny("big-var", R_BIG)?;
+        }
         Ok(())
+    }
+
+    /// Queue what x makes (size characters) for extra_checks with a copy of the variables as they are now. Past 64 KiB
+    /// queued, the copies counted, nothing more is queued and extra_checks denies big-var. As Judge.queue.
+    fn queue(&mut self, x: impl FnOnce() -> Extra, on_device: bool, depth: u32, queued: bool, size: usize) {
+        if self.extra_size > 65536 {
+            return;
+        }
+        let len = |s: &String| s.chars().count();
+        let n = self.vars.iter().map(|(k, v)| len(k) + len(v)).sum::<usize>()
+            + self.procvars.iter().chain(&self.tmpvars).chain(&self.allowvars).map(len).sum::<usize>();
+        self.extra_size += size + n;
+        if self.extra_size <= 65536 {
+            let st = (self.vars.clone(), self.procvars.clone(), self.tmpvars.clone(), self.allowvars.clone(), self.cfg_home, n);
+            self.extra.push_back((x(), on_device, depth, queued, st));
+        }
     }
 
     fn evaluate(&mut self, text: &str, on_device: bool, depth: u32, view: bool) -> R {
         if depth > 4 || py_strip(text).is_empty() {
             return Ok(());
         }
+        // queued only when extra_checks may judge it; the command itself is not counted against 64 KiB (see queue)
+        let size = if depth > 0 { text.chars().count() } else { 0 };
         let (main, bodies) = if view {
             // extra_checks: the text as bash reads it
             let (main, bodies) = heredocs(text);
-            if !bodies.is_empty() {
-                self.extra.push_back((Extra::Pipe(main.clone(), bodies.clone()), on_device, depth + 1, self.queued));
+            if bodies.iter().any(|(h, _)| h.contains('|')) {
+                self.queue(|| Extra::Pipe(main.clone(), bodies.clone()), on_device, depth + 1, self.queued, size);
             }
             (ansi_c(&main), bodies) // quotes read again without the here-doc bodies
         } else {
-            self.extra.push_back((Extra::View(text.to_string()), on_device, depth, self.queued));
+            if text.contains("$'") || text.contains("$\"") || text.contains("\\\n") || text.contains('#') {
+                // what ansi_c changes
+                self.queue(|| Extra::View(text.to_string()), on_device, depth, self.queued, size);
+            }
             let text = text.replace("\\\n", " ");
             let (main, bodies) = heredocs(&text);
-            if !bodies.is_empty() {
-                self.extra.push_back((Extra::Pipe(main.clone(), bodies.clone()), on_device, depth + 1, self.queued));
+            if bodies.iter().any(|(h, _)| h.contains('|')) {
+                self.queue(|| Extra::Pipe(main.clone(), bodies.clone()), on_device, depth + 1, self.queued, size);
             }
             (strip_comments(&main), bodies)
         };
@@ -3406,10 +3447,12 @@ impl Judge<'_> {
         if writes.iter().chain(sw.iter().filter(|t| !pats.contains(t))).any(|t| state_word(t, &ctx.cwd)) {
             self.deny("guard-pass", R_PASS)?;
         }
-        if has(SHELLS, &w) {
+        if has(SHELLS, &w) && (!herestr.is_empty() || ctx.piped_in) {
             // what it may read from stdin, for extra_checks
-            let seg = if ctx.piped_in { Some(ctx.pipe_seg.clone()) } else { None };
-            self.extra.push_back((Extra::Stdin(w, rest, herestr, seg), on_device, depth + 1, self.queued || queued));
+            let seg = if ctx.piped_in { Some(&ctx.pipe_seg) } else { None };
+            let size = rest.iter().chain(&herestr).chain(seg.into_iter().flatten()).map(|s| s.chars().count()).sum();
+            let q = self.queued || queued;
+            self.queue(|| Extra::Stdin(w, rest, herestr, seg.cloned()), on_device, depth + 1, q, size);
         }
         Ok(())
     }
@@ -4031,6 +4074,34 @@ fn heredoc_queued(toks: &[String]) -> bool {
         }
     }
     own.unwrap_or_else(|| shells.iter().all(|&q| q))
+}
+
+const PIPE_WRAPPERS: &[&str] = &[
+    "command", "exec", "nohup", "time", "builtin", "f8-heavy", "f8-shot", "rtk", "env", "sudo", "nice", "stdbuf", "setsid",
+    "ionice", "chrt", "taskset", "timeout", "xargs",
+];
+
+/// A simple command on this line (lexed) that may run a script read from the pipe: its command word, after assignments
+/// and keywords, is a shell, su or eval, or a wrapper (`env`, `timeout`, `xargs`, a launcher, ...) with one among its
+/// words. A shell named as an argument (`grep -c bash`) is not. As Python pipe_shell.
+fn pipe_shell(toks: &[String]) -> bool {
+    let shell = |x: &str| has(SHELLS, x) || x == "su" || x == "eval";
+    let mut seg: Vec<&str> = Vec::new();
+    for t in toks.iter().map(String::as_str).chain([";"]) {
+        if (!t.is_empty() && all_punct(t) && !t.contains(['<', '>'])) || t == "<(" || t == ">(" {
+            let names: Vec<&str> =
+                seg.iter().skip_while(|x| assign_split(x).is_some() || has(KEYWORDS, x)).map(|x| basename(x)).collect();
+            if names.first().is_some_and(|&w| {
+                shell(w) || ((has(PIPE_WRAPPERS, w) || has(LAUNCHERS, w)) && names.iter().any(|&x| shell(x)))
+            }) {
+                return true;
+            }
+            seg.clear();
+        } else {
+            seg.push(t);
+        }
+    }
+    false
 }
 
 /// A test override of rule 17. Only read when F8_MEMINFO is set too, so it can switch nothing off that F8_MEMINFO
@@ -4944,6 +5015,7 @@ fn decide(d: &[(String, J)], client: &str, ps: &mut Passes) -> Option<Denied> {
         queued: false,
         heavy: Vec::new(),
         extra: VecDeque::new(),
+        extra_size: 0,
     };
     match judge(&mut j, tool, ti, &judged) {
         Ok(()) => None,

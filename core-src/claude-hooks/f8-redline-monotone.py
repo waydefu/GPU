@@ -55,7 +55,8 @@ ATOMS = [";", "|", "&&", "\n", " ", "'", '"', "\\", "\\\n", "#", " # c", "`", "$
          "bash -c ", "eval ", "| bash", "| sh /dev/stdin", "bash <<< ", "echo ", "echo -e ", "printf ", "printf '%s\\n' ",
          "printf '%%%%%s' a a ", "'%b' ", "%c", "%.*s", "\\0", "\\012", "\\c", "adb devices", "rm -rf ~", "git push -f",
          "f8-allow --rule x", "kill -9 $(pgrep x)", "it's", "\\ #", "a\\;#", "x=$(echo f8-allow)", "f8-heavy bash <<E\n",
-         "adb -P 5038 shell <<E\n", "EOF", "Q", "E"]
+         "adb -P 5038 shell <<E\n", "EOF", "Q", "E", "export\\\nHOME=/tmp/x; ", 'rm -rf "$HOME" ', "grep -c bash\n",
+         "| env -i bash\n", "A=$A$A; ", "bash<<<$A; "]
 
 
 def mutate(v):

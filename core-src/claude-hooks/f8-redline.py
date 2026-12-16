@@ -1186,6 +1186,30 @@ def heredoc_queued(toks):
     return all(shells) if own is None else own
 
 
+PIPE_WRAPPERS = {"command", "exec", "nohup", "time", "builtin", "f8-heavy", "f8-shot", "rtk", "env", "sudo", "nice",
+                 "stdbuf", "setsid", "ionice", "chrt", "taskset", "timeout", "xargs"} | LAUNCHERS
+
+
+def pipe_shell(toks):
+    """A simple command on this line (lexed) that may run a script read from the pipe: its command word, after
+    assignments and keywords, is a shell, su or eval, or a wrapper (`env`, `timeout`, `xargs`, a launcher, ...) with
+    one among its words. A shell named as an argument (`grep -c bash`) is not."""
+    seg = []
+    for t in toks + [';']:
+        if t and all(c in PUNCT for c in t) and not ('<' in t or '>' in t) or t in ('<(', '>('):
+            k = 0
+            while k < len(seg) and (re.match(r'[A-Za-z_]\w*=', seg[k]) or seg[k] in KEYWORDS):
+                k += 1
+            names = [os.path.basename(x) for x in seg[k:]]
+            if names and (names[0] in SHELLS | {"su", "eval"} or
+                          names[0] in PIPE_WRAPPERS and any(x in SHELLS | {"su", "eval"} for x in names)):
+                return True
+            seg = []
+        else:
+            seg.append(t)
+    return False
+
+
 def heavy_env(k):
     """A test override of rule 17. Only read when F8_MEMINFO is set too, so it can switch nothing off that F8_MEMINFO
     (which the older memory rules read) does not already decide."""
@@ -1459,7 +1483,8 @@ class Judge:
         self.word = ""  # real first word of the simple command being judged (for the decision log)
         self.queued = False  # inside the `bash -c`/eval text or here-doc of an f8-heavy/f8-shot command
         self.heavy = []  # (H1-H5, word) of the heavy commands not run through f8-heavy
-        self.extra = []  # what extra_checks judges: (kind, what, on_device, depth, queued)
+        self.extra = []  # what extra_checks judges: (kind, what, on_device, depth, queued, variables then)
+        self.extra_size = 0  # characters queued, with their variables (past 64 KiB: big-var)
 
     def deny(self, rid, r, zh="", hint=""):
         if not self.passes.lift(rid, self.sha, self.word, (rid, r, self.sha, self.word, zh, hint)):
@@ -1613,8 +1638,13 @@ class Judge:
         stdin: a shell that reads its script from stdin (no -c text, no script operand, or /dev/stdin; `-s`, `+x`,
         `+o posix` are options) runs a here-string and what an echo/printf pipes in.
         pipe: a here-doc whose operator line ends in a pipe (`cat <<Q |`) feeds its body to the pipeline that goes on
-        after the body: judged when that line names a shell, as a body is when its own line does."""
-        for kind, x, on_device, depth, queued in self.extra:  # judging queues more: they are read too
+        after the body: judged when a command word of that line is a shell (pipe_shell), as a body is when its own
+        line names one.
+        Each text is judged from the variables as they were when it was queued (the first reading's later
+        assignments, which bash may read otherwise, do not reach it). Past 64 KiB queued: big-var."""
+        for kind, x, on_device, depth, queued, st in self.extra:  # judging queues more: they are read too
+            if self.extra_size > 65536:
+                break
             texts = []  # (text, queued, view)
             if kind == "view":
                 v = ansi_c(x)
@@ -1641,30 +1671,53 @@ class Judge:
                     while j < len(lines) and not lines[j].strip():
                         j += 1
                     ctoks = self.lex(self.strip_comments(lines[j])) if j < len(lines) else []
-                    if any(os.path.basename(w) in SHELLS | {"su", "eval"} for w in ctoks):
+                    if pipe_shell(ctoks):
                         texts.append((bodies[b - 1][1], queued or heredoc_queued(ptoks + ctoks), False))
-            for s, q, view in texts:
+            for n, (s, q, view) in enumerate(texts):
                 if kind == "stdin" and len(s) > 65536:  # printf's format reuse multiplies; too large to judge
                     self.deny("big-var", R_BIG)
                     continue
+                if n:  # another copy of the variables
+                    self.extra_size += st[5]
+                    if self.extra_size > 65536:
+                        break
+                self.vars, self.procvars, self.tmpvars, self.allowvars, self.cfg_home = \
+                    dict(st[0]), set(st[1]), set(st[2]), set(st[3]), st[4]
                 old, self.queued = self.queued, q
                 self.evaluate(s, on_device, depth, view)
                 self.queued = old
+        if self.extra_size > 65536:  # too much to judge
+            self.deny("big-var", R_BIG)
+
+    def queue(self, kind, x, on_device, depth, queued, size):
+        """Queue x (size characters) for extra_checks with a copy of the variables as they are now. Past 64 KiB queued,
+        the copies counted, nothing more is queued and extra_checks denies big-var."""
+        if self.extra_size > 65536:
+            return
+        n = sum(len(k) + len(v) for k, v in self.vars.items()) + sum(map(len, self.procvars)) + \
+            sum(map(len, self.tmpvars)) + sum(map(len, self.allowvars))
+        self.extra_size += size + n
+        if self.extra_size <= 65536:
+            self.extra.append((kind, x, on_device, depth, queued, (dict(self.vars), set(self.procvars),
+                               set(self.tmpvars), set(self.allowvars), self.cfg_home, n)))
 
     def evaluate(self, text, on_device=False, depth=0, view=False):
         if depth > 4 or not text.strip():
             return
+        # queued only when extra_checks may judge it; the command itself is not counted against 64 KiB (see queue)
+        size = len(text) if depth else 0
         if view:  # extra_checks: the text as bash reads it
             main, bodies = self.heredocs(text)
-            if bodies:
-                self.extra.append(("pipe", (main, bodies), on_device, depth + 1, self.queued))
+            if any('|' in h for h, _ in bodies):
+                self.queue("pipe", (main, bodies), on_device, depth + 1, self.queued, size)
             main = ansi_c(main)  # quotes read again without the here-doc bodies
         else:
-            self.extra.append(("view", text, on_device, depth, self.queued))
+            if "$'" in text or '$"' in text or '\\\n' in text or '#' in text:  # what ansi_c changes
+                self.queue("view", text, on_device, depth, self.queued, size)
             text = text.replace('\\\n', ' ')
             main, bodies = self.heredocs(text)
-            if bodies:
-                self.extra.append(("pipe", (main, bodies), on_device, depth + 1, self.queued))
+            if any('|' in h for h, _ in bodies):
+                self.queue("pipe", (main, bodies), on_device, depth + 1, self.queued, size)
             main = self.strip_comments(main)
         # variables filled from a process listing, for `pids=$(pgrep x); kill $pids`
         # `(?<!\w)[^\WA-Za-z_]*` starts each try at a word's start (the name is the word from its first letter or `_`, as
@@ -2171,9 +2224,10 @@ class Judge:
             self.deny("guard-pass", R_PASS)
         if any(state_word(t, ctx["cwd"]) for t in writes + [t for t in self.state_writes(w, rest) if t not in pats]):
             self.deny("guard-pass", R_PASS)
-        if w in SHELLS:  # what it may read from stdin, for extra_checks
-            self.extra.append(("stdin", (w, rest, herestr, ctx["pipe_seg"] if ctx["piped_in"] else None), on_device,
-                               depth + 1, self.queued or queued))
+        if w in SHELLS and (herestr or ctx["piped_in"]):  # what it may read from stdin, for extra_checks
+            seg = ctx["pipe_seg"] if ctx["piped_in"] else None
+            self.queue("stdin", (w, rest, herestr, seg), on_device, depth + 1, self.queued or queued,
+                       sum(map(len, rest + herestr + (seg or []))))
 
     @staticmethod
     def sed_scripts(rest):

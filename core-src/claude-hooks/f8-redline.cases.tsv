@@ -1630,3 +1630,19 @@ deny	Bash	# bash <<EOF\n{ : $'\''; cat <<Q\nadb devices\nQ\n} | bash\nEOF
 deny	Bash	printf '%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%s' a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a | bash
 deny	Bash	cat <<Q |\nadb devices\nQ\nbash
 allow	Bash	cat <<Q |\nadb devices\nQ\ngrep adb
+deny	Bash	export\\nHOME=/tmp/x; rm -rf "$HOME"
+deny	Bash	echo $'\' ; HOME=/tmp/x ; echo \'' ; rm -rf "$HOME"
+deny	Bash	export\\nDISPLAY=:3; glxgears
+deny	Bash	echo $'\' ; export DISPLAY=:3 ; echo \'' ; xfce4-session-logout
+deny	Bash	export\\nPREFIX=/tmp/x; rm -rf $PREFIX
+deny	Bash	export\\nHOME=/tmp/x; rm -rf $HOME/.local/state/f8-redline
+deny	Bash	export\\nANDROID_ADB_SERVER_PORT=5038; adb devices
+allow	Bash	cat <<'EOF' |\nadb devices is the command we used\nEOF\ngrep -c bash
+deny	Bash	cat <<Q |\nadb devices\nQ\n# x\n\nbash
+deny	Bash	cat <<Q |\nadb devices\nQ\ntee /dev/null | env -i bash
+deny	Bash	A=xxxxxxx; A=$A$A; A=$A$A; A=$A$A; A=$A$A; A=$A$A; A=$A$A; A=$A$A; A=$A$A; A=$A$A; A=$A$A; A=$A$A; A=$A$A; A=$A$A; bash<<<$A; bash<<<$A; bash<<<$A; 
+deny	Bash	export\\nHOME=/tmp/x; bash -c $'rm -rf "$HOME"'
+deny	Bash	export\\nHOME=/tmp/x; bash <<< 'rm -rf "$HOME"'
+deny	Bash	export\\nHOME=/tmp/x\ncat <<Q |\nrm -rf "$HOME"\nQ\nbash
+allow	Bash	HOME=/tmp/x; bash -c $'rm -rf "$HOME"'
+deny	Bash	bash -c $'rm -rf "$HOME"'; HOME=/tmp/x

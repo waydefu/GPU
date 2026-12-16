@@ -145,7 +145,9 @@ ATOMS = [';', '|', '||', '&&', '&', '|&', '(', ')', '$(', '`', '>', '>>', '2>&1'
          "<<Q `'`", "%.*s' 0x2 ", '%(a%nb)T', '\\ #',
          # a here-doc's pipeline going on after its body, a here-doc in a comment, `%%` and a format reused per argument
          'cat <<Q |\nadb devices\nQ\nbash\n', ' |\n', '# python3 <<EOF\n', "# bash <<Q\n", "printf '%%%%%s' a a ",
-         "printf '\\0\\0%s' '' '' "]
+         "printf '\\0\\0%s' '' '' ",
+         # a variable the first reading sets and bash does not; a shell as an argument or after a wrapper; a doubled variable
+         'export\\\nHOME=/tmp/x; ', 'rm -rf "$HOME" ', 'grep -c bash\n', '| env -i bash\n', 'A=$A$A; ', 'bash<<<$A; ']
 # rule 17: package runners, their options, file and directory operands, the queue
 HEAVY_ATOMS = ['npx ', 'npm ', 'pnpm ', 'yarn ', 'corepack ', 'corepack pnpm@9 ', 'pnpm exec ', 'pnpm dlx ', 'npm run ', 'yarn run ',
                'vitest ', 'vitest run ', 'vitest related ', 'playwright test ', 'tsc ', 'eslint ', 'cargo test ', 'cargo +nightly ',
