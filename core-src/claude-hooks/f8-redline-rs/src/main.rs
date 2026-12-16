@@ -642,7 +642,8 @@ fn settings_off(p: &str, tool: &str, ti: &[(String, J)]) -> bool {
     };
     let text = |e: &[(String, J)], k: &str, needle: &str| matches!(dict_get(e, k), Some(J::Str(x)) if x.contains(needle));
     let new = if tool == "Write" { "content" } else { "new_string" };
-    if es.iter().any(|e| text(e, new, "disableAllHooks")) {
+    // JSON `\uXXXX` decoded: `"\u0064isableAllHooks"` is the same key
+    if es.iter().any(|e| matches!(dict_get(e, new), Some(J::Str(x)) if json_u(x).contains("disableAllHooks"))) {
         return true;
     }
     if !["/root".to_string(), home()].iter().any(|b| d == format!("{b}/.claude")) {
@@ -652,6 +653,23 @@ fn settings_off(p: &str, tool: &str, ti: &[(String, J)]) -> bool {
         return true;
     }
     tool == "Write" && base == "settings.json" && !text(ti, "content", "hooks/bin/f8-redline")
+}
+/// re.sub(r'\\u([0-9a-fA-F]{4})', chr, s): JSON `\uXXXX` escapes decoded (a surrogate becomes U+FFFD: only
+/// ASCII is looked for in the result).
+fn json_u(s: &str) -> String {
+    let c: Vec<char> = s.chars().collect();
+    let (mut out, mut i) = (String::new(), 0);
+    while i < c.len() {
+        if c[i] == '\\' && c.get(i + 1) == Some(&'u') && i + 6 <= c.len() && c[i + 2..i + 6].iter().all(|x| x.is_ascii_hexdigit()) {
+            let o = c[i + 2..i + 6].iter().fold(0u32, |a, d| a * 16 + d.to_digit(16).unwrap_or(0));
+            out.push(char::from_u32(o).unwrap_or('\u{fffd}'));
+            i += 6;
+        } else {
+            out.push(c[i]);
+            i += 1;
+        }
+    }
+    out
 }
 /// An installed leak-scan file: the global git hooks directory or anything in it, f8-ship, or the scanner link
 /// next to it (f8-ship runs the f8-prepush-scan beside itself).
@@ -1580,7 +1598,7 @@ fn split_glued(t: &str) -> Vec<String> {
 }
 
 fn lex(text: &str) -> Vec<String> {
-    let toks = lex_raw(&ansi_c(text)); // shlex reads `$'..'` as `$` and a literal '..'
+    let toks = lex_raw(&ansi_c(text, false)); // shlex reads `$'..'` as `$` and a literal '..', and keeps a backslash-newline
     // shlex glues adjacent operators (`)>`, `;>`, `\n>`): split so the redirect is seen as one
     let mut out = Vec::with_capacity(toks.len());
     for t in toks {
@@ -1622,33 +1640,13 @@ fn lex_raw(text: &str) -> Vec<String> {
     })
 }
 
-fn strip_comments(text: &str) -> String {
-    let c: Vec<char> = text.chars().collect();
-    let (mut out, mut sq, mut dq, mut i) = (String::new(), false, false, 0);
-    while i < c.len() {
-        let ch = c[i];
-        if ch == '\\' && !sq {
-            out.extend(&c[i..(i + 2).min(c.len())]);
-            i += 2;
-            continue;
-        }
-        if ch == '\'' && !dq {
-            sq = !sq;
-        } else if ch == '"' && !sq {
-            dq = !dq;
-        } else if ch == '#' && !sq && !dq && (i == 0 || " \t\n;&|(".contains(c[i - 1])) {
-            i = c[i..].iter().position(|&x| x == '\n').map_or(c.len(), |p| i + p);
-            continue;
-        }
-        out.push(ch);
-        i += 1;
-    }
-    out
-}
-
-/// Backslash escapes decoded as bash does inside $'...' (a NUL ends the string). echo: as `echo -e`/printf print
-/// them (`\0NNN` takes three more digits, `\c` ends the output, a NUL is dropped).
-fn unescape(s: &str, echo: bool) -> String {
+/// Backslash escapes decoded as bash 5.2 does (measured): mode "ansi" inside $'...', "echo" for `echo -e`, "b" for
+/// a printf %b argument, "fmt" for a printf format. -> (text, whether a `\c` ended all output (echo, b)).
+/// Only ansi and fmt decode `\'`, `\"` and `\?`; octal is `\0` and up to three digits in echo and b, a digit and up
+/// to two more in ansi, fmt and b; echo leaves `\1`-`\7` as they are. ansi `\cX` is a control character (the first
+/// UTF-8 byte of X; `\c\\` takes both backslashes), fmt keeps `\c`. `\u`/`\U` above 0x7FFFFFFF give nothing.
+/// A NUL ends a $'...' string; elsewhere it is dropped (a shell reading it skips it).
+fn unescape(s: &str, mode: &str) -> (String, bool) {
     let c: Vec<char> = s.chars().collect();
     let (mut out, mut i) = (String::new(), 0);
     while i < c.len() {
@@ -1659,24 +1657,27 @@ fn unescape(s: &str, echo: bool) -> String {
         }
         let e = c[i + 1];
         i += 2;
-        let v: String = match e {
-            'a' => "\x07".into(),
-            'b' => "\x08".into(),
-            'e' | 'E' => "\x1b".into(),
-            'f' => "\x0c".into(),
-            'n' => "\n".into(),
-            'r' => "\r".into(),
-            't' => "\t".into(),
-            'v' => "\x0b".into(),
-            '\\' | '\'' | '"' | '?' => e.to_string(),
-            '0'..='7' => {
-                let (mut n, mut o) = (if echo && e == '0' { 3 } else { 2 }, e as u32 - '0' as u32);
+        let mut v: String = format!("\\{e}"); // an unknown escape stays as it is
+        match e {
+            'a' => v = "\x07".into(),
+            'b' => v = "\x08".into(),
+            'e' | 'E' => v = "\x1b".into(),
+            'f' => v = "\x0c".into(),
+            'n' => v = "\n".into(),
+            'r' => v = "\r".into(),
+            't' => v = "\t".into(),
+            'v' => v = "\x0b".into(),
+            '\\' => v = "\\".into(),
+            '\'' | '"' | '?' if matches!(mode, "ansi" | "fmt") => v = e.to_string(),
+            '0'..='7' if e == '0' || mode != "echo" => {
+                let mut n = if e == '0' && matches!(mode, "echo" | "b") { 3 } else { 2 };
+                let mut o = e as u32 - '0' as u32;
                 while n > 0 && i < c.len() && ('0'..='7').contains(&c[i]) {
                     o = o * 8 + (c[i] as u32 - '0' as u32);
                     i += 1;
                     n -= 1;
                 }
-                char::from_u32(o & 0xFF).map_or(String::new(), String::from)
+                v = char::from_u32(o & 0xFF).map_or(String::new(), String::from);
             }
             'x' | 'u' | 'U' => {
                 let max = match e {
@@ -1688,47 +1689,60 @@ fn unescape(s: &str, echo: bool) -> String {
                 while j < c.len() && j - i < max && c[j].is_ascii_hexdigit() {
                     j += 1;
                 }
-                if j == i {
-                    format!("\\{e}")
-                } else {
+                if j > i {
                     let o = c[i..j].iter().fold(0u32, |a, d| a * 16 + d.to_digit(16).unwrap_or(0));
                     i = j;
-                    // no surrogates (and not the top of plane 16, where lone surrogates are kept: see pyjson.rs)
-                    let ok = o < 0xD800 || (0xDFFF < o && o < 0x10F800);
-                    char::from_u32(o).filter(|_| ok).unwrap_or('\u{fffd}').to_string()
+                    // no surrogates (and not the top of plane 16, where lone surrogates are kept: see pyjson.rs); bash
+                    // writes bytes that are no character for those and for 0x110000-0x7FFFFFFF
+                    v = if e == 'x' || o < 0xD800 || (0xDFFF < o && o < 0x10F800) {
+                        char::from_u32(o).map_or(String::new(), String::from)
+                    } else if o > 0x7FFF_FFFF {
+                        String::new()
+                    } else {
+                        "\u{fffd}".into()
+                    };
                 }
             }
-            'c' => {
-                if echo {
-                    break;
-                }
-                if i >= c.len() {
-                    "\\c".into()
-                } else {
-                    let x = c[i];
+            'c' if matches!(mode, "echo" | "b") => return (out, true),
+            'c' if mode == "ansi" && i < c.len() => {
+                let x = c[i];
+                i += 1;
+                if x == '\\' && c.get(i) == Some(&'\\') {
                     i += 1;
-                    // a kept lone surrogate (U+10F800 + k) has the low five bits of the surrogate (U+D800 + k)
-                    let o = if x == '?' { 0x7f } else { (if x.is_ascii_lowercase() { x as u32 - 32 } else { x as u32 }) & 31 };
-                    char::from_u32(o).map_or(String::new(), String::from)
+                }
+                let o = pyjson::sentinel_surrogate(x).unwrap_or(x as u32); // a kept lone surrogate: its own code
+                let b0 = if o < 0x80 {
+                    o
+                } else if o < 0x800 {
+                    0xC0 | o >> 6
+                } else if o < 0x10000 {
+                    0xE0 | o >> 12
+                } else {
+                    0xF0 | o >> 18
+                };
+                v = if x == '?' { "\x7f".into() } else { char::from_u32(b0 & 31).map_or(String::new(), String::from) };
+                if o >= 0x80 && x != '?' {
+                    v.push('\u{fffd}');
                 }
             }
-            _ => format!("\\{e}"),
-        };
-        if v == "\0" {
-            if echo {
-                continue;
+            _ => {}
+        }
+        if v.starts_with('\0') {
+            if mode == "ansi" {
+                break;
             }
-            break;
+            v.remove(0);
         }
         out.push_str(&v);
     }
-    out
+    (out, false)
 }
 
-/// `$'...'` outside quotes rewritten as the plain '...' string bash makes of it, `$"..."` as "...". An unterminated
-/// `$'` leaves the rest as it is.
-fn ansi_c(text: &str) -> String {
-    if !text.contains('$') {
+/// The text with bash's quoting read: `$'...'` outside quotes rewritten as the plain '...' string bash makes of
+/// it, `$"..."` as "...", a backslash-newline outside single quotes as a space, and (comments) a `#` that starts a
+/// word outside quotes dropped up to the newline. An unterminated `$'` leaves the rest as it is.
+fn ansi_c(text: &str, comments: bool) -> String {
+    if !text.contains('$') && !text.contains("\\\n") && !(comments && text.contains('#')) {
         return text.to_string();
     }
     let c: Vec<char> = text.chars().collect();
@@ -1736,7 +1750,11 @@ fn ansi_c(text: &str) -> String {
     while i < c.len() {
         let ch = c[i];
         if ch == '\\' && !sq {
-            out.extend(&c[i..(i + 2).min(c.len())]);
+            if c.get(i + 1) == Some(&'\n') {
+                out.push(' ');
+            } else {
+                out.extend(&c[i..(i + 2).min(c.len())]);
+            }
             i += 2;
             continue;
         }
@@ -1758,7 +1776,7 @@ fn ansi_c(text: &str) -> String {
                 }
                 let body: String = c[i + 2..j].iter().collect();
                 out.push('\'');
-                out.push_str(&unescape(&body, false).replace('\'', "'\\''"));
+                out.push_str(&unescape(&body, "ansi").0.replace('\'', "'\\''"));
                 out.push('\'');
                 i = j + 1;
                 continue;
@@ -1772,6 +1790,9 @@ fn ansi_c(text: &str) -> String {
             sq = !sq;
         } else if ch == '"' && !sq {
             dq = !dq;
+        } else if comments && ch == '#' && !sq && !dq && (i == 0 || " \t\n;&|(".contains(c[i - 1])) {
+            i = c[i..].iter().position(|&x| x == '\n').map_or(c.len(), |p| i + p);
+            continue;
         }
         out.push(ch);
         i += 1;
@@ -1779,11 +1800,136 @@ fn ansi_c(text: &str) -> String {
     out
 }
 
-/// What an echo/printf segment writes into a pipe as a shell reading it gets it (escapes decoded for printf and
-/// `echo -e`, echo's own options dropped); None for another command.
+/// A printf `*` argument as bash reads it (an invalid one is 0), capped: only the word boundaries matter here.
+fn num(a: &str) -> i64 {
+    const CAP: i64 = 1_000_000;
+    let body = a.strip_prefix(['-', '+']).unwrap_or(a);
+    if body.is_empty() || !body.chars().all(|c| c.is_ascii_digit()) {
+        return 0;
+    }
+    let d = body.trim_start_matches('0');
+    let v = if d.len() > 7 { CAP } else { d.parse::<i64>().unwrap_or(0).min(CAP) };
+    if a.starts_with('-') { -v } else { v }
+}
+
+/// What bash's printf writes for these arguments (None for -v, which writes a variable, or another option): the
+/// format's escapes decoded, each %-conversion filled with the next argument (%b decoded, %c its first character,
+/// the others the argument as written, width and precision applied), and the format reused while arguments remain.
+/// An invalid conversion or a `\c` in a %b argument ends the output.
+fn printf_out(args: &[String]) -> Option<String> {
+    let args = if args.first().is_some_and(|a| a == "--") {
+        &args[1..]
+    } else if args.first().is_some_and(|a| a.chars().count() > 1 && a.starts_with('-')) {
+        return None;
+    } else {
+        args
+    };
+    let Some(fmt) = args.first() else { return Some(String::new()) };
+    let f: Vec<char> = fmt.chars().collect();
+    let (mut rest, mut out) = (&args[1..], String::new());
+    let at = |j: usize| f.get(j).copied();
+    loop {
+        let (mut used, mut i, mut lit) = (0usize, 0usize, 0usize);
+        while i <= f.len() {
+            if i < f.len() && f[i] != '%' {
+                i += 1;
+                continue;
+            }
+            out.push_str(&unescape(&f[lit..i].iter().collect::<String>(), "fmt").0);
+            if i == f.len() {
+                break;
+            }
+            if at(i + 1) == Some('%') {
+                out.push('%');
+                i += 2;
+                lit = i;
+                continue;
+            }
+            let arg = |u: usize| rest.get(u).map_or("", |s| s.as_str());
+            let (mut j, mut flags, mut prec): (usize, String, Option<i64>) = (i + 1, String::new(), None);
+            while let Some(x) = at(j).filter(|x| "-+ #0".contains(*x)) {
+                flags.push(x);
+                j += 1;
+            }
+            let width;
+            if at(j) == Some('*') {
+                width = num(arg(used));
+                used += 1;
+                j += 1;
+            } else {
+                let k = j;
+                while at(j).is_some_and(|x| x.is_ascii_digit()) {
+                    j += 1;
+                }
+                width = num(&f[k..j].iter().collect::<String>());
+            }
+            if at(j) == Some('.') {
+                j += 1;
+                if at(j) == Some('*') {
+                    prec = Some(num(arg(used)));
+                    used += 1;
+                    j += 1;
+                } else {
+                    let k = j;
+                    while at(j).is_some_and(|x| x.is_ascii_digit()) {
+                        j += 1;
+                    }
+                    prec = Some(num(&f[k..j].iter().collect::<String>()));
+                }
+            }
+            while at(j).is_some_and(|x| "hlLqjzt".contains(x)) {
+                j += 1;
+            }
+            let mut conv = at(j);
+            if conv == Some('(') {
+                // %(datefmt)T
+                let k = (j..f.len().saturating_sub(1)).find(|&k| f[k] == ')' && f[k + 1] == 'T');
+                (conv, j) = match k {
+                    Some(k) => (Some('T'), k + 1),
+                    None => (None, j),
+                };
+            }
+            let Some(conv) = conv.filter(|x| "diouxXeEfFgGaAcsbqQT".contains(*x)) else { return Some(out) };
+            let mut a: Vec<char> = arg(used).chars().collect();
+            used += 1;
+            let mut stop = false;
+            if conv == 'b' {
+                let (t, s) = unescape(&a.iter().collect::<String>(), "b");
+                a = t.chars().collect();
+                stop = s;
+            } else if conv == 'c' {
+                a.truncate(1);
+            }
+            if let Some(p) = prec.filter(|&p| p >= 0 && "sbqQ".contains(conv)) {
+                a.truncate(p as usize);
+            }
+            let pad = " ".repeat((width.unsigned_abs() as usize).saturating_sub(a.len()).min(64));
+            let a: String = a.into_iter().collect();
+            if width < 0 || flags.contains('-') {
+                out.push_str(&a);
+                out.push_str(&pad);
+            } else {
+                out.push_str(&pad);
+                out.push_str(&a);
+            }
+            if stop {
+                return Some(out);
+            }
+            i = j + 1;
+            lit = i;
+        }
+        if used == 0 || rest.len() <= used {
+            return Some(out);
+        }
+        rest = &rest[used..];
+    }
+}
+
+/// What an echo/printf segment writes into a pipe, as a shell reading it gets it (echo's own options dropped,
+/// escapes decoded for `echo -e`; printf as printf_out); None for another command.
 fn echo_out(seg: &[String]) -> Option<String> {
     match seg.first().map(String::as_str) {
-        Some("printf") => return Some(unescape(&seg[1..].join(" "), true)),
+        Some("printf") => return printf_out(&seg[1..]),
         Some("echo") => {}
         _ => return None,
     }
@@ -1799,7 +1945,7 @@ fn echo_out(seg: &[String]) -> Option<String> {
         k += 1;
     }
     let text = seg[k..].join(" ");
-    Some(if esc { unescape(&text, true) } else { text })
+    Some(if esc { unescape(&text, "echo").0 } else { text })
 }
 
 /// Bodies of $(...) and `...` inside one token (outermost only).
@@ -1836,38 +1982,6 @@ fn substs(t: &str) -> Vec<String> {
     res
 }
 
-fn heredoc_pos(line: &[char]) -> Option<usize> {
-    let (mut sq, mut dq, mut arith, mut i) = (false, false, 0u64, 0);
-    while i < line.len() {
-        let c = line[i];
-        if c == '\\' && !sq {
-            i += 2;
-            continue;
-        }
-        if c == '\'' && !dq {
-            sq = !sq;
-        } else if c == '"' && !sq {
-            dq = !dq;
-        } else if !sq && !dq {
-            if starts_at(line, i, "$((") {
-                arith += 1;
-                i += 3;
-                continue;
-            }
-            if arith > 0 && starts_at(line, i, "))") {
-                arith -= 1;
-                i += 2;
-                continue;
-            }
-            if arith == 0 && starts_at(line, i, "<<") && !starts_at(line, i, "<<<") && (i == 0 || line[i - 1] != '<') {
-                return Some(i);
-            }
-        }
-        i += 1;
-    }
-    None
-}
-
 /// re.match(r'<<(-?)\s*([\'"]?)([^\s\'";|&)<>]+)\2', s) -> (dash, word).
 /// Backreference done by hand; `-?` must backtrack: `<<-'X` (no closing quote) yields word "-".
 fn heredoc_match(s: &[char]) -> Option<(bool, String)> {
@@ -1897,44 +2011,80 @@ fn heredoc_match(s: &[char]) -> Option<(bool, String)> {
     attempt(false).map(|w| (false, w))
 }
 
-/// Split here-doc bodies out. Returns (main_text, [(heredoc_line, body)]).
+/// Split here-doc bodies out. Returns (main_text, [(heredoc_line, body)]). Quotes (`'…'`, `"…"`, `$'…'`) carry
+/// over newlines, so a `<<` inside an open quote opens no here-doc; a here-doc's line ends at the first newline
+/// outside quotes that no backslash escapes.
 fn heredocs(text: &str) -> (String, Vec<(String, String)>) {
     let lines: Vec<&str> = text.split('\n').collect();
-    let (mut main, mut bodies, mut i) = (Vec::new(), Vec::new(), 0);
-    // line content -> ascending line indices, so an unterminated `<<X` costs a lookup, not a rescan.
-    // `<<-` compares lstrip('\t').strip(), which equals strip() since '\t' is whitespace.
-    let mut index: Option<(HashMap<&str, Vec<usize>>, HashMap<&str, Vec<usize>>)> = None;
+    let c: Vec<char> = text.chars().collect();
+    let n = c.len();
+    // line starts in chars; line content -> ascending line indices, so an unterminated `<<X` costs a lookup, not a
+    // rescan. `<<-` compares lstrip('\t').strip(), which equals strip() since '\t' is whitespace.
+    let mut starts = Vec::with_capacity(lines.len());
+    let mut k = 0;
+    let (mut exact, mut stripped): (HashMap<&str, Vec<usize>>, HashMap<&str, Vec<usize>>) = Default::default();
+    for (j, l) in lines.iter().enumerate() {
+        starts.push(k);
+        k += l.chars().count() + 1;
+        exact.entry(*l).or_default().push(j);
+        stripped.entry(py_strip(l)).or_default().push(j);
+    }
     let first_after = |m: &HashMap<&str, Vec<usize>>, key: &str, after: usize| {
         m.get(key).and_then(|v| v.get(v.partition_point(|&j| j <= after)).copied())
     };
-    while i < lines.len() {
-        let line = lines[i];
-        let lc: Vec<char> = line.chars().collect();
-        let Some(pos) = heredoc_pos(&lc) else {
-            main.push(line);
-            i += 1;
+    let (mut main, mut bodies): (Vec<String>, Vec<(String, String)>) = (Vec::new(), Vec::new());
+    // q: the open quote, '\'', '"' or '$' for `$'` (a backslash escapes in the last two); '\0' = none
+    let (mut seg, mut pos, mut q, mut arith, mut i): (usize, Option<usize>, char, u64, usize) = (0, None, '\0', 0, 0);
+    while i < n {
+        let ch = c[i];
+        if ch == '\\' && q != '\'' {
+            i += 2;
             continue;
-        };
-        let end = heredoc_match(&lc[pos..]).and_then(|(dash, word)| {
-            let (exact, stripped) = index.get_or_insert_with(|| {
-                let (mut e, mut s): (HashMap<&str, Vec<usize>>, HashMap<&str, Vec<usize>>) = Default::default();
-                for (j, l) in lines.iter().enumerate() {
-                    e.entry(*l).or_default().push(j);
-                    s.entry(py_strip(l)).or_default().push(j);
-                }
-                (e, s)
-            });
-            first_after(if dash { stripped } else { exact }, &word, i)
-        });
-        main.push(line);
-        match end {
-            None => i += 1,
-            Some(e) => {
-                // whole line: `cat <<EOF | bash` feeds bash
-                bodies.push((line.to_string(), lines[i + 1..e].join("\n")));
-                i = e + 1;
-            }
         }
+        if q != '\0' {
+            if (ch == '\'' && q != '"') || (ch == '"' && q == '"') {
+                q = '\0';
+            }
+        } else if ch == '\'' || ch == '"' {
+            q = ch;
+        } else if starts_at(&c, i, "$'") || starts_at(&c, i, "$$") {
+            q = if c[i + 1] == '\'' { '$' } else { '\0' };
+            i += 2;
+            continue;
+        } else if starts_at(&c, i, "$((") {
+            arith += 1;
+            i += 3;
+            continue;
+        } else if arith > 0 && starts_at(&c, i, "))") {
+            arith -= 1;
+            i += 2;
+            continue;
+        } else if arith == 0 && pos.is_none() && starts_at(&c, i, "<<") && !starts_at(&c, i, "<<<") && (i == 0 || c[i - 1] != '<') {
+            pos = Some(i);
+        } else if ch == '\n' {
+            let line: String = c[seg..i].iter().collect();
+            let ln = starts.partition_point(|&s| s <= i) - 1;
+            let end = pos
+                .and_then(|p| heredoc_match(&c[p..i]))
+                .and_then(|(dash, word)| first_after(if dash { &stripped } else { &exact }, &word, ln));
+            match end {
+                None => i += 1,
+                Some(e) => {
+                    // whole line: `cat <<EOF | bash` feeds bash
+                    bodies.push((line.clone(), lines[ln + 1..e].join("\n")));
+                    i = if e + 1 < lines.len() { starts[e + 1] } else { n + 1 };
+                }
+            }
+            main.push(line);
+            seg = i;
+            pos = None;
+            arith = 0;
+            continue;
+        }
+        i += 1;
+    }
+    if seg <= n {
+        main.push(c[seg..].iter().collect());
     }
     (main.join("\n"), bodies)
 }
@@ -2176,10 +2326,8 @@ impl Judge<'_> {
         if depth > 4 || py_strip(text).is_empty() {
             return Ok(());
         }
-        // `$'..'` before the here-doc and comment scanners too: their quote tracking reads `$'a\' #'` as a comment
-        let text = ansi_c(&text.replace("\\\n", " "));
-        let (main, bodies) = heredocs(&text);
-        let main = strip_comments(&main);
+        let (main, bodies) = heredocs(text); // its quote tracking knows `$'..'`, so `$'x\n<<E'` opens no here-doc
+        let main = ansi_c(&main, true);
         // variables filled from a process listing, for `pids=$(pgrep x); kill $pids`
         scan_procvars(&main, &mut self.procvars, &["pgrep", "pidof", "ps"]);
         self.tmpvars.extend(tmp_vars(&main));
@@ -2272,6 +2420,7 @@ impl Judge<'_> {
             }
         }
         for (hline, body) in bodies {
+            let body = body.replace("\\\n", " ");
             let ptoks = lex(&hline);
             let words: Vec<&str> = ptoks.iter().map(|w| basename(w)).collect();
             // a body fed to python/perl/node/ruby is script text, judged like `python3 -c` text (rule 16)
@@ -3319,7 +3468,8 @@ fn script_of(w: &str, rest: &[String]) -> (Option<usize>, Option<String>) {
             k += 1;
             break;
         }
-        if a == "-" || !a.starts_with('-') {
+        if a == "-" || (!a.starts_with('-') && !(has(SHELLS, w) && a.starts_with('+'))) {
+            // `bash +x`, `+o posix`
             break;
         }
         if a.starts_with("--") {

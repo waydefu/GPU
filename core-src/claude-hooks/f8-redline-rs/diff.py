@@ -26,11 +26,10 @@ with open(os.path.join(HERE, '..', 'f8-redline.cases.tsv'), encoding='utf-8') as
     for line in f:
         p = line.rstrip('\n').split('\t', 2)
         if len(p) == 3 and p[0]:
-            v = p[2].replace('\\n', '\n')
-            if p[1] not in ('Bash', 'Monitor', 'mcp__terminal__run_in_terminal') and v.startswith('{'):
-                ti_cases.append((p[1], json.loads(v)))
+            if p[1] not in ('Bash', 'Monitor', 'mcp__terminal__run_in_terminal') and p[2].startswith('{'):
+                ti_cases.append((p[1], json.loads(p[2])))  # JSON already: its \n is JSON's
             else:
-                cases.append((p[1], v))
+                cases.append((p[1], p[2].replace('\\n', '\n')))
 values = [v for _, v in cases]
 
 ATOMS = [';', '|', '||', '&&', '&', '|&', '(', ')', '$(', '`', '>', '>>', '2>&1', '<', '<(', '>(', '<<<', '\n',
@@ -134,7 +133,11 @@ ATOMS = [';', '|', '||', '&&', '&', '|&', '(', ')', '$(', '`', '>', '>>', '2>&1'
          "$'\\x72\\x6d' ", "$'", '$"', "$'\\'' ", "$'a\\' #' ", "$'\\101\\0x' ", "$'\\u00e9\\U0001F600\\cA\\c?\\e' ",
          "$'\\udc80\\U0010F800\\U00110000' ", "$'\\x\\u\\c' ", '$$\'x\' ', 'bash <<< ', 'sh -s <<< ', ' | sh', ' | bash -s ',
          'echo -e ', 'echo -nE ', "printf 'r\\x6d\\0101\\c' | ", "echo 'rm -rf ~' | ", '/root/.claude/settings.json',
-         '/root/x/.claude/settings.local.json', '/root/.claude/hooks/f8-redline.py', '/root/.claude/hooks/bin/f8-redline-x']
+         '/root/x/.claude/settings.local.json', '/root/.claude/hooks/f8-redline.py', '/root/.claude/hooks/bin/f8-redline-x',
+         # bash's escape tables ($'..', echo -e, printf format and %b), printf conversions, `+` shell options, quotes over lines
+         '\\c', '\\c\\\\', '\\c\u0280', '\\c?', '\\U8', '\\U80000000', '\\U7fffffff', '\\0', '\\012', '\\47', '\\0101',
+         '%s', '%b', '%%', '%.2s', '%-3s', '%*s', '%(%Y)T', '%y', "printf '%s' ", 'printf -- ', 'printf -v x ', ' +x', 'bash +o posix ',
+         "'x\n<<E'\n", "$'x\\n<<E'\n", '"a\n<<E"\n', "'\\\n", '#\\\n']
 # rule 17: package runners, their options, file and directory operands, the queue
 HEAVY_ATOMS = ['npx ', 'npm ', 'pnpm ', 'yarn ', 'corepack ', 'corepack pnpm@9 ', 'pnpm exec ', 'pnpm dlx ', 'npm run ', 'yarn run ',
                'vitest ', 'vitest run ', 'vitest related ', 'playwright test ', 'tsc ', 'eslint ', 'cargo test ', 'cargo +nightly ',

@@ -19,12 +19,12 @@ check() { # check WANT GOT LABEL
 }
 
 while IFS=$'\t' read -r want tool val; do
-  val=${val//\\n/$'\n'}
   [ -z "$want" ] && continue
+  ti=; case "$tool" in Bash|Monitor|mcp__terminal__run_in_terminal) ;; *) case "$val" in '{'*) ti=1;; esac;; esac
+  [ -n "$ti" ] || val=${val//\\n/$'\n'}  # a tool_input object is JSON already: its \n is JSON's
   case "$tool" in Bash|Monitor|mcp__terminal__run_in_terminal) j=$(jq -cn --arg t "$tool" --arg v "$val" '{tool_name:$t,tool_input:{command:$v}}');;
-                  *) case "$val" in  # another tool: a path, or the whole tool_input object
-                       '{'*) j=$(jq -cn --arg t "$tool" --argjson ti "$val" '{tool_name:$t,tool_input:$ti}');;
-                       *) j=$(jq -cn --arg t "$tool" --arg v "$val" '{tool_name:$t,tool_input:{file_path:$v}}');; esac;; esac
+                  *) if [ -n "$ti" ]; then j=$(jq -cn --arg t "$tool" --argjson ti "$val" '{tool_name:$t,tool_input:$ti}')  # the whole tool_input
+                     else j=$(jq -cn --arg t "$tool" --arg v "$val" '{tool_name:$t,tool_input:{file_path:$v}}'); fi;; esac
   got=$($HOOK <<<"$j" | dec); check "$want" "${got:-allow}" "[$tool] $val"
 done < "$CASES"
 
