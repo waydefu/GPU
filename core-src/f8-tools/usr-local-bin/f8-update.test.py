@@ -127,6 +127,15 @@ with tempfile.TemporaryDirectory() as d:
     yf.write_text("from ruamel.yaml import YAML\n# anchor moved upstream\n")
     ok(m.fix_hermes_local() == [] and "_PLUG_INS" not in yf.read_text(),
        "fix_hermes_local RED: anchor gone -> warns, writes nothing")
+    # Hermes 1.0.4 moved the list call to connection.py: the first file of CLIENT_FILES that exists is patched
+    conn = d / "connection.py"
+    conn.write_text("def f():\n" + m.CLIENT_ANCHOR + "                    x = 1\n")
+    m.HB_TARGETS, m.CLIENT_FILE, m.CLIENT_FILES = [], None, (conn, d / "gone-client.py")
+    m.fix_hermes_local()
+    ok(conn.read_text().count("model_fields_set") == 1, "fix_hermes_local patches connection.py when client.py is gone")
+    m.CLIENT_FILES = (d / "gone-connection.py", cf)
+    ok(m.fix_hermes_local() == [] and cf.read_text().count("model_fields_set") == 1,
+       "fix_hermes_local falls back to client.py (already patched: unchanged)")
     m.HB_TARGETS = []
 
     # Antigravity swap on a scratch tree: normal path, then Ctrl+C between the two renames (review P1-2)
