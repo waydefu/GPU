@@ -42,6 +42,10 @@ R_KILL = "no broad kill (pkill/killall/xargs kill/kill $(pgrep)/kill -1/fuser -k
 R_ADB = "adb/scrcpy must name the 5038 server (adb -P 5038 ...); bare adb auto-starts 5037, and 5037 is never touched."
 R_FROZEN = "evidence under gate-a-a1 is frozen: never rewritten, re-judged or re-run. Read-only commands only."
 R_BIG = "a variable expands past 64 KiB, too large to judge. Put the data in a file and pass the file name, or split the command."
+R_WORK = ("the command is too large for the checks after the first reading to judge (more than 400000 characters "
+          "to read, or a here-string or echo/printf output past 64 KiB fed to a shell). Put the data in a file and "
+          "pass the file name, or split the command.")
+WORK_MAX = 400000  # characters extra_checks may read (texts it judges and the words they expand to)
 R_TTY = "an interactive shell (no command given) lets later stdin writes bypass this check; pass the command with -c or as arguments."
 R_CD = "this agent keeps the shell cwd across commands and its hook cannot see it: do not leave the shell inside frozen/live directories (end with `cd` back out, or use absolute paths)."
 R_ENV = "this agent keeps shell variables across commands and its hook cannot see them later: do not put frozen/live paths in variables; write the path out in each command."
@@ -60,6 +64,10 @@ R_GUARD = ("this deletes the redline guard or the f8 git hooks. Replacing the gu
 R_GUARD_STATE = ("this deletes the directory that holds the redline guard's state (its decision log and the user's "
                  "passes). Delete the subdirectory you mean instead.")
 ZH_GUARD_STATE = "這條指令會刪掉守門程式的紀錄和你設的放行。"
+R_GUARD_EDIT = ("this edits the installed redline guard (~/.claude/hooks/bin/f8-redline*, ~/.claude/hooks/f8-redline.py) "
+                "or turns it off in a Claude settings file (disableAllHooks, or dropping the f8-redline hook). The guard "
+                "is installed by f8-redline-rs/install.sh; other settings edits are allowed.")
+ZH_GUARD_EDIT = "這個修改會改掉或關掉守門程式本身。"
 R_SCAN_OFF = ("this turns off or replaces the leak scan that runs before every push (F8_SHIP_SCAN, core.hooksPath, "
               "git push --no-verify or git config from the environment, or a write to the installed f8-ship, "
               "f8-prepush-scan or git hooks); a pushed secret cannot be recalled. If the scan stopped on a false "
@@ -296,6 +304,38 @@ def guard_target(p, recursive):
         if under(p, gh) or recursive and (under(bindir, p) or under(gh, p)):
             return True
     return False
+
+
+def guard_file(p):
+    """The installed guard as a Write/Edit target: the binary/client, or the reference .py the binary defers to when
+    the two differ (so writing it turns the guard into that text)."""
+    return any(posixpath.dirname(p) == b + "/.claude/hooks/bin" and posixpath.basename(p).startswith("f8-redline") or
+               p == b + "/.claude/hooks/f8-redline.py" for b in ("/root", home()))
+
+
+def settings_off(p, tool, ti):
+    """A Write/Edit/MultiEdit of a Claude settings file (`.claude/settings.json` or `settings.local.json`, any project)
+    that turns hooks off (`disableAllHooks` in the new text), or of the home ones that drops the redline hook (an old
+    text naming f8-redline; a whole settings.json without `hooks/bin/f8-redline`)."""
+    d, base = posixpath.split(p)
+    if base not in ("settings.json", "settings.local.json") or posixpath.basename(d) != ".claude":
+        return False
+    if tool == "MultiEdit":
+        es = [e for e in ti.get("edits") if isinstance(e, dict)] if isinstance(ti.get("edits"), list) else []
+    else:
+        es = [ti]
+    # JSON `\uXXXX` decoded: `"\u0064isableAllHooks"` is the same key
+    new = [re.sub(r'\\u([0-9a-fA-F]{4})', lambda m: chr(int(m.group(1), 16)), x) if isinstance(x, str) else x
+           for x in (e.get("content" if tool == "Write" else "new_string") for e in es)]
+    old = [e.get("old_string") for e in es] if tool in ("Edit", "MultiEdit") else []
+    if any(isinstance(x, str) and "disableAllHooks" in x for x in new):
+        return True
+    if d not in (b + "/.claude" for b in ("/root", home())):
+        return False
+    if any(isinstance(x, str) and "f8-redline" in x for x in old):
+        return True
+    c = ti.get("content")
+    return tool == "Write" and base == "settings.json" and not (isinstance(c, str) and "hooks/bin/f8-redline" in c)
 
 
 def scan_tool(p):
@@ -632,6 +672,296 @@ def interp(w):
         re.fullmatch(r'python[0-9.]*', w) is not None
 
 
+ESCAPES = {'a': '\a', 'b': '\b', 'e': '\x1b', 'E': '\x1b', 'f': '\f', 'n': '\n', 'r': '\r', 't': '\t', 'v': '\v',
+           '\\': '\\'}
+
+
+def unescape(s, mode="ansi"):
+    """Backslash escapes decoded as bash 5.2 does (measured): mode "ansi" inside $'...', "echo" for `echo -e`, "b" for
+    a printf %b argument, "fmt" for a printf format. -> (text, whether a `\\c` ended all output (echo, b)).
+    Only ansi and fmt decode `\\'`, `\\"` and `\\?`; octal is `\\0` and up to three digits in echo and b, a digit and up
+    to two more in ansi, fmt and b; echo leaves `\\1`-`\\7` as they are. ansi `\\cX` is a control character (the first
+    UTF-8 byte of X; `\\c\\\\` takes both backslashes), fmt keeps `\\c`. `\\u`/`\\U` above 0x7FFFFFFF give nothing.
+    A NUL ends a $'...' string; b keeps it (printf counts it in the width, then drops it); elsewhere it is dropped (a
+    shell reading it skips it)."""
+    out, i = [], 0
+    while i < len(s):
+        c = s[i]
+        if c != '\\' or i + 1 >= len(s):
+            out.append(c); i += 1; continue
+        e, i = s[i + 1], i + 2
+        v = '\\' + e  # an unknown escape stays as it is
+        if e in ESCAPES:
+            v = ESCAPES[e]
+        elif e in "'\"?" and mode in ("ansi", "fmt"):
+            v = e
+        elif e in '01234567' and (e == '0' or mode != "echo"):
+            n, o = (3 if e == '0' and mode in ("echo", "b") else 2), int(e)
+            while n and i < len(s) and s[i] in '01234567':
+                o, i, n = o * 8 + int(s[i]), i + 1, n - 1
+            v = chr(o & 0xFF)
+        elif e in 'xuU':
+            j = i
+            while j < len(s) and j - i < {'x': 2, 'u': 4, 'U': 8}[e] and s[j] in '0123456789abcdefABCDEF':
+                j += 1
+            if j > i:
+                o, i = int(s[i:j], 16), j
+                # no surrogates (and not the top of plane 16, where the Rust port keeps lone surrogates); bash writes
+                # bytes that are no character for those and for 0x110000-0x7FFFFFFF
+                v = chr(o) if e == 'x' or o < 0xD800 or 0xDFFF < o < 0x10F800 else '' if o > 0x7FFFFFFF else '�'
+        elif e == 'c' and mode in ("echo", "b"):
+            return ''.join(out), True
+        elif e == 'c' and mode == "ansi" and i < len(s):
+            x, i = s[i], i + 1
+            if x == '\\' and s[i:i + 1] == '\\':
+                i += 1
+            o = ord(x)
+            b0 = o if o < 0x80 else 0xC0 | o >> 6 if o < 0x800 else 0xE0 | o >> 12 if o < 0x10000 else 0xF0 | o >> 18
+            v = '\x7f' if x == '?' else chr(b0 & 31) + ('' if o < 0x80 else '�')
+        if v[:1] == '\0':
+            if mode == "ansi":
+                break
+            if mode != "b":
+                v = v[1:]
+        out.append(v)
+    return ''.join(out), False
+
+
+def ansi_c(text):
+    """The text with bash's quoting read: `$'...'` outside quotes rewritten as the plain '...' string bash makes of
+    it, `$"..."` as "...", a backslash-newline outside single quotes and comments removed (bash joins the lines), and
+    a comment (a `#` that starts a word outside quotes, after what is written so far) dropped up to the newline. An
+    unterminated `$'` leaves the rest as it is."""
+    if '$' not in text and '\\\n' not in text and '#' not in text:
+        return text
+    out, sq, dq, i, last = [], False, False, 0, ''  # last: the last character written
+    while i < len(text):
+        c = text[i]
+        if c == '\\' and not sq:
+            if not text.startswith('\\\n', i):
+                out.append(text[i:i + 2]); last = '\\'  # an escaped character starts no comment: `a\ #b` is `a #b`
+            i += 2; continue
+        if c == '$' and not sq:
+            if text.startswith('$$', i):
+                out.append('$$'); last = '$'; i += 2; continue
+            if text.startswith("$'", i) and not dq:
+                j = i + 2
+                while j < len(text) and text[j] != "'":
+                    j += 2 if text[j] == '\\' else 1
+                if j >= len(text):
+                    out.append(text[i:])
+                    break
+                out.append("'" + unescape(text[i + 2:j])[0].replace("'", "'\\''") + "'")
+                i, last = j + 1, "'"
+                continue
+            if text.startswith('$"', i) and not dq:
+                i += 1
+                continue
+        if c == "'" and not dq:
+            sq = not sq
+        elif c == '"' and not sq:
+            dq = not dq
+        elif c == '#' and not sq and not dq and (not last or last in ' \t\n;&|('):
+            j = text.find('\n', i)
+            i = len(text) if j < 0 else j
+            continue
+        out.append(c); last = c; i += 1
+    return ''.join(out)
+
+
+def num(a, cap=10 ** 6):
+    """A printf width or precision written in the format (digits), capped: only the word boundaries matter here."""
+    if not re.fullmatch(r'[-+]?[0-9]+', a):
+        return 0
+    d = a.lstrip('+-').lstrip('0')
+    v = cap if len(d) > 7 else min(int(d or '0'), cap)
+    return -v if a.startswith('-') else v
+
+
+def bash_int(a):
+    """An integer argument as bash's printf reads it: `'c`/`"c`, the character's code, or leading blanks, a sign, then
+    0x hex, leading-0 octal or decimal (the longest valid prefix; none is 0); the magnitude capped at 2**64."""
+    if a[:1] in ("'", '"'):
+        return ord(a[1]) if len(a) > 1 else 0
+    s = a.lstrip(' \t\n\r\f\v')
+    m = re.match(r'([+-]?)(?:0[xX]([0-9a-fA-F]+)|(0[0-7]*)|([1-9][0-9]*))', s)
+    if not m:
+        return 0
+    d, base = (m.group(2), 16) if m.group(2) else (m.group(3), 8) if m.group(3) else (m.group(4), 10)
+    d = d.lstrip('0')
+    v = 2 ** 64 if len(d) > 30 else min(int(d or '0', base), 2 ** 64)
+    return -v if m.group(1) == '-' else v
+
+
+def int_text(conv, v, flags, width, prec):
+    """%d %i %u %o %x %X of bash_int's v as bash writes it: signed ones clamped to 64 bits, unsigned ones wrapped
+    (a magnitude above 2**64-1 is 2**64-1); C's flags, a negative precision as none (zero padding and precision capped
+    at 64 digits)."""
+    prec = None if prec is not None and prec < 0 else prec
+    if conv in "di":
+        v = max(-2 ** 63, min(v, 2 ** 63 - 1))
+        sign, digits = '-' if v < 0 else '+' if '+' in flags else ' ' if ' ' in flags else '', str(abs(v))
+    else:
+        v = 2 ** 64 - 1 if abs(v) > 2 ** 64 - 1 else v % 2 ** 64
+        sign, digits = '', format(v, 'd' if conv == 'u' else conv)
+    if prec is not None:
+        digits = '' if prec == 0 and digits == '0' else digits.rjust(min(prec, 64), '0')
+    if '#' in flags and conv == 'o' and not digits.startswith('0'):
+        digits = '0' + digits
+    elif '#' in flags and conv in 'xX' and v:
+        digits = '0' + conv + digits
+    if '0' in flags and '-' not in flags and prec is None and width > 0:
+        digits = digits.rjust(min(width, 64) - len(sign), '0')
+    return sign + digits
+
+
+def printf_out(args):
+    """What bash's printf writes for these arguments (None for -v, which writes a variable, or another option): the
+    format's escapes decoded and each conversion filled from the next argument: %s, %q and %Q the argument as written,
+    %b decoded, %c its first character, the integer ones parsed and printed as bash does, the floating ones as `0`,
+    %(fmt)T its fmt with strftime's `%n` a newline, `%t` a tab (flags, width and E/O allowed before them) and the other
+    `%X` dropped, %n nothing; width, precision (a `*` read like an integer argument) and flags applied, a NUL (%c of an
+    empty argument, `\\0` in %b) taking its place in the width and then dropped. The format is reused while arguments
+    remain. An invalid conversion or a `\\c` in a %b argument ends the output. Past 64 KiB (every character written
+    counts, `%%` too) the output stops: the caller denies text that long."""
+    if args[:1] == ["--"]:
+        args = args[1:]
+    elif args and len(args[0]) > 1 and args[0].startswith('-'):
+        return None
+    if not args:
+        return ""
+    fmt, rest = args[0], args[1:]
+    # the format read once, so a long format reused per argument costs its conversions, not its length: literal text
+    # (escapes decoded, `%%` as `%`) and conversions [flags, width, precision, conversion, %(fmt)T text] in turn, a
+    # `*` width or precision kept as '*'; None where an invalid conversion ends the output
+    parts, lit_text, i, lit = [], [], 0, 0
+    while i <= len(fmt):
+        if i < len(fmt) and fmt[i] != '%':
+            i += 1
+            continue
+        lit_text.append(unescape(fmt[lit:i], "fmt")[0])
+        if i == len(fmt):
+            parts.append(''.join(lit_text))
+            break
+        if fmt.startswith('%%', i):
+            lit_text.append('%'); i += 2; lit = i
+            continue
+        parts.append(''.join(lit_text))
+        lit_text = []
+        j, flags, width, prec = i + 1, "", 0, None
+        while j < len(fmt) and fmt[j] in "-+ #0'":
+            flags += fmt[j]; j += 1
+        if fmt[j:j + 1] == '*':
+            width, j = '*', j + 1
+        else:
+            k = j
+            while j < len(fmt) and fmt[j] in '0123456789':
+                j += 1
+            width = num(fmt[k:j])
+        if fmt[j:j + 1] == '.':
+            j += 1
+            if fmt[j:j + 1] == '*':
+                prec, j = '*', j + 1
+            else:
+                k = j
+                while j < len(fmt) and fmt[j] in '0123456789':
+                    j += 1
+                prec = num(fmt[k:j])
+        while j < len(fmt) and fmt[j] in "hlLjzt":
+            j += 1
+        conv, a = fmt[j:j + 1], ""
+        if conv == '(':  # %(datefmt)T: the text of datefmt; its other %X fields are digits or names
+            k = fmt.find(')T', j)
+            if k < 0:
+                parts.append(None)
+                break
+            a = re.sub(r'%[-_0^#]*[0-9]*[EO]?(.)', lambda m: {'%': '%', 'n': '\n', 't': '\t'}.get(m.group(1), ''),
+                       fmt[j + 1:k], flags=re.S)
+            conv, j = 'T', k + 1
+        elif not conv or conv not in "diouxXeEfFgGaAcsbqQn":
+            parts.append(None)
+            break
+        parts.append((flags, width, prec, conv, a))
+        i = lit = j + 1
+    out, size, off = [], 0, 0  # size: characters in out, for the 64 KiB cap; off: the arguments used by earlier rounds
+
+    def star(u):  # a `*` width or precision: an integer argument clamped to C's int
+        return max(-2 ** 31, min(bash_int(rest[off + u] if off + u < len(rest) else ""), 2 ** 31 - 1))
+    while True:
+        used = 0
+        for p in parts:
+            if p is None:
+                return ''.join(out)
+            if isinstance(p, str):
+                a, stop = p, False
+            else:
+                flags, width, prec, conv, a = p
+                if width == '*':
+                    width, used = star(used), used + 1
+                if prec == '*':
+                    prec, used = star(used), used + 1
+                arg = rest[off + used] if off + used < len(rest) else ""
+                used += 1
+                stop = False
+                if conv == 'n':
+                    continue
+                if conv == 'b':
+                    a, stop = unescape(arg, "b")
+                elif conv == 'c':
+                    a = arg[:1] or '\0'
+                elif conv in "diouxX":
+                    a = int_text(conv, bash_int(arg), flags, width, prec)
+                elif conv in "eEfFgGaA":
+                    a = '0'
+                elif conv != 'T':
+                    a = arg
+                if conv in "sbqQT" and prec is not None and prec >= 0:
+                    a = a[:prec]
+                pad = ' ' * min(max(abs(width) - len(a), 0), 64)
+                a = (a + pad if width < 0 or '-' in flags else pad + a).replace('\0', '')
+            out.append(a)
+            size += len(a)
+            if stop or size > 65536:
+                return ''.join(out)
+        if not used or len(rest) - off <= used:
+            return ''.join(out)
+        off += used
+
+
+def redir_op(t):
+    return bool(t) and all(c in '<>&|' for c in t) and ('<' in t or '>' in t)
+
+
+def echo_out(seg):
+    """What an echo/printf segment writes into a pipe, as a shell reading it may get it ([] for another command;
+    leading assignments and redirections skipped). echo drops its own options; its text counts as bash's echo writes
+    it and, since dash's and zsh's echo decode escapes by default, also decoded (the %b table). printf as printf_out."""
+    k = 0
+    while k < len(seg):
+        if re.match(r'[A-Za-z_]\w*=', seg[k]):
+            k += 1
+        elif redir_op(seg[k]):
+            k += 2
+        elif seg[k].isdigit() and k + 1 < len(seg) and redir_op(seg[k + 1]):
+            k += 1
+        else:
+            break
+    seg = seg[k:]
+    if seg[:1] == ["printf"]:
+        o = printf_out(seg[1:])
+        return [] if o is None else [o]
+    if seg[:1] != ["echo"]:
+        return []
+    k, esc = 1, False
+    while k < len(seg) and re.fullmatch(r'-[neE]+', seg[k]):
+        for ch in seg[k][1:]:
+            esc = True if ch == 'e' else False if ch == 'E' else esc
+        k += 1
+    text = ' '.join(seg[k:])
+    outs = [unescape(text, "echo")[0] if esc else text, unescape(text, "b")[0].replace('\0', '')]
+    return outs[:1] if outs[0] == outs[1] else outs
+
+
 def plain_subst(s):
     """One sed `s` command with no w/e flag (`s|old|new|g`): pattern text, not a file it writes or runs."""
     if len(s) < 2 or s[0] != 's' or s[1] in '\\\n':
@@ -858,6 +1188,41 @@ def heredoc_queued(toks):
         else:
             seg.append(t)
     return all(shells) if own is None else own
+
+
+PIPE_WRAPPERS = {"command", "exec", "nohup", "time", "builtin", "f8-heavy", "f8-shot", "rtk", "env", "sudo", "nice",
+                 "stdbuf", "setsid", "ionice", "chrt", "taskset", "timeout", "xargs"} | LAUNCHERS
+
+
+def decodes(text):
+    """ansi_c may read text otherwise than the first reading does (a `$'`, `$"`, backslash-newline or `#`)."""
+    return "$'" in text or '$"' in text or '\\\n' in text or '#' in text
+
+
+def pipe_shell(toks):
+    """A simple command on this line (lexed) that may run a script read from the pipe: its command word, after
+    assignments and keywords, is a shell, su or eval, or a wrapper (`env`, `timeout`, `time -p`, `xargs`, a launcher,
+    ...) with one among its words. A shell named as an argument (`grep -c bash`, `: bash`) is not. A command word bash
+    makes when it runs (`$(…)`, `` `…` ``, `$X`, also after a wrapper) or an assignment of another form (`a+=1`,
+    `a[0]=1`) falls back to base's rule for an operator line: any word on the line."""
+    sh, seg = SHELLS | {"su", "eval"}, []
+    for t in toks + [';']:
+        if t and all(c in PUNCT for c in t) and not ('<' in t or '>' in t) or t in ('<(', '>('):
+            k = 0
+            while k < len(seg) and (re.match(r'[A-Za-z_]\w*=', seg[k]) or seg[k] in KEYWORDS and seg[k] != "time"):
+                k += 1
+            words = seg[k:]
+            names = [os.path.basename(x) for x in words]
+            wrap = bool(names) and names[0] in PIPE_WRAPPERS
+            if (not words or wrap) and '`' in t or any(x.startswith(('$', '`')) for x in (words if wrap else words[:1])) \
+                    or words and re.match(r'\w+(\[[^]]*\])?\+?=', words[0]):
+                return any(os.path.basename(x) in sh for x in toks)
+            if names and (names[0] in sh or wrap and any(x in sh for x in names)):
+                return True
+            seg = []
+        else:
+            seg.append(t)
+    return False
 
 
 def heavy_env(k):
@@ -1117,6 +1482,10 @@ class Passes:
         return hit is not None
 
 
+# vars, procvars, tmpvars, allowvars, cfg_home, serial number, cost (Judge.snapshot)
+EMPTY_SNAP = ({}, frozenset(), frozenset(), frozenset(), False, 0, 1)
+
+
 class Judge:
     def __init__(self, passes=None, sha=""):
         self.vars = {}
@@ -1133,6 +1502,14 @@ class Judge:
         self.word = ""  # real first word of the simple command being judged (for the decision log)
         self.queued = False  # inside the `bash -c`/eval text or here-doc of an f8-heavy/f8-shot command
         self.heavy = []  # (H1-H5, word) of the heavy commands not run through f8-heavy
+        self.extra = []  # what extra_checks judges: (kind, what, on_device, depth, queued, variables then)
+        self.snap = EMPTY_SNAP  # the variables as last copied or restored (snapshot)
+        self.serial = 0  # of the last snapshot
+        self.vars_dirty = False  # a variable was assigned since self.snap (see pristine)
+        self.read = set()  # (text, depth, on_device, snapshot serial, mode) extra_checks read (evaluate)
+        self.counting = False  # extra_checks is running: evaluate and expand count their characters in work
+        self.work = 0  # characters extra_checks read, and made for its queue (past WORK_MAX: big-var)
+        self.spent = False  # work passed WORK_MAX: nothing more is read
 
     def deny(self, rid, r, zh="", hint=""):
         if not self.passes.lift(rid, self.sha, self.word, (rid, r, self.sha, self.word, zh, hint)):
@@ -1277,18 +1654,142 @@ class Judge:
         self.evaluate(text, on_device, depth)
         self.queued = old
 
-    def evaluate(self, text, on_device=False, depth=0):
+    def extra_checks(self):
+        """The checks added after 88c01f5, run only once its evaluation (evaluate without view, unchanged) has let
+        the command through. That evaluation only queues what they read (self.extra); each judges more text nested,
+        so it can only add a deny, never take a line away from the first reading.
+        view: a text read as bash reads it (ansi_c: `$'..'` decoded, a backslash-newline removed, comments dropped,
+        `\\ #` no comment) where that may differ from the first reading; its here-docs are then cut again.
+        stdin: a shell that reads its script from stdin (no -c text, no script operand, or /dev/stdin; `-s`, `+x`,
+        `+o posix` are options) runs a here-string and what an echo/printf pipes in.
+        pipe: a here-doc whose operator line ends in a pipe (`cat <<Q |`) feeds its body to the pipeline that goes on
+        after the body: judged when a command word of that line is a shell (pipe_shell), as a body is when its own
+        line names one.
+        Each text is judged from the variables as they were when it was queued (the first reading's later
+        assignments, which bash may read otherwise, do not reach it). Past WORK_MAX characters read: big-var
+        (spend)."""
+        self.counting = True
+        self.spend(0)  # what the queue holds may be past it already
+        for kind, x, on_device, depth, queued, st in self.extra:  # judging queues more: they are read too
+            if self.spent:
+                break
+            texts = []  # (text, queued, view)
+            if kind == "view":
+                v = ansi_c(x)
+                if v != x.replace('\\\n', ' ') or re.search(r'\\[ \t;&|(]#', x):
+                    texts = [(v, queued, True)]
+            elif kind == "stdin":
+                w, rest, herestr, seg = x
+                k = self.script_of(w, rest, True)[0]
+                if k is None or rest[k] in ("/dev/stdin", "/dev/fd/0", "/proc/self/fd/0"):
+                    texts = [(s, queued, False) for s in herestr + ([] if seg is None else echo_out(seg))]
+            else:
+                main, bodies = x
+                lines, b = main.split('\n'), 0  # each body's operator line is the next line of main equal to it
+                for i, ln in enumerate(lines):
+                    if b == len(bodies):
+                        break
+                    if ln != bodies[b][0]:
+                        continue
+                    b += 1
+                    ptoks = self.lex(self.strip_comments(ln))
+                    if ptoks[-1:] not in (['|'], ['|&']):
+                        continue
+                    j = i + 1  # the pipeline goes on at the next line with a word
+                    while j < len(lines) and not lines[j].strip():
+                        j += 1
+                    ctoks = self.lex(self.strip_comments(lines[j])) if j < len(lines) else []
+                    if pipe_shell(ctoks):
+                        texts.append((bodies[b - 1][1], queued or heredoc_queued(ptoks + ctoks), False))
+            for s, q, view in texts:
+                if kind == "stdin" and len(s) > 65536:  # printf's format reuse multiplies; too large to judge
+                    self.deny("big-var", R_WORK)
+                    continue
+                if self.spent:
+                    break
+                self.restore(st)
+                old, self.queued = self.queued, q
+                self.evaluate(s, on_device, depth, view)
+                self.queued = old
+        self.spend(0)
+
+    def spend(self, n):
+        """Count n characters of work; past WORK_MAX, while extra_checks runs, deny big-var once (a pass that lifts it
+        leaves the rest unread)."""
+        self.work += n
+        if self.counting and self.work > WORK_MAX and not self.spent:
+            self.spent = True
+            self.deny("big-var", R_WORK)
+
+    def pristine(self):
+        """The variables are those of self.snap: none assigned since, and procvars, tmpvars and allowvars only grow,
+        so equal sizes are equal sets."""
+        s = self.snap
+        return not self.vars_dirty and self.cfg_home == s[4] and len(self.procvars) == len(s[1]) and \
+            len(self.tmpvars) == len(s[2]) and len(self.allowvars) == len(s[3])
+
+    def snapshot(self):
+        """The variables now: self.snap while pristine (work 1), else a new copy, counted as one plus the number of
+        variables plus the characters of the names in the sets (what copying it costs; values are shared)."""
+        if self.pristine():
+            self.spend(1)
+            return self.snap
+        cost = 1 + len(self.vars) + sum(map(len, self.procvars)) + sum(map(len, self.tmpvars)) + \
+            sum(map(len, self.allowvars))
+        self.spend(cost)
+        self.serial += 1
+        self.snap = (dict(self.vars), frozenset(self.procvars), frozenset(self.tmpvars), frozenset(self.allowvars),
+                     self.cfg_home, self.serial, cost)
+        self.vars_dirty = False
+        return self.snap
+
+    def restore(self, st):
+        """Make the variables those of snapshot st: nothing to do (work 1) when they are already, else its cost."""
+        if st is self.snap and self.pristine():
+            self.spend(1)
+            return
+        self.spend(st[6])
+        self.vars, self.procvars, self.tmpvars, self.allowvars, self.cfg_home = \
+            dict(st[0]), set(st[1]), set(st[2]), set(st[3]), st[4]
+        self.snap, self.vars_dirty = st, False
+
+    def queue(self, kind, x, on_device, depth, queued, made=0):
+        """Queue x for extra_checks with the variables now. made: the characters made for it (expanded words), counted
+        as work so that the queue holds no more than WORK_MAX of them."""
+        self.work += made
+        if self.work <= WORK_MAX:
+            self.extra.append((kind, x, on_device, depth, queued, self.snapshot()))
+
+    def evaluate(self, text, on_device=False, depth=0, view=False):
         if depth > 4 or not text.strip():
             return
-        text = text.replace('\\\n', ' ')
-        main, bodies = self.heredocs(text)
-        main = self.strip_comments(main)
+        if self.counting:  # extra_checks reads it, once per text, depth and variables
+            if not self.spent:
+                self.spend(len(text))
+            if self.spent:
+                return
+            if self.pristine():  # a text that decodes alike is read alike as a view and not (mode None)
+                key = (text, depth, on_device, self.snap[5], view if decodes(text) else None)
+                if key in self.read:
+                    return
+                self.read.add(key)
+        if view:  # extra_checks: the text as bash reads it
+            hmain, bodies = self.heredocs(text)
+            main = ansi_c(hmain)  # quotes read again without the here-doc bodies
+        else:
+            if decodes(text):
+                self.queue("view", text, on_device, depth, self.queued)
+            text = text.replace('\\\n', ' ')
+            hmain, bodies = self.heredocs(text)
+            main = self.strip_comments(hmain)
         # variables filled from a process listing, for `pids=$(pgrep x); kill $pids`
-        for m in re.finditer(r'([A-Za-z_]\w*)=["\']?(\$\(|`)\s*(pgrep|pidof|ps)\b', main):
+        # `(?<!\w)[^\WA-Za-z_]*` starts each try at a word's start (the name is the word from its first letter or `_`, as
+        # the plain `([A-Za-z_]\w*)=` finds it), so a long word costs one try, not one per character
+        for m in re.finditer(r'(?<!\w)[^\WA-Za-z_]*([A-Za-z_]\w*)=["\']?(\$\(|`)\s*(pgrep|pidof|ps)\b', main):
             self.procvars.add(m.group(1))
         self.tmpvars |= tmp_vars(main)
         # variables filled from a substitution that names f8-allow, for `X=$(which f8-allow); "$X" --rule r`
-        for m in re.finditer(r'([A-Za-z_]\w*)=["\']?(\$\(|`)', main):
+        for m in re.finditer(r'(?<!\w)[^\WA-Za-z_]*([A-Za-z_]\w*)=["\']?(\$\(|`)', main):
             body = main[m.end():]
             end = body.find(')' if m.group(2) == '$(' else '`')
             if allow_word(body if end < 0 else body[:end]):
@@ -1308,7 +1809,7 @@ class Judge:
         ctx = {"cwd_frozen": bool(here and fz(self.cwd0)),
                "cwd_live": bool(here and LIVE_DIR.search(GLOB.sub('', self.cwd0))), "pipe_frozen": False,
                "blk_frozen": 0, "cd_seen": False, "piped_in": False, "cwd": self.cwd0 if here else "",
-               "pipe_text": None}
+               "pipe_text": None, "pipe_seg": []}
         seg, piped = [], False
         # an unquoted $(…) or `…` in command position: [closer, open depth, names f8-allow]; `args` then holds
         # True while the words after it (its arguments) are collected
@@ -1321,6 +1822,7 @@ class Judge:
                 self.command(seg, ctx, on_device, depth)
                 # what an echo/printf writes into a pipe: script text when the next command is an interpreter
                 ctx["pipe_text"] = ' '.join(seg[1:]) if seg[:1] in (["echo"], ["printf"]) else None
+                ctx["pipe_seg"] = seg  # and what it writes into a shell (echo_out, in command)
                 if args:
                     args = False
                     if seg not in ALLOW_INFO:
@@ -1351,6 +1853,8 @@ class Judge:
                 seg.append(t)
                 if sub is not None and allow_word(t):
                     sub[2] = True
+        if any('|' in h for h, _ in bodies):  # with the variables as the bodies below are judged
+            self.queue("pipe", (hmain, bodies), on_device, depth + 1, self.queued)
         for hline, body in bodies:
             ptoks = self.lex(hline)
             words = [os.path.basename(w) for w in ptoks]
@@ -1409,6 +1913,8 @@ class Judge:
                 out.extend(v.split() if v != t else [t])
                 continue
             out.append(sub(t))
+        if self.counting:  # extra_checks reads the words
+            self.spend(sum(map(len, out)))
         return out
 
     def command(self, toks, ctx, on_device, depth):
@@ -1478,6 +1984,7 @@ class Judge:
                     self.cfg_home = True
                 if not args:  # a bare assignment sets a shell variable; a prefix one is per-command only
                     # `x=$(...)` is split by the lexer; a variable that names f8-allow stays a reference (rule 16)
+                    self.vars_dirty = True
                     self.vars.update({k: v for k, v in env.items() if v not in ('$', '`') and k not in self.allowvars})
                     self.var_check(env.values())
             elif b in ("export", "local", "declare", "readonly", "typeset"):
@@ -1495,6 +2002,7 @@ class Judge:
                     if re.match(r'^[A-Za-z_]\w*=', x):
                         k, v = x.split('=', 1)
                         if k not in self.allowvars:
+                            self.vars_dirty = True
                             self.vars[k] = v
                         self.var_check([v])
                 return
@@ -1785,6 +2293,10 @@ class Judge:
             self.deny("guard-pass", R_PASS)
         if any(state_word(t, ctx["cwd"]) for t in writes + [t for t in self.state_writes(w, rest) if t not in pats]):
             self.deny("guard-pass", R_PASS)
+        if w in SHELLS and (herestr or ctx["piped_in"]):  # what it may read from stdin, for extra_checks
+            seg = ctx["pipe_seg"] if ctx["piped_in"] else None
+            self.queue("stdin", (w, rest, herestr, seg), on_device, depth + 1, self.queued or queued,
+                       sum(map(len, rest + herestr)))
 
     @staticmethod
     def sed_scripts(rest):
@@ -1816,8 +2328,9 @@ class Judge:
         return [s for s in out if plain_subst(s)]
 
     @staticmethod
-    def script_of(w, rest):
-        """An interpreter's or `source`'s script: (index in rest of the script operand or None, inline text or None)."""
+    def script_of(w, rest, plus=False):
+        """An interpreter's or `source`'s script: (index in rest of the script operand or None, inline text or None).
+        plus: a shell's `+x`/`+o posix` is an option too (extra_checks only)."""
         if w in ("source", "."):
             return (0 if rest else None), None
         if w == "deno":  # `deno eval TEXT`; any other subcommand (run, test, ...) names a script
@@ -1838,7 +2351,7 @@ class Judge:
             if a == "--":
                 k += 1
                 break
-            if a == "-" or not a.startswith('-'):
+            if a == "-" or not a.startswith('-') and not (plus and w in SHELLS and a.startswith('+')):
                 break
             if a.startswith("--"):
                 n = INTERP_LONG.get(a.split('=', 1)[0], 0)
@@ -2467,6 +2980,8 @@ def decide(d, client="", passes=None):
                 j.deny("guard-pass", R_PASS)
             if scan_tool(resolve(judged, "")):
                 j.deny("scan-off", R_SCAN_OFF)
+            if guard_file(resolve(judged, cwd)) or settings_off(resolve(judged, cwd), tool, ti):
+                j.deny("guard-delete", R_GUARD_EDIT, zh=ZH_GUARD_EDIT)
         elif tool in ("Bash", "Monitor", "mcp__terminal__run_in_terminal"):
             shell = Judge.shell_text(judged)  # a python/perl/node/ruby here-doc body is not a shell command
             if pgrep_wait(shell):
@@ -2477,6 +2992,7 @@ def decide(d, client="", passes=None):
                 j.deny("scan-off", R_SCAN_OFF)
             j.evaluate(judged)
             j.heavy_direct()
+            j.extra_checks()
         elif tool == "F8Code":
             if CODE_SPAWN.search(judged):
                 j.deny("code-tool", R_CODE)

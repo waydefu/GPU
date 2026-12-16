@@ -7,7 +7,8 @@ mod pyclass;
 mod pyjson;
 
 use pyjson::{dict_get, pyclass_has, J};
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
+use std::rc::Rc;
 use std::io::{Read, Write};
 
 // ---------- CPython character predicates (tables dumped from CPython) ----------
@@ -240,6 +241,9 @@ const R_KILL: &str = "no broad kill (pkill/killall/xargs kill/kill $(pgrep)/kill
 const R_ADB: &str = "adb/scrcpy must name the 5038 server (adb -P 5038 ...); bare adb auto-starts 5037, and 5037 is never touched.";
 const R_FROZEN: &str = "evidence under gate-a-a1 is frozen: never rewritten, re-judged or re-run. Read-only commands only.";
 const R_BIG: &str = "a variable expands past 64 KiB, too large to judge. Put the data in a file and pass the file name, or split the command.";
+const R_WORK: &str = "the command is too large for the checks after the first reading to judge (more than 400000 characters to read, or a here-string or echo/printf output past 64 KiB fed to a shell). Put the data in a file and pass the file name, or split the command.";
+/// characters extra_checks may read (texts it judges and the words they expand to)
+const WORK_MAX: usize = 400000;
 const R_TTY: &str = "an interactive shell (no command given) lets later stdin writes bypass this check; pass the command with -c or as arguments.";
 const R_CD: &str = "this agent keeps the shell cwd across commands and its hook cannot see it: do not leave the shell inside frozen/live directories (end with `cd` back out, or use absolute paths).";
 const R_ENV: &str = "this agent keeps shell variables across commands and its hook cannot see them later: do not put frozen/live paths in variables; write the path out in each command.";
@@ -254,6 +258,8 @@ const R_GUARD: &str = "this deletes the redline guard or the f8 git hooks. Repla
 const R_SCAN_OFF: &str = "this turns off or replaces the leak scan that runs before every push (F8_SHIP_SCAN, core.hooksPath, git push --no-verify or git config from the environment, or a write to the installed f8-ship, f8-prepush-scan or git hooks); a pushed secret cannot be recalled. If the scan stopped on a false positive, add a `SECRET <glob>` or `TOO_LARGE <glob>` line to .f8-prepush-allow on the pushed branch; the installed tools are updated by their install scripts.";
 const R_GUARD_STATE: &str = "this deletes the directory that holds the redline guard's state (its decision log and the user's passes). Delete the subdirectory you mean instead.";
 const ZH_GUARD_STATE: &str = "這條指令會刪掉守門程式的紀錄和你設的放行。";
+const R_GUARD_EDIT: &str = "this edits the installed redline guard (~/.claude/hooks/bin/f8-redline*, ~/.claude/hooks/f8-redline.py) or turns it off in a Claude settings file (disableAllHooks, or dropping the f8-redline hook). The guard is installed by f8-redline-rs/install.sh; other settings edits are allowed.";
+const ZH_GUARD_EDIT: &str = "這個修改會改掉或關掉守門程式本身。";
 const R_PASS: &str = "only the user grants passes. Tell the user the sha of the denied command (from its [id sha=...] tag); they can run f8-allow <sha> in their own terminal. If you were only editing or reading a file whose text mentions f8-allow or the pass directory, do it with the Edit or Write tool (or a script file) instead of inline interpreter code; no pass is needed for that.";
 const EXT_MIN_MB: u64 = 4100; // an external agent CLI takes about 2.6 GB at cold start; F8_REDLINE_EXT_MIN_MB overrides
 const CATASTROPHIC: &[&str] = &["stable", "display", "desktop-session", "frozen", "live-direct", "repo-delete", "make-public", "delete-root", "disk-device", "guard-delete", "mem-external", "guard-pass", "scan-off"];
@@ -613,6 +619,61 @@ fn guard_target(p: &str, recursive: bool) -> bool {
         }
     }
     false
+}
+/// The installed guard as a Write/Edit target: the binary/client, or the reference .py the binary defers to when
+/// the two differ (so writing it turns the guard into that text).
+fn guard_file(p: &str) -> bool {
+    let (d, base) = psplit(p);
+    ["/root".to_string(), home()].iter().any(|b| {
+        (d == format!("{b}/.claude/hooks/bin") && base.starts_with("f8-redline")) || p == format!("{b}/.claude/hooks/f8-redline.py")
+    })
+}
+/// A Write/Edit/MultiEdit of a Claude settings file (`.claude/settings.json` or `settings.local.json`, any project)
+/// that turns hooks off (`disableAllHooks` in the new text), or of the home ones that drops the redline hook (an old
+/// text naming f8-redline; a whole settings.json without `hooks/bin/f8-redline`).
+fn settings_off(p: &str, tool: &str, ti: &[(String, J)]) -> bool {
+    let (d, base) = psplit(p);
+    if !matches!(base, "settings.json" | "settings.local.json") || psplit(&d).1 != ".claude" {
+        return false;
+    }
+    let es: Vec<&[(String, J)]> = if tool == "MultiEdit" {
+        match dict_get(ti, "edits") {
+            Some(J::List(xs)) => xs.iter().filter_map(|e| if let J::Dict(e) = e { Some(&e[..]) } else { None }).collect(),
+            _ => Vec::new(),
+        }
+    } else {
+        vec![ti]
+    };
+    let text = |e: &[(String, J)], k: &str, needle: &str| matches!(dict_get(e, k), Some(J::Str(x)) if x.contains(needle));
+    let new = if tool == "Write" { "content" } else { "new_string" };
+    // JSON `\uXXXX` decoded: `"\u0064isableAllHooks"` is the same key
+    if es.iter().any(|e| matches!(dict_get(e, new), Some(J::Str(x)) if json_u(x).contains("disableAllHooks"))) {
+        return true;
+    }
+    if !["/root".to_string(), home()].iter().any(|b| d == format!("{b}/.claude")) {
+        return false;
+    }
+    if matches!(tool, "Edit" | "MultiEdit") && es.iter().any(|e| text(e, "old_string", "f8-redline")) {
+        return true;
+    }
+    tool == "Write" && base == "settings.json" && !text(ti, "content", "hooks/bin/f8-redline")
+}
+/// re.sub(r'\\u([0-9a-fA-F]{4})', chr, s): JSON `\uXXXX` escapes decoded (a surrogate becomes U+FFFD: only
+/// ASCII is looked for in the result).
+fn json_u(s: &str) -> String {
+    let c: Vec<char> = s.chars().collect();
+    let (mut out, mut i) = (String::new(), 0);
+    while i < c.len() {
+        if c[i] == '\\' && c.get(i + 1) == Some(&'u') && i + 6 <= c.len() && c[i + 2..i + 6].iter().all(|x| x.is_ascii_hexdigit()) {
+            let o = c[i + 2..i + 6].iter().fold(0u32, |a, d| a * 16 + d.to_digit(16).unwrap_or(0));
+            out.push(char::from_u32(o).unwrap_or('\u{fffd}'));
+            i += 6;
+        } else {
+            out.push(c[i]);
+            i += 1;
+        }
+    }
+    out
 }
 /// An installed leak-scan file: the global git hooks directory or anything in it, f8-ship, or the scanner link
 /// next to it (f8-ship runs the f8-prepush-scan beside itself).
@@ -1607,6 +1668,483 @@ fn strip_comments(text: &str) -> String {
     out
 }
 
+/// Backslash escapes decoded as bash 5.2 does (measured): mode "ansi" inside $'...', "echo" for `echo -e`, "b" for
+/// a printf %b argument, "fmt" for a printf format. -> (text, whether a `\c` ended all output (echo, b)).
+/// Only ansi and fmt decode `\'`, `\"` and `\?`; octal is `\0` and up to three digits in echo and b, a digit and up
+/// to two more in ansi, fmt and b; echo leaves `\1`-`\7` as they are. ansi `\cX` is a control character (the first
+/// UTF-8 byte of X; `\c\\` takes both backslashes), fmt keeps `\c`. `\u`/`\U` above 0x7FFFFFFF give nothing.
+/// A NUL ends a $'...' string; elsewhere it is dropped (a shell reading it skips it).
+fn unescape(s: &str, mode: &str) -> (String, bool) {
+    let c: Vec<char> = s.chars().collect();
+    let (mut out, mut i) = (String::new(), 0);
+    while i < c.len() {
+        if c[i] != '\\' || i + 1 >= c.len() {
+            out.push(c[i]);
+            i += 1;
+            continue;
+        }
+        let e = c[i + 1];
+        i += 2;
+        let mut v: String = format!("\\{e}"); // an unknown escape stays as it is
+        match e {
+            'a' => v = "\x07".into(),
+            'b' => v = "\x08".into(),
+            'e' | 'E' => v = "\x1b".into(),
+            'f' => v = "\x0c".into(),
+            'n' => v = "\n".into(),
+            'r' => v = "\r".into(),
+            't' => v = "\t".into(),
+            'v' => v = "\x0b".into(),
+            '\\' => v = "\\".into(),
+            '\'' | '"' | '?' if matches!(mode, "ansi" | "fmt") => v = e.to_string(),
+            '0'..='7' if e == '0' || mode != "echo" => {
+                let mut n = if e == '0' && matches!(mode, "echo" | "b") { 3 } else { 2 };
+                let mut o = e as u32 - '0' as u32;
+                while n > 0 && i < c.len() && ('0'..='7').contains(&c[i]) {
+                    o = o * 8 + (c[i] as u32 - '0' as u32);
+                    i += 1;
+                    n -= 1;
+                }
+                v = char::from_u32(o & 0xFF).map_or(String::new(), String::from);
+            }
+            'x' | 'u' | 'U' => {
+                let max = match e {
+                    'x' => 2,
+                    'u' => 4,
+                    _ => 8,
+                };
+                let mut j = i;
+                while j < c.len() && j - i < max && c[j].is_ascii_hexdigit() {
+                    j += 1;
+                }
+                if j > i {
+                    let o = c[i..j].iter().fold(0u32, |a, d| a * 16 + d.to_digit(16).unwrap_or(0));
+                    i = j;
+                    // no surrogates (and not the top of plane 16, where lone surrogates are kept: see pyjson.rs); bash
+                    // writes bytes that are no character for those and for 0x110000-0x7FFFFFFF
+                    v = if e == 'x' || o < 0xD800 || (0xDFFF < o && o < 0x10F800) {
+                        char::from_u32(o).map_or(String::new(), String::from)
+                    } else if o > 0x7FFF_FFFF {
+                        String::new()
+                    } else {
+                        "\u{fffd}".into()
+                    };
+                }
+            }
+            'c' if matches!(mode, "echo" | "b") => return (out, true),
+            'c' if mode == "ansi" && i < c.len() => {
+                let x = c[i];
+                i += 1;
+                if x == '\\' && c.get(i) == Some(&'\\') {
+                    i += 1;
+                }
+                let o = pyjson::sentinel_surrogate(x).unwrap_or(x as u32); // a kept lone surrogate: its own code
+                let b0 = if o < 0x80 {
+                    o
+                } else if o < 0x800 {
+                    0xC0 | o >> 6
+                } else if o < 0x10000 {
+                    0xE0 | o >> 12
+                } else {
+                    0xF0 | o >> 18
+                };
+                v = if x == '?' { "\x7f".into() } else { char::from_u32(b0 & 31).map_or(String::new(), String::from) };
+                if o >= 0x80 && x != '?' {
+                    v.push('\u{fffd}');
+                }
+            }
+            _ => {}
+        }
+        if v.starts_with('\0') {
+            if mode == "ansi" {
+                break;
+            }
+            if mode != "b" {
+                v.remove(0);
+            }
+        }
+        out.push_str(&v);
+    }
+    (out, false)
+}
+
+/// The text with bash's quoting read: `$'...'` outside quotes rewritten as the plain '...' string bash makes of
+/// it, `$"..."` as "...", a backslash-newline outside single quotes and comments removed (bash joins the lines), and
+/// a comment (a `#` that starts a word outside quotes, after what is written so far) dropped up to the newline. An
+/// unterminated `$'` leaves the rest as it is.
+fn ansi_c(text: &str) -> String {
+    if !text.contains('$') && !text.contains("\\\n") && !text.contains('#') {
+        return text.to_string();
+    }
+    let c: Vec<char> = text.chars().collect();
+    // last: the last character written
+    let (mut out, mut sq, mut dq, mut i, mut last): (String, bool, bool, usize, Option<char>) = (String::new(), false, false, 0, None);
+    while i < c.len() {
+        let ch = c[i];
+        if ch == '\\' && !sq {
+            if c.get(i + 1) == Some(&'\n') {
+                // bash removes a backslash-newline: `r\<NL>m` is `rm`
+            } else {
+                out.extend(&c[i..(i + 2).min(c.len())]);
+                last = Some('\\'); // an escaped character starts no comment: `a\ #b` is `a #b`
+            }
+            i += 2;
+            continue;
+        }
+        if ch == '$' && !sq {
+            let next = c.get(i + 1).copied();
+            if next == Some('$') {
+                out.push_str("$$");
+                last = Some('$');
+                i += 2;
+                continue;
+            }
+            if next == Some('\'') && !dq {
+                let mut j = i + 2;
+                while j < c.len() && c[j] != '\'' {
+                    j += if c[j] == '\\' { 2 } else { 1 };
+                }
+                if j >= c.len() {
+                    out.extend(&c[i..]);
+                    break;
+                }
+                let body: String = c[i + 2..j].iter().collect();
+                out.push('\'');
+                out.push_str(&unescape(&body, "ansi").0.replace('\'', "'\\''"));
+                out.push('\'');
+                last = Some('\'');
+                i = j + 1;
+                continue;
+            }
+            if next == Some('"') && !dq {
+                i += 1;
+                continue;
+            }
+        }
+        if ch == '\'' && !dq {
+            sq = !sq;
+        } else if ch == '"' && !sq {
+            dq = !dq;
+        } else if ch == '#' && !sq && !dq && last.is_none_or(|p| " \t\n;&|(".contains(p)) {
+            i = c[i..].iter().position(|&x| x == '\n').map_or(c.len(), |p| i + p);
+            continue;
+        }
+        out.push(ch);
+        last = Some(ch);
+        i += 1;
+    }
+    out
+}
+
+/// A printf width or precision written in the format (digits), capped: only the word boundaries matter here.
+fn num(a: &str) -> i64 {
+    const CAP: i64 = 1_000_000;
+    let body = a.strip_prefix(['-', '+']).unwrap_or(a);
+    if body.is_empty() || !body.chars().all(|c| c.is_ascii_digit()) {
+        return 0;
+    }
+    let d = body.trim_start_matches('0');
+    let v = if d.len() > 7 { CAP } else { d.parse::<i64>().unwrap_or(0).min(CAP) };
+    if a.starts_with('-') { -v } else { v }
+}
+
+/// An integer argument as bash's printf reads it: `'c`/`"c`, the character's code, or leading blanks, a sign, then
+/// 0x hex, leading-0 octal or decimal (the longest valid prefix; none is 0); the magnitude capped at 2**64.
+fn bash_int(a: &str) -> i128 {
+    if a.starts_with(['\'', '"']) {
+        // a kept lone surrogate counts as its own code, as in Python
+        return a.chars().nth(1).map_or(0, |x| pyjson::sentinel_surrogate(x).unwrap_or(x as u32) as i128);
+    }
+    let s: Vec<char> = a.trim_start_matches([' ', '\t', '\n', '\r', '\x0c', '\x0b']).chars().collect();
+    let neg = s.first() == Some(&'-');
+    let mut i = usize::from(matches!(s.first(), Some('+' | '-')));
+    let (base, st) = if s.get(i) == Some(&'0') && matches!(s.get(i + 1), Some('x' | 'X')) && s.get(i + 2).is_some_and(|c| c.is_ascii_hexdigit()) {
+        (16, i + 2)
+    } else if s.get(i) == Some(&'0') {
+        (8, i)
+    } else if s.get(i).is_some_and(|c| matches!(c, '1'..='9')) {
+        (10, i)
+    } else {
+        return 0;
+    };
+    i = st;
+    while s.get(i).is_some_and(|c| c.to_digit(base).is_some() && c.is_ascii()) {
+        i += 1;
+    }
+    let d: String = s[st..i].iter().collect();
+    let d = d.trim_start_matches('0');
+    let v: i128 = if d.len() > 30 { 1 << 64 } else { i128::from_str_radix(if d.is_empty() { "0" } else { d }, base).unwrap_or(0).min(1 << 64) };
+    if neg { -v } else { v }
+}
+
+/// %d %i %u %o %x %X of bash_int's v as bash writes it: signed ones clamped to 64 bits, unsigned ones wrapped
+/// (a magnitude above 2**64-1 is 2**64-1); C's flags, a negative precision as none (zero padding and precision capped
+/// at 64 digits).
+fn int_text(conv: char, v: i128, flags: &str, width: i64, prec: Option<i64>) -> String {
+    let prec = prec.filter(|&p| p >= 0);
+    let (sign, mut digits) = if matches!(conv, 'd' | 'i') {
+        let v = v.clamp(i64::MIN as i128, i64::MAX as i128);
+        let sign = if v < 0 {
+            "-"
+        } else if flags.contains('+') {
+            "+"
+        } else if flags.contains(' ') {
+            " "
+        } else {
+            ""
+        };
+        (sign, v.unsigned_abs().to_string())
+    } else {
+        let u = if v.unsigned_abs() > u64::MAX as u128 { u64::MAX } else { v.rem_euclid(1 << 64) as u64 };
+        let t = match conv {
+            'u' => u.to_string(),
+            'o' => format!("{u:o}"),
+            'x' => format!("{u:x}"),
+            _ => format!("{u:X}"),
+        };
+        ("", t)
+    };
+    let rjust = |s: &str, w: usize| if s.len() >= w { s.to_string() } else { format!("{}{s}", "0".repeat(w - s.len())) };
+    if let Some(p) = prec {
+        digits = if p == 0 && digits == "0" { String::new() } else { rjust(&digits, p.min(64) as usize) };
+    }
+    if flags.contains('#') && conv == 'o' && !digits.starts_with('0') {
+        digits.insert(0, '0');
+    } else if flags.contains('#') && matches!(conv, 'x' | 'X') && v != 0 {
+        digits = format!("0{conv}{digits}");
+    }
+    if flags.contains('0') && !flags.contains('-') && prec.is_none() && width > 0 {
+        digits = rjust(&digits, (width.min(64) as usize).saturating_sub(sign.len()));
+    }
+    format!("{sign}{digits}")
+}
+
+/// A printf width or precision: written in the format, or `*` (the next argument).
+enum Num {
+    Star,
+    Val(i64),
+}
+
+/// A printf format read once: literal text (escapes decoded, `%%` as `%`), a conversion (flags, width, precision,
+/// conversion, %(fmt)T text), or the end an invalid conversion makes.
+enum Fmt {
+    Lit(String),
+    Conv(String, Num, Option<Num>, char, String),
+    End,
+}
+
+/// What bash's printf writes for these arguments (None for -v, which writes a variable, or another option): the
+/// format's escapes decoded and each conversion filled from the next argument: %s, %q and %Q the argument as written,
+/// %b decoded, %c its first character, the integer ones parsed and printed as bash does, the floating ones as `0`,
+/// %(fmt)T its fmt with strftime's `%n` a newline, `%t` a tab (flags, width and E/O allowed before them) and the other
+/// `%X` dropped, %n nothing; width, precision (a `*` read like an integer argument) and flags applied, a NUL (%c of an
+/// empty argument, `\0` in %b) taking its place in the width and then dropped. The format is reused while arguments
+/// remain. An invalid conversion or a `\c` in a %b argument ends the output. Past 64 KiB (every character written
+/// counts, `%%` too) the output stops: the caller denies text that long.
+fn printf_out(args: &[String]) -> Option<String> {
+    let args = if args.first().is_some_and(|a| a == "--") {
+        &args[1..]
+    } else if args.first().is_some_and(|a| a.chars().count() > 1 && a.starts_with('-')) {
+        return None;
+    } else {
+        args
+    };
+    let Some(fmt) = args.first() else { return Some(String::new()) };
+    let f: Vec<char> = fmt.chars().collect();
+    let at = |j: usize| f.get(j).copied();
+    // the format read once, so a long format reused per argument costs its conversions, not its length
+    let (mut parts, mut lit_text, mut i, mut lit): (Vec<Fmt>, String, usize, usize) = (Vec::new(), String::new(), 0, 0);
+    loop {
+        if i < f.len() && f[i] != '%' {
+            i += 1;
+            continue;
+        }
+        lit_text.push_str(&unescape(&f[lit..i].iter().collect::<String>(), "fmt").0);
+        if i == f.len() {
+            parts.push(Fmt::Lit(lit_text));
+            break;
+        }
+        if at(i + 1) == Some('%') {
+            lit_text.push('%');
+            i += 2;
+            lit = i;
+            continue;
+        }
+        parts.push(Fmt::Lit(std::mem::take(&mut lit_text)));
+        let (mut j, mut flags) = (i + 1, String::new());
+        while let Some(x) = at(j).filter(|x| "-+ #0'".contains(*x)) {
+            flags.push(x);
+            j += 1;
+        }
+        let number = |j: &mut usize| {
+            if at(*j) == Some('*') {
+                *j += 1;
+                return Num::Star;
+            }
+            let k = *j;
+            while at(*j).is_some_and(|x| x.is_ascii_digit()) {
+                *j += 1;
+            }
+            Num::Val(num(&f[k..*j].iter().collect::<String>()))
+        };
+        let width = number(&mut j);
+        let mut prec = None;
+        if at(j) == Some('.') {
+            j += 1;
+            prec = Some(number(&mut j));
+        }
+        while at(j).is_some_and(|x| "hlLjzt".contains(x)) {
+            j += 1;
+        }
+        let mut a = String::new();
+        let conv = match at(j) {
+            // %(datefmt)T: the text of datefmt; its other %X fields are digits or names
+            Some('(') => {
+                let Some(k) = (j..f.len().saturating_sub(1)).find(|&k| f[k] == ')' && f[k + 1] == 'T') else {
+                    parts.push(Fmt::End);
+                    break;
+                };
+                let mut m = j + 1;
+                while m < k {
+                    if f[m] == '%' && m + 1 < k {
+                        // re.sub(r'%[-_0^#]*[0-9]*[EO]?(.)'): flags, width and E/O, then the field letter; when
+                        // the modifiers run to the end the last of them is the letter
+                        let mut p = m + 1;
+                        while p < k && "-_0^#".contains(f[p]) {
+                            p += 1;
+                        }
+                        while p < k && f[p].is_ascii_digit() {
+                            p += 1;
+                        }
+                        if p < k && matches!(f[p], 'E' | 'O') {
+                            p += 1;
+                        }
+                        let p = p.min(k - 1);
+                        match f[p] {
+                            '%' => a.push('%'),
+                            'n' => a.push('\n'),
+                            't' => a.push('\t'),
+                            _ => {}
+                        }
+                        m = p + 1;
+                    } else {
+                        a.push(f[m]);
+                        m += 1;
+                    }
+                }
+                j = k + 1;
+                'T'
+            }
+            Some(x) if "diouxXeEfFgGaAcsbqQn".contains(x) => x,
+            _ => {
+                parts.push(Fmt::End);
+                break;
+            }
+        };
+        parts.push(Fmt::Conv(flags, width, prec, conv, a));
+        i = j + 1;
+        lit = i;
+    }
+    let (mut rest, mut out) = (&args[1..], String::new());
+    let mut size = 0usize; // characters in out, for the 64 KiB cap
+    loop {
+        let mut used = 0usize;
+        let arg = |u: usize| rest.get(u).map_or("", |s| s.as_str());
+        // a `*` width or precision: an integer argument clamped to C's int
+        let star = |u: usize| bash_int(arg(u)).clamp(i32::MIN as i128, i32::MAX as i128) as i64;
+        for p in &parts {
+            let (piece, stop) = match p {
+                Fmt::End => return Some(out),
+                Fmt::Lit(t) => (t.clone(), false),
+                Fmt::Conv(flags, width, prec, conv, text) => {
+                    let mut value = |n: &Num| match n {
+                        Num::Star => {
+                            used += 1;
+                            star(used - 1)
+                        }
+                        Num::Val(v) => *v,
+                    };
+                    let width = value(width);
+                    let prec = prec.as_ref().map(value);
+                    let arg_now = arg(used).to_string();
+                    used += 1;
+                    if *conv == 'n' {
+                        continue;
+                    }
+                    let (mut a, mut stop) = (text.clone(), false);
+                    match conv {
+                        'b' => (a, stop) = unescape(&arg_now, "b"),
+                        'c' => a = arg_now.chars().next().unwrap_or('\0').to_string(),
+                        'd' | 'i' | 'o' | 'u' | 'x' | 'X' => a = int_text(*conv, bash_int(&arg_now), flags, width, prec),
+                        'e' | 'E' | 'f' | 'F' | 'g' | 'G' | 'a' | 'A' => a = "0".into(),
+                        'T' => {}
+                        _ => a = arg_now,
+                    }
+                    let mut a: Vec<char> = a.chars().collect();
+                    if let Some(p) = prec.filter(|&p| p >= 0 && "sbqQT".contains(*conv)) {
+                        a.truncate(p as usize);
+                    }
+                    let pad = " ".repeat((width.unsigned_abs() as usize).saturating_sub(a.len()).min(64));
+                    let a: String = a.into_iter().collect();
+                    (if width < 0 || flags.contains('-') { a + &pad } else { pad + &a }.replace('\0', ""), stop)
+                }
+            };
+            size += piece.chars().count();
+            out.push_str(&piece);
+            if stop || size > 65536 {
+                return Some(out);
+            }
+        }
+        if used == 0 || rest.len() <= used {
+            return Some(out);
+        }
+        rest = &rest[used..];
+    }
+}
+
+fn redir_op(t: &str) -> bool {
+    !t.is_empty() && t.chars().all(|c| "<>&|".contains(c)) && (t.contains('<') || t.contains('>'))
+}
+
+/// What an echo/printf segment writes into a pipe, as a shell reading it may get it ([] for another command;
+/// leading assignments and redirections skipped). echo drops its own options; its text counts as bash's echo writes
+/// it and, since dash's and zsh's echo decode escapes by default, also decoded (the %b table). printf as printf_out.
+fn echo_out(seg: &[String]) -> Vec<String> {
+    let mut k = 0;
+    while k < seg.len() {
+        if assign_split(&seg[k]).is_some() {
+            k += 1;
+        } else if redir_op(&seg[k]) {
+            k += 2;
+        } else if py_isdigit(&seg[k]) && seg.get(k + 1).is_some_and(|t| redir_op(t)) {
+            k += 1;
+        } else {
+            break;
+        }
+    }
+    let seg = &seg[k.min(seg.len())..];
+    match seg.first().map(String::as_str) {
+        Some("printf") => return printf_out(&seg[1..]).into_iter().collect(),
+        Some("echo") => {}
+        _ => return Vec::new(),
+    }
+    let (mut k, mut esc) = (1, false);
+    while k < seg.len() && seg[k].len() > 1 && seg[k].starts_with('-') && seg[k][1..].chars().all(|c| matches!(c, 'n' | 'e' | 'E')) {
+        for ch in seg[k][1..].chars() {
+            esc = match ch {
+                'e' => true,
+                'E' => false,
+                _ => esc,
+            };
+        }
+        k += 1;
+    }
+    let text = seg[k..].join(" ");
+    let first = if esc { unescape(&text, "echo").0 } else { text.clone() };
+    let second = unescape(&text, "b").0.replace('\0', "");
+    if first == second { vec![first] } else { vec![first, second] }
+}
+
 /// Bodies of $(...) and `...` inside one token (outermost only).
 fn substs(t: &str) -> Vec<String> {
     let c: Vec<char> = t.chars().collect();
@@ -1852,7 +2390,15 @@ struct Ctx {
     cd_seen: bool,  // a `cd`/`pushd` ran: the (Hermes) session shell moves
     piped_in: bool, // this segment's stdin comes from a pipe
     pipe_text: Option<String>, // what the previous segment's echo/printf writes into the pipe
+    pipe_seg: Vec<String>,      // the previous segment, for what it writes into a shell (echo_out, extra_checks)
     cwd: String,    // the shell's cwd as a path when known ("" = unknown): relative targets resolve against it
+}
+
+/// What Judge.extra_checks judges, queued by evaluate and command (see extra_checks).
+enum Extra {
+    View(String),                                                 // a text evaluate read
+    Stdin(String, Vec<String>, Vec<String>, Option<Vec<String>>), // a shell, its arguments, here-strings, the segment piped in
+    Pipe(String, Vec<(String, String)>),                          // main text and here-doc bodies, as heredocs returns them
 }
 
 /// Python's Deny: rule id, English reason, and for the user a sentence override and the f8-allow command asked for
@@ -1906,7 +2452,7 @@ struct Judge<'a> {
     ps: &'a mut Passes, // user passes; a deny they cover lets judging go on
     sha: String,        // cmd_sha of what is judged
     word: String,       // real first word of the simple command being judged (for the decision log)
-    vars: HashMap<String, String>,
+    vars: HashMap<Rc<str>, Rc<str>>, // shared with the snapshots that hold them (Judge.snapshot)
     procvars: HashSet<String>,
     tmpvars: HashSet<String>, // variables assigned a fresh `$(mktemp …)` directory (see tail_here)
     allowvars: HashSet<String>, // variables filled from a substitution that names f8-allow (rule 16)
@@ -1917,6 +2463,27 @@ struct Judge<'a> {
     client: String, // set for Codex/Hermes/AGY input (see to_claude)
     queued: bool, // inside the `bash -c`/eval text or here-doc of an f8-heavy/f8-shot command
     heavy: Vec<(usize, String)>, // (class 0-4 = H1-H5, word) of the heavy commands not run through f8-heavy
+    extra: VecDeque<(Extra, bool, u32, bool, Rc<Snap>)>, // what extra_checks judges: (what, on_device, depth, queued, variables then)
+    snap: Rc<Snap>,   // the variables as last copied or restored (snapshot)
+    serial: u64,      // of the last snapshot
+    vars_dirty: bool, // a variable was assigned since self.snap (see pristine)
+    read: HashSet<(String, u32, bool, u64, u8)>, // (text, depth, on_device, snapshot serial, mode) extra_checks read (evaluate)
+    counting: bool, // extra_checks is running: evaluate and expand count their characters in work
+    work: usize,    // characters extra_checks read, and made for its queue (past WORK_MAX: big-var)
+    spent: bool,    // work passed WORK_MAX: nothing more is read
+}
+
+/// vars, procvars, tmpvars, allowvars, cfg_home as copied by Judge.snapshot (names and values shared), its serial
+/// number and what copying it costs.
+#[derive(Default)]
+struct Snap {
+    vars: HashMap<Rc<str>, Rc<str>>,
+    procvars: HashSet<String>,
+    tmpvars: HashSet<String>,
+    allowvars: HashSet<String>,
+    cfg_home: bool,
+    serial: u64,
+    cost: usize,
 }
 
 impl Judge<'_> {
@@ -1971,18 +2538,191 @@ impl Judge<'_> {
     fn nested(&mut self, text: &str, on_device: bool, depth: u32, queued: bool) -> R {
         let old = self.queued;
         self.queued |= queued;
-        let r = self.evaluate(text, on_device, depth);
+        let r = self.evaluate(text, on_device, depth, false);
         self.queued = old;
         r
     }
 
-    fn evaluate(&mut self, text: &str, on_device: bool, depth: u32) -> R {
+    /// The checks added after 88c01f5, run only once its evaluation (evaluate without view, unchanged) has let the
+    /// command through. That evaluation only queues what they read (self.extra); each judges more text nested, so it
+    /// can only add a deny, never take a line away from the first reading. As Judge.extra_checks.
+    fn extra_checks(&mut self) -> R {
+        self.counting = true;
+        self.spend(0)?; // what the queue holds may be past it already
+        // judging queues more: they are read too
+        while let Some((x, on_device, depth, queued, st)) = self.extra.pop_front() {
+            if self.spent {
+                break;
+            }
+            let stdin = matches!(x, Extra::Stdin(..));
+            let mut texts: Vec<(String, bool, bool)> = Vec::new(); // (text, queued, view)
+            match x {
+                Extra::View(t) => {
+                    let v = ansi_c(&t);
+                    let c: Vec<char> = t.chars().collect();
+                    if v != t.replace("\\\n", " ") || c.windows(3).any(|w| w[0] == '\\' && " \t;&|(".contains(w[1]) && w[2] == '#') {
+                        texts.push((v, queued, true));
+                    }
+                }
+                Extra::Stdin(w, rest, herestr, seg) => {
+                    let k = script_of(&w, &rest, true).0;
+                    if k.is_none_or(|k| matches!(rest[k].as_str(), "/dev/stdin" | "/dev/fd/0" | "/proc/self/fd/0")) {
+                        let piped = seg.map_or(Vec::new(), |s| echo_out(&s));
+                        texts.extend(herestr.into_iter().chain(piped).map(|s| (s, queued, false)));
+                    }
+                }
+                Extra::Pipe(main, bodies) => {
+                    // each body's operator line is the next line of main equal to it
+                    let (lines, mut b): (Vec<&str>, usize) = (main.split('\n').collect(), 0);
+                    for (i, ln) in lines.iter().enumerate() {
+                        if b == bodies.len() {
+                            break;
+                        }
+                        if *ln != bodies[b].0 {
+                            continue;
+                        }
+                        b += 1;
+                        let ptoks = lex(&strip_comments(ln));
+                        if !ptoks.last().is_some_and(|t| t == "|" || t == "|&") {
+                            continue;
+                        }
+                        let mut j = i + 1; // the pipeline goes on at the next line with a word
+                        while j < lines.len() && py_strip(lines[j]).is_empty() {
+                            j += 1;
+                        }
+                        let ctoks = if j < lines.len() { lex(&strip_comments(lines[j])) } else { Vec::new() };
+                        if pipe_shell(&ctoks) {
+                            let all: Vec<String> = ptoks.iter().chain(&ctoks).cloned().collect();
+                            texts.push((bodies[b - 1].1.clone(), queued || heredoc_queued(&all), false));
+                        }
+                    }
+                }
+            }
+            for (s, q, view) in texts {
+                if stdin && s.chars().count() > 65536 {
+                    // printf's format reuse multiplies; too large to judge
+                    self.deny("big-var", R_WORK)?;
+                    continue;
+                }
+                if self.spent {
+                    break;
+                }
+                self.restore(&st)?;
+                let old = self.queued;
+                self.queued = q;
+                let r = self.evaluate(&s, on_device, depth, view);
+                self.queued = old;
+                r?;
+            }
+        }
+        self.spend(0)
+    }
+
+    /// Count n characters of work; past WORK_MAX, while extra_checks runs, deny big-var once (a pass that lifts it
+    /// leaves the rest unread). As Judge.spend.
+    fn spend(&mut self, n: usize) -> R {
+        self.work += n;
+        if self.counting && self.work > WORK_MAX && !self.spent {
+            self.spent = true;
+            return self.deny("big-var", R_WORK);
+        }
+        Ok(())
+    }
+
+    /// The variables are those of self.snap: none assigned since, and procvars, tmpvars and allowvars only grow, so
+    /// equal sizes are equal sets. As Judge.pristine.
+    fn pristine(&self) -> bool {
+        let s = &self.snap;
+        !self.vars_dirty
+            && self.cfg_home == s.cfg_home
+            && self.procvars.len() == s.procvars.len()
+            && self.tmpvars.len() == s.tmpvars.len()
+            && self.allowvars.len() == s.allowvars.len()
+    }
+
+    /// The variables now: self.snap while pristine (work 1), else a new copy, counted as one plus the number of
+    /// variables plus the characters of the names in the sets (what copying it costs; names and values are shared).
+    /// As Judge.snapshot.
+    fn snapshot(&mut self) -> Result<Rc<Snap>, Denial> {
+        if self.pristine() {
+            self.spend(1)?;
+            return Ok(self.snap.clone());
+        }
+        let members: usize = self.procvars.iter().chain(&self.tmpvars).chain(&self.allowvars).map(|x| x.chars().count()).sum();
+        let cost = 1 + self.vars.len() + members;
+        self.spend(cost)?;
+        self.serial += 1;
+        self.snap = Rc::new(Snap {
+            vars: self.vars.clone(),
+            procvars: self.procvars.clone(),
+            tmpvars: self.tmpvars.clone(),
+            allowvars: self.allowvars.clone(),
+            cfg_home: self.cfg_home,
+            serial: self.serial,
+            cost,
+        });
+        self.vars_dirty = false;
+        Ok(self.snap.clone())
+    }
+
+    /// Make the variables those of snapshot st: nothing to do (work 1) when they are already, else its cost. As
+    /// Judge.restore.
+    fn restore(&mut self, st: &Rc<Snap>) -> R {
+        if Rc::ptr_eq(st, &self.snap) && self.pristine() {
+            return self.spend(1);
+        }
+        self.spend(st.cost)?;
+        self.vars = st.vars.clone();
+        (self.procvars, self.tmpvars, self.allowvars) = (st.procvars.clone(), st.tmpvars.clone(), st.allowvars.clone());
+        self.cfg_home = st.cfg_home;
+        self.snap = st.clone();
+        self.vars_dirty = false;
+        Ok(())
+    }
+
+    /// Queue what x makes for extra_checks with the variables now. made: the characters made for it (expanded words),
+    /// counted as work so that the queue holds no more than WORK_MAX of them. As Judge.queue.
+    fn queue(&mut self, x: impl FnOnce() -> Extra, on_device: bool, depth: u32, queued: bool, made: usize) -> R {
+        self.work += made;
+        if self.work <= WORK_MAX {
+            let st = self.snapshot()?;
+            self.extra.push_back((x(), on_device, depth, queued, st));
+        }
+        Ok(())
+    }
+
+    fn evaluate(&mut self, text: &str, on_device: bool, depth: u32, view: bool) -> R {
         if depth > 4 || py_strip(text).is_empty() {
             return Ok(());
         }
-        let text = text.replace("\\\n", " ");
-        let (main, bodies) = heredocs(&text);
-        let main = strip_comments(&main);
+        if self.counting {
+            // extra_checks reads it, once per text, depth and variables
+            if !self.spent {
+                self.spend(text.chars().count())?;
+            }
+            if self.spent {
+                return Ok(());
+            }
+            // a text that decodes alike is read alike as a view and not (mode 2, Python None)
+            let mode = if decodes(text) { view as u8 } else { 2 };
+            if self.pristine() && !self.read.insert((text.to_string(), depth, on_device, self.snap.serial, mode)) {
+                return Ok(());
+            }
+        }
+        let (hmain, main, bodies) = if view {
+            // extra_checks: the text as bash reads it
+            let (hmain, bodies) = heredocs(text);
+            let main = ansi_c(&hmain); // quotes read again without the here-doc bodies
+            (hmain, main, bodies)
+        } else {
+            if decodes(text) {
+                self.queue(|| Extra::View(text.to_string()), on_device, depth, self.queued, 0)?;
+            }
+            let text = text.replace("\\\n", " ");
+            let (hmain, bodies) = heredocs(&text);
+            let main = strip_comments(&hmain);
+            (hmain, main, bodies)
+        };
         // variables filled from a process listing, for `pids=$(pgrep x); kill $pids`
         scan_procvars(&main, &mut self.procvars, &["pgrep", "pidof", "ps"]);
         self.tmpvars.extend(tmp_vars(&main));
@@ -2056,7 +2796,7 @@ impl Judge<'_> {
                     sub = if count('`') == 1 { Some(('`', 1, false)) } else { None };
                 }
                 ticks += count('`') as usize;
-                seg.clear();
+                ctx.pipe_seg = std::mem::take(&mut seg); // what it writes into a shell (echo_out, in extra_checks)
                 let core = t.replace('\n', "");
                 if core == "|" || core == "|&" {
                     piped = true;
@@ -2073,6 +2813,10 @@ impl Judge<'_> {
                 seg.push(t);
             }
         }
+        if bodies.iter().any(|(h, _)| h.contains('|')) {
+            // with the variables as the bodies below are judged
+            self.queue(|| Extra::Pipe(hmain.clone(), bodies.clone()), on_device, depth + 1, self.queued, 0)?;
+        }
         for (hline, body) in bodies {
             let ptoks = lex(&hline);
             let words: Vec<&str> = ptoks.iter().map(|w| basename(w)).collect();
@@ -2083,7 +2827,7 @@ impl Judge<'_> {
             if words.iter().any(|w| has(SHELLS, w) || *w == "su" || *w == "eval") {
                 self.nested(&body, on_device, depth + 1, heredoc_queued(&ptoks))?;
             } else if (words.contains(&"adb") || words.contains(&"f8-adb")) && ptoks.iter().any(|t| t == "shell") {
-                self.evaluate(&body, true, depth + 1)?;
+                self.evaluate(&body, true, depth + 1, false)?;
             }
             if words.iter().any(|w| has(PATCHERS, w)) {
                 self.patch_check(&patch_paths(&body), &ctx)?;
@@ -2144,7 +2888,7 @@ impl Judge<'_> {
         let (mut out, mut n, mut i) = (String::new(), 0usize, 0);
         while i < c.len() {
             if let Some((end, name, dflt)) = ref_at(c, i, last_close) {
-                match (self.vars.get(&name), dflt) {
+                match (self.vars.get(name.as_str()), dflt) {
                     (Some(v), _) => {
                         n += v.chars().count();
                         out.push_str(v);
@@ -2192,6 +2936,10 @@ impl Judge<'_> {
                 continue;
             }
             out.push(v);
+        }
+        if self.counting {
+            // extra_checks reads the words
+            self.spend(out.iter().map(|w| w.chars().count()).sum())?;
         }
         Ok(out)
     }
@@ -2301,9 +3049,10 @@ impl Judge<'_> {
                 if a.is_empty() {
                     // a bare assignment sets a shell variable; a prefix one is per-command only
                     // `x=$(...)` is split by the lexer; a variable that names f8-allow stays a reference (rule 16)
+                    self.vars_dirty = true;
                     for (k, v) in &env {
                         if v != "$" && v != "`" && !self.allowvars.contains(k) {
-                            self.vars.insert(k.clone(), v.clone());
+                            self.vars.insert(Rc::from(k.as_str()), Rc::from(v.as_str()));
                         }
                     }
                     let vals: Vec<String> = env.values().cloned().collect();
@@ -2323,7 +3072,8 @@ impl Judge<'_> {
                 for x in &a[1..] {
                     if let Some((k, v)) = assign_split(x) {
                         if !self.allowvars.contains(k) {
-                            self.vars.insert(k.to_string(), v.to_string());
+                            self.vars_dirty = true;
+                            self.vars.insert(Rc::from(k), Rc::from(v));
                         }
                         self.var_check(&[v.to_string()])?;
                     }
@@ -2416,7 +3166,7 @@ impl Judge<'_> {
             }
         }
         // allv = {**self.vars, **env}; only these two keys are ever read
-        let allv = |k: &str| env.get(k).or_else(|| self.vars.get(k)).cloned();
+        let allv = |k: &str| env.get(k).cloned().or_else(|| self.vars.get(k).map(|v| v.to_string()));
         let all_display = allv("DISPLAY");
         let all_port = allv("ANDROID_ADB_SERVER_PORT");
         if has(PATCHERS, &w) {
@@ -2633,7 +3383,7 @@ impl Judge<'_> {
                     }
                     if !inner.is_empty() {
                         // adb joins args; the device shell re-parses
-                        self.evaluate(&inner.join(" "), true, depth + 1)?;
+                        self.evaluate(&inner.join(" "), true, depth + 1, false)?;
                     } else if !self.client.is_empty() && !stdin_in {
                         self.deny("tty", R_TTY)?;
                     }
@@ -2732,7 +3482,7 @@ impl Judge<'_> {
         // rule 16: only the user runs f8-allow (except --list/--help/-h). A run is f8-allow as the command word, a
         // $(…)/`…` there or a variable that names it, the script of an interpreter or launcher, or a path-like
         // f8-allow inside python -c/perl -e/node -e text. Naming it as an argument (which, grep, git add) is no run.
-        let (k, text) = script_of(&w, &rest);
+        let (k, text) = script_of(&w, &rest, false);
         let mut run: Option<Vec<String>> = None;
         if basename(&head) == "f8-allow"
             || substs(&head).iter().any(|s| allow_word(s))
@@ -2783,6 +3533,13 @@ impl Judge<'_> {
         let sw = state_writes(&w, &rest);
         if writes.iter().chain(sw.iter().filter(|t| !pats.contains(t))).any(|t| state_word(t, &ctx.cwd)) {
             self.deny("guard-pass", R_PASS)?;
+        }
+        if has(SHELLS, &w) && (!herestr.is_empty() || ctx.piped_in) {
+            // what it may read from stdin, for extra_checks
+            let seg = if ctx.piped_in { Some(&ctx.pipe_seg) } else { None };
+            let made = rest.iter().chain(&herestr).map(|s| s.chars().count()).sum();
+            let q = self.queued || queued;
+            self.queue(|| Extra::Stdin(w, rest, herestr, seg.cloned()), on_device, depth + 1, q, made)?;
         }
         Ok(())
     }
@@ -3084,7 +3841,8 @@ fn in_place(a: &str) -> bool {
 }
 
 /// An interpreter's or `source`'s script: (index in rest of the script operand, inline text), as Judge.script_of.
-fn script_of(w: &str, rest: &[String]) -> (Option<usize>, Option<String>) {
+/// plus: a shell's `+x`/`+o posix` is an option too (extra_checks only).
+fn script_of(w: &str, rest: &[String], plus: bool) -> (Option<usize>, Option<String>) {
     if w == "source" || w == "." {
         return (if rest.is_empty() { None } else { Some(0) }, None);
     }
@@ -3113,7 +3871,7 @@ fn script_of(w: &str, rest: &[String]) -> (Option<usize>, Option<String>) {
             k += 1;
             break;
         }
-        if a == "-" || !a.starts_with('-') {
+        if a == "-" || (!a.starts_with('-') && !(plus && has(SHELLS, w) && a.starts_with('+'))) {
             break;
         }
         if a.starts_with("--") {
@@ -3403,6 +4161,73 @@ fn heredoc_queued(toks: &[String]) -> bool {
         }
     }
     own.unwrap_or_else(|| shells.iter().all(|&q| q))
+}
+
+const PIPE_WRAPPERS: &[&str] = &[
+    "command", "exec", "nohup", "time", "builtin", "f8-heavy", "f8-shot", "rtk", "env", "sudo", "nice", "stdbuf", "setsid",
+    "ionice", "chrt", "taskset", "timeout", "xargs",
+];
+
+/// A simple command on this line (lexed) that may run a script read from the pipe: its command word, after assignments
+/// and keywords, is a shell, su or eval, or a wrapper (`env`, `timeout`, `time -p`, `xargs`, a launcher, ...) with one
+/// among its words. A shell named as an argument (`grep -c bash`, `: bash`) is not. A command word bash makes when it
+/// runs (`$(…)`, `` `…` ``, `$X`, also after a wrapper) or an assignment of another form (`a+=1`, `a[0]=1`) falls back to
+/// base's rule for an operator line: any word on the line. As Python pipe_shell.
+fn pipe_shell(toks: &[String]) -> bool {
+    let shell = |x: &str| has(SHELLS, x) || x == "su" || x == "eval";
+    let mut seg: Vec<&str> = Vec::new();
+    for t in toks.iter().map(String::as_str).chain([";"]) {
+        if (!t.is_empty() && all_punct(t) && !t.contains(['<', '>'])) || t == "<(" || t == ">(" {
+            let words: Vec<&str> = seg
+                .iter()
+                .copied()
+                .skip_while(|x| assign_split(x).is_some() || (has(KEYWORDS, x) && *x != "time"))
+                .collect();
+            let names: Vec<&str> = words.iter().map(|x| basename(x)).collect();
+            let wrap = names.first().is_some_and(|w| has(PIPE_WRAPPERS, w) || has(LAUNCHERS, w));
+            let first = if wrap { &words[..] } else { &words[..words.len().min(1)] };
+            if ((words.is_empty() || wrap) && t.contains('`'))
+                || first.iter().any(|x| x.starts_with(['$', '`']))
+                || words.first().is_some_and(|w| other_assign(w))
+            {
+                return toks.iter().any(|x| shell(basename(x)));
+            }
+            if names.first().is_some_and(|&w| shell(w) || (wrap && names.iter().any(|&x| shell(x)))) {
+                return true;
+            }
+            seg.clear();
+        } else {
+            seg.push(t);
+        }
+    }
+    false
+}
+
+/// ansi_c may read text otherwise than the first reading does (a `$'`, `$"`, backslash-newline or `#`). As Python
+/// decodes.
+fn decodes(text: &str) -> bool {
+    text.contains("$'") || text.contains("$\"") || text.contains("\\\n") || text.contains('#')
+}
+
+/// `re.match(r'\w+(\[[^]]*\])?\+?=', w)`: an assignment of another form (`a+=1`, `a[0]=1`)
+fn other_assign(w: &str) -> bool {
+    let c: Vec<char> = w.chars().collect();
+    let mut i = 0;
+    while i < c.len() && is_word(c[i]) {
+        i += 1;
+    }
+    if i == 0 {
+        return false;
+    }
+    if c.get(i) == Some(&'[') {
+        if let Some(p) = c[i + 1..].iter().position(|&x| x == ']') {
+            i += p + 2;
+        }
+    }
+    if c.get(i) == Some(&'+') {
+        i += 1;
+    }
+    c.get(i) == Some(&'=')
 }
 
 /// A test override of rule 17. Only read when F8_MEMINFO is set too, so it can switch nothing off that F8_MEMINFO
@@ -3806,8 +4631,8 @@ fn pgrep_wait(cmd: &str) -> bool {
     };
     let bounded = |i: usize, n: usize| (i == 0 || !ascii_word(cs[i - 1])) && !cs.get(i + n).is_some_and(|&c| ascii_word(c));
     let lp = (0..cs.len()).any(|i| ["while", "until"].iter().any(|w| at(i, w) && bounded(i, 5)));
-    // pgrep(?:\s+-[A-Za-z]+)*\s+-[A-Za-z]*f
-    let pf = (0..cs.len()).any(|i| {
+    // pgrep(?:\s+-[A-Za-z]+)*\s+-[A-Za-z]*f (read only after the loop word, as Python's `and` does)
+    let pf = lp && (0..cs.len()).any(|i| {
         if !(at(i, "pgrep") && bounded(i, 5)) {
             return false;
         }
@@ -3834,15 +4659,18 @@ fn pgrep_wait(cmd: &str) -> bool {
             k = j;
         }
     });
-    // [;\n]\s*done(?!\w)
-    let dn = (0..cs.len()).any(|i| {
-        if cs[i] != ';' && cs[i] != '\n' {
+    // [;\n]\s*done(?!\w): a newline inside the spaces read after an earlier `;`/newline ends at the same place, so each
+    // run of spaces is read once (60000 newlines took 9 s read from every one)
+    let mut end = 0;
+    let dn = pf && (0..cs.len()).any(|i| {
+        if cs[i] != ';' && cs[i] != '\n' || i < end {
             return false;
         }
         let mut j = i + 1;
         while j < cs.len() && is_space(cs[j]) {
             j += 1;
         }
+        end = j;
         at(j, "done") && !cs.get(j + 4).is_some_and(|&c| ascii_word(c))
     });
     lp && pf && dn
@@ -4312,14 +5140,22 @@ fn decide(d: &[(String, J)], client: &str, ps: &mut Passes) -> Option<Denied> {
         client: client.to_string(),
         queued: false,
         heavy: Vec::new(),
+        extra: VecDeque::new(),
+        snap: Rc::new(Snap { cost: 1, ..Snap::default() }),
+        serial: 0,
+        vars_dirty: false,
+        read: HashSet::new(),
+        counting: false,
+        work: 0,
+        spent: false,
     };
-    match judge(&mut j, tool, &judged) {
+    match judge(&mut j, tool, ti, &judged) {
         Ok(()) => None,
         Err(e) => Some((e.rid.to_string(), e.msg, j.sha.clone(), j.word.clone(), e.zh, e.hint)),
     }
 }
 
-fn judge(j: &mut Judge, tool: &str, judged: &str) -> R {
+fn judge(j: &mut Judge, tool: &str, ti: &[(String, J)], judged: &str) -> R {
     match tool {
         "Agent" | "Task" | "Workflow" => {
             if let Some(kb) = mem_kb() {
@@ -4344,6 +5180,10 @@ fn judge(j: &mut Judge, tool: &str, judged: &str) -> R {
             if scan_tool(&resolve(judged, "")) {
                 j.deny("scan-off", R_SCAN_OFF)?;
             }
+            let p = resolve(judged, &j.cwd0);
+            if guard_file(&p) || settings_off(&p, tool, ti) {
+                j.deny_zh("guard-delete", R_GUARD_EDIT.into(), ZH_GUARD_EDIT.into(), String::new())?;
+            }
         }
         "Bash" | "Monitor" | "mcp__terminal__run_in_terminal" => {
             let shell = shell_text(judged); // a python/perl/node/ruby here-doc body is not a shell command
@@ -4357,8 +5197,9 @@ fn judge(j: &mut Judge, tool: &str, judged: &str) -> R {
                 // rule 18: an expansion that assigns it
                 j.deny("scan-off", R_SCAN_OFF)?;
             }
-            j.evaluate(judged, false, 0)?;
+            j.evaluate(judged, false, 0, false)?;
             j.heavy_direct()?;
+            j.extra_checks()?;
         }
         "F8Code" => code_check(j, judged)?,
         _ => {}

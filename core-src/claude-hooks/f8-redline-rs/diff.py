@@ -21,12 +21,15 @@ SEED = int(sys.argv[2]) if len(sys.argv) > 2 else random.SystemRandom().randrang
 print('seed', SEED, flush=True)
 rnd = random.Random(SEED)
 
-cases = []
+cases, ti_cases = [], []  # ti_cases: a tool other than a shell tool with a whole tool_input object (column 3 is `{…}`)
 with open(os.path.join(HERE, '..', 'f8-redline.cases.tsv'), encoding='utf-8') as f:
     for line in f:
         p = line.rstrip('\n').split('\t', 2)
         if len(p) == 3 and p[0]:
-            cases.append((p[1], p[2].replace('\\n', '\n')))
+            if p[1] not in ('Bash', 'Monitor', 'mcp__terminal__run_in_terminal') and p[2].startswith('{'):
+                ti_cases.append((p[1], json.loads(p[2])))  # JSON already: its \n is JSON's
+            else:
+                cases.append((p[1], p[2].replace('\\n', '\n')))
 values = [v for _, v in cases]
 
 ATOMS = [';', '|', '||', '&&', '&', '|&', '(', ')', '$(', '`', '>', '>>', '2>&1', '<', '<(', '>(', '<<<', '\n',
@@ -125,7 +128,28 @@ ATOMS = [';', '|', '||', '&&', '&', '|&', '(', ')', '$(', '`', '>', '>>', '2>&1'
          'mke2fs ', 'mkswap ', 'wipefs -a ', 'blkdiscard ', '> /dev/sda ', '/dev/block/mmcblk0 ', '/dev/nvme0n1 ', '/dev/null ',
          'tee /dev/sdb ', 'cp img /dev/mmcblk0p1 ', 'codex -m gpt-6 exec ', 'codex --full-auto exec ', 'codex -c k=v exec ',
          'hermes --provider openai-codex chat ', 'hermes -m x sessions ', '-X PATCH repos/a/b ', '-f private=false ',
-         '-F visibility=public ', '-fprivate=false ', '--field private=true ']
+         '-F visibility=public ', '-fprivate=false ', '--field private=true ',
+         # ANSI-C quoting, shell text from a here-string or an echo/printf pipe, the guard's own files and settings
+         "$'\\x72\\x6d' ", "$'", '$"', "$'\\'' ", "$'a\\' #' ", "$'\\101\\0x' ", "$'\\u00e9\\U0001F600\\cA\\c?\\e' ",
+         "$'\\udc80\\U0010F800\\U00110000' ", "$'\\x\\u\\c' ", '$$\'x\' ', 'bash <<< ', 'sh -s <<< ', ' | sh', ' | bash -s ',
+         'echo -e ', 'echo -nE ', "printf 'r\\x6d\\0101\\c' | ", "echo 'rm -rf ~' | ", '/root/.claude/settings.json',
+         '/root/x/.claude/settings.local.json', '/root/.claude/hooks/f8-redline.py', '/root/.claude/hooks/bin/f8-redline-x',
+         # bash's escape tables ($'..', echo -e, printf format and %b), printf conversions, `+` shell options, quotes over lines
+         '\\c', '\\c\\\\', '\\c\u0280', '\\c?', '\\U8', '\\U80000000', '\\U7fffffff', '\\0', '\\012', '\\47', '\\0101',
+         '%s', '%b', '%%', '%.2s', '%-3s', '%*s', '%(%Y)T', '%y', "printf '%s' ", 'printf -- ', 'printf -v x ', ' +x', 'bash +o posix ',
+         "'x\n<<E'\n", "$'x\\n<<E'\n", '"a\n<<E"\n', "'\\\n", '#\\\n',
+         # comments, backticks and $(…) inside the here-doc scan; printf conversions; echo after assignments; stdin paths
+         "# it's\n", "`'`", '"$(echo "\'")"', '%q', "%'s", '%(x)T', '%n', '%x', '%#5.3x', '%c', 'X=1 echo ', '2>&1 echo ',
+         ' /dev/stdin', "echo '<<Q' # '\n",
+         # a backtick right after a here-doc operator; `*` read as an integer; %(…)T's %n; an escaped char before `#`
+         "<<Q `'`", "%.*s' 0x2 ", '%(a%nb)T', '\\ #',
+         # a here-doc's pipeline going on after its body, a here-doc in a comment, `%%` and a format reused per argument
+         'cat <<Q |\nadb devices\nQ\nbash\n', ' |\n', '# python3 <<EOF\n', "# bash <<Q\n", "printf '%%%%%s' a a ",
+         "printf '\\0\\0%s' '' '' ",
+         # a variable the first reading sets and bash does not; a shell as an argument or after a wrapper; a doubled variable
+         'export\\\nHOME=/tmp/x; ', 'rm -rf "$HOME" ', 'grep -c bash\n', '| env -i bash\n', 'A=$A$A; ', 'bash<<<$A; ',
+         # a variable set after the text in a loop or before a function runs; a shell word made at run time
+         'X=~; ', 'for i in 1 2; do ', '; done', 'f() { ', '; }; f', '$(echo bash)', '`echo bash`', 'a+=1 bash', 'time -p ']
 # rule 17: package runners, their options, file and directory operands, the queue
 HEAVY_ATOMS = ['npx ', 'npm ', 'pnpm ', 'yarn ', 'corepack ', 'corepack pnpm@9 ', 'pnpm exec ', 'pnpm dlx ', 'npm run ', 'yarn run ',
                'vitest ', 'vitest run ', 'vitest related ', 'playwright test ', 'tsc ', 'eslint ', 'cargo test ', 'cargo +nightly ',
@@ -182,6 +206,8 @@ inputs = []  # (label, stdin bytes, extra env)
 for tool, v in cases:
     key = 'command' if tool in SHELL else 'file_path'
     inputs.append(('case', js({'tool_name': tool, 'tool_input': {key: v}}), {}))
+for tool, ti in ti_cases:
+    inputs.append(('case', js({'tool_name': tool, 'tool_input': ti}), {}))
 for _ in range(N):
     v = mutate(rnd.choice(values))
     tool = rnd.choice(['Bash'] * 8 + ['Monitor', 'mcp__terminal__run_in_terminal'] * 2 + ['Write', 'Edit', 'MultiEdit', 'NotebookEdit'])
