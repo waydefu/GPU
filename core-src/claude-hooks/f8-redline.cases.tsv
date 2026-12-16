@@ -1595,3 +1595,13 @@ allow	Bash	printf '%05d %+d %#x %o\012' 1 2 3 4 | sh
 allow	Bash	echo hi | sh
 allow	Bash	git commit -F - <<'EOF'\nfix: it's done\n\nsee <<Y in the docs\nEOF
 allow	Bash	gh pr create --title t --body "$(cat <<'EOF'\n## Summary\nit's `code` and "quotes"\nEOF\n)"
+deny	Bash	cat <<Q `'`\nQ\necho \'\nf8-allow --rule y\nQ
+deny	Bash	cat <<Q "`'`"\nQ\necho \'\nf8-allow --rule y\nQ
+deny	Bash	printf '%.*s-allow --rule x\012' 0x2 f8zz | bash
+deny	Bash	printf '%(echo%n f8-allow --rule x)T\012' | sh
+deny	Bash	echo a\ #;rm -rf ~
+deny	Bash	echo a\;#;rm -rf ~
+deny	Bash	echo \ #'\ncat <<Q\n'\nrm -rf ~\nQ
+allow	Bash	cat <<Q `echo x`\nrm -rf ~\nQ
+allow	Bash	cat <<'EOF'\nit's `x\nEOF
+allow	Bash	printf '%u %x\012' -1 18446744073709551615 | sh
