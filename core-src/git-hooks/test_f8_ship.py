@@ -2,6 +2,7 @@
 """Offline tests for f8-ship on throwaway repos with a bare remote and a fake gh."""
 import importlib.machinery
 import importlib.util
+import datetime
 import json
 import os
 import subprocess
@@ -1660,6 +1661,106 @@ sys.exit(main(["review"]))
         code, out, err = self.ship("merge", "9")
         self.assertEqual(code, 0, err)
         self.assertIn(f"merged with the pre-merge review of {h9}", out)
+
+    def early(self, sha, verdict, age=60, diff_base=None):
+        """What f8-review-record.py keeps when a reviewer reports before the request (review-early.jsonl); diff_base:
+        the base of the `git diff <base>..<sha>` in its task, by default the PR's merge-base with main."""
+        ts = (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(seconds=age)).isoformat(timespec="seconds")
+        diff_base = diff_base or self.git("merge-base", "main", sha)
+        with open(os.path.join(os.path.dirname(self.ledger), "review-early.jsonl"), "a") as fh:
+            fh.write(json.dumps({"ts": ts, "head_sha": sha, "verdict": verdict, "diff_base": diff_base,
+                                 "agent_id": "a1", "transcript": "t",
+                                 "source": "SubagentStop", "model": "opus", "effort": "high", "tool_calls": 9}) + "\n")
+
+    def test_review_reported_before_the_request_counts(self):
+        """2026-12-16: three reviews were done twice because the verdict came before f8-ship review-request"""
+        head = self.pr_setup({"x.py": "1\n"})
+        self.early(head, "approve")
+        code, out, err = self.ship("review-request", "7")
+        self.assertEqual(code, 0, err)
+        self.assertIn(f"{head}: the review reported before this request counts: pre-merge APPROVE recorded", out)
+        self.assertNotIn("dispatch f8-reviewer", out)
+        req, rec = [json.loads(x) for x in self.ledger_lines()]
+        self.assertEqual((req["status"], rec["status"], rec["agent_id"], rec["model"], rec["tool_calls"]),
+                         ("requested", "pre_approve", "a1", "opus", 9))
+        code, out, err = self.ship("merge", "7")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(len(self.merge_calls()), 1)
+
+    def test_review_reported_before_a_merge_attempt_counts(self):
+        head = self.pr_setup({"x.py": "1\n"})
+        self.early(head, "approve")
+        code, out, err = self.ship("merge", "7")
+        self.assertEqual(code, 0, err)
+        self.assertIn(f"{head}: the APPROVE reported before the request counts", out)
+        self.assertEqual(len(self.merge_calls()), 1)
+
+    def test_red_early_block_wins_and_stale_or_other_verdicts_do_not_count(self):
+        head = self.pr_setup({"x.py": "1\n"})
+        self.early(head, "block", age=4000)  # a BLOCK never lapses
+        self.early(head, "approve")  # a later APPROVE does not hide a BLOCK
+        code, out, err = self.ship("merge", "7")
+        self.assertEqual(code, 7, err)
+        self.assertIn("BLOCK on", err)
+        self.assertEqual(self.merge_calls(), [])
+        self.assertEqual([json.loads(x)["status"] for x in self.ledger_lines()], ["requested", "pre_block"])
+        for name, early in (("stale", dict(sha=None, age=7200)), ("other sha", dict(sha="f" * 40, age=60)),
+                            ("another diff base", dict(sha=None, age=60, diff_base="e" * 40))):
+            with self.subTest(name=name):
+                self.setUp()
+                head = self.pr_setup({"x.py": "1\n"})
+                self.early(early["sha"] or head, "approve", age=early["age"],
+                           diff_base=early.get("diff_base") or (None if early["sha"] is None else "e" * 40))
+                code, out, err = self.ship("merge", "7")
+                self.assertEqual(code, 7, err)
+                self.assertIn("needs a pre-merge review (requested now)", err)
+                self.assertEqual(self.merge_calls(), [])
+                self.assertEqual([json.loads(x)["status"] for x in self.ledger_lines()], ["requested"])
+
+    def test_red_early_approve_never_revives_a_voided_approval(self):
+        """2026-12-16 review of PR #235, BLOCKER 1: after the base changed a PR file, the same early APPROVE was taken
+        over again in the very call that voided it"""
+        head = self.pr_setup({"x.py": "1\n", "README.md": "hello\nmore\n"})
+        self.early(head, "approve")
+        self.assertEqual(self.ship("review-request", "7")[0], 0)
+        self.base_change({"README.md": "hello\n\nbase\n"})
+        code, out, err = self.ship("merge", "7")
+        self.assertEqual(code, 7, err)
+        self.assertEqual(self.merge_calls(), [])
+        self.assertEqual([json.loads(x)["status"] for x in self.ledger_lines()], ["requested", "pre_approve", "requested"])
+        self.assertEqual(json.loads(self.ledger_lines()[-1])["voided"], f"{head}: base changed README.md")
+
+    def test_red_early_approve_never_counts_for_another_pr(self):
+        """BLOCKER 1, scenario B: the same head opened as PR 8 after PR 7 took the early APPROVE over"""
+        head = self.pr_setup({"x.py": "1\n"})
+        self.early(head, "approve")
+        self.assertEqual(self.ship("review-request", "7")[0], 0)
+        self.git("push", "-q", "origin", f"{head}:refs/pull/8/head")
+        self.write_view(head, number=8)
+        code, out, err = self.ship("merge", "8")
+        self.assertEqual(code, 7, err)
+        self.assertEqual(self.merge_calls(), [])
+        rec = json.loads(self.ledger_lines()[-1])
+        self.assertEqual((rec["status"], rec["pr"]), ("requested", 8))
+
+    def test_red_early_approve_lapses_when_the_base_changed_a_pr_file_before_the_request(self):
+        """MAJOR 2: the reviewer read mb..head; the base changed README.md before the first request"""
+        head = self.pr_setup({"x.py": "1\n", "README.md": "hello\nmore\n"})
+        self.early(head, "approve")
+        self.base_change({"README.md": "hello\n\nbase\n"})
+        code, out, err = self.ship("merge", "7")
+        self.assertEqual(code, 7, err)
+        self.assertIn(f"{head}: the APPROVE reported before the request does not count (base changed README.md)", out)
+        self.assertIn("needs a pre-merge review (requested now)", err)
+        self.assertEqual(self.merge_calls(), [])
+        self.assertEqual([json.loads(x)["status"] for x in self.ledger_lines()], ["requested"])
+        self.setUp()  # a base change to another file keeps an early APPROVE
+        head2 = self.pr_setup({"y.py": "1\n"})
+        self.early(head2, "approve")
+        self.base_change({"z.txt": "1\n"})
+        code, out, err = self.ship("merge", "7")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(len(self.merge_calls()), 1)
 
     def test_unreviewed_pr_is_not_merged(self):
         """T5 RED: also while CI still runs (the review is decided first)"""

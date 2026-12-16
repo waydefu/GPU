@@ -516,7 +516,40 @@ def dispatch_line(pr, sha, diff_base, top, reverting, voided=None, lapse=None):
             f"f8-ship merge {pr['number']} merges it once APPROVE is recorded.")
 
 
-def request_record(remote_url, pr, sha, base_sha, mb, hits, reverting, voided=None, lapse=None):
+EARLY_MAX = 3600  # seconds an APPROVE reported before its request still counts when the request is recorded
+
+
+def early_verdict(sha, mb):
+    """A verdict f8-review-record.py kept for sha because it came before the request (review-early.jsonl next to the
+    ledger): any BLOCK for sha (it never lapses), else the latest APPROVE at most EARLY_MAX seconds old whose diff_base
+    (the base the reviewer diffed against) is this request's merge-base mb; None if none. An unreadable file or line
+    is no verdict: the review is then simply requested as before."""
+    found = {}
+    try:
+        fh = open(os.path.join(os.path.dirname(os.path.abspath(ledger_path())), "review-early.jsonl"), encoding="utf-8")
+    except OSError:
+        return None
+    current = datetime.datetime.now(datetime.timezone.utc)
+    with fh:
+        for line in fh:
+            try:
+                rec = json.loads(line)
+                age = (current - datetime.datetime.fromisoformat(rec["ts"])).total_seconds()
+            except (ValueError, KeyError, TypeError):
+                continue
+            if rec.get("head_sha") != sha:
+                continue
+            if rec.get("verdict") == "block" or (rec.get("verdict") == "approve" and rec.get("diff_base") == mb
+                                                 and 0 <= age <= EARLY_MAX):
+                found[rec["verdict"]] = rec
+    return found.get("block") or found.get("approve")
+
+
+def request_record(remote_url, pr, sha, base_sha, mb, hits, reverting, voided=None, lapse=None, top=None):
+    """Write the `requested` record. With top (only for a head's first ledger record: a voided or other-PR approval of
+    this head never comes back this way, 2026-12-16 review of PR #235), take over a verdict
+    reported before the request and return "approve" / "block"; else None. An early APPROVE counts only if the base
+    has changed none of the PR's files since mb: the reviewer read mb..sha, and its base tip is not recorded."""
     rec = {"status": "requested", "remote_url": remote_url, "pr": pr["number"], "url": pr["url"], "head_sha": sha,
            "base": pr["baseRefName"], "base_sha": base_sha, "diff_base": mb,
            "reasons": hits[:10] or [f"inexact revert of {e['url']}" for e in reverting],
@@ -524,6 +557,17 @@ def request_record(remote_url, pr, sha, base_sha, mb, hits, reverting, voided=No
            # earlier request's note be printed again with this one
            "voided": voided, "lapse": lapse}
     append_ledger(rec)
+    early = early_verdict(sha, mb) if top else None
+    if early is None:
+        return None
+    if early["verdict"] == "approve":
+        why, _ = base_overlap(top, {"base_sha": mb, "diff_base": mb, "head_sha": sha}, base_sha)
+        if why:
+            print(f"f8-ship: {sha}: the APPROVE reported before the request does not count ({why})", flush=True)
+            return None
+    append_ledger({"head_sha": sha, "status": "pre_" + early["verdict"], "early_ts": early["ts"],
+                   **{k: early.get(k) for k in ("agent_id", "transcript", "source", "model", "effort", "tool_calls")}})
+    return early["verdict"]
 
 
 def pre_review(top, pr, sha, base_sha, mb, hits, reverting, remote_url):
@@ -560,7 +604,14 @@ def pre_review(top, pr, sha, base_sha, mb, hits, reverting, remote_url):
                             lapse if voided else mine.get("lapse")), flush=True)
         raise Exit(7, f"f8-ship: not merged: the review of {pr['url']} at {sha} is requested and not recorded yet"
                       + (f" (an earlier approval does not carry: {voided})" if voided else ""))
-    request_record(remote_url, pr, sha, base_sha, mb, hits, reverting, voided, lapse)
+    early = request_record(remote_url, pr, sha, base_sha, mb, hits, reverting, voided, lapse,
+                           top=top if status is None else None)
+    if early == "block":
+        raise Exit(7, f"f8-ship: pre-merge review BLOCK on {sha} (reported before the request): push a fix, then run "
+                      f"f8-ship merge {number} again (the new commit gets its own review)")
+    if early == "approve":
+        print(f"f8-ship: {sha}: the APPROVE reported before the request counts", flush=True)
+        return sha, None
     print(dispatch_line(pr, sha, mb, top, reverting, voided, lapse), flush=True)
     raise Exit(7, f"f8-ship: not merged: {pr['url']} at {sha} needs a pre-merge review (requested now"
                   + (f"; the earlier approval no longer counts: {voided}" if voided else "") + ")")
@@ -604,7 +655,12 @@ def do_review_request(args):
         print(f"f8-ship: the review of {pr['url']} at {sha} is already requested")
         mb = mine.get("diff_base") or mb
     else:
-        request_record(remote_url, pr, sha, base_sha, mb, hits, reverting)
+        early = request_record(remote_url, pr, sha, base_sha, mb, hits, reverting, top=top)  # status None: first
+        if early:
+            print(f"f8-ship: {sha}: the review reported before this request counts: pre-merge "
+                  f"{early.upper()} recorded" + (f"; f8-ship merge {pr['number']} merges it" if early == "approve"
+                                                  else "; push a fix (the new commit gets its own review)"))
+            return 0
     print(dispatch_line(pr, sha, mb, top, reverting, mine.get("voided"), mine.get("lapse")))
     return 0
 
