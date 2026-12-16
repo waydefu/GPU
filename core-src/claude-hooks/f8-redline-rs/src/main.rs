@@ -7,7 +7,7 @@ mod pyclass;
 mod pyjson;
 
 use pyjson::{dict_get, pyclass_has, J};
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::io::{Read, Write};
 
 // ---------- CPython character predicates (tables dumped from CPython) ----------
@@ -1598,7 +1598,7 @@ fn split_glued(t: &str) -> Vec<String> {
 }
 
 fn lex(text: &str) -> Vec<String> {
-    let toks = lex_raw(&ansi_c(text, false)); // shlex reads `$'..'` as `$` and a literal '..', and keeps a backslash-newline
+    let toks = lex_raw(text);
     // shlex glues adjacent operators (`)>`, `;>`, `\n>`): split so the redirect is seen as one
     let mut out = Vec::with_capacity(toks.len());
     for t in toks {
@@ -1638,6 +1638,30 @@ fn lex_raw(text: &str) -> Vec<String> {
         }
         out
     })
+}
+
+fn strip_comments(text: &str) -> String {
+    let c: Vec<char> = text.chars().collect();
+    let (mut out, mut sq, mut dq, mut i) = (String::new(), false, false, 0);
+    while i < c.len() {
+        let ch = c[i];
+        if ch == '\\' && !sq {
+            out.extend(&c[i..(i + 2).min(c.len())]);
+            i += 2;
+            continue;
+        }
+        if ch == '\'' && !dq {
+            sq = !sq;
+        } else if ch == '"' && !sq {
+            dq = !dq;
+        } else if ch == '#' && !sq && !dq && (i == 0 || " \t\n;&|(".contains(c[i - 1])) {
+            i = c[i..].iter().position(|&x| x == '\n').map_or(c.len(), |p| i + p);
+            continue;
+        }
+        out.push(ch);
+        i += 1;
+    }
+    out
 }
 
 /// Backslash escapes decoded as bash 5.2 does (measured): mode "ansi" inside $'...', "echo" for `echo -e`, "b" for
@@ -1741,11 +1765,11 @@ fn unescape(s: &str, mode: &str) -> (String, bool) {
 }
 
 /// The text with bash's quoting read: `$'...'` outside quotes rewritten as the plain '...' string bash makes of
-/// it, `$"..."` as "...", a backslash-newline outside single quotes removed (bash joins the lines), and (comments) a
-/// `#` that starts a word outside quotes (after what is written so far) dropped up to the newline. An unterminated
-/// `$'` leaves the rest as it is.
-fn ansi_c(text: &str, comments: bool) -> String {
-    if !text.contains('$') && !text.contains("\\\n") && !(comments && text.contains('#')) {
+/// it, `$"..."` as "...", a backslash-newline outside single quotes and comments removed (bash joins the lines), and
+/// a comment (a `#` that starts a word outside quotes, after what is written so far) dropped up to the newline. An
+/// unterminated `$'` leaves the rest as it is.
+fn ansi_c(text: &str) -> String {
+    if !text.contains('$') && !text.contains("\\\n") && !text.contains('#') {
         return text.to_string();
     }
     let c: Vec<char> = text.chars().collect();
@@ -1797,7 +1821,7 @@ fn ansi_c(text: &str, comments: bool) -> String {
             sq = !sq;
         } else if ch == '"' && !sq {
             dq = !dq;
-        } else if comments && ch == '#' && !sq && !dq && last.is_none_or(|p| " \t\n;&|(".contains(p)) {
+        } else if ch == '#' && !sq && !dq && last.is_none_or(|p| " \t\n;&|(".contains(p)) {
             i = c[i..].iter().position(|&x| x == '\n').map_or(c.len(), |p| i + p);
             continue;
         }
@@ -1891,14 +1915,28 @@ fn int_text(conv: char, v: i128, flags: &str, width: i64, prec: Option<i64>) -> 
     format!("{sign}{digits}")
 }
 
+/// A printf width or precision: written in the format, or `*` (the next argument).
+enum Num {
+    Star,
+    Val(i64),
+}
+
+/// A printf format read once: literal text (escapes decoded, `%%` as `%`), a conversion (flags, width, precision,
+/// conversion, %(fmt)T text), or the end an invalid conversion makes.
+enum Fmt {
+    Lit(String),
+    Conv(String, Num, Option<Num>, char, String),
+    End,
+}
+
 /// What bash's printf writes for these arguments (None for -v, which writes a variable, or another option): the
 /// format's escapes decoded and each conversion filled from the next argument: %s, %q and %Q the argument as written,
 /// %b decoded, %c its first character, the integer ones parsed and printed as bash does, the floating ones as `0`,
 /// %(fmt)T its fmt with strftime's `%n` a newline, `%t` a tab (flags, width and E/O allowed before them) and the other
 /// `%X` dropped, %n nothing; width, precision (a `*` read like an integer argument) and flags applied, a NUL (%c of an
 /// empty argument, `\0` in %b) taking its place in the width and then dropped. The format is reused while arguments
-/// remain. An invalid conversion or a `\c` in a %b argument ends the output. Past 64 KiB the output stops: the
-/// caller denies text that long.
+/// remain. An invalid conversion or a `\c` in a %b argument ends the output. Past 64 KiB (every character written
+/// counts, `%%` too) the output stops: the caller denies text that long.
 fn printf_out(args: &[String]) -> Option<String> {
     let args = if args.first().is_some_and(|a| a == "--") {
         &args[1..]
@@ -1909,130 +1947,144 @@ fn printf_out(args: &[String]) -> Option<String> {
     };
     let Some(fmt) = args.first() else { return Some(String::new()) };
     let f: Vec<char> = fmt.chars().collect();
-    let (mut rest, mut out) = (&args[1..], String::new());
-    let mut size = 0usize; // characters in out, for the 64 KiB cap
     let at = |j: usize| f.get(j).copied();
+    // the format read once, so a long format reused per argument costs its conversions, not its length
+    let (mut parts, mut lit_text, mut i, mut lit): (Vec<Fmt>, String, usize, usize) = (Vec::new(), String::new(), 0, 0);
     loop {
-        let (mut used, mut i, mut lit) = (0usize, 0usize, 0usize);
-        while i <= f.len() {
-            if i < f.len() && f[i] != '%' {
-                i += 1;
-                continue;
+        if i < f.len() && f[i] != '%' {
+            i += 1;
+            continue;
+        }
+        lit_text.push_str(&unescape(&f[lit..i].iter().collect::<String>(), "fmt").0);
+        if i == f.len() {
+            parts.push(Fmt::Lit(lit_text));
+            break;
+        }
+        if at(i + 1) == Some('%') {
+            lit_text.push('%');
+            i += 2;
+            lit = i;
+            continue;
+        }
+        parts.push(Fmt::Lit(std::mem::take(&mut lit_text)));
+        let (mut j, mut flags) = (i + 1, String::new());
+        while let Some(x) = at(j).filter(|x| "-+ #0'".contains(*x)) {
+            flags.push(x);
+            j += 1;
+        }
+        let number = |j: &mut usize| {
+            if at(*j) == Some('*') {
+                *j += 1;
+                return Num::Star;
             }
-            let lit_text = unescape(&f[lit..i].iter().collect::<String>(), "fmt").0;
-            size += lit_text.chars().count();
-            out.push_str(&lit_text);
-            if size > 65536 {
-                return Some(out);
+            let k = *j;
+            while at(*j).is_some_and(|x| x.is_ascii_digit()) {
+                *j += 1;
             }
-            if i == f.len() {
+            Num::Val(num(&f[k..*j].iter().collect::<String>()))
+        };
+        let width = number(&mut j);
+        let mut prec = None;
+        if at(j) == Some('.') {
+            j += 1;
+            prec = Some(number(&mut j));
+        }
+        while at(j).is_some_and(|x| "hlLjzt".contains(x)) {
+            j += 1;
+        }
+        let mut a = String::new();
+        let conv = match at(j) {
+            // %(datefmt)T: the text of datefmt; its other %X fields are digits or names
+            Some('(') => {
+                let Some(k) = (j..f.len().saturating_sub(1)).find(|&k| f[k] == ')' && f[k + 1] == 'T') else {
+                    parts.push(Fmt::End);
+                    break;
+                };
+                let mut m = j + 1;
+                while m < k {
+                    if f[m] == '%' && m + 1 < k {
+                        // re.sub(r'%[-_0^#]*[0-9]*[EO]?(.)'): flags, width and E/O, then the field letter; when
+                        // the modifiers run to the end the last of them is the letter
+                        let mut p = m + 1;
+                        while p < k && "-_0^#".contains(f[p]) {
+                            p += 1;
+                        }
+                        while p < k && f[p].is_ascii_digit() {
+                            p += 1;
+                        }
+                        if p < k && matches!(f[p], 'E' | 'O') {
+                            p += 1;
+                        }
+                        let p = p.min(k - 1);
+                        match f[p] {
+                            '%' => a.push('%'),
+                            'n' => a.push('\n'),
+                            't' => a.push('\t'),
+                            _ => {}
+                        }
+                        m = p + 1;
+                    } else {
+                        a.push(f[m]);
+                        m += 1;
+                    }
+                }
+                j = k + 1;
+                'T'
+            }
+            Some(x) if "diouxXeEfFgGaAcsbqQn".contains(x) => x,
+            _ => {
+                parts.push(Fmt::End);
                 break;
             }
-            if at(i + 1) == Some('%') {
-                out.push('%');
-                i += 2;
-                lit = i;
-                continue;
-            }
-            let arg = |u: usize| rest.get(u).map_or("", |s| s.as_str());
-            // a `*` width or precision: an integer argument clamped to C's int
-            let star = |u: usize| bash_int(arg(u)).clamp(i32::MIN as i128, i32::MAX as i128) as i64;
-            let (mut j, mut flags, mut prec): (usize, String, Option<i64>) = (i + 1, String::new(), None);
-            while let Some(x) = at(j).filter(|x| "-+ #0'".contains(*x)) {
-                flags.push(x);
-                j += 1;
-            }
-            let width;
-            if at(j) == Some('*') {
-                width = star(used);
-                used += 1;
-                j += 1;
-            } else {
-                let k = j;
-                while at(j).is_some_and(|x| x.is_ascii_digit()) {
-                    j += 1;
-                }
-                width = num(&f[k..j].iter().collect::<String>());
-            }
-            if at(j) == Some('.') {
-                j += 1;
-                if at(j) == Some('*') {
-                    prec = Some(star(used));
-                    used += 1;
-                    j += 1;
-                } else {
-                    let k = j;
-                    while at(j).is_some_and(|x| x.is_ascii_digit()) {
-                        j += 1;
-                    }
-                    prec = Some(num(&f[k..j].iter().collect::<String>()));
-                }
-            }
-            while at(j).is_some_and(|x| "hlLjzt".contains(x)) {
-                j += 1;
-            }
-            let mut a = String::new();
-            let conv = match at(j) {
-                // %(datefmt)T: the text of datefmt; its other %X fields are digits or names
-                Some('(') => {
-                    let Some(k) = (j..f.len().saturating_sub(1)).find(|&k| f[k] == ')' && f[k + 1] == 'T') else { return Some(out) };
-                    let mut m = j + 1;
-                    while m < k {
-                        if f[m] == '%' && m + 1 < k {
-                            // re.sub(r'%[-_0^#]*[0-9]*[EO]?(.)'): flags, width and E/O, then the field letter; when
-                            // the modifiers run to the end the last of them is the letter
-                            let mut p = m + 1;
-                            while p < k && "-_0^#".contains(f[p]) {
-                                p += 1;
-                            }
-                            while p < k && f[p].is_ascii_digit() {
-                                p += 1;
-                            }
-                            if p < k && matches!(f[p], 'E' | 'O') {
-                                p += 1;
-                            }
-                            let p = p.min(k - 1);
-                            match f[p] {
-                                '%' => a.push('%'),
-                                'n' => a.push('\n'),
-                                't' => a.push('\t'),
-                                _ => {}
-                            }
-                            m = p + 1;
-                        } else {
-                            a.push(f[m]);
-                            m += 1;
+        };
+        parts.push(Fmt::Conv(flags, width, prec, conv, a));
+        i = j + 1;
+        lit = i;
+    }
+    let (mut rest, mut out) = (&args[1..], String::new());
+    let mut size = 0usize; // characters in out, for the 64 KiB cap
+    loop {
+        let mut used = 0usize;
+        let arg = |u: usize| rest.get(u).map_or("", |s| s.as_str());
+        // a `*` width or precision: an integer argument clamped to C's int
+        let star = |u: usize| bash_int(arg(u)).clamp(i32::MIN as i128, i32::MAX as i128) as i64;
+        for p in &parts {
+            let (piece, stop) = match p {
+                Fmt::End => return Some(out),
+                Fmt::Lit(t) => (t.clone(), false),
+                Fmt::Conv(flags, width, prec, conv, text) => {
+                    let mut value = |n: &Num| match n {
+                        Num::Star => {
+                            used += 1;
+                            star(used - 1)
                         }
+                        Num::Val(v) => *v,
+                    };
+                    let width = value(width);
+                    let prec = prec.as_ref().map(value);
+                    let arg_now = arg(used).to_string();
+                    used += 1;
+                    if *conv == 'n' {
+                        continue;
                     }
-                    j = k + 1;
-                    'T'
+                    let (mut a, mut stop) = (text.clone(), false);
+                    match conv {
+                        'b' => (a, stop) = unescape(&arg_now, "b"),
+                        'c' => a = arg_now.chars().next().unwrap_or('\0').to_string(),
+                        'd' | 'i' | 'o' | 'u' | 'x' | 'X' => a = int_text(*conv, bash_int(&arg_now), flags, width, prec),
+                        'e' | 'E' | 'f' | 'F' | 'g' | 'G' | 'a' | 'A' => a = "0".into(),
+                        'T' => {}
+                        _ => a = arg_now,
+                    }
+                    let mut a: Vec<char> = a.chars().collect();
+                    if let Some(p) = prec.filter(|&p| p >= 0 && "sbqQT".contains(*conv)) {
+                        a.truncate(p as usize);
+                    }
+                    let pad = " ".repeat((width.unsigned_abs() as usize).saturating_sub(a.len()).min(64));
+                    let a: String = a.into_iter().collect();
+                    (if width < 0 || flags.contains('-') { a + &pad } else { pad + &a }.replace('\0', ""), stop)
                 }
-                Some(x) if "diouxXeEfFgGaAcsbqQn".contains(x) => x,
-                _ => return Some(out),
             };
-            let arg_now = arg(used).to_string();
-            used += 1;
-            i = j + 1;
-            lit = i;
-            if conv == 'n' {
-                continue;
-            }
-            let mut stop = false;
-            match conv {
-                'b' => (a, stop) = unescape(&arg_now, "b"),
-                'c' => a = arg_now.chars().next().unwrap_or('\0').to_string(),
-                'd' | 'i' | 'o' | 'u' | 'x' | 'X' => a = int_text(conv, bash_int(&arg_now), &flags, width, prec),
-                'e' | 'E' | 'f' | 'F' | 'g' | 'G' | 'a' | 'A' => a = "0".into(),
-                'T' => {}
-                _ => a = arg_now,
-            }
-            let mut a: Vec<char> = a.chars().collect();
-            if let Some(p) = prec.filter(|&p| p >= 0 && "sbqQT".contains(conv)) {
-                a.truncate(p as usize);
-            }
-            let pad = " ".repeat((width.unsigned_abs() as usize).saturating_sub(a.len()).min(64));
-            let a: String = a.into_iter().collect();
-            let piece = if width < 0 || flags.contains('-') { a + &pad } else { pad + &a }.replace('\0', "");
             size += piece.chars().count();
             out.push_str(&piece);
             if stop || size > 65536 {
@@ -2089,28 +2141,6 @@ fn echo_out(seg: &[String]) -> Vec<String> {
     if first == second { vec![first] } else { vec![first, second] }
 }
 
-/// A here-doc body with each backslash-newline removed, as bash reads it: a backslash that is itself escaped
-/// (`\\` before the newline) joins nothing.
-fn drop_line_joins(s: &str) -> String {
-    if !s.contains("\\\n") {
-        return s.to_string();
-    }
-    let c: Vec<char> = s.chars().collect();
-    let (mut out, mut i) = (String::new(), 0);
-    while i < c.len() {
-        if c[i] == '\\' {
-            if c.get(i + 1) != Some(&'\n') {
-                out.extend(&c[i..(i + 2).min(c.len())]);
-            }
-            i += 2;
-        } else {
-            out.push(c[i]);
-            i += 1;
-        }
-    }
-    out
-}
-
 /// Bodies of $(...) and `...` inside one token (outermost only).
 fn substs(t: &str) -> Vec<String> {
     let c: Vec<char> = t.chars().collect();
@@ -2145,50 +2175,6 @@ fn substs(t: &str) -> Vec<String> {
     res
 }
 
-/// Per raw line, whether the here-doc scan before #232 hid it from judging (a body or terminator line). That scan
-/// read the text with each backslash-newline joined as a space, so one of its lines is a raw line ending in `\`
-/// with the next ones.
-fn base_hidden(text: &str, lines: &[&str]) -> Vec<bool> {
-    let joined = text.replace("\\\n", " ");
-    let jl: Vec<&str> = joined.split('\n').collect();
-    let (mut exact, mut stripped): (HashMap<&str, Vec<usize>>, HashMap<&str, Vec<usize>>) = Default::default();
-    for (j, l) in jl.iter().enumerate() {
-        exact.entry(*l).or_default().push(j);
-        stripped.entry(py_strip(l)).or_default().push(j);
-    }
-    let mut first = vec![0];
-    first.extend((0..lines.len() - 1).filter(|&x| !lines[x].ends_with('\\')).map(|x| x + 1));
-    first.push(lines.len());
-    let mut hidden = vec![false; lines.len()];
-    for (op, (_, end)) in heredoc_cuts(&jl, &exact, &stripped) {
-        hidden[first[op + 1]..first[end + 1]].fill(true);
-    }
-    hidden
-}
-
-/// The cuts of the per-line here-doc scan from before #232: operator line -> (its `<<` position, terminator line);
-/// the body is the lines between.
-fn heredoc_cuts(lines: &[&str], exact: &HashMap<&str, Vec<usize>>, stripped: &HashMap<&str, Vec<usize>>) -> HashMap<usize, (usize, usize)> {
-    let (mut cuts, mut i) = (HashMap::new(), 0);
-    while i < lines.len() {
-        let l: Vec<char> = lines[i].chars().collect();
-        let cut = heredoc_pos(&l).and_then(|p| {
-            let (dash, word) = heredoc_match(&l[p..])?;
-            let v = (if dash { stripped } else { exact }).get(word.as_str())?;
-            v.get(v.partition_point(|&j| j <= i)).map(|&e| (p, e))
-        });
-        match cut {
-            Some((p, e)) => {
-                cuts.insert(i, (p, e));
-                i = e + 1;
-            }
-            None => i += 1,
-        }
-    }
-    cuts
-}
-
-/// The per-line `<<` scan from before #232: quotes reset at every line (heredocs cuts only where it agrees).
 fn heredoc_pos(line: &[char]) -> Option<usize> {
     let (mut sq, mut dq, mut arith, mut i) = (false, false, 0u64, 0);
     while i < line.len() {
@@ -2250,141 +2236,44 @@ fn heredoc_match(s: &[char]) -> Option<(bool, String)> {
     attempt(false).map(|w| (false, w))
 }
 
-/// Split here-doc bodies out. Returns (main_text, [(heredoc_line, body)]). Quotes (`'…'`, `"…"`, `$'…'`) carry
-/// over newlines, each `$(…)` level with its own, a backtick substitution runs to the next unescaped backtick
-/// whatever is inside, and comments are skipped, so a `<<` inside an open quote opens no here-doc; a here-doc's
-/// line ends at the first newline outside quotes that no backslash escapes.
-/// Invariant (monotone against the scan before #232, base_hidden): a body is cut only when every line it hides
-/// (body and terminator) was hidden by that scan too, so the lines hidden from judging are always a subset of what
-/// it hid; any other `<<` leaves the lines in the command.
+/// Split here-doc bodies out. Returns (main_text, [(heredoc_line, body)]).
 fn heredocs(text: &str) -> (String, Vec<(String, String)>) {
     let lines: Vec<&str> = text.split('\n').collect();
-    let c: Vec<char> = text.chars().collect();
-    let n = c.len();
-    // line starts in chars; line content -> ascending line indices, so an unterminated `<<X` costs a lookup, not a
-    // rescan. `<<-` compares lstrip('\t').strip(), which equals strip() since '\t' is whitespace.
-    let mut starts = Vec::with_capacity(lines.len());
-    let mut k = 0;
-    let (mut exact, mut stripped): (HashMap<&str, Vec<usize>>, HashMap<&str, Vec<usize>>) = Default::default();
-    for (j, l) in lines.iter().enumerate() {
-        starts.push(k);
-        k += l.chars().count() + 1;
-        exact.entry(*l).or_default().push(j);
-        stripped.entry(py_strip(l)).or_default().push(j);
-    }
+    let (mut main, mut bodies, mut i) = (Vec::new(), Vec::new(), 0);
+    // line content -> ascending line indices, so an unterminated `<<X` costs a lookup, not a rescan.
+    // `<<-` compares lstrip('\t').strip(), which equals strip() since '\t' is whitespace.
+    let mut index: Option<(HashMap<&str, Vec<usize>>, HashMap<&str, Vec<usize>>)> = None;
     let first_after = |m: &HashMap<&str, Vec<usize>>, key: &str, after: usize| {
         m.get(key).and_then(|v| v.get(v.partition_point(|&j| j <= after)).copied())
     };
-    let line_of = |p: usize| starts.partition_point(|&s| s <= p) - 1;
-    let hidden = if text.contains("<<") { base_hidden(text, &lines) } else { Vec::new() };
-    let (mut main, mut bodies): (Vec<String>, Vec<(String, String)>) = (Vec::new(), Vec::new());
-    // one (closer, open quote, paren depth) per level: the command ('\0'), then each open `$(` (')') or backtick;
-    // the open quote is '\'', '"' or '$' for `$'` (a backslash escapes in the last two), '\0' for none
-    let mut st: Vec<(char, char, u32)> = vec![('\0', '\0', 0)];
-    // prev: the last character read (None at the end of the text), for a comment's word start
-    let (mut seg, mut pos, mut arith, mut prev, mut i): (usize, Option<usize>, u64, Option<char>, usize) = (0, None, 0, Some('\n'), 0);
-    while i < n {
-        let ch = c[i];
-        let top = st.len() - 1;
-        let (closer, q) = (st[top].0, st[top].1);
-        if ch == '\\' && q != '\'' {
-            // an escaped character starts no comment (`\ #` is a word); a backslash-newline is nothing
-            if c.get(i + 1) != Some(&'\n') {
-                prev = Some('\\');
-            }
-            i += 2;
-            continue;
-        }
-        if closer == '`' {
-            // bash ends `…` at the first unescaped backtick, quotes inside or not
-            if ch == '`' {
-                st.pop();
-            }
-            prev = Some(ch);
+    while i < lines.len() {
+        let line = lines[i];
+        let lc: Vec<char> = line.chars().collect();
+        let Some(pos) = heredoc_pos(&lc) else {
+            main.push(line);
             i += 1;
             continue;
-        }
-        if q == '\'' || q == '$' {
-            if ch == '\'' {
-                st[top].1 = '\0';
-            }
-        } else if q == '"' {
-            if ch == '"' {
-                st[top].1 = '\0';
-            } else if starts_at(&c, i, "$(") && !starts_at(&c, i, "$((") {
-                st.push((')', '\0', 0));
-                prev = Some('(');
-                i += 2;
-                continue;
-            } else if ch == '`' {
-                st.push(('`', '\0', 0));
-            }
-        } else if ch == '\'' || ch == '"' {
-            st[top].1 = ch;
-        } else if starts_at(&c, i, "$'") || starts_at(&c, i, "$$") {
-            st[top].1 = if c[i + 1] == '\'' { '$' } else { '\0' };
-            prev = Some(c[i + 1]);
-            i += 2;
-            continue;
-        } else if starts_at(&c, i, "$((") {
-            arith += 1;
-            prev = Some('(');
-            i += 3;
-            continue;
-        } else if arith > 0 && starts_at(&c, i, "))") {
-            arith -= 1;
-            prev = Some(')');
-            i += 2;
-            continue;
-        } else if starts_at(&c, i, "$(") {
-            st.push((')', '\0', 0));
-            prev = Some('(');
-            i += 2;
-            continue;
-        } else if ch == '`' {
-            st.push(('`', '\0', 0));
-        } else if ch == '(' && closer == ')' {
-            st[top].2 += 1;
-        } else if ch == ')' && closer == ')' {
-            if st[top].2 > 0 {
-                st[top].2 -= 1;
-            } else {
-                st.pop();
-            }
-        } else if ch == '#' && prev.is_none_or(|p| " \t\n;&|(".contains(p)) {
-            i = c[i..].iter().position(|&x| x == '\n').map_or(n, |p| i + p);
-            continue;
-        } else if arith == 0 && pos.is_none() && starts_at(&c, i, "<<") && !starts_at(&c, i, "<<<") && (i == 0 || c[i - 1] != '<') {
-            pos = Some(i);
-        } else if ch == '\n' {
-            let line: String = c[seg..i].iter().collect();
-            let ln = line_of(i);
-            let end = pos.and_then(|p| {
-                let (dash, word) = heredoc_match(&c[p..i])?;
-                let e = first_after(if dash { &stripped } else { &exact }, &word, ln)?;
-                // a body hiding a line the old scan judged: no cut
-                hidden[ln + 1..=e].iter().all(|&h| h).then_some(e)
-            });
-            match end {
-                None => i += 1,
-                Some(e) => {
-                    // whole line: `cat <<EOF | bash` feeds bash
-                    bodies.push((line.clone(), lines[ln + 1..e].join("\n")));
-                    i = if e + 1 < lines.len() { starts[e + 1] } else { n + 1 };
+        };
+        let end = heredoc_match(&lc[pos..]).and_then(|(dash, word)| {
+            let (exact, stripped) = index.get_or_insert_with(|| {
+                let (mut e, mut s): (HashMap<&str, Vec<usize>>, HashMap<&str, Vec<usize>>) = Default::default();
+                for (j, l) in lines.iter().enumerate() {
+                    e.entry(*l).or_default().push(j);
+                    s.entry(py_strip(l)).or_default().push(j);
                 }
+                (e, s)
+            });
+            first_after(if dash { stripped } else { exact }, &word, i)
+        });
+        main.push(line);
+        match end {
+            None => i += 1,
+            Some(e) => {
+                // whole line: `cat <<EOF | bash` feeds bash
+                bodies.push((line.to_string(), lines[i + 1..e].join("\n")));
+                i = e + 1;
             }
-            main.push(line);
-            seg = i;
-            pos = None;
-            arith = 0;
-            prev = Some('\n');
-            continue;
         }
-        prev = Some(ch);
-        i += 1;
-    }
-    if seg <= n {
-        main.push(c[seg..].iter().collect());
     }
     (main.join("\n"), bodies)
 }
@@ -2497,8 +2386,15 @@ struct Ctx {
     cd_seen: bool,  // a `cd`/`pushd` ran: the (Hermes) session shell moves
     piped_in: bool, // this segment's stdin comes from a pipe
     pipe_text: Option<String>, // what the previous segment's echo/printf writes into the pipe
-    pipe_shell: Vec<String>,    // the same as a shell reading it may get it (echo_out)
+    pipe_seg: Vec<String>,      // the previous segment, for what it writes into a shell (echo_out, extra_checks)
     cwd: String,    // the shell's cwd as a path when known ("" = unknown): relative targets resolve against it
+}
+
+/// What Judge.extra_checks judges, queued by evaluate and command (see extra_checks).
+enum Extra {
+    View(String),                                                 // a text evaluate read
+    Stdin(String, Vec<String>, Vec<String>, Option<Vec<String>>), // a shell, its arguments, here-strings, the segment piped in
+    Pipe(String, Vec<(String, String)>),                          // main text and here-doc bodies, as heredocs returns them
 }
 
 /// Python's Deny: rule id, English reason, and for the user a sentence override and the f8-allow command asked for
@@ -2563,6 +2459,7 @@ struct Judge<'a> {
     client: String, // set for Codex/Hermes/AGY input (see to_claude)
     queued: bool, // inside the `bash -c`/eval text or here-doc of an f8-heavy/f8-shot command
     heavy: Vec<(usize, String)>, // (class 0-4 = H1-H5, word) of the heavy commands not run through f8-heavy
+    extra: VecDeque<(Extra, bool, u32, bool)>, // what extra_checks judges: (what, on_device, depth, queued)
 }
 
 impl Judge<'_> {
@@ -2617,17 +2514,97 @@ impl Judge<'_> {
     fn nested(&mut self, text: &str, on_device: bool, depth: u32, queued: bool) -> R {
         let old = self.queued;
         self.queued |= queued;
-        let r = self.evaluate(text, on_device, depth);
+        let r = self.evaluate(text, on_device, depth, false);
         self.queued = old;
         r
     }
 
-    fn evaluate(&mut self, text: &str, on_device: bool, depth: u32) -> R {
+    /// The checks added after 88c01f5, run only once its evaluation (evaluate without view, unchanged) has let the
+    /// command through. That evaluation only queues what they read (self.extra); each judges more text nested, so it
+    /// can only add a deny, never take a line away from the first reading. As Judge.extra_checks.
+    fn extra_checks(&mut self) -> R {
+        // judging queues more: they are read too
+        while let Some((x, on_device, depth, queued)) = self.extra.pop_front() {
+            let stdin = matches!(x, Extra::Stdin(..));
+            let mut texts: Vec<(String, bool, bool)> = Vec::new(); // (text, queued, view)
+            match x {
+                Extra::View(t) => {
+                    let v = ansi_c(&t);
+                    let c: Vec<char> = t.chars().collect();
+                    if v != t.replace("\\\n", " ") || c.windows(3).any(|w| w[0] == '\\' && " \t;&|(".contains(w[1]) && w[2] == '#') {
+                        texts.push((v, queued, true));
+                    }
+                }
+                Extra::Stdin(w, rest, herestr, seg) => {
+                    let k = script_of(&w, &rest, true).0;
+                    if k.is_none_or(|k| matches!(rest[k].as_str(), "/dev/stdin" | "/dev/fd/0" | "/proc/self/fd/0")) {
+                        let piped = seg.map_or(Vec::new(), |s| echo_out(&s));
+                        texts.extend(herestr.into_iter().chain(piped).map(|s| (s, queued, false)));
+                    }
+                }
+                Extra::Pipe(main, bodies) => {
+                    // each body's operator line is the next line of main equal to it
+                    let (lines, mut b): (Vec<&str>, usize) = (main.split('\n').collect(), 0);
+                    for (i, ln) in lines.iter().enumerate() {
+                        if b == bodies.len() {
+                            break;
+                        }
+                        if *ln != bodies[b].0 {
+                            continue;
+                        }
+                        b += 1;
+                        let ptoks = lex(&strip_comments(ln));
+                        if !ptoks.last().is_some_and(|t| t == "|" || t == "|&") {
+                            continue;
+                        }
+                        let mut j = i + 1; // the pipeline goes on at the next line with a word
+                        while j < lines.len() && py_strip(lines[j]).is_empty() {
+                            j += 1;
+                        }
+                        let ctoks = if j < lines.len() { lex(&strip_comments(lines[j])) } else { Vec::new() };
+                        if ctoks.iter().any(|w| matches!(basename(w), "su" | "eval") || has(SHELLS, basename(w))) {
+                            let all: Vec<String> = ptoks.iter().chain(&ctoks).cloned().collect();
+                            texts.push((bodies[b - 1].1.clone(), queued || heredoc_queued(&all), false));
+                        }
+                    }
+                }
+            }
+            for (s, q, view) in texts {
+                if stdin && s.chars().count() > 65536 {
+                    // printf's format reuse multiplies; too large to judge
+                    self.deny("big-var", R_BIG)?;
+                    continue;
+                }
+                let old = self.queued;
+                self.queued = q;
+                let r = self.evaluate(&s, on_device, depth, view);
+                self.queued = old;
+                r?;
+            }
+        }
+        Ok(())
+    }
+
+    fn evaluate(&mut self, text: &str, on_device: bool, depth: u32, view: bool) -> R {
         if depth > 4 || py_strip(text).is_empty() {
             return Ok(());
         }
-        let (main, bodies) = heredocs(text); // its quote tracking knows `$'..'`, so `$'x\n<<E'` opens no here-doc
-        let main = ansi_c(&main, true);
+        let (main, bodies) = if view {
+            // extra_checks: the text as bash reads it
+            let (main, bodies) = heredocs(text);
+            if !bodies.is_empty() {
+                self.extra.push_back((Extra::Pipe(main.clone(), bodies.clone()), on_device, depth + 1, self.queued));
+            }
+            (ansi_c(&main), bodies) // quotes read again without the here-doc bodies
+        } else {
+            self.extra.push_back((Extra::View(text.to_string()), on_device, depth, self.queued));
+            let text = text.replace("\\\n", " ");
+            let (main, bodies) = heredocs(&text);
+            if !bodies.is_empty() {
+                self.extra.push_back((Extra::Pipe(main.clone(), bodies.clone()), on_device, depth + 1, self.queued));
+            }
+            (strip_comments(&main), bodies)
+        };
         // variables filled from a process listing, for `pids=$(pgrep x); kill $pids`
         scan_procvars(&main, &mut self.procvars, &["pgrep", "pidof", "ps"]);
         self.tmpvars.extend(tmp_vars(&main));
@@ -2673,7 +2650,6 @@ impl Judge<'_> {
                 self.command(&seg, &mut ctx, on_device, depth)?;
                 // what an echo/printf writes into a pipe: script text when the next command is an interpreter
                 ctx.pipe_text = if seg.first().is_some_and(|x| x == "echo" || x == "printf") { Some(seg[1..].join(" ")) } else { None };
-                ctx.pipe_shell = echo_out(&seg); // and when it is a shell
                 if args {
                     args = false;
                     if !allow_info(&seg) {
@@ -2702,7 +2678,7 @@ impl Judge<'_> {
                     sub = if count('`') == 1 { Some(('`', 1, false)) } else { None };
                 }
                 ticks += count('`') as usize;
-                seg.clear();
+                ctx.pipe_seg = std::mem::take(&mut seg); // what it writes into a shell (echo_out, in extra_checks)
                 let core = t.replace('\n', "");
                 if core == "|" || core == "|&" {
                     piped = true;
@@ -2720,7 +2696,6 @@ impl Judge<'_> {
             }
         }
         for (hline, body) in bodies {
-            let body = drop_line_joins(&body);
             let ptoks = lex(&hline);
             let words: Vec<&str> = ptoks.iter().map(|w| basename(w)).collect();
             // a body fed to python/perl/node/ruby is script text, judged like `python3 -c` text (rule 16)
@@ -2730,7 +2705,7 @@ impl Judge<'_> {
             if words.iter().any(|w| has(SHELLS, w) || *w == "su" || *w == "eval") {
                 self.nested(&body, on_device, depth + 1, heredoc_queued(&ptoks))?;
             } else if (words.contains(&"adb") || words.contains(&"f8-adb")) && ptoks.iter().any(|t| t == "shell") {
-                self.evaluate(&body, true, depth + 1)?;
+                self.evaluate(&body, true, depth + 1, false)?;
             }
             if words.iter().any(|w| has(PATCHERS, w)) {
                 self.patch_check(&patch_paths(&body), &ctx)?;
@@ -3280,7 +3255,7 @@ impl Judge<'_> {
                     }
                     if !inner.is_empty() {
                         // adb joins args; the device shell re-parses
-                        self.evaluate(&inner.join(" "), true, depth + 1)?;
+                        self.evaluate(&inner.join(" "), true, depth + 1, false)?;
                     } else if !self.client.is_empty() && !stdin_in {
                         self.deny("tty", R_TTY)?;
                     }
@@ -3379,7 +3354,7 @@ impl Judge<'_> {
         // rule 16: only the user runs f8-allow (except --list/--help/-h). A run is f8-allow as the command word, a
         // $(…)/`…` there or a variable that names it, the script of an interpreter or launcher, or a path-like
         // f8-allow inside python -c/perl -e/node -e text. Naming it as an argument (which, grep, git add) is no run.
-        let (k, text) = script_of(&w, &rest);
+        let (k, text) = script_of(&w, &rest, false);
         let mut run: Option<Vec<String>> = None;
         if basename(&head) == "f8-allow"
             || substs(&head).iter().any(|s| allow_word(s))
@@ -3431,18 +3406,10 @@ impl Judge<'_> {
         if writes.iter().chain(sw.iter().filter(|t| !pats.contains(t))).any(|t| state_word(t, &ctx.cwd)) {
             self.deny("guard-pass", R_PASS)?;
         }
-        // a shell that reads its script from stdin (no -c text, no script operand; `-s` too) runs a here-string and what
-        // echo/printf pipes in: judged like `bash -c` text
-        if has(SHELLS, &w) && k.is_none_or(|k| matches!(rest[k].as_str(), "/dev/stdin" | "/dev/fd/0" | "/proc/self/fd/0")) {
-            let piped = if ctx.piped_in { ctx.pipe_shell.clone() } else { Vec::new() };
-            for s in herestr.iter().cloned().chain(piped) {
-                if s.chars().count() > 65536 {
-                    // printf's format reuse multiplies; too large to judge
-                    self.deny("big-var", R_BIG)?;
-                    continue;
-                }
-                self.nested(&s, on_device, depth + 1, queued)?;
-            }
+        if has(SHELLS, &w) {
+            // what it may read from stdin, for extra_checks
+            let seg = if ctx.piped_in { Some(ctx.pipe_seg.clone()) } else { None };
+            self.extra.push_back((Extra::Stdin(w, rest, herestr, seg), on_device, depth + 1, self.queued || queued));
         }
         Ok(())
     }
@@ -3744,7 +3711,8 @@ fn in_place(a: &str) -> bool {
 }
 
 /// An interpreter's or `source`'s script: (index in rest of the script operand, inline text), as Judge.script_of.
-fn script_of(w: &str, rest: &[String]) -> (Option<usize>, Option<String>) {
+/// plus: a shell's `+x`/`+o posix` is an option too (extra_checks only).
+fn script_of(w: &str, rest: &[String], plus: bool) -> (Option<usize>, Option<String>) {
     if w == "source" || w == "." {
         return (if rest.is_empty() { None } else { Some(0) }, None);
     }
@@ -3773,8 +3741,7 @@ fn script_of(w: &str, rest: &[String]) -> (Option<usize>, Option<String>) {
             k += 1;
             break;
         }
-        if a == "-" || (!a.starts_with('-') && !(has(SHELLS, w) && a.starts_with('+'))) {
-            // `bash +x`, `+o posix`
+        if a == "-" || (!a.starts_with('-') && !(plus && has(SHELLS, w) && a.starts_with('+'))) {
             break;
         }
         if a.starts_with("--") {
@@ -4467,8 +4434,8 @@ fn pgrep_wait(cmd: &str) -> bool {
     };
     let bounded = |i: usize, n: usize| (i == 0 || !ascii_word(cs[i - 1])) && !cs.get(i + n).is_some_and(|&c| ascii_word(c));
     let lp = (0..cs.len()).any(|i| ["while", "until"].iter().any(|w| at(i, w) && bounded(i, 5)));
-    // pgrep(?:\s+-[A-Za-z]+)*\s+-[A-Za-z]*f
-    let pf = (0..cs.len()).any(|i| {
+    // pgrep(?:\s+-[A-Za-z]+)*\s+-[A-Za-z]*f (read only after the loop word, as Python's `and` does)
+    let pf = lp && (0..cs.len()).any(|i| {
         if !(at(i, "pgrep") && bounded(i, 5)) {
             return false;
         }
@@ -4495,15 +4462,18 @@ fn pgrep_wait(cmd: &str) -> bool {
             k = j;
         }
     });
-    // [;\n]\s*done(?!\w)
-    let dn = (0..cs.len()).any(|i| {
-        if cs[i] != ';' && cs[i] != '\n' {
+    // [;\n]\s*done(?!\w): a newline inside the spaces read after an earlier `;`/newline ends at the same place, so each
+    // run of spaces is read once (60000 newlines took 9 s read from every one)
+    let mut end = 0;
+    let dn = pf && (0..cs.len()).any(|i| {
+        if cs[i] != ';' && cs[i] != '\n' || i < end {
             return false;
         }
         let mut j = i + 1;
         while j < cs.len() && is_space(cs[j]) {
             j += 1;
         }
+        end = j;
         at(j, "done") && !cs.get(j + 4).is_some_and(|&c| ascii_word(c))
     });
     lp && pf && dn
@@ -4973,6 +4943,7 @@ fn decide(d: &[(String, J)], client: &str, ps: &mut Passes) -> Option<Denied> {
         client: client.to_string(),
         queued: false,
         heavy: Vec::new(),
+        extra: VecDeque::new(),
     };
     match judge(&mut j, tool, ti, &judged) {
         Ok(()) => None,
@@ -5022,8 +4993,9 @@ fn judge(j: &mut Judge, tool: &str, ti: &[(String, J)], judged: &str) -> R {
                 // rule 18: an expansion that assigns it
                 j.deny("scan-off", R_SCAN_OFF)?;
             }
-            j.evaluate(judged, false, 0)?;
+            j.evaluate(judged, false, 0, false)?;
             j.heavy_direct()?;
+            j.extra_checks()?;
         }
         "F8Code" => code_check(j, judged)?,
         _ => {}

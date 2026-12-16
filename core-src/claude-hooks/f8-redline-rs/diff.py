@@ -142,7 +142,10 @@ ATOMS = [';', '|', '||', '&&', '&', '|&', '(', ')', '$(', '`', '>', '>>', '2>&1'
          "# it's\n", "`'`", '"$(echo "\'")"', '%q', "%'s", '%(x)T', '%n', '%x', '%#5.3x', '%c', 'X=1 echo ', '2>&1 echo ',
          ' /dev/stdin', "echo '<<Q' # '\n",
          # a backtick right after a here-doc operator; `*` read as an integer; %(…)T's %n; an escaped char before `#`
-         "<<Q `'`", "%.*s' 0x2 ", '%(a%nb)T', '\\ #']
+         "<<Q `'`", "%.*s' 0x2 ", '%(a%nb)T', '\\ #',
+         # a here-doc's pipeline going on after its body, a here-doc in a comment, `%%` and a format reused per argument
+         'cat <<Q |\nadb devices\nQ\nbash\n', ' |\n', '# python3 <<EOF\n', "# bash <<Q\n", "printf '%%%%%s' a a ",
+         "printf '\\0\\0%s' '' '' "]
 # rule 17: package runners, their options, file and directory operands, the queue
 HEAVY_ATOMS = ['npx ', 'npm ', 'pnpm ', 'yarn ', 'corepack ', 'corepack pnpm@9 ', 'pnpm exec ', 'pnpm dlx ', 'npm run ', 'yarn run ',
                'vitest ', 'vitest run ', 'vitest related ', 'playwright test ', 'tsc ', 'eslint ', 'cargo test ', 'cargo +nightly ',
