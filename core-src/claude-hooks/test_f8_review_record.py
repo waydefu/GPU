@@ -552,6 +552,20 @@ class PreMerge(Base):
         with open(self.ledger) as fh:
             self.assertEqual(fh.read(), before)  # the ledger never holds a verdict without its request
 
+    def test_red_pending_sha_left_out_beside_an_early_verdict_sends_back(self):
+        """a task naming the pending A and an early sha: a verdict for the early sha alone does not end the review"""
+        new = "e" * 40
+        calls = [bash("git status -sb"), bash(f"git diff {BASE}..{new}"), bash(f"git diff {BASE}..{A}"), read("/x/f.py")]
+        self.transcript(f"Review u/a at {A} and the PR at {new} (git diff {BASE}..{new})",
+                        f"fine\nF8-REVIEW: APPROVE {new}", calls=calls)
+        code, err = self.hook()
+        self.assertEqual(code, 2, err)
+        self.assertIn(f"{A} missing", err)
+        self.assertNotIn(new + " missing", err)
+        self.assertEqual([r["head_sha"] for r in self.early_lines()], [new])  # what was proven is still kept
+        self.assertEqual(self.statuses()[A], "requested")
+        self.assertEqual(self.hook(stop_hook_active=True)[0], 0)  # sent back once only
+
     def test_red_early_approve_needs_the_same_proof(self):
         new = "e" * 40
         self.transcript(f"Review the PR at {new} (git diff {BASE}..{new} in /w)", f"fine\nF8-REVIEW: APPROVE {new}",

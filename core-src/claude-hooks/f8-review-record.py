@@ -284,9 +284,12 @@ def main():
                   f"'F8-REVIEW: BLOCK <sha>' (pending: {', '.join(sorted(asked))}). f8-ship records it.",
                   file=sys.stderr)
             return 2
-        if fixable:
+        # a pending sha the report says nothing about, while another sha got a verdict: send back for it too
+        missing = sorted(sha for sha in asked if sha not in block and all(r["head_sha"] != sha for r in rejects))
+        if fixable or missing:
             print("f8-review-record: not recorded: " + "; ".join(
-                f"{r['head_sha']} {r['reason']}: {WHY[r['reason']]}" for r in fixable) +
+                [f"{r['head_sha']} {r['reason']}: {WHY[r['reason']]}" for r in fixable] +
+                [f"{sha} missing: no verdict line for this pending sha" for sha in missing]) +
                 ". Do the missing part, then end the report with the verdict line(s).", file=sys.stderr)
             return 2
         if rejects:

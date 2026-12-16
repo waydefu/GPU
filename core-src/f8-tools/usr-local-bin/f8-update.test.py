@@ -257,7 +257,11 @@ with tempfile.TemporaryDirectory() as d:
     m.INDEX_FILE.write_text(m.INDEX_PATCH + '    "UV_HTTP_RETRIES",\n})\n')  # the preflight needs the line
     base_f, runs = hermes_sh(owed_runs=0)
 
+    line_before_retry = []
+
     def lose_once_sh(cmd, env=None, show=True):
+        if "--yes" in [str(c) for c in cmd] and len(runs) == 1:  # the second run is about to start
+            line_before_retry.append('"UV_LINK_MODE"' in m.INDEX_FILE.read_text())
         rc, out = base_f(cmd, env, show)
         if "--yes" in [str(c) for c in cmd] and len(runs) == 1:
             m.INDEX_FILE.write_text(m.INDEX_ANCHOR + '    "UV_HTTP_RETRIES",\n})\n')
@@ -267,6 +271,7 @@ with tempfile.TemporaryDirectory() as d:
     r = m.run_hermes("hermes", {"upd": True}, False, True)
     ok(r == "UPDATED" and len(runs) == 2 and '"UV_LINK_MODE"' in m.INDEX_FILE.read_text()
        and any("補回後自動補跑 1 次" in s for s in said), "hermes: UV line lost on the first run -> restored, retried, UPDATED")
+    ok(line_before_retry == [True], "hermes: the UV line is back before the second update run starts (its uv sync needs it)")
 
     # claude_code_pin: the mmap scan finds the manifest version, skipping a decoy
     m.say = REAL_SAY
