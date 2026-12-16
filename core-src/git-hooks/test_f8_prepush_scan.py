@@ -90,6 +90,9 @@ NEW_FAKES = {
                       "https://" + "user:" + "<password>" + "@host.invalid/r.git",
                       "git@" + "host.invalid:" + F10 + "/r.git",
                       "https://" + "host.invalid:" + "8443/r?mail=someone" + "@host.invalid"]),
+    "url_password_no_user": ("redis://" + ":" + F10 + "@host.invalid:6379/0",
+                             ["docker://" + "node:" + "20-alpine" + "@sha256:" + H8 * 8,
+                              "redis://" + ":" + "FAKE0TE" + "@host.invalid:6379/0"]),
     "pypi": ("py" + "pi-AgEIcHlwaS5vcmc" + F10 * 5, ["py" + "pi-AgEIcHlwaS5vcmc" + F10 * 4 + "FAKE0TEST",
                                                     "py" + "pi-AgEJcHlwaS5vcmc" + F10 * 5]),
 }

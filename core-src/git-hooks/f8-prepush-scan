@@ -60,10 +60,11 @@ SECRET = re.compile(
     # (?<![^...]) also accepts start of line.
     r"|(?<![^\\'\"`\s>=:(,)])[A-Za-z0-9_~.]{3}[0-9]Q~[A-Za-z0-9_~.-]{31,34}(?![^\\'\"`\s<),])"
     # 2026-12-16 password inside a URL (scheme://user:password@host): 8+ characters of a literal password; a variable
-    # (`$`, `{`, `<`, `*` are outside the class) or a placeholder word alone is not one.
-    r"|(?<![A-Za-z0-9+.-])[a-z][a-z0-9+.-]{1,20}://[^\s/:@'\"`<>]{1,100}:"
+    # (`$`, `{`, `<`, `*` are outside the class) or a placeholder word alone is not one, nor is an image pinned by
+    # digest (`docker://name:tag@sha256:`). The user may be empty (`redis://:password@host`).
+    r"|(?<![A-Za-z0-9+.-])[a-z][a-z0-9+.-]{1,20}://[^\s/:@'\"`<>]{0,100}:"
     r"(?!(?i:pass|password|passwd|pwd|secret|token|changeme|example|redacted|x{3,}|your[a-z_-]{0,30})@)"
-    r"[A-Za-z0-9._~%!+=-]{8,200}@[A-Za-z0-9\[]"
+    r"[A-Za-z0-9._~%!+=-]{8,200}@(?!sha256:)[A-Za-z0-9\[]"
 )
 
 
