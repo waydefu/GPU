@@ -613,6 +613,10 @@ for k in range(len(inputs)):  # the fixed pass directory for a share of every ot
     elif '_passes' not in inputs[k][2] and rnd.random() < 0.08:  # a non-ASCII pass directory (its tail is matched)
         inputs[k] = (inputs[k][0], inputs[k][1], dict(inputs[k][2], F8_REDLINE_ALLOW_DIR=os.path.join(tmpd, '加速', 'allow')))
 
+for k in range(len(inputs)):  # the decision log's via: unset, empty, hook, or a value that needs JSON escaping
+    if rnd.random() < 0.3:
+        inputs[k] = (inputs[k][0], inputs[k][1], dict(inputs[k][2], F8_REDLINE_VIA=rnd.choice(['', 'hook', 'x"\\\t加😀'])))
+
 with open(os.path.join(tmpd, 'mem-mid'), 'wb') as f:
     f.write(b'MemAvailable: 3000000 kB\n')
 seq = iter(range(10 ** 9))
@@ -636,6 +640,7 @@ def run(cmd, b, extra):
     # an installed Python and report 0 differences
     env.setdefault('F8_REDLINE_PY', os.path.join(HERE, '..', 'f8-redline.py'))
     env.pop('F8_REDLINE_EXT_MIN_MB', None)
+    env.pop('F8_REDLINE_VIA', None)
     if passes is not None:
         pdir = os.path.join(tmpd, 'pass-%d' % n)
         os.makedirs(pdir)

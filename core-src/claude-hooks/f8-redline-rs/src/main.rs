@@ -5731,7 +5731,9 @@ fn log(client: &str, tool: &str, rid: &str, sha: &str, word: &str, decision: &st
     if let Some(n) = pass {
         line.push_str(&format!(", \"pass\": {}", json_str(n)));
     }
-    line.push_str("}\n");
+    // how the guard was run: "hook" from the configured hook commands, "direct" otherwise (ad-hoc test scripts)
+    let via = std::env::var("F8_REDLINE_VIA").ok().filter(|v| !v.is_empty());
+    line.push_str(&format!(", \"via\": {}}}\n", json_str(via.as_deref().unwrap_or("direct"))));
     let p = std::path::Path::new(&path);
     if let Some(d) = p.parent().filter(|d| !d.as_os_str().is_empty()) {
         let _ = std::fs::create_dir_all(d);

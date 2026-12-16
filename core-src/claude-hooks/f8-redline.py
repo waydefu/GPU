@@ -3155,6 +3155,14 @@ def log(client, tool, rid, sha, word, decision, pname=None):
            "decision": decision}
     if pname is not None:
         rec["pass"] = pname
+    # how the guard was run: "hook" from the configured hook commands, "direct" otherwise (ad-hoc test scripts);
+    # a value that is not valid UTF-8 counts as unset, as in the Rust port
+    via = os.environ.get("F8_REDLINE_VIA") or "direct"
+    try:
+        via.encode()
+    except UnicodeEncodeError:
+        via = "direct"
+    rec["via"] = via
     try:
         d = os.path.dirname(path)
         if d:

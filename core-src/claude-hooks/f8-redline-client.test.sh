@@ -47,6 +47,12 @@ ok "hung binary: given up after 3 s, then deny (before the client's 10 s)" '[ $e
 wrap "$t/rs-hang" "$t/py-deny"; run agy "$IN"
 ok "hung binary: Python judges instead" '[ "$out" = "{\"decision\":\"deny\"}" ]'
 
+# both judges run with F8_REDLINE_VIA=hook, whatever the caller had (their decision-log rows say via=hook)
+printf '#!/bin/sh\ncat >/dev/null\nprintf %%s "$F8_REDLINE_VIA" > "%s/rs-via.env"\nexit 139\n' "$t" > "$t/rs-via"
+printf '#!/bin/sh\ncat >/dev/null\nprintf %%s "$F8_REDLINE_VIA" > "%s/py-via.env"\nexit 0\n' "$t" > "$t/py-via"
+chmod +x "$t/rs-via" "$t/py-via"; wrap "$t/rs-via" "$t/py-via"; F8_REDLINE_VIA= run codex "$IN"
+ok "binary and Python both see F8_REDLINE_VIA=hook" '[ "$(cat "$t/rs-via.env")" = hook ] && [ "$(cat "$t/py-via.env")" = hook ]'
+
 # red control: the pre-2026-12-10 wrapper let a crashed binary's exit code through (fail-open on Codex/AGY)
 cat > "$t/old" <<EOF
 #!/bin/sh
@@ -64,4 +70,7 @@ ok "red control: old wrapper returned the crash code (no verdict)" '[ $rc -eq 13
 wrap "$t/missing" "$d/f8-redline.py"; export F8_REDLINE_LOG= F8_REDLINE_ALLOW_DIR=$t/allow
 out=$(printf '%s' '{"tool_name":"Bash","tool_input":{"command":"rm -rf /root/.claude"}}' | "$t/client" codex 2>/dev/null)
 ok "end to end with the Python reference: delete-root denied" '[ "$(jq -r .hookSpecificOutput.permissionDecision <<<"$out")" = deny ]'
+# the same with a scratch decision log and no F8_REDLINE_VIA from the caller: the row says hook
+out=$(printf '%s' '{"tool_name":"Bash","tool_input":{"command":"rm -rf /root/.claude"}}' | env -u F8_REDLINE_VIA F8_REDLINE_LOG="$t/d.jsonl" "$t/client" codex 2>/dev/null)
+ok "end to end: the decision-log row says via=hook" '[ "$(jq -r .via "$t/d.jsonl")" = hook ] && [ "$(jq -r .id "$t/d.jsonl")" = delete-root ]'
 exit $fail

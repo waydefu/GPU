@@ -9,7 +9,7 @@ HOOK=${HOOK:-python3 -I -S $d/f8-redline.py}
 CASES=${CASES:-$d/f8-redline.cases.tsv}
 t=$(mktemp -d); trap 'rm -rf "$t"' EXIT
 export F8_REDLINE_LOG= F8_REDLINE_ALLOW_DIR=$t/allow F8_MEMINFO=$t/mem-hi F8_HEAVY_LOCK=$t/no-lock
-unset F8_REDLINE_EXT_MIN_MB
+unset F8_REDLINE_EXT_MIN_MB F8_REDLINE_VIA
 echo "MemAvailable: 5000000 kB" >"$t/mem-hi"; echo "MemAvailable: 3000000 kB" >"$t/mem-mid"
 echo "MemAvailable: 1000000 kB" >"$t/mem-lo"; echo "MemAvailable: 1600000 kB" >"$t/mem-1600"
 dec() { jq -r '.hookSpecificOutput.permissionDecision // empty'; }
@@ -273,16 +273,26 @@ lines = open(sys.argv[1]).read().splitlines()
 out = json.loads(sys.argv[2])["hookSpecificOutput"]["permissionDecisionReason"]
 sha = re.search(r'\[kill sha=([0-9a-f]{12})\]$', out).group(1)
 a, b = [json.loads(x) for x in lines]
-keys = ["ts", "client", "tool", "id", "class", "cmd_sha", "word", "decision"]
+keys = ["ts", "client", "tool", "id", "class", "cmd_sha", "word", "decision", "via"]
 ok = (len(lines) == 2 and list(a) == keys and list(b) == keys and isinstance(a["ts"], int)
-      and (a["client"], a["tool"], a["id"], a["class"], a["cmd_sha"], a["word"], a["decision"])
-      == ("claude", "Bash", "kill", "reroute", sha, "pkill", "deny")
-      and (b["client"], b["tool"], b["id"], b["class"], b["word"]) == ("hermes", "terminal", "repo-delete", "catastrophic", "gh")
+      and (a["client"], a["tool"], a["id"], a["class"], a["cmd_sha"], a["word"], a["decision"], a["via"])
+      == ("claude", "Bash", "kill", "reroute", sha, "pkill", "deny", "direct")
+      and (b["client"], b["tool"], b["id"], b["class"], b["word"], b["via"])
+      == ("hermes", "terminal", "repo-delete", "catastrophic", "gh", "direct")
       and "pkill zzz" not in open(sys.argv[1]).read())
 print("ok" if ok else "bad %r %r" % (lines, out))
 EOF
 )
 check ok "$r" "decision log"
+# via: F8_REDLINE_VIA when non-empty valid UTF-8 (the hook commands set hook), else direct; always the last key
+for v in hook '' $'\xff' unset; do
+  lg=$t/via.jsonl; rm -f "$lg"
+  if [ "$v" = unset ]; then F8_REDLINE_LOG=$lg $HOOK <<<"$(bash_j 'pkill zzz')" >/dev/null
+  else F8_REDLINE_VIA=$v F8_REDLINE_LOG=$lg $HOOK <<<"$(bash_j 'pkill zzz')" >/dev/null; fi
+  want=direct; [ "$v" = hook ] && want=hook
+  check "$want" "$(jq -r '.via' "$lg" 2>&1)" "via [$v]"
+  check '"via"' "$(sed -n 's/.*, \("via"\): "[a-z]*"}$/\1/p' "$lg")" "via is the last key [$v]"
+done
 touch "$t/file"
 a1=$(F8_REDLINE_LOG= $HOOK <<<"$(bash_j 'pkill zzz')"; echo "rc=$?")
 a2=$(F8_REDLINE_LOG=$t/file/x.jsonl $HOOK <<<"$(bash_j 'pkill zzz')"; echo "rc=$?")

@@ -51,12 +51,13 @@ Out of reach of a text matcher, so not judged: `xargs rm -rf`, `find -exec rm`, 
 Every deny, and every allow that a user pass made possible, appends one JSON line to `~/.local/state/f8-redline/decisions.jsonl` (`F8_REDLINE_LOG` overrides the path; an empty value turns logging off):
 
 ```json
-{"ts": 1796900000, "client": "claude", "tool": "Bash", "id": "repo-delete", "class": "catastrophic", "cmd_sha": "1bb75d19aaf8", "word": "gh", "decision": "deny"}
-{"ts": 1796900100, "client": "claude", "tool": "Bash", "id": "repo-delete", "class": "catastrophic", "cmd_sha": "1bb75d19aaf8", "word": "gh", "decision": "allow-by-pass", "pass": "sha-1bb75d19aaf8-repo-delete.json"}
+{"ts": 1796900000, "client": "claude", "tool": "Bash", "id": "repo-delete", "class": "catastrophic", "cmd_sha": "1bb75d19aaf8", "word": "gh", "decision": "deny", "via": "hook"}
+{"ts": 1796900100, "client": "claude", "tool": "Bash", "id": "repo-delete", "class": "catastrophic", "cmd_sha": "1bb75d19aaf8", "word": "gh", "decision": "allow-by-pass", "pass": "sha-1bb75d19aaf8-repo-delete.json", "via": "hook"}
 ```
 
 - `cmd_sha` is the first 12 hex of SHA-256 over the client (`claude` for Claude), the tool name, the cwd and the judged text (the command, the Write/Edit path, or the code), joined by NUL: the same sha the reason shows. The same command in another cwd, tool or client is another sha. The command text itself is never written.
 - `word` is the first word of the simple command that tripped the rule; `client` is `claude`, `codex`, `hermes`, `agy` or `unknown`.
+- `via` (last key) says how the guard was run: `hook` for the configured hook calls (`claude-settings-hooks.json` and `f8-redline-client` set `F8_REDLINE_VIA=hook`), `direct` otherwise (an empty, unset or non-UTF-8 `F8_REDLINE_VIA`, e.g. a test script running the judge by hand). Analyses count only rows with `via != "direct"`; rows before 2026-12-16 have no `via`. `heavy.jsonl` has no `via`.
 - A failure to write the log never changes the decision or the output. Python and Rust write the same keys and values (only `ts` may differ).
 
 ### heavy.jsonl (rule 17)
@@ -299,7 +300,7 @@ The same rules guard the other agents on this box. Each agent's PreToolUse hook 
 
 ## Tests
 
-`./f8-redline.test.sh` feeds all cases (2787 with the built-in checks) in `f8-redline.cases.tsv` (`expected<TAB>tool<TAB>command-or-path`, with `\n` for newlines; for a non-shell tool a third column starting with `{` is the whole `tool_input` JSON; `expected` is `allow` or `deny`, never `ask`) to the hook. It also checks both memory gates with a fake meminfo (`F8_MEMINFO`), fail-open on garbage input, the session `cwd` field and path resolution, rule ids for rule 16 and the glob cleanups of rule 12, the decision log, user passes (one-time passes per rule and cwd, atomic use, `until` and file checks; the unconsumable-pass check needs a non-root user and prints `SKIP` as root), and pins full reason texts byte for byte (JSON escaping included), and runs rule 17's commands at low and at high memory, at its boundaries, with fresh, stale and broken `.info` files, on all four clients. It runs with `F8_REDLINE_LOG=` and a scratch `F8_REDLINE_ALLOW_DIR`, so it never touches the real log or passes. It exits 1 on any mismatch.
+`./f8-redline.test.sh` feeds all cases (2795 with the built-in checks) in `f8-redline.cases.tsv` (`expected<TAB>tool<TAB>command-or-path`, with `\n` for newlines; for a non-shell tool a third column starting with `{` is the whole `tool_input` JSON; `expected` is `allow` or `deny`, never `ask`) to the hook. It also checks both memory gates with a fake meminfo (`F8_MEMINFO`), fail-open on garbage input, the session `cwd` field and path resolution, rule ids for rule 16 and the glob cleanups of rule 12, the decision log, user passes (one-time passes per rule and cwd, atomic use, `until` and file checks; the unconsumable-pass check needs a non-root user and prints `SKIP` as root), and pins full reason texts byte for byte (JSON escaping included), and runs rule 17's commands at low and at high memory, at its boundaries, with fresh, stale and broken `.info` files, on all four clients. It runs with `F8_REDLINE_LOG=` and a scratch `F8_REDLINE_ALLOW_DIR`, so it never touches the real log or passes. It exits 1 on any mismatch.
 
 `python3 test_f8_allow.py` tests `f8-allow` (file format and mode, the sha-to-rule lookup in the decision log, limits, never-overridable ids, `--list` sanitising, the temp file, the Chinese output), the guard's `internal-error` pass handling and the deny when a one-time pass cannot be used up, and checks that its id list and labels match the guard's `ZH` table.
 
