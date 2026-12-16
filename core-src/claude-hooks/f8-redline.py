@@ -42,6 +42,10 @@ R_KILL = "no broad kill (pkill/killall/xargs kill/kill $(pgrep)/kill -1/fuser -k
 R_ADB = "adb/scrcpy must name the 5038 server (adb -P 5038 ...); bare adb auto-starts 5037, and 5037 is never touched."
 R_FROZEN = "evidence under gate-a-a1 is frozen: never rewritten, re-judged or re-run. Read-only commands only."
 R_BIG = "a variable expands past 64 KiB, too large to judge. Put the data in a file and pass the file name, or split the command."
+R_WORK = ("the command is too large for the checks after the first reading to judge (more than 500000 characters "
+          "to read, or a here-string or echo/printf output past 64 KiB fed to a shell). Put the data in a file and "
+          "pass the file name, or split the command.")
+WORK_MAX = 500000  # characters extra_checks may read (texts it judges and the words they expand to)
 R_TTY = "an interactive shell (no command given) lets later stdin writes bypass this check; pass the command with -c or as arguments."
 R_CD = "this agent keeps the shell cwd across commands and its hook cannot see it: do not leave the shell inside frozen/live directories (end with `cd` back out, or use absolute paths)."
 R_ENV = "this agent keeps shell variables across commands and its hook cannot see them later: do not put frozen/live paths in variables; write the path out in each command."
@@ -1492,12 +1496,11 @@ class Judge:
         self.word = ""  # real first word of the simple command being judged (for the decision log)
         self.queued = False  # inside the `bash -c`/eval text or here-doc of an f8-heavy/f8-shot command
         self.heavy = []  # (H1-H5, word) of the heavy commands not run through f8-heavy
-        # what extra_checks judges: (kind, what, on_device, depth, queued, variables then, the end of its pass)
-        self.extra = []
-        self.extra_size = 0  # characters queued, judged and of new variable copies (past 64 KiB: big-var)
+        self.extra = []  # what extra_checks judges: (kind, what, on_device, depth, queued, variables then)
         self.snap = EMPTY_SNAP  # the variables as last copied (snapshot)
-        self.pass_end = [None]  # filled with the variables when the pass now running ends
-        self.free = (0, ())  # (depth, here-doc bodies) of the text being judged: not counted, part of counted text
+        self.counting = False  # extra_checks is running: evaluate and expand count their characters in work
+        self.work = 0  # characters extra_checks read, and made for its queue (past WORK_MAX: big-var)
+        self.spent = False  # work passed WORK_MAX: nothing more is read
 
     def deny(self, rid, r, zh="", hint=""):
         if not self.passes.lift(rid, self.sha, self.word, (rid, r, self.sha, self.word, zh, hint)):
@@ -1653,13 +1656,13 @@ class Judge:
         pipe: a here-doc whose operator line ends in a pipe (`cat <<Q |`) feeds its body to the pipeline that goes on
         after the body: judged when a command word of that line is a shell (pipe_shell), as a body is when its own
         line names one.
-        Each text is judged twice: from the variables as they were when it was queued (the first reading's later
-        assignments, which bash may read otherwise, do not reach it), and from those at the end of the pass that
-        queued it (a loop or a function runs it again after them); a deny of either counts. Past 64 KiB queued,
-        judged and copied: big-var."""
-        self.pass_end[0] = self.snapshot()  # the first reading's end
-        for kind, x, on_device, depth, queued, st, end in self.extra:  # judging queues more: they are read too
-            if self.extra_size > 65536:
+        Each text is judged from the variables as they were when it was queued (the first reading's later
+        assignments, which bash may read otherwise, do not reach it). Past WORK_MAX characters read: big-var
+        (spend)."""
+        self.counting = True
+        self.spend(0)  # what the queue holds may be past it already
+        for kind, x, on_device, depth, queued, st in self.extra:  # judging queues more: they are read too
+            if self.spent:
                 break
             texts = []  # (text, queued, view)
             if kind == "view":
@@ -1690,62 +1693,56 @@ class Judge:
                     if pipe_shell(ctoks):
                         texts.append((bodies[b - 1][1], queued or heredoc_queued(ptoks + ctoks), False))
             for s, q, view in texts:
-                if kind == "stdin":  # what echo/printf writes was not counted when queued
-                    if len(s) > 65536:  # printf's format reuse multiplies; too large to judge
-                        self.deny("big-var", R_BIG)
-                        continue
-                    self.extra_size += len(s)
-                    if self.extra_size > 65536:
-                        break
-                if not s.strip():
+                if kind == "stdin" and len(s) > 65536:  # printf's format reuse multiplies; too large to judge
+                    self.deny("big-var", R_WORK)
                     continue
-                for v in (st,) if end[0] is st else (st, end[0]):
-                    if self.extra_size > 65536:
-                        break
-                    self.vars, self.procvars, self.tmpvars, self.allowvars, self.cfg_home = \
-                        dict(v[0]), set(v[1]), set(v[2]), set(v[3]), v[4]
-                    self.snap, self.pass_end = v, [None]
-                    old, self.queued = self.queued, q
-                    self.evaluate(s, on_device, depth, view)
-                    self.queued = old
-                    self.pass_end[0] = self.snapshot()
-        if self.extra_size > 65536:  # too much to judge
-            self.deny("big-var", R_BIG)
+                if self.spent:
+                    break
+                self.vars, self.procvars, self.tmpvars, self.allowvars, self.cfg_home = \
+                    dict(st[0]), set(st[1]), set(st[2]), set(st[3]), st[4]
+                self.snap = st
+                old, self.queued = self.queued, q
+                self.evaluate(s, on_device, depth, view)
+                self.queued = old
+        self.spend(0)
+
+    def spend(self, n):
+        """Count n characters of work; past WORK_MAX, while extra_checks runs, deny big-var once (a pass that lifts it
+        leaves the rest unread)."""
+        self.work += n
+        if self.counting and self.work > WORK_MAX and not self.spent:
+            self.spent = True
+            self.deny("big-var", R_WORK)
 
     def snapshot(self):
-        """The variables now: the last copy while they are equal to it, else a new one that counts its names and the
-        values that differ from the last copy against 64 KiB."""
+        """The variables now: the last copy while they are equal to it, else a new one."""
         s = self.snap
-        if (self.vars, self.procvars, self.tmpvars, self.allowvars, self.cfg_home) == s:
-            return s
-        self.extra_size += sum(len(k) + 1 + (0 if s[0].get(k) == v else len(v)) for k, v in self.vars.items()) + \
-            sum(map(len, self.procvars)) + sum(map(len, self.tmpvars)) + sum(map(len, self.allowvars))
-        self.snap = s = (dict(self.vars), frozenset(self.procvars), frozenset(self.tmpvars), frozenset(self.allowvars),
-                         self.cfg_home)
+        if (self.vars, self.procvars, self.tmpvars, self.allowvars, self.cfg_home) != s:
+            self.snap = s = (dict(self.vars), frozenset(self.procvars), frozenset(self.tmpvars),
+                             frozenset(self.allowvars), self.cfg_home)
         return s
 
-    def queue(self, kind, x, on_device, depth, queued, size):
-        """Queue x (size characters, and one) for extra_checks with the variables now and the end of this pass. Past
-        64 KiB counted, nothing more is queued and extra_checks denies big-var."""
-        if self.extra_size > 65536:
-            return
-        st = self.snapshot()
-        self.extra_size += size + 1
-        if self.extra_size <= 65536:
-            self.extra.append((kind, x, on_device, depth, queued, st, self.pass_end))
+    def queue(self, kind, x, on_device, depth, queued, made=0):
+        """Queue x for extra_checks with the variables now. made: the characters made for it (expanded words), counted
+        as work so that the queue holds no more than WORK_MAX of them."""
+        self.work += made
+        if self.work <= WORK_MAX:
+            self.extra.append((kind, x, on_device, depth, queued, self.snapshot()))
 
     def evaluate(self, text, on_device=False, depth=0, view=False):
         if depth > 4 or not text.strip():
             return
-        # queued only when extra_checks may judge it; not counted against 64 KiB: the command itself and a here-doc
-        # body of the text judged one level up (a part of text counted already)
-        size = len(text) if depth and not (depth == self.free[0] and text in self.free[1]) else 0
+        if self.counting:  # extra_checks reads it
+            if not self.spent:
+                self.spend(len(text))
+            if self.spent:
+                return
         if view:  # extra_checks: the text as bash reads it
             hmain, bodies = self.heredocs(text)
             main = ansi_c(hmain)  # quotes read again without the here-doc bodies
         else:
             if "$'" in text or '$"' in text or '\\\n' in text or '#' in text:  # what ansi_c changes
-                self.queue("view", text, on_device, depth, self.queued, size)
+                self.queue("view", text, on_device, depth, self.queued)
             text = text.replace('\\\n', ' ')
             hmain, bodies = self.heredocs(text)
             main = self.strip_comments(hmain)
@@ -1821,8 +1818,7 @@ class Judge:
                 if sub is not None and allow_word(t):
                     sub[2] = True
         if any('|' in h for h, _ in bodies):  # with the variables as the bodies below are judged
-            self.queue("pipe", (hmain, bodies), on_device, depth + 1, self.queued, size)
-        old_free, self.free = self.free, (depth + 1, {b for _, b in bodies})
+            self.queue("pipe", (hmain, bodies), on_device, depth + 1, self.queued)
         for hline, body in bodies:
             ptoks = self.lex(hline)
             words = [os.path.basename(w) for w in ptoks]
@@ -1835,7 +1831,6 @@ class Judge:
                 self.evaluate(body, True, depth + 1)
             if any(w in PATCHERS for w in words):
                 self.patch_check(patch_paths(body), ctx)
-        self.free = old_free
         if depth == 0 and self.client == "hermes" and ctx["cd_seen"]:  # a one-off workdir does not move the session
             if ctx["cwd_frozen"]:
                 self.deny("cd-state", R_CD)
@@ -1882,6 +1877,8 @@ class Judge:
                 out.extend(v.split() if v != t else [t])
                 continue
             out.append(sub(t))
+        if self.counting:  # extra_checks reads the words
+            self.spend(sum(map(len, out)))
         return out
 
     def command(self, toks, ctx, on_device, depth):
@@ -2261,7 +2258,7 @@ class Judge:
         if w in SHELLS and (herestr or ctx["piped_in"]):  # what it may read from stdin, for extra_checks
             seg = ctx["pipe_seg"] if ctx["piped_in"] else None
             self.queue("stdin", (w, rest, herestr, seg), on_device, depth + 1, self.queued or queued,
-                       sum(map(len, rest + herestr + (seg or []))))
+                       sum(map(len, rest + herestr)))
 
     @staticmethod
     def sed_scripts(rest):
