@@ -284,14 +284,20 @@ def main():
                   f"'F8-REVIEW: BLOCK <sha>' (pending: {', '.join(sorted(asked))}). f8-ship records it.",
                   file=sys.stderr)
             return 2
-        if fixable:
-            print("f8-review-record: not recorded: " + "; ".join(
-                f"{r['head_sha']} {r['reason']}: {WHY[r['reason']]}" for r in fixable) +
-                ". Do the missing part, then end the report with the verdict line(s).", file=sys.stderr)
-            return 2
-        if rejects:
+        # a pending sha this task was dispatched to review (the head of a `git diff <base>..<sha>` in it) that the
+        # report says nothing about, while another sha got a verdict: send back for it too. A pending sha only
+        # mentioned in passing (a diff base, a merge-tree peer) is never asked for: it was not reviewed here.
+        missing = sorted(sha for sha in asked if sha in bases and sha not in block
+                         and all(r["head_sha"] != sha for r in rejects))
+        if any(r["reason"] == "model" for r in rejects):
             print(f"f8-review-record: APPROVE not recorded (model): reviewer model {model or 'unknown'} is not Opus "
                   "or Fable; this review must be redone by an Opus reviewer.", file=sys.stderr)
+        if fixable or missing:
+            print("f8-review-record: not recorded: " + "; ".join(
+                [f"{r['head_sha']} {r['reason']}: {WHY[r['reason']]}" for r in fixable] +
+                [f"{sha} missing: no verdict line for this pending sha" for sha in missing]) +
+                ". Do the missing part, then end the report with the verdict line(s).", file=sys.stderr)
+            return 2
     except Exception as error:  # never break the session; an unrecorded verdict keeps the merge gate closed
         print(f"f8-review-record: {type(error).__name__}: {error}", file=sys.stderr)
     return 0
