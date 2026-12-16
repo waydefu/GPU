@@ -20,6 +20,12 @@ The main agent is the party under review and writes the reviewer's prompt, so a 
 A rejected verdict leaves the ledger alone (the sha stays pending or requested) and is appended to
 review-rejects.jsonl next to the ledger; the reviewer is sent back once (exit 2) to do the missing part, except for a
 wrong model, which only a new reviewer can fix.
+
+A verdict that comes before its request (2026-12-16: the reviewer was dispatched before f8-ship review-request, and
+the verdict was dropped, so the review was done again): a sha in the end block that has no ledger record yet and that
+the task names as f8-ship's dispatch line does (`git diff <40-hex base>..<sha>`) is checked the same way and kept in
+review-early.jsonl next to the ledger, as {"head_sha", "verdict": "approve"|"block", "diff_base", ...}. f8-ship takes it over when it records the request (at most an hour
+later); the ledger itself never holds a verdict without its request.
 """
 import datetime
 import json
@@ -64,6 +70,19 @@ def pending():
         return {}
     return {sha: dict(e, status="pending") if sha in merged else e
             for sha, e in state.items() if e.get("status") in WAITING}
+
+
+def known():
+    """Every head sha with a ledger record."""
+    shas = set()
+    try:
+        with open(ledger_path(), encoding="utf-8") as fh:
+            for line in fh:
+                if line.strip():
+                    shas.add(json.loads(line)["head_sha"])
+    except FileNotFoundError:
+        pass
+    return shas
 
 
 def texts(content):
@@ -186,14 +205,21 @@ def main():
         prompt, handback, last, calls, models = read_transcript(tp)
         named = set(SHA.findall(prompt))
         asked = {sha: e for sha, e in owed.items() if sha in named}
-        if not asked:
-            return 0  # not dispatched for an f8-ship merge review
         # the handed-back report is the report; the closing chatter counts only when nothing was handed back
         if handback is not None:
             reports = [handback]
         else:
             reports = [r for r in (last, d.get("last_assistant_message")) if isinstance(r, str) and r.strip()]
         report = next((r for r in reports if end_block(r)), "")
+        early = {}
+        bases = {m.group(2): m.group(1) for m in re.finditer(r"git diff ([0-9a-f]{40})\.\.([0-9a-f]{40})\b", prompt)}
+        if any(sha in bases and sha not in asked for _, sha in end_block(report)):
+            seen = known()
+            early = {sha: {"diff_base": bases[sha]} for _, sha in end_block(report)
+                     if sha in bases and sha not in asked and sha not in seen}
+        if not asked and not early:
+            return 0  # not dispatched for an f8-ship merge review
+        targets = dict(early, **asked)
         if isinstance(meta.get("model"), str) and meta["model"] and meta["model"] != "inherit":
             models = [meta["model"]]
         model = ",".join(models) or None
@@ -209,12 +235,12 @@ def main():
         block = {}
         final, earlier = split_report(report)
         for v, sha in final:
-            if sha in asked:
+            if sha in targets:
                 block.setdefault(sha, set()).add(v.lower())
         for v, sha in earlier:  # an opposite whole-line verdict above the end block: the reviewer must say which
             if sha in block:
                 block[sha].add(v.lower())
-        for sha in sorted(asked):
+        for sha in sorted(targets):
             verdicts = block.get(sha)
             if not verdicts:
                 elsewhere = [v for r in reports for v, s in QUOTED.findall(r) if s == sha]
@@ -226,18 +252,26 @@ def main():
                 accepted.append(("block", sha))  # blocking needs no proof
             elif not opus_or_fable(models):
                 reject(sha, "approve", "model")
-            elif len(calls) < MIN_TOOL_CALLS or not looked_at(sha, asked[sha], calls):
+            elif len(calls) < MIN_TOOL_CALLS or not looked_at(sha, targets[sha], calls):
                 reject(sha, "approve", "no-evidence")
             else:
                 accepted.append(("approve", sha))
 
-        if accepted:
+        info = {"agent_id": d.get("agent_id"), "transcript": tp, "source": "SubagentStop", "model": model,
+                "effort": effort, "tool_calls": len(calls)}
+        now_rows = [(v, sha) for v, sha in accepted if sha in asked]
+        if now_rows:
             with open(ledger_path(), "a", encoding="utf-8") as fh:
-                fh.write("".join(json.dumps({
-                    "ts": ts, "head_sha": sha, "status": WAITING[asked[sha]["status"]] + v,
-                    "agent_id": d.get("agent_id"), "transcript": tp,
-                    "source": "SubagentStop", "model": model, "effort": effort, "tool_calls": len(calls)}) + "\n"
-                    for v, sha in accepted))
+                fh.write("".join(json.dumps(dict({"ts": ts, "head_sha": sha,
+                                                  "status": WAITING[asked[sha]["status"]] + v}, **info)) + "\n"
+                                 for v, sha in now_rows))
+        early_rows = [(v, sha) for v, sha in accepted if sha not in asked]
+        if early_rows:
+            with open(os.path.join(os.path.dirname(os.path.abspath(ledger_path())), "review-early.jsonl"), "a",
+                      encoding="utf-8") as fh:
+                fh.write("".join(json.dumps(dict({"ts": ts, "head_sha": sha, "verdict": v,
+                                                  "diff_base": early[sha]["diff_base"]}, **info)) + "\n"
+                                 for v, sha in early_rows))
         if rejects:
             with open(os.path.join(os.path.dirname(os.path.abspath(ledger_path())), "review-rejects.jsonl"), "a",
                       encoding="utf-8") as fh:

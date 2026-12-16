@@ -4,7 +4,7 @@
   f8-update check              檢查 5 個 App 的目前／最新版本（會刷新 3 個廠商 apt 索引）
   f8-update gui                檢查後用 zenity 勾選要更新的 App
   f8-update run <app...>       更新指定 App：claude chatgpt cursor antigravity hermes
-  f8-update fix-uv             補齊 Hermes 本機補丁：各入口 UV_LINK_MODE=copy、f8hb PATH、YAML 外掛快取、MCP TTL（冪等）
+  f8-update fix-uv             補齊 Hermes 本機補丁：各入口 UV_LINK_MODE=copy、UV_LINK_MODE 轉交、f8hb PATH、YAML 外掛快取、MCP TTL（冪等）
   --dry-run                    只跑檢查與安全閘門，不寫系統（不刷新 apt 索引）
   --yes                        不詢問（非互動）
 
@@ -82,7 +82,10 @@ YAML.official_plug_ins = lambda self: list(_PLUG_INS)  # type: ignore[method-ass
 """
 # mcp 2.x fills ttl_ms=0 when a server sent no hint; Hermes stored it, so every schema-cache entry was stale
 # at once and `mcp_servers.<name>.lazy: true` never applied (serena ~9 s of every gateway start).
-CLIENT_FILE = HERMES / "tools/mcp/client.py"
+# Hermes 1.0.4 (2026-12-14) moved the tools/list call from client.py to connection.py; the first that exists is
+# patched, looked up when fix_hermes_local runs (after an update). CLIENT_FILE set: that file (tests).
+CLIENT_FILES = (HERMES / "tools/mcp/connection.py", HERMES / "tools/mcp/client.py")
+CLIENT_FILE = None
 CLIENT_ANCHOR = """                hint = mcp_field(result, snake, camel)
                 if hint is not None:
 """
@@ -92,7 +95,13 @@ CLIENT_PATCH = """                hint = mcp_field(result, snake, camel)
                 sent = getattr(result, "model_fields_set", None)
                 if hint is not None and (sent is None or snake in sent or camel in sent):
 """
-HERMES_LOCAL_MODS = {"M pm/index_config.py", "M hermes_yaml.py", "M tools/mcp/client.py"}
+# uv hardlinks into its cache fail with EPERM under PRoot; Hermes forwards only listed UV_* settings to uv, so without
+# this line UV_LINK_MODE=copy never reaches uv and the dependency sync fails (2026-12-16: the line was lost when
+# hermes update restored its stash with a conflict, then httptools failed to install).
+INDEX_FILE = HERMES / "pm/index_config.py"
+INDEX_ANCHOR = "FORWARDED_UV_SETTINGS = frozenset({\n"
+INDEX_PATCH = INDEX_ANCHOR + '    "UV_LINK_MODE",  # local patch (F8 PRoot): hardlinks into the uv cache fail with EPERM\n'
+HERMES_LOCAL_MODS = {"M pm/index_config.py", "M hermes_yaml.py", "M tools/mcp/client.py", "M tools/mcp/connection.py"}
 C_ENV = dict(os.environ, LC_ALL="C")
 TODAY = datetime.date.today().strftime("%Y%m%d")
 LOG = None
@@ -459,8 +468,10 @@ def fix_hermes_local(dry=False):
             shutil.copymode(p, tmp)
             os.replace(tmp, p)
     for f, marker, anchor, replacement, what in (
+            (INDEX_FILE, '"UV_LINK_MODE"', INDEX_ANCHOR, INDEX_PATCH, "UV_LINK_MODE 轉交（套件會裝不上）"),
             (YAML_FILE, "_PLUG_INS", YAML_ANCHOR, YAML_ANCHOR + YAML_PATCH, "YAML 外掛快取（Hermes 啟動會慢約 16 秒）"),
-            (CLIENT_FILE, "model_fields_set", CLIENT_ANCHOR, CLIENT_PATCH, "MCP 快取 TTL 修正（lazy MCP 會失效）")):
+            (CLIENT_FILE or next((c for c in CLIENT_FILES if c.is_file()), CLIENT_FILES[0]), "model_fields_set",
+             CLIENT_ANCHOR, CLIENT_PATCH, "MCP 快取 TTL 修正（lazy MCP 會失效）")):
         try:
             text = f.read_text()
         except OSError as e:
@@ -477,15 +488,15 @@ def fix_hermes_local(dry=False):
             tmp.write_text(text.replace(anchor, replacement))
             shutil.copymode(f, tmp)
             os.replace(tmp, f)
-    say(("（dry-run）需補 " if dry else "已補 ") + (", ".join(changed) if changed else "0 個：f8hb PATH、YAML 快取、MCP TTL 修正都在"))
+    say(("（dry-run）需補 " if dry else "已補 ") + (", ".join(changed) if changed else "0 個：f8hb PATH、UV_LINK_MODE 轉交、YAML 快取、MCP TTL 修正都在"))
     return changed
 
 
 def hermes_preflight():
     ok = True
     try:
-        if '"UV_LINK_MODE"' not in (HERMES / "pm/index_config.py").read_text():
-            say("✗ pm/index_config.py 缺 UV_LINK_MODE 本機補丁（見 hermes-update skill）")
+        if '"UV_LINK_MODE"' not in INDEX_FILE.read_text():
+            say("✗ pm/index_config.py 缺 UV_LINK_MODE 本機補丁：先跑 f8-update fix-uv")
             ok = False
     except OSError as e:
         say(f"✗ 讀不到 pm/index_config.py：{e!r}")
@@ -533,6 +544,14 @@ def run_hermes(app, s, dry, yes):
                 say("✗ f8-heavy 沒排到（記憶體或 slot 不足），稍後再試")
                 return "FAILED"
             new = b"\n".join(log.read_bytes().splitlines()[start:]) if log.exists() else b""
+            try:
+                lost = '"UV_LINK_MODE"' not in INDEX_FILE.read_text()
+            except OSError:
+                lost = False  # the post-update check below reports an unreadable file
+            if attempt == 1 and lost:  # restoring the stash lost it: the dependency sync failed without it
+                say("pm/index_config.py 的 UV_LINK_MODE 補丁在更新中遺失：補回後自動補跑 1 次")
+                fix_hermes_local()
+                continue
             if b"Desktop app build owed" in new and attempt == 1:
                 say("本輪 update.log 出現 Desktop app build owed，自動補跑 1 次")
                 continue
@@ -543,7 +562,7 @@ def run_hermes(app, s, dry, yes):
     bad = [f"hermes update rc={rc}（124 = 逾時；看 {log}）"] if rc else []
     if b"Desktop app build owed" in new:
         bad.append("補跑 1 次後 update.log 仍有 Desktop app build owed")
-    if '"UV_LINK_MODE"' not in (HERMES / "pm/index_config.py").read_text():
+    if '"UV_LINK_MODE"' not in INDEX_FILE.read_text():
         bad.append("pm/index_config.py 的 UV_LINK_MODE 補丁不見了（hermes update 還原 stash 衝突時會這樣）："
                    "在 FORWARDED_UV_SETTINGS 補回 \"UV_LINK_MODE\", 那一行（見 hermes-update skill）")
     _, st = sh(["git", "-C", HERMES, "status", "--short"], show=False)

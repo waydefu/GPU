@@ -66,6 +66,11 @@ ok "T8 leftover daemon holds no slot" "$(yes1 sh -c "flock -n '$T/lock' true && 
 
 "$H" >/dev/null 2>&1; rc=$?
 ok "T9 no command is a usage error" "$(yes1 [ "$rc" = 2 ])" "rc $rc"
+lines=$(wc -l <"$F8_HEAVY_LOG" 2>/dev/null || echo 0)
+for h in --help -h; do
+  out=$("$H" $h 2>&1); rc=$?
+  ok "T9b $h prints the header and is not queued" "$(yes1 [ "$rc" = 0 ] && case $out in *"f8-heavy <cmd>"*) true;; *) false;; esac && [ "$(wc -l <"$F8_HEAVY_LOG" 2>/dev/null || echo 0)" = "$lines" ])" "rc $rc"
+done
 
 mem 4400; mkdir "$T/pkg"; cd "$T/pkg"
 printf '{\n "scripts": {\n  "test:e2e": "playwright test",\n  "test": "vitest run"\n }\n}\n' >package.json

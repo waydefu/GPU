@@ -546,9 +546,15 @@ def route_ledger():
     since = deployed_at()
     newer = [r for r in errors if since is None or r["ts"] >= since]
     last = (newer or errors or [{}])[-1]
-    out.append((False if newer else WARN if errors else True, "dispatch ledger: no error row since the deployment, none in 24 h",
+    # One status-line failure is one session starting without the F8-ROUTE banner (seen under load, 2026-12-16):
+    # a WARN. A second one in 24 h, or any other error since the deployment, is a FAIL.
+    lone = len(newer) == 1 and newer[0].get("where") == "status-line" \
+        and sum(r.get("where") == "status-line" for r in errors) == 1
+    out.append((False if newer and not lone else WARN if errors else True,
+                "dispatch ledger: no error row since the deployment, none in 24 h",
                 f"{len(newer)} error row(s) since the deployment, {len(errors) - len(newer)} older in 24 h; the last: "
-                f"where={last.get('where')} kind={last.get('kind')}"))
+                f"where={last.get('where')} kind={last.get('kind')}"
+                + (" (a single status-line failure: a WARN until a second one)" if lone else "")))
     decided = {r.get("id") for r in rows if r["ev"] == "decide" and r.get("id")}
     starts = [r for r in day if r["ev"] == "start"]
     have = sum(r.get("id") in decided for r in starts)
@@ -758,6 +764,16 @@ def selftest_route(root):
         ("error before an apply", dict(rows=good + [{"ev": "error", "ts": now - 1000}], deployed=now - 3600,
                                        journal=[{"ts": now - 100, "run": "r", "ev": "end", "result": "applied"}]), [(error_check, "FAIL")]),
         ("error before the deployment", dict(rows=good + [{"ev": "error", "ts": now - 7200}], deployed=now - 3600), [(error_check, "WARN")]),
+        ("one status-line failure since the deployment",
+         dict(rows=good + [{"ev": "error", "ts": now - 100, "where": "status-line", "kind": "failed"}], deployed=now - 3600),
+         [(error_check, "WARN")]),
+        ("a second status-line failure in 24 h",
+         dict(rows=good + [{"ev": "error", "ts": now - t, "where": "status-line", "kind": "failed"} for t in (100, 7200)],
+              deployed=now - 3600), [(error_check, "FAIL")]),
+        ("a status-line failure and another error since the deployment",
+         dict(rows=good + [{"ev": "error", "ts": now - 200, "where": "spawn", "kind": "failed"},
+                           {"ev": "error", "ts": now - 100, "where": "status-line", "kind": "failed"}], deployed=now - 3600),
+         [(error_check, "FAIL")]),
         ("error before the current link", dict(rows=good + [{"ev": "error", "ts": now - 600}], link_at=now - 60), [(error_check, "WARN")]),
         ("error after the current link", dict(rows=good + [{"ev": "error", "ts": now - 10}], link_at=now - 60), [(error_check, "FAIL")]),
         ("undecided starts", dict(rows=good[:16] + [{"ev": "start", "ts": now - 60, "id": None} for _ in range(2)]), [(start_check, "FAIL")]),

@@ -50,6 +50,7 @@
 # `"$@"`, here-documents and unset variables in a `cd` target are not followed (the directory then counts as here);
 # a run inside backquotes or behind xargs, `env -S`, flock or another wrapper that is not listed is not seen.
 [ $# -ge 1 ] || { echo "usage: f8-heavy <cmd> [args...]" >&2; exit 2; }
+case $1 in -h|--help) sed -n '2,/^[^#]/s/^# \{0,1\}//p' "$0"; exit 0;; esac  # never queued as a command (2026-12-16)
 L=${F8_HEAVY_LOCK:-/tmp/f8-heavy.lock}; slots=${F8_HEAVY_SLOTS:-2}; floor=${F8_HEAVY_MIN_MB:-1500}
 ramp=${F8_HEAVY_RAMP:-120}; wait=${F8_HEAVY_WAIT:-900}; need=${F8_HEAVY_NEED_MB:-}
 if [ -z "$need" ]; then
