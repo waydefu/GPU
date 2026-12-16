@@ -110,8 +110,10 @@ with tempfile.TemporaryDirectory() as d:
     yf.write_text("from ruamel.yaml import YAML\n" + m.YAML_ANCHOR + "\ndef _load(): pass\n")
     cf = d / "client.py"
     cf.write_text("def f():\n" + m.CLIENT_ANCHOR + "                    x = 1\n")
-    m.HB_TARGETS, m.YAML_FILE, m.CLIENT_FILE = [str(hw), str(d / "missing")], yf, cf
-    ok(len(m.fix_hermes_local(dry=True)) == 3 and "f8hb" not in hw.read_text() and "_PLUG_INS" not in yf.read_text(),
+    ixf = d / "index_config.py"
+    ixf.write_text("X = 1\n" + m.INDEX_ANCHOR + '    "UV_HTTP_RETRIES",\n})\n')
+    m.HB_TARGETS, m.YAML_FILE, m.CLIENT_FILE, m.INDEX_FILE = [str(hw), str(d / "missing")], yf, cf, ixf
+    ok(len(m.fix_hermes_local(dry=True)) == 4 and "f8hb" not in hw.read_text() and "_PLUG_INS" not in yf.read_text(),
        "fix_hermes_local dry-run writes nothing")
     ok("model_fields_set" not in cf.read_text(), "fix_hermes_local dry-run leaves client.py")
     m.fix_hermes_local()
@@ -121,8 +123,11 @@ with tempfile.TemporaryDirectory() as d:
     ok(m.YAML_ANCHOR + m.YAML_PATCH in yf.read_text() and yf.read_text().count("_PLUG_INS =") == 1,
        "fix_hermes_local inserts the YAML cache after the anchor")
     ok(cf.read_text().count("model_fields_set") == 1 and "x = 1" in cf.read_text(), "fix_hermes_local patches the MCP TTL check")
+    ok(ixf.read_text().count('"UV_LINK_MODE"') == 1 and '"UV_HTTP_RETRIES"' in ixf.read_text(),
+       "fix_hermes_local restores the UV_LINK_MODE line in FORWARDED_UV_SETTINGS")
     import ast as _ast
     _ast.parse(cf.read_text())
+    _ast.parse(ixf.read_text())
     ok(m.fix_hermes_local() == [], "fix_hermes_local is idempotent")
     yf.write_text("from ruamel.yaml import YAML\n# anchor moved upstream\n")
     ok(m.fix_hermes_local() == [] and "_PLUG_INS" not in yf.read_text(),
@@ -207,6 +212,7 @@ with tempfile.TemporaryDirectory() as d:
     vbin.write_text('#!/bin/sh\necho "Hermes Agent v9.9.9 (test)"\n')
     vbin.chmod(0o755)
     m.HERMES, m.HERMES_HOME, m.HERMES_BIN, m.F8_HEAVY = hroot, hhome, str(vbin), "/bin/true"
+    m.INDEX_FILE = hroot / "pm/index_config.py"
 
     def hermes_sh(owed_runs):
         runs = []
@@ -244,6 +250,23 @@ with tempfile.TemporaryDirectory() as d:
     r = m.run_hermes("hermes", {"upd": True}, False, True)
     ok(r == "FAILED" and any("rc=1" in s for s in said) and any("UV_LINK_MODE 補丁不見了" in s for s in said),
        "hermes RED: rc=1 with lost UV patch -> FAILED and names the patch")
+
+    # Hermes 12-16 real run: the stash conflict lost the UV line on the first run only; f8-update restores it and
+    # runs the update once more, so the dependency sync gets UV_LINK_MODE=copy
+    said.clear()
+    m.INDEX_FILE.write_text(m.INDEX_PATCH + '    "UV_HTTP_RETRIES",\n})\n')  # the preflight needs the line
+    base_f, runs = hermes_sh(owed_runs=0)
+
+    def lose_once_sh(cmd, env=None, show=True):
+        rc, out = base_f(cmd, env, show)
+        if "--yes" in [str(c) for c in cmd] and len(runs) == 1:
+            m.INDEX_FILE.write_text(m.INDEX_ANCHOR + '    "UV_HTTP_RETRIES",\n})\n')
+            return 1, "restoring local changes hit conflicts"
+        return rc, out
+    m.sh = lose_once_sh
+    r = m.run_hermes("hermes", {"upd": True}, False, True)
+    ok(r == "UPDATED" and len(runs) == 2 and '"UV_LINK_MODE"' in m.INDEX_FILE.read_text()
+       and any("補回後自動補跑 1 次" in s for s in said), "hermes: UV line lost on the first run -> restored, retried, UPDATED")
 
     # claude_code_pin: the mmap scan finds the manifest version, skipping a decoy
     m.say = REAL_SAY
