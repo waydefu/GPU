@@ -82,7 +82,10 @@ YAML.official_plug_ins = lambda self: list(_PLUG_INS)  # type: ignore[method-ass
 """
 # mcp 2.x fills ttl_ms=0 when a server sent no hint; Hermes stored it, so every schema-cache entry was stale
 # at once and `mcp_servers.<name>.lazy: true` never applied (serena ~9 s of every gateway start).
-CLIENT_FILE = HERMES / "tools/mcp/client.py"
+# Hermes 1.0.4 (2026-12-14) moved the tools/list call from client.py to connection.py; the first that exists is
+# patched, looked up when fix_hermes_local runs (after an update). CLIENT_FILE set: that file (tests).
+CLIENT_FILES = (HERMES / "tools/mcp/connection.py", HERMES / "tools/mcp/client.py")
+CLIENT_FILE = None
 CLIENT_ANCHOR = """                hint = mcp_field(result, snake, camel)
                 if hint is not None:
 """
@@ -92,7 +95,7 @@ CLIENT_PATCH = """                hint = mcp_field(result, snake, camel)
                 sent = getattr(result, "model_fields_set", None)
                 if hint is not None and (sent is None or snake in sent or camel in sent):
 """
-HERMES_LOCAL_MODS = {"M pm/index_config.py", "M hermes_yaml.py", "M tools/mcp/client.py"}
+HERMES_LOCAL_MODS = {"M pm/index_config.py", "M hermes_yaml.py", "M tools/mcp/client.py", "M tools/mcp/connection.py"}
 C_ENV = dict(os.environ, LC_ALL="C")
 TODAY = datetime.date.today().strftime("%Y%m%d")
 LOG = None
@@ -460,7 +463,8 @@ def fix_hermes_local(dry=False):
             os.replace(tmp, p)
     for f, marker, anchor, replacement, what in (
             (YAML_FILE, "_PLUG_INS", YAML_ANCHOR, YAML_ANCHOR + YAML_PATCH, "YAML 外掛快取（Hermes 啟動會慢約 16 秒）"),
-            (CLIENT_FILE, "model_fields_set", CLIENT_ANCHOR, CLIENT_PATCH, "MCP 快取 TTL 修正（lazy MCP 會失效）")):
+            (CLIENT_FILE or next((c for c in CLIENT_FILES if c.is_file()), CLIENT_FILES[0]), "model_fields_set",
+             CLIENT_ANCHOR, CLIENT_PATCH, "MCP 快取 TTL 修正（lazy MCP 會失效）")):
         try:
             text = f.read_text()
         except OSError as e:
