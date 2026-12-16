@@ -42,10 +42,10 @@ R_KILL = "no broad kill (pkill/killall/xargs kill/kill $(pgrep)/kill -1/fuser -k
 R_ADB = "adb/scrcpy must name the 5038 server (adb -P 5038 ...); bare adb auto-starts 5037, and 5037 is never touched."
 R_FROZEN = "evidence under gate-a-a1 is frozen: never rewritten, re-judged or re-run. Read-only commands only."
 R_BIG = "a variable expands past 64 KiB, too large to judge. Put the data in a file and pass the file name, or split the command."
-R_WORK = ("the command is too large for the checks after the first reading to judge (more than 500000 characters "
+R_WORK = ("the command is too large for the checks after the first reading to judge (more than 400000 characters "
           "to read, or a here-string or echo/printf output past 64 KiB fed to a shell). Put the data in a file and "
           "pass the file name, or split the command.")
-WORK_MAX = 500000  # characters extra_checks may read (texts it judges and the words they expand to)
+WORK_MAX = 400000  # characters extra_checks may read (texts it judges and the words they expand to)
 R_TTY = "an interactive shell (no command given) lets later stdin writes bypass this check; pass the command with -c or as arguments."
 R_CD = "this agent keeps the shell cwd across commands and its hook cannot see it: do not leave the shell inside frozen/live directories (end with `cd` back out, or use absolute paths)."
 R_ENV = "this agent keeps shell variables across commands and its hook cannot see them later: do not put frozen/live paths in variables; write the path out in each command."
@@ -1194,6 +1194,11 @@ PIPE_WRAPPERS = {"command", "exec", "nohup", "time", "builtin", "f8-heavy", "f8-
                  "stdbuf", "setsid", "ionice", "chrt", "taskset", "timeout", "xargs"} | LAUNCHERS
 
 
+def decodes(text):
+    """ansi_c may read text otherwise than the first reading does (a `$'`, `$"`, backslash-newline or `#`)."""
+    return "$'" in text or '$"' in text or '\\\n' in text or '#' in text
+
+
 def pipe_shell(toks):
     """A simple command on this line (lexed) that may run a script read from the pipe: its command word, after
     assignments and keywords, is a shell, su or eval, or a wrapper (`env`, `timeout`, `time -p`, `xargs`, a launcher,
@@ -1477,7 +1482,8 @@ class Passes:
         return hit is not None
 
 
-EMPTY_SNAP = ({}, frozenset(), frozenset(), frozenset(), False)  # vars, procvars, tmpvars, allowvars, cfg_home
+# vars, procvars, tmpvars, allowvars, cfg_home, serial number, cost (Judge.snapshot)
+EMPTY_SNAP = ({}, frozenset(), frozenset(), frozenset(), False, 0, 1)
 
 
 class Judge:
@@ -1497,7 +1503,10 @@ class Judge:
         self.queued = False  # inside the `bash -c`/eval text or here-doc of an f8-heavy/f8-shot command
         self.heavy = []  # (H1-H5, word) of the heavy commands not run through f8-heavy
         self.extra = []  # what extra_checks judges: (kind, what, on_device, depth, queued, variables then)
-        self.snap = EMPTY_SNAP  # the variables as last copied (snapshot)
+        self.snap = EMPTY_SNAP  # the variables as last copied or restored (snapshot)
+        self.serial = 0  # of the last snapshot
+        self.vars_dirty = False  # a variable was assigned since self.snap (see pristine)
+        self.read = set()  # (text, depth, on_device, snapshot serial, mode) extra_checks read (evaluate)
         self.counting = False  # extra_checks is running: evaluate and expand count their characters in work
         self.work = 0  # characters extra_checks read, and made for its queue (past WORK_MAX: big-var)
         self.spent = False  # work passed WORK_MAX: nothing more is read
@@ -1698,9 +1707,7 @@ class Judge:
                     continue
                 if self.spent:
                     break
-                self.vars, self.procvars, self.tmpvars, self.allowvars, self.cfg_home = \
-                    dict(st[0]), set(st[1]), set(st[2]), set(st[3]), st[4]
-                self.snap = st
+                self.restore(st)
                 old, self.queued = self.queued, q
                 self.evaluate(s, on_device, depth, view)
                 self.queued = old
@@ -1714,13 +1721,37 @@ class Judge:
             self.spent = True
             self.deny("big-var", R_WORK)
 
-    def snapshot(self):
-        """The variables now: the last copy while they are equal to it, else a new one."""
+    def pristine(self):
+        """The variables are those of self.snap: none assigned since, and procvars, tmpvars and allowvars only grow,
+        so equal sizes are equal sets."""
         s = self.snap
-        if (self.vars, self.procvars, self.tmpvars, self.allowvars, self.cfg_home) != s:
-            self.snap = s = (dict(self.vars), frozenset(self.procvars), frozenset(self.tmpvars),
-                             frozenset(self.allowvars), self.cfg_home)
-        return s
+        return not self.vars_dirty and self.cfg_home == s[4] and len(self.procvars) == len(s[1]) and \
+            len(self.tmpvars) == len(s[2]) and len(self.allowvars) == len(s[3])
+
+    def snapshot(self):
+        """The variables now: self.snap while pristine (work 1), else a new copy, counted as one plus the number of
+        variables plus the characters of the names in the sets (what copying it costs; values are shared)."""
+        if self.pristine():
+            self.spend(1)
+            return self.snap
+        cost = 1 + len(self.vars) + sum(map(len, self.procvars)) + sum(map(len, self.tmpvars)) + \
+            sum(map(len, self.allowvars))
+        self.spend(cost)
+        self.serial += 1
+        self.snap = (dict(self.vars), frozenset(self.procvars), frozenset(self.tmpvars), frozenset(self.allowvars),
+                     self.cfg_home, self.serial, cost)
+        self.vars_dirty = False
+        return self.snap
+
+    def restore(self, st):
+        """Make the variables those of snapshot st: nothing to do (work 1) when they are already, else its cost."""
+        if st is self.snap and self.pristine():
+            self.spend(1)
+            return
+        self.spend(st[6])
+        self.vars, self.procvars, self.tmpvars, self.allowvars, self.cfg_home = \
+            dict(st[0]), set(st[1]), set(st[2]), set(st[3]), st[4]
+        self.snap, self.vars_dirty = st, False
 
     def queue(self, kind, x, on_device, depth, queued, made=0):
         """Queue x for extra_checks with the variables now. made: the characters made for it (expanded words), counted
@@ -1732,16 +1763,21 @@ class Judge:
     def evaluate(self, text, on_device=False, depth=0, view=False):
         if depth > 4 or not text.strip():
             return
-        if self.counting:  # extra_checks reads it
+        if self.counting:  # extra_checks reads it, once per text, depth and variables
             if not self.spent:
                 self.spend(len(text))
             if self.spent:
                 return
+            if self.pristine():  # a text that decodes alike is read alike as a view and not (mode None)
+                key = (text, depth, on_device, self.snap[5], view if decodes(text) else None)
+                if key in self.read:
+                    return
+                self.read.add(key)
         if view:  # extra_checks: the text as bash reads it
             hmain, bodies = self.heredocs(text)
             main = ansi_c(hmain)  # quotes read again without the here-doc bodies
         else:
-            if "$'" in text or '$"' in text or '\\\n' in text or '#' in text:  # what ansi_c changes
+            if decodes(text):
                 self.queue("view", text, on_device, depth, self.queued)
             text = text.replace('\\\n', ' ')
             hmain, bodies = self.heredocs(text)
@@ -1948,6 +1984,7 @@ class Judge:
                     self.cfg_home = True
                 if not args:  # a bare assignment sets a shell variable; a prefix one is per-command only
                     # `x=$(...)` is split by the lexer; a variable that names f8-allow stays a reference (rule 16)
+                    self.vars_dirty = True
                     self.vars.update({k: v for k, v in env.items() if v not in ('$', '`') and k not in self.allowvars})
                     self.var_check(env.values())
             elif b in ("export", "local", "declare", "readonly", "typeset"):
@@ -1965,6 +2002,7 @@ class Judge:
                     if re.match(r'^[A-Za-z_]\w*=', x):
                         k, v = x.split('=', 1)
                         if k not in self.allowvars:
+                            self.vars_dirty = True
                             self.vars[k] = v
                         self.var_check([v])
                 return

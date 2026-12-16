@@ -241,9 +241,9 @@ const R_KILL: &str = "no broad kill (pkill/killall/xargs kill/kill $(pgrep)/kill
 const R_ADB: &str = "adb/scrcpy must name the 5038 server (adb -P 5038 ...); bare adb auto-starts 5037, and 5037 is never touched.";
 const R_FROZEN: &str = "evidence under gate-a-a1 is frozen: never rewritten, re-judged or re-run. Read-only commands only.";
 const R_BIG: &str = "a variable expands past 64 KiB, too large to judge. Put the data in a file and pass the file name, or split the command.";
-const R_WORK: &str = "the command is too large for the checks after the first reading to judge (more than 500000 characters to read, or a here-string or echo/printf output past 64 KiB fed to a shell). Put the data in a file and pass the file name, or split the command.";
+const R_WORK: &str = "the command is too large for the checks after the first reading to judge (more than 400000 characters to read, or a here-string or echo/printf output past 64 KiB fed to a shell). Put the data in a file and pass the file name, or split the command.";
 /// characters extra_checks may read (texts it judges and the words they expand to)
-const WORK_MAX: usize = 500000;
+const WORK_MAX: usize = 400000;
 const R_TTY: &str = "an interactive shell (no command given) lets later stdin writes bypass this check; pass the command with -c or as arguments.";
 const R_CD: &str = "this agent keeps the shell cwd across commands and its hook cannot see it: do not leave the shell inside frozen/live directories (end with `cd` back out, or use absolute paths).";
 const R_ENV: &str = "this agent keeps shell variables across commands and its hook cannot see them later: do not put frozen/live paths in variables; write the path out in each command.";
@@ -2452,7 +2452,7 @@ struct Judge<'a> {
     ps: &'a mut Passes, // user passes; a deny they cover lets judging go on
     sha: String,        // cmd_sha of what is judged
     word: String,       // real first word of the simple command being judged (for the decision log)
-    vars: HashMap<String, String>,
+    vars: HashMap<Rc<str>, Rc<str>>, // shared with the snapshots that hold them (Judge.snapshot)
     procvars: HashSet<String>,
     tmpvars: HashSet<String>, // variables assigned a fresh `$(mktemp …)` directory (see tail_here)
     allowvars: HashSet<String>, // variables filled from a substitution that names f8-allow (rule 16)
@@ -2464,20 +2464,26 @@ struct Judge<'a> {
     queued: bool, // inside the `bash -c`/eval text or here-doc of an f8-heavy/f8-shot command
     heavy: Vec<(usize, String)>, // (class 0-4 = H1-H5, word) of the heavy commands not run through f8-heavy
     extra: VecDeque<(Extra, bool, u32, bool, Rc<Snap>)>, // what extra_checks judges: (what, on_device, depth, queued, variables then)
-    snap: Rc<Snap>, // the variables as last copied (snapshot)
+    snap: Rc<Snap>,   // the variables as last copied or restored (snapshot)
+    serial: u64,      // of the last snapshot
+    vars_dirty: bool, // a variable was assigned since self.snap (see pristine)
+    read: HashSet<(String, u32, bool, u64, u8)>, // (text, depth, on_device, snapshot serial, mode) extra_checks read (evaluate)
     counting: bool, // extra_checks is running: evaluate and expand count their characters in work
     work: usize,    // characters extra_checks read, and made for its queue (past WORK_MAX: big-var)
     spent: bool,    // work passed WORK_MAX: nothing more is read
 }
 
-/// vars, procvars, tmpvars, allowvars, cfg_home as copied by Judge.snapshot; a value equal to the copy before is shared.
+/// vars, procvars, tmpvars, allowvars, cfg_home as copied by Judge.snapshot (names and values shared), its serial
+/// number and what copying it costs.
 #[derive(Default)]
 struct Snap {
-    vars: HashMap<String, Rc<str>>,
+    vars: HashMap<Rc<str>, Rc<str>>,
     procvars: HashSet<String>,
     tmpvars: HashSet<String>,
     allowvars: HashSet<String>,
     cfg_home: bool,
+    serial: u64,
+    cost: usize,
 }
 
 impl Judge<'_> {
@@ -2601,10 +2607,7 @@ impl Judge<'_> {
                 if self.spent {
                     break;
                 }
-                self.vars = st.vars.iter().map(|(k, x)| (k.clone(), x.to_string())).collect();
-                (self.procvars, self.tmpvars, self.allowvars) = (st.procvars.clone(), st.tmpvars.clone(), st.allowvars.clone());
-                self.cfg_home = st.cfg_home;
-                self.snap = st.clone();
+                self.restore(&st)?;
                 let old = self.queued;
                 self.queued = q;
                 let r = self.evaluate(&s, on_device, depth, view);
@@ -2626,46 +2629,66 @@ impl Judge<'_> {
         Ok(())
     }
 
-    /// The variables now: the last copy while they are equal to it, else a new one (a value equal to the last copy's
-    /// is shared). As Judge.snapshot.
-    fn snapshot(&mut self) -> Rc<Snap> {
-        let s = self.snap.clone();
-        if self.vars.len() == s.vars.len()
-            && self.vars.iter().all(|(k, v)| s.vars.get(k).is_some_and(|p| **p == **v))
-            && self.procvars == s.procvars
-            && self.tmpvars == s.tmpvars
-            && self.allowvars == s.allowvars
+    /// The variables are those of self.snap: none assigned since, and procvars, tmpvars and allowvars only grow, so
+    /// equal sizes are equal sets. As Judge.pristine.
+    fn pristine(&self) -> bool {
+        let s = &self.snap;
+        !self.vars_dirty
             && self.cfg_home == s.cfg_home
-        {
-            return s;
+            && self.procvars.len() == s.procvars.len()
+            && self.tmpvars.len() == s.tmpvars.len()
+            && self.allowvars.len() == s.allowvars.len()
+    }
+
+    /// The variables now: self.snap while pristine (work 1), else a new copy, counted as one plus the number of
+    /// variables plus the characters of the names in the sets (what copying it costs; names and values are shared).
+    /// As Judge.snapshot.
+    fn snapshot(&mut self) -> Result<Rc<Snap>, Denial> {
+        if self.pristine() {
+            self.spend(1)?;
+            return Ok(self.snap.clone());
         }
-        let mut vars = HashMap::with_capacity(self.vars.len());
-        for (k, v) in &self.vars {
-            let rc = match s.vars.get(k) {
-                Some(p) if **p == **v => p.clone(),
-                _ => Rc::from(v.as_str()),
-            };
-            vars.insert(k.clone(), rc);
-        }
-        let new = Rc::new(Snap {
-            vars,
+        let members: usize = self.procvars.iter().chain(&self.tmpvars).chain(&self.allowvars).map(|x| x.chars().count()).sum();
+        let cost = 1 + self.vars.len() + members;
+        self.spend(cost)?;
+        self.serial += 1;
+        self.snap = Rc::new(Snap {
+            vars: self.vars.clone(),
             procvars: self.procvars.clone(),
             tmpvars: self.tmpvars.clone(),
             allowvars: self.allowvars.clone(),
             cfg_home: self.cfg_home,
+            serial: self.serial,
+            cost,
         });
-        self.snap = new.clone();
-        new
+        self.vars_dirty = false;
+        Ok(self.snap.clone())
+    }
+
+    /// Make the variables those of snapshot st: nothing to do (work 1) when they are already, else its cost. As
+    /// Judge.restore.
+    fn restore(&mut self, st: &Rc<Snap>) -> R {
+        if Rc::ptr_eq(st, &self.snap) && self.pristine() {
+            return self.spend(1);
+        }
+        self.spend(st.cost)?;
+        self.vars = st.vars.clone();
+        (self.procvars, self.tmpvars, self.allowvars) = (st.procvars.clone(), st.tmpvars.clone(), st.allowvars.clone());
+        self.cfg_home = st.cfg_home;
+        self.snap = st.clone();
+        self.vars_dirty = false;
+        Ok(())
     }
 
     /// Queue what x makes for extra_checks with the variables now. made: the characters made for it (expanded words),
     /// counted as work so that the queue holds no more than WORK_MAX of them. As Judge.queue.
-    fn queue(&mut self, x: impl FnOnce() -> Extra, on_device: bool, depth: u32, queued: bool, made: usize) {
+    fn queue(&mut self, x: impl FnOnce() -> Extra, on_device: bool, depth: u32, queued: bool, made: usize) -> R {
         self.work += made;
         if self.work <= WORK_MAX {
-            let st = self.snapshot();
+            let st = self.snapshot()?;
             self.extra.push_back((x(), on_device, depth, queued, st));
         }
+        Ok(())
     }
 
     fn evaluate(&mut self, text: &str, on_device: bool, depth: u32, view: bool) -> R {
@@ -2673,11 +2696,16 @@ impl Judge<'_> {
             return Ok(());
         }
         if self.counting {
-            // extra_checks reads it
+            // extra_checks reads it, once per text, depth and variables
             if !self.spent {
                 self.spend(text.chars().count())?;
             }
             if self.spent {
+                return Ok(());
+            }
+            // a text that decodes alike is read alike as a view and not (mode 2, Python None)
+            let mode = if decodes(text) { view as u8 } else { 2 };
+            if self.pristine() && !self.read.insert((text.to_string(), depth, on_device, self.snap.serial, mode)) {
                 return Ok(());
             }
         }
@@ -2687,9 +2715,8 @@ impl Judge<'_> {
             let main = ansi_c(&hmain); // quotes read again without the here-doc bodies
             (hmain, main, bodies)
         } else {
-            if text.contains("$'") || text.contains("$\"") || text.contains("\\\n") || text.contains('#') {
-                // what ansi_c changes
-                self.queue(|| Extra::View(text.to_string()), on_device, depth, self.queued, 0);
+            if decodes(text) {
+                self.queue(|| Extra::View(text.to_string()), on_device, depth, self.queued, 0)?;
             }
             let text = text.replace("\\\n", " ");
             let (hmain, bodies) = heredocs(&text);
@@ -2788,7 +2815,7 @@ impl Judge<'_> {
         }
         if bodies.iter().any(|(h, _)| h.contains('|')) {
             // with the variables as the bodies below are judged
-            self.queue(|| Extra::Pipe(hmain.clone(), bodies.clone()), on_device, depth + 1, self.queued, 0);
+            self.queue(|| Extra::Pipe(hmain.clone(), bodies.clone()), on_device, depth + 1, self.queued, 0)?;
         }
         for (hline, body) in bodies {
             let ptoks = lex(&hline);
@@ -2861,7 +2888,7 @@ impl Judge<'_> {
         let (mut out, mut n, mut i) = (String::new(), 0usize, 0);
         while i < c.len() {
             if let Some((end, name, dflt)) = ref_at(c, i, last_close) {
-                match (self.vars.get(&name), dflt) {
+                match (self.vars.get(name.as_str()), dflt) {
                     (Some(v), _) => {
                         n += v.chars().count();
                         out.push_str(v);
@@ -3022,9 +3049,10 @@ impl Judge<'_> {
                 if a.is_empty() {
                     // a bare assignment sets a shell variable; a prefix one is per-command only
                     // `x=$(...)` is split by the lexer; a variable that names f8-allow stays a reference (rule 16)
+                    self.vars_dirty = true;
                     for (k, v) in &env {
                         if v != "$" && v != "`" && !self.allowvars.contains(k) {
-                            self.vars.insert(k.clone(), v.clone());
+                            self.vars.insert(Rc::from(k.as_str()), Rc::from(v.as_str()));
                         }
                     }
                     let vals: Vec<String> = env.values().cloned().collect();
@@ -3044,7 +3072,8 @@ impl Judge<'_> {
                 for x in &a[1..] {
                     if let Some((k, v)) = assign_split(x) {
                         if !self.allowvars.contains(k) {
-                            self.vars.insert(k.to_string(), v.to_string());
+                            self.vars_dirty = true;
+                            self.vars.insert(Rc::from(k), Rc::from(v));
                         }
                         self.var_check(&[v.to_string()])?;
                     }
@@ -3137,7 +3166,7 @@ impl Judge<'_> {
             }
         }
         // allv = {**self.vars, **env}; only these two keys are ever read
-        let allv = |k: &str| env.get(k).or_else(|| self.vars.get(k)).cloned();
+        let allv = |k: &str| env.get(k).cloned().or_else(|| self.vars.get(k).map(|v| v.to_string()));
         let all_display = allv("DISPLAY");
         let all_port = allv("ANDROID_ADB_SERVER_PORT");
         if has(PATCHERS, &w) {
@@ -3510,7 +3539,7 @@ impl Judge<'_> {
             let seg = if ctx.piped_in { Some(&ctx.pipe_seg) } else { None };
             let made = rest.iter().chain(&herestr).map(|s| s.chars().count()).sum();
             let q = self.queued || queued;
-            self.queue(|| Extra::Stdin(w, rest, herestr, seg.cloned()), on_device, depth + 1, q, made);
+            self.queue(|| Extra::Stdin(w, rest, herestr, seg.cloned()), on_device, depth + 1, q, made)?;
         }
         Ok(())
     }
@@ -4172,6 +4201,12 @@ fn pipe_shell(toks: &[String]) -> bool {
         }
     }
     false
+}
+
+/// ansi_c may read text otherwise than the first reading does (a `$'`, `$"`, backslash-newline or `#`). As Python
+/// decodes.
+fn decodes(text: &str) -> bool {
+    text.contains("$'") || text.contains("$\"") || text.contains("\\\n") || text.contains('#')
 }
 
 /// `re.match(r'\w+(\[[^]]*\])?\+?=', w)`: an assignment of another form (`a+=1`, `a[0]=1`)
@@ -5106,7 +5141,10 @@ fn decide(d: &[(String, J)], client: &str, ps: &mut Passes) -> Option<Denied> {
         queued: false,
         heavy: Vec::new(),
         extra: VecDeque::new(),
-        snap: Rc::new(Snap::default()),
+        snap: Rc::new(Snap { cost: 1, ..Snap::default() }),
+        serial: 0,
+        vars_dirty: false,
+        read: HashSet::new(),
         counting: false,
         work: 0,
         spent: false,
