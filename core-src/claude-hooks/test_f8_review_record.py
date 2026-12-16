@@ -556,7 +556,7 @@ class PreMerge(Base):
         """a task naming the pending A and an early sha: a verdict for the early sha alone does not end the review"""
         new = "e" * 40
         calls = [bash("git status -sb"), bash(f"git diff {BASE}..{new}"), bash(f"git diff {BASE}..{A}"), read("/x/f.py")]
-        self.transcript(f"Review u/a at {A} and the PR at {new} (git diff {BASE}..{new})",
+        self.transcript(f"Review u/a at {A} (git diff {BASE}..{A}) and the PR at {new} (git diff {BASE}..{new})",
                         f"fine\nF8-REVIEW: APPROVE {new}", calls=calls)
         code, err = self.hook()
         self.assertEqual(code, 2, err)
@@ -565,6 +565,26 @@ class PreMerge(Base):
         self.assertEqual([r["head_sha"] for r in self.early_lines()], [new])  # what was proven is still kept
         self.assertEqual(self.statuses()[A], "requested")
         self.assertEqual(self.hook(stop_hook_active=True)[0], 0)  # sent back once only
+
+    def test_red_pending_sha_only_mentioned_in_passing_is_never_asked_for(self):
+        """B is pending but only the base of the diff under review: a verdict for A alone ends the review"""
+        self.append({"head_sha": B, "url": "u/b", "pr": 2, "status": "requested", "remote_url": "r"})
+        calls = [bash("git status -sb"), bash(f"git diff {B}..{A}"), read("/x/f.py")]
+        self.transcript(f"Review u/a at {A} (git diff {B}..{A} in /w)", f"fine\nF8-REVIEW: APPROVE {A}", calls=calls)
+        code, err = self.hook()
+        self.assertEqual(code, 0, err)
+        self.assertNotIn("missing", err)
+        self.assertEqual(self.statuses()[B], "requested")
+
+    def test_model_reject_message_kept_beside_a_missing_sha(self):
+        new = "e" * 40
+        calls = [bash("git status -sb"), bash(f"git diff {BASE}..{new}"), bash(f"git diff {BASE}..{A}"), read("/x/f.py")]
+        self.transcript(f"Review u/a at {A} (git diff {BASE}..{A}) and the PR at {new} (git diff {BASE}..{new})",
+                        f"fine\nF8-REVIEW: APPROVE {new}", calls=calls, model="sonnet")
+        code, err = self.hook()
+        self.assertEqual(code, 2, err)
+        self.assertIn("(model)", err)
+        self.assertIn(f"{A} missing", err)
 
     def test_red_early_approve_needs_the_same_proof(self):
         new = "e" * 40
