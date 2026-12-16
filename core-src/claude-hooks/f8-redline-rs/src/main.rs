@@ -1751,7 +1751,7 @@ fn ansi_c(text: &str, comments: bool) -> String {
         let ch = c[i];
         if ch == '\\' && !sq {
             if c.get(i + 1) == Some(&'\n') {
-                out.push(' ');
+                // bash removes a backslash-newline: `r\<NL>m` is `rm`
             } else {
                 out.extend(&c[i..(i + 2).min(c.len())]);
             }
@@ -2420,7 +2420,7 @@ impl Judge<'_> {
             }
         }
         for (hline, body) in bodies {
-            let body = body.replace("\\\n", " ");
+            let body = body.replace("\\\n", "");
             let ptoks = lex(&hline);
             let words: Vec<&str> = ptoks.iter().map(|w| basename(w)).collect();
             // a body fed to python/perl/node/ruby is script text, judged like `python3 -c` text (rule 16)

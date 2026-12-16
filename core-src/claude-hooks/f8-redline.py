@@ -723,7 +723,7 @@ def unescape(s, mode="ansi"):
 
 def ansi_c(text, comments=False):
     """The text with bash's quoting read: `$'...'` outside quotes rewritten as the plain '...' string bash makes of
-    it, `$"..."` as "...", a backslash-newline outside single quotes as a space, and (comments) a `#` that starts a
+    it, `$"..."` as "...", a backslash-newline outside single quotes removed (bash joins the lines), and (comments) a `#` that starts a
     word outside quotes dropped up to the newline. An unterminated `$'` leaves the rest as it is."""
     if '$' not in text and '\\\n' not in text and not (comments and '#' in text):
         return text
@@ -731,7 +731,7 @@ def ansi_c(text, comments=False):
     while i < len(text):
         c = text[i]
         if c == '\\' and not sq:
-            out.append(' ' if text.startswith('\\\n', i) else text[i:i + 2]); i += 2; continue
+            out.append('' if text.startswith('\\\n', i) else text[i:i + 2]); i += 2; continue
         if c == '$' and not sq:
             if text.startswith('$$', i):
                 out.append('$$'); i += 2; continue
@@ -1561,7 +1561,7 @@ class Judge:
                 if sub is not None and allow_word(t):
                     sub[2] = True
         for hline, body in bodies:
-            body = body.replace('\\\n', ' ')
+            body = body.replace('\\\n', '')
             ptoks = self.lex(hline)
             words = [os.path.basename(w) for w in ptoks]
             # a body fed to python/perl/node/ruby is script text, judged like `python3 -c` text (rule 16)

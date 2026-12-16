@@ -1563,3 +1563,7 @@ allow	Bash	printf -v x 'rm -rf ~' | sh
 allow	Bash	printf '%b' 'a\cb; rm -rf ~' | sh
 allow	Bash	echo -e 'a\c; rm -rf ~' | sh
 allow	Bash	echo 'a\\nb'
+deny	Bash	r\\nm -rf ~
+deny	Bash	git pu\\nsh origin main
+deny	Bash	sh <<E\nr\\nm -rf ~\nE
+allow	Bash	ls \\n  -la
