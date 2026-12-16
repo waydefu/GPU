@@ -7,7 +7,9 @@ mod pyclass;
 mod pyjson;
 
 use pyjson::{dict_get, pyclass_has, J};
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet, VecDeque};
+use std::rc::Rc;
 use std::io::{Read, Write};
 
 // ---------- CPython character predicates (tables dumped from CPython) ----------
@@ -2459,12 +2461,24 @@ struct Judge<'a> {
     client: String, // set for Codex/Hermes/AGY input (see to_claude)
     queued: bool, // inside the `bash -c`/eval text or here-doc of an f8-heavy/f8-shot command
     heavy: Vec<(usize, String)>, // (class 0-4 = H1-H5, word) of the heavy commands not run through f8-heavy
-    extra: VecDeque<(Extra, bool, u32, bool, Vars)>, // what extra_checks judges: (what, on_device, depth, queued, variables then)
-    extra_size: usize, // characters queued, with their variables (past 64 KiB: big-var)
+    // what extra_checks judges: (what, on_device, depth, queued, variables then, the end of its pass)
+    extra: VecDeque<(Extra, bool, u32, bool, Rc<Snap>, End)>,
+    extra_size: usize, // characters queued, judged and of new variable copies (past 64 KiB: big-var)
+    snap: Rc<Snap>,    // the variables as last copied (snapshot)
+    pass_end: End,     // filled with the variables when the pass now running ends
+    free: (u32, HashSet<String>), // (depth, here-doc bodies) of the text being judged: not counted, part of counted text
 }
 
-/// A copy of vars, procvars, tmpvars, allowvars, cfg_home and its size in characters (Judge.queue).
-type Vars = (HashMap<String, String>, HashSet<String>, HashSet<String>, HashSet<String>, bool, usize);
+/// vars, procvars, tmpvars, allowvars, cfg_home as copied by Judge.snapshot; a value equal to the copy before is shared.
+#[derive(Default)]
+struct Snap {
+    vars: HashMap<String, Rc<str>>,
+    procvars: HashSet<String>,
+    tmpvars: HashSet<String>,
+    allowvars: HashSet<String>,
+    cfg_home: bool,
+}
+type End = Rc<RefCell<Option<Rc<Snap>>>>;
 
 impl Judge<'_> {
     /// Python Judge.deny: Err unless a user pass covers it.
@@ -2527,11 +2541,14 @@ impl Judge<'_> {
     /// command through. That evaluation only queues what they read (self.extra); each judges more text nested, so it
     /// can only add a deny, never take a line away from the first reading. As Judge.extra_checks.
     fn extra_checks(&mut self) -> R {
+        let end0 = self.snapshot(); // the first reading's end
+        *self.pass_end.borrow_mut() = Some(end0);
         // judging queues more: they are read too
-        while let Some((x, on_device, depth, queued, st)) = self.extra.pop_front() {
+        while let Some((x, on_device, depth, queued, st, end)) = self.extra.pop_front() {
             if self.extra_size > 65536 {
                 break;
             }
+            let end = end.borrow().clone().unwrap_or_else(|| st.clone());
             let stdin = matches!(x, Extra::Stdin(..));
             let mut texts: Vec<(String, bool, bool)> = Vec::new(); // (text, queued, view)
             match x {
@@ -2576,26 +2593,40 @@ impl Judge<'_> {
                     }
                 }
             }
-            for (n, (s, q, view)) in texts.into_iter().enumerate() {
-                if stdin && s.chars().count() > 65536 {
-                    // printf's format reuse multiplies; too large to judge
-                    self.deny("big-var", R_BIG)?;
-                    continue;
-                }
-                if n > 0 {
-                    // another copy of the variables
-                    self.extra_size += st.5;
+            for (s, q, view) in texts {
+                if stdin {
+                    // what echo/printf writes was not counted when queued
+                    let n = s.chars().count();
+                    if n > 65536 {
+                        // printf's format reuse multiplies; too large to judge
+                        self.deny("big-var", R_BIG)?;
+                        continue;
+                    }
+                    self.extra_size += n;
                     if self.extra_size > 65536 {
                         break;
                     }
                 }
-                (self.vars, self.procvars, self.tmpvars, self.allowvars, self.cfg_home) =
-                    (st.0.clone(), st.1.clone(), st.2.clone(), st.3.clone(), st.4);
-                let old = self.queued;
-                self.queued = q;
-                let r = self.evaluate(&s, on_device, depth, view);
-                self.queued = old;
-                r?;
+                if py_strip(&s).is_empty() {
+                    continue;
+                }
+                let snaps = if Rc::ptr_eq(&end, &st) { vec![st.clone()] } else { vec![st.clone(), end.clone()] };
+                for v in snaps {
+                    if self.extra_size > 65536 {
+                        break;
+                    }
+                    self.vars = v.vars.iter().map(|(k, x)| (k.clone(), x.to_string())).collect();
+                    (self.procvars, self.tmpvars, self.allowvars) = (v.procvars.clone(), v.tmpvars.clone(), v.allowvars.clone());
+                    self.cfg_home = v.cfg_home;
+                    (self.snap, self.pass_end) = (v, Rc::new(RefCell::new(None)));
+                    let old = self.queued;
+                    self.queued = q;
+                    let r = self.evaluate(&s, on_device, depth, view);
+                    self.queued = old;
+                    r?;
+                    let e = self.snapshot();
+                    *self.pass_end.borrow_mut() = Some(e);
+                }
             }
         }
         if self.extra_size > 65536 {
@@ -2605,19 +2636,56 @@ impl Judge<'_> {
         Ok(())
     }
 
-    /// Queue what x makes (size characters) for extra_checks with a copy of the variables as they are now. Past 64 KiB
-    /// queued, the copies counted, nothing more is queued and extra_checks denies big-var. As Judge.queue.
+    /// The variables now: the last copy while they are equal to it, else a new one that counts its names and the values
+    /// that differ from the last copy against 64 KiB. As Judge.snapshot.
+    fn snapshot(&mut self) -> Rc<Snap> {
+        let s = self.snap.clone();
+        if self.vars.len() == s.vars.len()
+            && self.vars.iter().all(|(k, v)| s.vars.get(k).is_some_and(|p| **p == **v))
+            && self.procvars == s.procvars
+            && self.tmpvars == s.tmpvars
+            && self.allowvars == s.allowvars
+            && self.cfg_home == s.cfg_home
+        {
+            return s;
+        }
+        let len = |x: &str| x.chars().count();
+        let mut n = 0;
+        let mut vars = HashMap::with_capacity(self.vars.len());
+        for (k, v) in &self.vars {
+            n += len(k) + 1;
+            let rc = match s.vars.get(k) {
+                Some(p) if **p == **v => p.clone(),
+                _ => {
+                    n += len(v);
+                    Rc::from(v.as_str())
+                }
+            };
+            vars.insert(k.clone(), rc);
+        }
+        n += self.procvars.iter().chain(&self.tmpvars).chain(&self.allowvars).map(|x| len(x)).sum::<usize>();
+        self.extra_size += n;
+        let new = Rc::new(Snap {
+            vars,
+            procvars: self.procvars.clone(),
+            tmpvars: self.tmpvars.clone(),
+            allowvars: self.allowvars.clone(),
+            cfg_home: self.cfg_home,
+        });
+        self.snap = new.clone();
+        new
+    }
+
+    /// Queue what x makes (size characters, and one) for extra_checks with the variables now and the end of this pass.
+    /// Past 64 KiB counted, nothing more is queued and extra_checks denies big-var. As Judge.queue.
     fn queue(&mut self, x: impl FnOnce() -> Extra, on_device: bool, depth: u32, queued: bool, size: usize) {
         if self.extra_size > 65536 {
             return;
         }
-        let len = |s: &String| s.chars().count();
-        let n = self.vars.iter().map(|(k, v)| len(k) + len(v)).sum::<usize>()
-            + self.procvars.iter().chain(&self.tmpvars).chain(&self.allowvars).map(len).sum::<usize>();
-        self.extra_size += size + n;
+        let st = self.snapshot();
+        self.extra_size += size + 1;
         if self.extra_size <= 65536 {
-            let st = (self.vars.clone(), self.procvars.clone(), self.tmpvars.clone(), self.allowvars.clone(), self.cfg_home, n);
-            self.extra.push_back((x(), on_device, depth, queued, st));
+            self.extra.push_back((x(), on_device, depth, queued, st, self.pass_end.clone()));
         }
     }
 
@@ -2625,26 +2693,24 @@ impl Judge<'_> {
         if depth > 4 || py_strip(text).is_empty() {
             return Ok(());
         }
-        // queued only when extra_checks may judge it; the command itself is not counted against 64 KiB (see queue)
-        let size = if depth > 0 { text.chars().count() } else { 0 };
-        let (main, bodies) = if view {
+        // queued only when extra_checks may judge it; not counted against 64 KiB: the command itself and a here-doc
+        // body of the text judged one level up (a part of text counted already)
+        let free = depth == self.free.0 && self.free.1.contains(text);
+        let size = if depth > 0 && !free { text.chars().count() } else { 0 };
+        let (hmain, main, bodies) = if view {
             // extra_checks: the text as bash reads it
-            let (main, bodies) = heredocs(text);
-            if bodies.iter().any(|(h, _)| h.contains('|')) {
-                self.queue(|| Extra::Pipe(main.clone(), bodies.clone()), on_device, depth + 1, self.queued, size);
-            }
-            (ansi_c(&main), bodies) // quotes read again without the here-doc bodies
+            let (hmain, bodies) = heredocs(text);
+            let main = ansi_c(&hmain); // quotes read again without the here-doc bodies
+            (hmain, main, bodies)
         } else {
             if text.contains("$'") || text.contains("$\"") || text.contains("\\\n") || text.contains('#') {
                 // what ansi_c changes
                 self.queue(|| Extra::View(text.to_string()), on_device, depth, self.queued, size);
             }
             let text = text.replace("\\\n", " ");
-            let (main, bodies) = heredocs(&text);
-            if bodies.iter().any(|(h, _)| h.contains('|')) {
-                self.queue(|| Extra::Pipe(main.clone(), bodies.clone()), on_device, depth + 1, self.queued, size);
-            }
-            (strip_comments(&main), bodies)
+            let (hmain, bodies) = heredocs(&text);
+            let main = strip_comments(&hmain);
+            (hmain, main, bodies)
         };
         // variables filled from a process listing, for `pids=$(pgrep x); kill $pids`
         scan_procvars(&main, &mut self.procvars, &["pgrep", "pidof", "ps"]);
@@ -2736,6 +2802,11 @@ impl Judge<'_> {
                 seg.push(t);
             }
         }
+        if bodies.iter().any(|(h, _)| h.contains('|')) {
+            // with the variables as the bodies below are judged
+            self.queue(|| Extra::Pipe(hmain.clone(), bodies.clone()), on_device, depth + 1, self.queued, size);
+        }
+        let old_free = std::mem::replace(&mut self.free, (depth + 1, bodies.iter().map(|(_, b)| b.clone()).collect()));
         for (hline, body) in bodies {
             let ptoks = lex(&hline);
             let words: Vec<&str> = ptoks.iter().map(|w| basename(w)).collect();
@@ -2752,6 +2823,7 @@ impl Judge<'_> {
                 self.patch_check(&patch_paths(&body), &ctx)?;
             }
         }
+        self.free = old_free;
         // a one-off workdir does not move the session
         if depth == 0 && self.client == "hermes" && ctx.cd_seen {
             if ctx.cwd_frozen {
@@ -4082,18 +4154,30 @@ const PIPE_WRAPPERS: &[&str] = &[
 ];
 
 /// A simple command on this line (lexed) that may run a script read from the pipe: its command word, after assignments
-/// and keywords, is a shell, su or eval, or a wrapper (`env`, `timeout`, `xargs`, a launcher, ...) with one among its
-/// words. A shell named as an argument (`grep -c bash`) is not. As Python pipe_shell.
+/// and keywords, is a shell, su or eval, or a wrapper (`env`, `timeout`, `time -p`, `xargs`, a launcher, ...) with one
+/// among its words. A shell named as an argument (`grep -c bash`, `: bash`) is not. A command word bash makes when it
+/// runs (`$(…)`, `` `…` ``, `$X`, also after a wrapper) or an assignment of another form (`a+=1`, `a[0]=1`) falls back to
+/// base's rule for an operator line: any word on the line. As Python pipe_shell.
 fn pipe_shell(toks: &[String]) -> bool {
     let shell = |x: &str| has(SHELLS, x) || x == "su" || x == "eval";
     let mut seg: Vec<&str> = Vec::new();
     for t in toks.iter().map(String::as_str).chain([";"]) {
         if (!t.is_empty() && all_punct(t) && !t.contains(['<', '>'])) || t == "<(" || t == ">(" {
-            let names: Vec<&str> =
-                seg.iter().skip_while(|x| assign_split(x).is_some() || has(KEYWORDS, x)).map(|x| basename(x)).collect();
-            if names.first().is_some_and(|&w| {
-                shell(w) || ((has(PIPE_WRAPPERS, w) || has(LAUNCHERS, w)) && names.iter().any(|&x| shell(x)))
-            }) {
+            let words: Vec<&str> = seg
+                .iter()
+                .copied()
+                .skip_while(|x| assign_split(x).is_some() || (has(KEYWORDS, x) && *x != "time"))
+                .collect();
+            let names: Vec<&str> = words.iter().map(|x| basename(x)).collect();
+            let wrap = names.first().is_some_and(|w| has(PIPE_WRAPPERS, w) || has(LAUNCHERS, w));
+            let first = if wrap { &words[..] } else { &words[..words.len().min(1)] };
+            if ((words.is_empty() || wrap) && t.contains('`'))
+                || first.iter().any(|x| x.starts_with(['$', '`']))
+                || words.first().is_some_and(|w| other_assign(w))
+            {
+                return toks.iter().any(|x| shell(basename(x)));
+            }
+            if names.first().is_some_and(|&w| shell(w) || (wrap && names.iter().any(|&x| shell(x)))) {
                 return true;
             }
             seg.clear();
@@ -4102,6 +4186,27 @@ fn pipe_shell(toks: &[String]) -> bool {
         }
     }
     false
+}
+
+/// `re.match(r'\w+(\[[^]]*\])?\+?=', w)`: an assignment of another form (`a+=1`, `a[0]=1`)
+fn other_assign(w: &str) -> bool {
+    let c: Vec<char> = w.chars().collect();
+    let mut i = 0;
+    while i < c.len() && is_word(c[i]) {
+        i += 1;
+    }
+    if i == 0 {
+        return false;
+    }
+    if c.get(i) == Some(&'[') {
+        if let Some(p) = c[i + 1..].iter().position(|&x| x == ']') {
+            i += p + 2;
+        }
+    }
+    if c.get(i) == Some(&'+') {
+        i += 1;
+    }
+    c.get(i) == Some(&'=')
 }
 
 /// A test override of rule 17. Only read when F8_MEMINFO is set too, so it can switch nothing off that F8_MEMINFO
@@ -5016,6 +5121,9 @@ fn decide(d: &[(String, J)], client: &str, ps: &mut Passes) -> Option<Denied> {
         heavy: Vec::new(),
         extra: VecDeque::new(),
         extra_size: 0,
+        snap: Rc::new(Snap::default()),
+        pass_end: Rc::new(RefCell::new(None)),
+        free: (0, HashSet::new()),
     };
     match judge(&mut j, tool, ti, &judged) {
         Ok(()) => None,

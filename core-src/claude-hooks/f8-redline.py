@@ -1192,17 +1192,23 @@ PIPE_WRAPPERS = {"command", "exec", "nohup", "time", "builtin", "f8-heavy", "f8-
 
 def pipe_shell(toks):
     """A simple command on this line (lexed) that may run a script read from the pipe: its command word, after
-    assignments and keywords, is a shell, su or eval, or a wrapper (`env`, `timeout`, `xargs`, a launcher, ...) with
-    one among its words. A shell named as an argument (`grep -c bash`) is not."""
-    seg = []
+    assignments and keywords, is a shell, su or eval, or a wrapper (`env`, `timeout`, `time -p`, `xargs`, a launcher,
+    ...) with one among its words. A shell named as an argument (`grep -c bash`, `: bash`) is not. A command word bash
+    makes when it runs (`$(…)`, `` `…` ``, `$X`, also after a wrapper) or an assignment of another form (`a+=1`,
+    `a[0]=1`) falls back to base's rule for an operator line: any word on the line."""
+    sh, seg = SHELLS | {"su", "eval"}, []
     for t in toks + [';']:
         if t and all(c in PUNCT for c in t) and not ('<' in t or '>' in t) or t in ('<(', '>('):
             k = 0
-            while k < len(seg) and (re.match(r'[A-Za-z_]\w*=', seg[k]) or seg[k] in KEYWORDS):
+            while k < len(seg) and (re.match(r'[A-Za-z_]\w*=', seg[k]) or seg[k] in KEYWORDS and seg[k] != "time"):
                 k += 1
-            names = [os.path.basename(x) for x in seg[k:]]
-            if names and (names[0] in SHELLS | {"su", "eval"} or
-                          names[0] in PIPE_WRAPPERS and any(x in SHELLS | {"su", "eval"} for x in names)):
+            words = seg[k:]
+            names = [os.path.basename(x) for x in words]
+            wrap = bool(names) and names[0] in PIPE_WRAPPERS
+            if (not words or wrap) and '`' in t or any(x.startswith(('$', '`')) for x in (words if wrap else words[:1])) \
+                    or words and re.match(r'\w+(\[[^]]*\])?\+?=', words[0]):
+                return any(os.path.basename(x) in sh for x in toks)
+            if names and (names[0] in sh or wrap and any(x in sh for x in names)):
                 return True
             seg = []
         else:
@@ -1467,6 +1473,9 @@ class Passes:
         return hit is not None
 
 
+EMPTY_SNAP = ({}, frozenset(), frozenset(), frozenset(), False)  # vars, procvars, tmpvars, allowvars, cfg_home
+
+
 class Judge:
     def __init__(self, passes=None, sha=""):
         self.vars = {}
@@ -1483,8 +1492,12 @@ class Judge:
         self.word = ""  # real first word of the simple command being judged (for the decision log)
         self.queued = False  # inside the `bash -c`/eval text or here-doc of an f8-heavy/f8-shot command
         self.heavy = []  # (H1-H5, word) of the heavy commands not run through f8-heavy
-        self.extra = []  # what extra_checks judges: (kind, what, on_device, depth, queued, variables then)
-        self.extra_size = 0  # characters queued, with their variables (past 64 KiB: big-var)
+        # what extra_checks judges: (kind, what, on_device, depth, queued, variables then, the end of its pass)
+        self.extra = []
+        self.extra_size = 0  # characters queued, judged and of new variable copies (past 64 KiB: big-var)
+        self.snap = EMPTY_SNAP  # the variables as last copied (snapshot)
+        self.pass_end = [None]  # filled with the variables when the pass now running ends
+        self.free = (0, ())  # (depth, here-doc bodies) of the text being judged: not counted, part of counted text
 
     def deny(self, rid, r, zh="", hint=""):
         if not self.passes.lift(rid, self.sha, self.word, (rid, r, self.sha, self.word, zh, hint)):
@@ -1640,9 +1653,12 @@ class Judge:
         pipe: a here-doc whose operator line ends in a pipe (`cat <<Q |`) feeds its body to the pipeline that goes on
         after the body: judged when a command word of that line is a shell (pipe_shell), as a body is when its own
         line names one.
-        Each text is judged from the variables as they were when it was queued (the first reading's later
-        assignments, which bash may read otherwise, do not reach it). Past 64 KiB queued: big-var."""
-        for kind, x, on_device, depth, queued, st in self.extra:  # judging queues more: they are read too
+        Each text is judged twice: from the variables as they were when it was queued (the first reading's later
+        assignments, which bash may read otherwise, do not reach it), and from those at the end of the pass that
+        queued it (a loop or a function runs it again after them); a deny of either counts. Past 64 KiB queued,
+        judged and copied: big-var."""
+        self.pass_end[0] = self.snapshot()  # the first reading's end
+        for kind, x, on_device, depth, queued, st, end in self.extra:  # judging queues more: they are read too
             if self.extra_size > 65536:
                 break
             texts = []  # (text, queued, view)
@@ -1673,52 +1689,66 @@ class Judge:
                     ctoks = self.lex(self.strip_comments(lines[j])) if j < len(lines) else []
                     if pipe_shell(ctoks):
                         texts.append((bodies[b - 1][1], queued or heredoc_queued(ptoks + ctoks), False))
-            for n, (s, q, view) in enumerate(texts):
-                if kind == "stdin" and len(s) > 65536:  # printf's format reuse multiplies; too large to judge
-                    self.deny("big-var", R_BIG)
-                    continue
-                if n:  # another copy of the variables
-                    self.extra_size += st[5]
+            for s, q, view in texts:
+                if kind == "stdin":  # what echo/printf writes was not counted when queued
+                    if len(s) > 65536:  # printf's format reuse multiplies; too large to judge
+                        self.deny("big-var", R_BIG)
+                        continue
+                    self.extra_size += len(s)
                     if self.extra_size > 65536:
                         break
-                self.vars, self.procvars, self.tmpvars, self.allowvars, self.cfg_home = \
-                    dict(st[0]), set(st[1]), set(st[2]), set(st[3]), st[4]
-                old, self.queued = self.queued, q
-                self.evaluate(s, on_device, depth, view)
-                self.queued = old
+                if not s.strip():
+                    continue
+                for v in (st,) if end[0] is st else (st, end[0]):
+                    if self.extra_size > 65536:
+                        break
+                    self.vars, self.procvars, self.tmpvars, self.allowvars, self.cfg_home = \
+                        dict(v[0]), set(v[1]), set(v[2]), set(v[3]), v[4]
+                    self.snap, self.pass_end = v, [None]
+                    old, self.queued = self.queued, q
+                    self.evaluate(s, on_device, depth, view)
+                    self.queued = old
+                    self.pass_end[0] = self.snapshot()
         if self.extra_size > 65536:  # too much to judge
             self.deny("big-var", R_BIG)
 
+    def snapshot(self):
+        """The variables now: the last copy while they are equal to it, else a new one that counts its names and the
+        values that differ from the last copy against 64 KiB."""
+        s = self.snap
+        if (self.vars, self.procvars, self.tmpvars, self.allowvars, self.cfg_home) == s:
+            return s
+        self.extra_size += sum(len(k) + 1 + (0 if s[0].get(k) == v else len(v)) for k, v in self.vars.items()) + \
+            sum(map(len, self.procvars)) + sum(map(len, self.tmpvars)) + sum(map(len, self.allowvars))
+        self.snap = s = (dict(self.vars), frozenset(self.procvars), frozenset(self.tmpvars), frozenset(self.allowvars),
+                         self.cfg_home)
+        return s
+
     def queue(self, kind, x, on_device, depth, queued, size):
-        """Queue x (size characters) for extra_checks with a copy of the variables as they are now. Past 64 KiB queued,
-        the copies counted, nothing more is queued and extra_checks denies big-var."""
+        """Queue x (size characters, and one) for extra_checks with the variables now and the end of this pass. Past
+        64 KiB counted, nothing more is queued and extra_checks denies big-var."""
         if self.extra_size > 65536:
             return
-        n = sum(len(k) + len(v) for k, v in self.vars.items()) + sum(map(len, self.procvars)) + \
-            sum(map(len, self.tmpvars)) + sum(map(len, self.allowvars))
-        self.extra_size += size + n
+        st = self.snapshot()
+        self.extra_size += size + 1
         if self.extra_size <= 65536:
-            self.extra.append((kind, x, on_device, depth, queued, (dict(self.vars), set(self.procvars),
-                               set(self.tmpvars), set(self.allowvars), self.cfg_home, n)))
+            self.extra.append((kind, x, on_device, depth, queued, st, self.pass_end))
 
     def evaluate(self, text, on_device=False, depth=0, view=False):
         if depth > 4 or not text.strip():
             return
-        # queued only when extra_checks may judge it; the command itself is not counted against 64 KiB (see queue)
-        size = len(text) if depth else 0
+        # queued only when extra_checks may judge it; not counted against 64 KiB: the command itself and a here-doc
+        # body of the text judged one level up (a part of text counted already)
+        size = len(text) if depth and not (depth == self.free[0] and text in self.free[1]) else 0
         if view:  # extra_checks: the text as bash reads it
-            main, bodies = self.heredocs(text)
-            if any('|' in h for h, _ in bodies):
-                self.queue("pipe", (main, bodies), on_device, depth + 1, self.queued, size)
-            main = ansi_c(main)  # quotes read again without the here-doc bodies
+            hmain, bodies = self.heredocs(text)
+            main = ansi_c(hmain)  # quotes read again without the here-doc bodies
         else:
             if "$'" in text or '$"' in text or '\\\n' in text or '#' in text:  # what ansi_c changes
                 self.queue("view", text, on_device, depth, self.queued, size)
             text = text.replace('\\\n', ' ')
-            main, bodies = self.heredocs(text)
-            if any('|' in h for h, _ in bodies):
-                self.queue("pipe", (main, bodies), on_device, depth + 1, self.queued, size)
-            main = self.strip_comments(main)
+            hmain, bodies = self.heredocs(text)
+            main = self.strip_comments(hmain)
         # variables filled from a process listing, for `pids=$(pgrep x); kill $pids`
         # `(?<!\w)[^\WA-Za-z_]*` starts each try at a word's start (the name is the word from its first letter or `_`, as
         # the plain `([A-Za-z_]\w*)=` finds it), so a long word costs one try, not one per character
@@ -1790,6 +1820,9 @@ class Judge:
                 seg.append(t)
                 if sub is not None and allow_word(t):
                     sub[2] = True
+        if any('|' in h for h, _ in bodies):  # with the variables as the bodies below are judged
+            self.queue("pipe", (hmain, bodies), on_device, depth + 1, self.queued, size)
+        old_free, self.free = self.free, (depth + 1, {b for _, b in bodies})
         for hline, body in bodies:
             ptoks = self.lex(hline)
             words = [os.path.basename(w) for w in ptoks]
@@ -1802,6 +1835,7 @@ class Judge:
                 self.evaluate(body, True, depth + 1)
             if any(w in PATCHERS for w in words):
                 self.patch_check(patch_paths(body), ctx)
+        self.free = old_free
         if depth == 0 and self.client == "hermes" and ctx["cd_seen"]:  # a one-off workdir does not move the session
             if ctx["cwd_frozen"]:
                 self.deny("cd-state", R_CD)
