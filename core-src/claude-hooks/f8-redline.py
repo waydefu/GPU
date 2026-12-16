@@ -678,7 +678,8 @@ def unescape(s, mode="ansi"):
     Only ansi and fmt decode `\\'`, `\\"` and `\\?`; octal is `\\0` and up to three digits in echo and b, a digit and up
     to two more in ansi, fmt and b; echo leaves `\\1`-`\\7` as they are. ansi `\\cX` is a control character (the first
     UTF-8 byte of X; `\\c\\\\` takes both backslashes), fmt keeps `\\c`. `\\u`/`\\U` above 0x7FFFFFFF give nothing.
-    A NUL ends a $'...' string; elsewhere it is dropped (a shell reading it skips it)."""
+    A NUL ends a $'...' string; b keeps it (printf counts it in the width, then drops it); elsewhere it is dropped (a
+    shell reading it skips it)."""
     out, i = [], 0
     while i < len(s):
         c = s[i]
@@ -716,7 +717,8 @@ def unescape(s, mode="ansi"):
         if v[:1] == '\0':
             if mode == "ansi":
                 break
-            v = v[1:]
+            if mode != "b":
+                v = v[1:]
         out.append(v)
     return ''.join(out), False
 
@@ -813,9 +815,11 @@ def printf_out(args):
     """What bash's printf writes for these arguments (None for -v, which writes a variable, or another option): the
     format's escapes decoded and each conversion filled from the next argument: %s, %q and %Q the argument as written,
     %b decoded, %c its first character, the integer ones parsed and printed as bash does, the floating ones as `0`,
-    %(fmt)T its fmt with strftime's `%n` a newline, `%t` a tab and the other `%X` dropped, %n nothing; width, precision
-    (a `*` read like an integer argument) and flags applied. The format is reused while arguments remain. An invalid
-    conversion or a `\\c` in a %b argument ends the output."""
+    %(fmt)T its fmt with strftime's `%n` a newline, `%t` a tab (flags, width and E/O allowed before them) and the other
+    `%X` dropped, %n nothing; width, precision (a `*` read like an integer argument) and flags applied, a NUL (%c of an
+    empty argument, `\\0` in %b) taking its place in the width and then dropped. The format is reused while arguments
+    remain. An invalid conversion or a `\\c` in a %b argument ends the output. Past 64 KiB the output stops: the
+    caller denies text that long."""
     if args[:1] == ["--"]:
         args = args[1:]
     elif args and len(args[0]) > 1 and args[0].startswith('-'):
@@ -823,6 +827,7 @@ def printf_out(args):
     if not args:
         return ""
     fmt, rest, out, off = args[0], args[1:], [], 0  # off: the arguments used by earlier rounds of the format
+    size = 0  # characters in out, for the 64 KiB cap
 
     def star(u):  # a `*` width or precision: an integer argument clamped to C's int
         return max(-2 ** 31, min(bash_int(rest[off + u] if off + u < len(rest) else ""), 2 ** 31 - 1))
@@ -833,6 +838,9 @@ def printf_out(args):
                 i += 1
                 continue
             out.append(unescape(fmt[lit:i], "fmt")[0])
+            size += len(out[-1])
+            if size > 65536:
+                return ''.join(out)
             if i == len(fmt):
                 break
             if fmt.startswith('%%', i):
@@ -864,7 +872,8 @@ def printf_out(args):
                 k = fmt.find(')T', j)
                 if k < 0:
                     return ''.join(out)
-                a = re.sub(r'%(.)', lambda m: {'%': '%', 'n': '\n', 't': '\t'}.get(m.group(1), ''), fmt[j + 1:k], flags=re.S)
+                a = re.sub(r'%[-_0^#]*[0-9]*[EO]?(.)', lambda m: {'%': '%', 'n': '\n', 't': '\t'}.get(m.group(1), ''),
+                           fmt[j + 1:k], flags=re.S)
                 conv, j = 'T', k + 1
             elif not conv or conv not in "diouxXeEfFgGaAcsbqQn":
                 return ''.join(out)
@@ -877,7 +886,7 @@ def printf_out(args):
             if conv == 'b':
                 a, stop = unescape(arg, "b")
             elif conv == 'c':
-                a = arg[:1]
+                a = arg[:1] or '\0'
             elif conv in "diouxX":
                 a = int_text(conv, bash_int(arg), flags, width, prec)
             elif conv in "eEfFgGaA":
@@ -887,8 +896,9 @@ def printf_out(args):
             if conv in "sbqQT" and prec is not None and prec >= 0:
                 a = a[:prec]
             pad = ' ' * min(max(abs(width) - len(a), 0), 64)
-            out.append(a + pad if width < 0 or '-' in flags else pad + a)
-            if stop:
+            out.append((a + pad if width < 0 or '-' in flags else pad + a).replace('\0', ''))
+            size += len(out[-1])
+            if stop or size > 65536:
                 return ''.join(out)
         if not used or len(rest) - off <= used:
             return ''.join(out)
@@ -925,7 +935,7 @@ def echo_out(seg):
             esc = True if ch == 'e' else False if ch == 'E' else esc
         k += 1
     text = ' '.join(seg[k:])
-    outs = [unescape(text, "echo")[0] if esc else text, unescape(text, "b")[0]]
+    outs = [unescape(text, "echo")[0] if esc else text, unescape(text, "b")[0].replace('\0', '')]
     return outs[:1] if outs[0] == outs[1] else outs
 
 
@@ -1494,9 +1504,9 @@ class Judge:
         over newlines, each `$(…)` level with its own, a backtick substitution runs to the next unescaped backtick
         whatever is inside, and comments are skipped, so a `<<` inside an open quote opens no here-doc; a here-doc's
         line ends at the first newline outside quotes that no backslash escapes.
-        Invariant (monotone against the per-line scan before #232, _heredoc_cuts): a body is cut only where that scan
-        makes the very same cut (operator line and position, body from the next line, same terminator line), so the
-        lines hidden from judging are always a subset of what it hid; any other `<<` leaves the lines in the command."""
+        Invariant (monotone against the scan before #232, _base_hidden): a body is cut only when every line it hides
+        (body and terminator) was hidden by that scan too, so the lines hidden from judging are always a subset of what
+        it hid; any other `<<` leaves the lines in the command."""
         lines, starts, k = text.split('\n'), [], 0
         exact, loose = {}, {}  # line -> indices, built once: an unterminated `<<X` per line is linear, not quadratic
         for j, ln in enumerate(lines):
@@ -1504,7 +1514,7 @@ class Judge:
             k += len(ln) + 1
             exact.setdefault(ln, []).append(j)
             loose.setdefault(ln.strip(), []).append(j)  # `<<-`: lstrip('\t') then strip() == strip()
-        base = Judge._heredoc_cuts(lines, exact, loose) if '<<' in text else {}
+        hidden = Judge._base_hidden(text, lines) if '<<' in text else b""
         main, bodies, n = [], [], len(text)
         # one [closer, open quote, paren depth] per level: the command, then each open `$(` (closer ')') or backtick;
         # the open quote is "'", '"' or "$'" (a backslash escapes in the last two)
@@ -1564,8 +1574,7 @@ class Judge:
                     idx = (loose if m.group(1) else exact).get(m.group(3), [])
                     k = bisect.bisect_right(idx, ln)
                     end = idx[k] if k < len(idx) else None
-                    lp = bisect.bisect_right(starts, pos) - 1
-                    if lp != ln or base.get(lp) != (pos - starts[lp], end):  # not the per-line scan's cut: no cut
+                    if end is not None and not all(hidden[ln + 1:end + 1]):  # hides a line the old scan judged
                         end = None
                 main.append(line)
                 if end is None:
@@ -1588,6 +1597,22 @@ class Judge:
         if not any(interp(os.path.basename(w)) for h, _ in bodies for w in Judge.lex(h)):
             return text
         return main + ''.join('\n' + b for h, b in bodies if not any(interp(os.path.basename(w)) for w in Judge.lex(h)))
+
+    @staticmethod
+    def _base_hidden(text, lines):
+        """Per raw line, whether the here-doc scan before #232 hid it from judging (a body or terminator line). That
+        scan read the text with each backslash-newline joined as a space, so one of its lines is a raw line ending in
+        `\\` with the next ones."""
+        jl = text.replace('\\\n', ' ').split('\n')
+        exact, loose = {}, {}
+        for j, ln in enumerate(jl):
+            exact.setdefault(ln, []).append(j)
+            loose.setdefault(ln.strip(), []).append(j)
+        first = [0] + [x + 1 for x in range(len(lines) - 1) if not lines[x].endswith('\\')] + [len(lines)]
+        hidden = bytearray(len(lines))
+        for op, (_, end) in Judge._heredoc_cuts(jl, exact, loose).items():
+            hidden[first[op + 1]:first[end + 1]] = b'\1' * (first[end + 1] - first[op + 1])
+        return hidden
 
     @staticmethod
     def _heredoc_cuts(lines, exact, loose):
@@ -2171,6 +2196,9 @@ class Judge:
         # echo/printf pipes in: judged like `bash -c` text
         if w in SHELLS and (k is None or rest[k] in ("/dev/stdin", "/dev/fd/0", "/proc/self/fd/0")):
             for s in herestr + (ctx["pipe_shell"] if ctx["piped_in"] else []):
+                if len(s) > 65536:  # printf's format reuse multiplies; too large to judge
+                    self.deny("big-var", R_BIG)
+                    continue
                 self.nested(s, on_device, depth + 1, queued)
 
     @staticmethod

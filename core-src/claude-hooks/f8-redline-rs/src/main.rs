@@ -1731,7 +1731,9 @@ fn unescape(s: &str, mode: &str) -> (String, bool) {
             if mode == "ansi" {
                 break;
             }
-            v.remove(0);
+            if mode != "b" {
+                v.remove(0);
+            }
         }
         out.push_str(&v);
     }
@@ -1892,9 +1894,11 @@ fn int_text(conv: char, v: i128, flags: &str, width: i64, prec: Option<i64>) -> 
 /// What bash's printf writes for these arguments (None for -v, which writes a variable, or another option): the
 /// format's escapes decoded and each conversion filled from the next argument: %s, %q and %Q the argument as written,
 /// %b decoded, %c its first character, the integer ones parsed and printed as bash does, the floating ones as `0`,
-/// %(fmt)T its fmt with strftime's `%n` a newline, `%t` a tab and the other `%X` dropped, %n nothing; width, precision
-/// (a `*` read like an integer argument) and flags applied. The format is reused while arguments remain. An invalid
-/// conversion or a `\c` in a %b argument ends the output.
+/// %(fmt)T its fmt with strftime's `%n` a newline, `%t` a tab (flags, width and E/O allowed before them) and the other
+/// `%X` dropped, %n nothing; width, precision (a `*` read like an integer argument) and flags applied, a NUL (%c of an
+/// empty argument, `\0` in %b) taking its place in the width and then dropped. The format is reused while arguments
+/// remain. An invalid conversion or a `\c` in a %b argument ends the output. Past 64 KiB the output stops: the
+/// caller denies text that long.
 fn printf_out(args: &[String]) -> Option<String> {
     let args = if args.first().is_some_and(|a| a == "--") {
         &args[1..]
@@ -1906,6 +1910,7 @@ fn printf_out(args: &[String]) -> Option<String> {
     let Some(fmt) = args.first() else { return Some(String::new()) };
     let f: Vec<char> = fmt.chars().collect();
     let (mut rest, mut out) = (&args[1..], String::new());
+    let mut size = 0usize; // characters in out, for the 64 KiB cap
     let at = |j: usize| f.get(j).copied();
     loop {
         let (mut used, mut i, mut lit) = (0usize, 0usize, 0usize);
@@ -1914,7 +1919,12 @@ fn printf_out(args: &[String]) -> Option<String> {
                 i += 1;
                 continue;
             }
-            out.push_str(&unescape(&f[lit..i].iter().collect::<String>(), "fmt").0);
+            let lit_text = unescape(&f[lit..i].iter().collect::<String>(), "fmt").0;
+            size += lit_text.chars().count();
+            out.push_str(&lit_text);
+            if size > 65536 {
+                return Some(out);
+            }
             if i == f.len() {
                 break;
             }
@@ -1969,13 +1979,26 @@ fn printf_out(args: &[String]) -> Option<String> {
                     let mut m = j + 1;
                     while m < k {
                         if f[m] == '%' && m + 1 < k {
-                            match f[m + 1] {
+                            // re.sub(r'%[-_0^#]*[0-9]*[EO]?(.)'): flags, width and E/O, then the field letter; when
+                            // the modifiers run to the end the last of them is the letter
+                            let mut p = m + 1;
+                            while p < k && "-_0^#".contains(f[p]) {
+                                p += 1;
+                            }
+                            while p < k && f[p].is_ascii_digit() {
+                                p += 1;
+                            }
+                            if p < k && matches!(f[p], 'E' | 'O') {
+                                p += 1;
+                            }
+                            let p = p.min(k - 1);
+                            match f[p] {
                                 '%' => a.push('%'),
                                 'n' => a.push('\n'),
                                 't' => a.push('\t'),
                                 _ => {}
                             }
-                            m += 2;
+                            m = p + 1;
                         } else {
                             a.push(f[m]);
                             m += 1;
@@ -1997,7 +2020,7 @@ fn printf_out(args: &[String]) -> Option<String> {
             let mut stop = false;
             match conv {
                 'b' => (a, stop) = unescape(&arg_now, "b"),
-                'c' => a = arg_now.chars().take(1).collect(),
+                'c' => a = arg_now.chars().next().unwrap_or('\0').to_string(),
                 'd' | 'i' | 'o' | 'u' | 'x' | 'X' => a = int_text(conv, bash_int(&arg_now), &flags, width, prec),
                 'e' | 'E' | 'f' | 'F' | 'g' | 'G' | 'a' | 'A' => a = "0".into(),
                 'T' => {}
@@ -2009,14 +2032,10 @@ fn printf_out(args: &[String]) -> Option<String> {
             }
             let pad = " ".repeat((width.unsigned_abs() as usize).saturating_sub(a.len()).min(64));
             let a: String = a.into_iter().collect();
-            if width < 0 || flags.contains('-') {
-                out.push_str(&a);
-                out.push_str(&pad);
-            } else {
-                out.push_str(&pad);
-                out.push_str(&a);
-            }
-            if stop {
+            let piece = if width < 0 || flags.contains('-') { a + &pad } else { pad + &a }.replace('\0', "");
+            size += piece.chars().count();
+            out.push_str(&piece);
+            if stop || size > 65536 {
                 return Some(out);
             }
         }
@@ -2066,7 +2085,7 @@ fn echo_out(seg: &[String]) -> Vec<String> {
     }
     let text = seg[k..].join(" ");
     let first = if esc { unescape(&text, "echo").0 } else { text.clone() };
-    let second = unescape(&text, "b").0;
+    let second = unescape(&text, "b").0.replace('\0', "");
     if first == second { vec![first] } else { vec![first, second] }
 }
 
@@ -2124,6 +2143,27 @@ fn substs(t: &str) -> Vec<String> {
         }
     }
     res
+}
+
+/// Per raw line, whether the here-doc scan before #232 hid it from judging (a body or terminator line). That scan
+/// read the text with each backslash-newline joined as a space, so one of its lines is a raw line ending in `\`
+/// with the next ones.
+fn base_hidden(text: &str, lines: &[&str]) -> Vec<bool> {
+    let joined = text.replace("\\\n", " ");
+    let jl: Vec<&str> = joined.split('\n').collect();
+    let (mut exact, mut stripped): (HashMap<&str, Vec<usize>>, HashMap<&str, Vec<usize>>) = Default::default();
+    for (j, l) in jl.iter().enumerate() {
+        exact.entry(*l).or_default().push(j);
+        stripped.entry(py_strip(l)).or_default().push(j);
+    }
+    let mut first = vec![0];
+    first.extend((0..lines.len() - 1).filter(|&x| !lines[x].ends_with('\\')).map(|x| x + 1));
+    first.push(lines.len());
+    let mut hidden = vec![false; lines.len()];
+    for (op, (_, end)) in heredoc_cuts(&jl, &exact, &stripped) {
+        hidden[first[op + 1]..first[end + 1]].fill(true);
+    }
+    hidden
 }
 
 /// The cuts of the per-line here-doc scan from before #232: operator line -> (its `<<` position, terminator line);
@@ -2214,9 +2254,9 @@ fn heredoc_match(s: &[char]) -> Option<(bool, String)> {
 /// over newlines, each `$(…)` level with its own, a backtick substitution runs to the next unescaped backtick
 /// whatever is inside, and comments are skipped, so a `<<` inside an open quote opens no here-doc; a here-doc's
 /// line ends at the first newline outside quotes that no backslash escapes.
-/// Invariant (monotone against the per-line scan before #232, heredoc_cuts): a body is cut only where that scan
-/// makes the very same cut (operator line and position, body from the next line, same terminator line), so the
-/// lines hidden from judging are always a subset of what it hid; any other `<<` leaves the lines in the command.
+/// Invariant (monotone against the scan before #232, base_hidden): a body is cut only when every line it hides
+/// (body and terminator) was hidden by that scan too, so the lines hidden from judging are always a subset of what
+/// it hid; any other `<<` leaves the lines in the command.
 fn heredocs(text: &str) -> (String, Vec<(String, String)>) {
     let lines: Vec<&str> = text.split('\n').collect();
     let c: Vec<char> = text.chars().collect();
@@ -2236,7 +2276,7 @@ fn heredocs(text: &str) -> (String, Vec<(String, String)>) {
         m.get(key).and_then(|v| v.get(v.partition_point(|&j| j <= after)).copied())
     };
     let line_of = |p: usize| starts.partition_point(|&s| s <= p) - 1;
-    let base = if text.contains("<<") { heredoc_cuts(&lines, &exact, &stripped) } else { HashMap::new() };
+    let hidden = if text.contains("<<") { base_hidden(text, &lines) } else { Vec::new() };
     let (mut main, mut bodies): (Vec<String>, Vec<(String, String)>) = (Vec::new(), Vec::new());
     // one (closer, open quote, paren depth) per level: the command ('\0'), then each open `$(` (')') or backtick;
     // the open quote is '\'', '"' or '$' for `$'` (a backslash escapes in the last two), '\0' for none
@@ -2322,9 +2362,8 @@ fn heredocs(text: &str) -> (String, Vec<(String, String)>) {
             let end = pos.and_then(|p| {
                 let (dash, word) = heredoc_match(&c[p..i])?;
                 let e = first_after(if dash { &stripped } else { &exact }, &word, ln)?;
-                let lp = line_of(p);
-                // not the per-line scan's cut: no cut
-                (lp == ln && base.get(&lp) == Some(&(p - starts[lp], e))).then_some(e)
+                // a body hiding a line the old scan judged: no cut
+                hidden[ln + 1..=e].iter().all(|&h| h).then_some(e)
             });
             match end {
                 None => i += 1,
@@ -3397,6 +3436,11 @@ impl Judge<'_> {
         if has(SHELLS, &w) && k.is_none_or(|k| matches!(rest[k].as_str(), "/dev/stdin" | "/dev/fd/0" | "/proc/self/fd/0")) {
             let piped = if ctx.piped_in { ctx.pipe_shell.clone() } else { Vec::new() };
             for s in herestr.iter().cloned().chain(piped) {
+                if s.chars().count() > 65536 {
+                    // printf's format reuse multiplies; too large to judge
+                    self.deny("big-var", R_BIG)?;
+                    continue;
+                }
                 self.nested(&s, on_device, depth + 1, queued)?;
             }
         }
