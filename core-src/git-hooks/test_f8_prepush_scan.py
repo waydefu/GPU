@@ -82,6 +82,17 @@ NEW_FAKES = {
                                                     "xFAK" + "8Q~" + F10 * 3 + "F'"]),
     # Escaped JSON (`{\"clientSecret\":\"<secret>\"}`): a backslash on either side is a delimiter, as in gitleaks.
     "azure_ad_escaped": ('{\\"s\\":\\"FAK' + "8Q~" + F10 * 3 + 'F\\"}', ['{\\"s\\":\\"xFAK' + "8Q~" + F10 * 3 + 'F\\"}']),
+    # 2026-12-16 password inside a URL: short, placeholder word, variable, scp form, port and a later `@`.
+    "url_password": ("https://" + "deploy:" + F10 + "@host.invalid/r.git",
+                     ["https://" + "deploy:" + "FAKE0TE" + "@host.invalid/r.git",
+                      "https://" + "user:" + "PASSWORD" + "@host.invalid/r.git",
+                      "https://" + "user:" + "${DEPLOY_TOKEN}" + "@host.invalid/r.git",
+                      "https://" + "user:" + "<password>" + "@host.invalid/r.git",
+                      "git@" + "host.invalid:" + F10 + "/r.git",
+                      "https://" + "host.invalid:" + "8443/r?mail=someone" + "@host.invalid"]),
+    "url_password_no_user": ("redis://" + ":" + F10 + "@host.invalid:6379/0",
+                             ["docker://" + "node:" + "20-alpine" + "@sha256:" + H8 * 8,
+                              "redis://" + ":" + "FAKE0TE" + "@host.invalid:6379/0"]),
     "pypi": ("py" + "pi-AgEIcHlwaS5vcmc" + F10 * 5, ["py" + "pi-AgEIcHlwaS5vcmc" + F10 * 4 + "FAKE0TEST",
                                                     "py" + "pi-AgEJcHlwaS5vcmc" + F10 * 5]),
 }
