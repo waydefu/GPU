@@ -8,6 +8,7 @@
 # At most 3+1+3+1 = 8 s, under the clients' 10 s hook timeout: a hook the client itself kills
 # gives no verdict, and Codex and AGY then allow the call.
 # The input is read once and replayed, so a binary that consumed stdin before dying does not leave Python empty-handed.
+export F8_REDLINE_VIA=hook  # decision-log rows from this entry are hook calls
 b=/root/.claude/hooks/bin/f8-redline
 py=/root/.claude/hooks/f8-redline.py
 in=$(cat)
