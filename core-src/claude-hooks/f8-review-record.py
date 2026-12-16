@@ -22,9 +22,9 @@ review-rejects.jsonl next to the ledger; the reviewer is sent back once (exit 2)
 wrong model, which only a new reviewer can fix.
 
 A verdict that comes before its request (2026-12-16: the reviewer was dispatched before f8-ship review-request, and
-the verdict was dropped, so the review was done again): a sha named in the task prompt and in the end block that has
-no ledger record yet is checked the same way and kept in review-early.jsonl next to the ledger, as
-{"head_sha", "verdict": "approve"|"block", ...}. f8-ship takes it over when it records the request (at most an hour
+the verdict was dropped, so the review was done again): a sha in the end block that has no ledger record yet and that
+the task names as f8-ship's dispatch line does (`git diff <40-hex base>..<sha>`) is checked the same way and kept in
+review-early.jsonl next to the ledger, as {"head_sha", "verdict": "approve"|"block", "diff_base", ...}. f8-ship takes it over when it records the request (at most an hour
 later); the ledger itself never holds a verdict without its request.
 """
 import datetime
@@ -212,9 +212,11 @@ def main():
             reports = [r for r in (last, d.get("last_assistant_message")) if isinstance(r, str) and r.strip()]
         report = next((r for r in reports if end_block(r)), "")
         early = {}
-        if any(sha in named and sha not in asked for _, sha in end_block(report)):
+        bases = {m.group(2): m.group(1) for m in re.finditer(r"git diff ([0-9a-f]{40})\.\.([0-9a-f]{40})\b", prompt)}
+        if any(sha in bases and sha not in asked for _, sha in end_block(report)):
             seen = known()
-            early = {sha: {} for _, sha in end_block(report) if sha in named and sha not in asked and sha not in seen}
+            early = {sha: {"diff_base": bases[sha]} for _, sha in end_block(report)
+                     if sha in bases and sha not in asked and sha not in seen}
         if not asked and not early:
             return 0  # not dispatched for an f8-ship merge review
         targets = dict(early, **asked)
@@ -267,7 +269,8 @@ def main():
         if early_rows:
             with open(os.path.join(os.path.dirname(os.path.abspath(ledger_path())), "review-early.jsonl"), "a",
                       encoding="utf-8") as fh:
-                fh.write("".join(json.dumps(dict({"ts": ts, "head_sha": sha, "verdict": v}, **info)) + "\n"
+                fh.write("".join(json.dumps(dict({"ts": ts, "head_sha": sha, "verdict": v,
+                                                  "diff_base": early[sha]["diff_base"]}, **info)) + "\n"
                                  for v, sha in early_rows))
         if rejects:
             with open(os.path.join(os.path.dirname(os.path.abspath(ledger_path())), "review-rejects.jsonl"), "a",

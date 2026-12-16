@@ -539,12 +539,14 @@ class PreMerge(Base):
         with open(self.ledger) as fh:
             before = fh.read()
         calls = [bash("git status -sb"), bash(f"git diff {BASE}..{new}"), read("/x/f.py")]
-        self.transcript(f"Review the PR at {new}", f"fine\nF8-REVIEW: APPROVE {new}", calls=calls)
+        self.transcript(f"Review the PR at {new} (git diff {BASE}..{new} in /w)", f"fine\nF8-REVIEW: APPROVE {new}",
+                        calls=calls)
         self.assertEqual(self.hook(), (0, ""))
         row, = self.early_lines()
-        self.assertEqual((row["head_sha"], row["verdict"], row["model"], row["tool_calls"], row["source"]),
-                         (new, "approve", "opus", 3, "SubagentStop"))
-        self.transcript(f"Review the PR at {new}", f"bad\nF8-REVIEW: BLOCK {new}", calls=[read("/x/f.py")])
+        self.assertEqual((row["head_sha"], row["verdict"], row["diff_base"], row["model"], row["tool_calls"],
+                          row["source"]), (new, "approve", BASE, "opus", 3, "SubagentStop"))
+        self.transcript(f"Review the PR at {new} (git diff {BASE}..{new} in /w)", f"bad\nF8-REVIEW: BLOCK {new}",
+                        calls=[read("/x/f.py")])
         self.assertEqual(self.hook(), (0, ""))  # a BLOCK needs no proof
         self.assertEqual([r["verdict"] for r in self.early_lines()], ["approve", "block"])
         with open(self.ledger) as fh:
@@ -552,7 +554,7 @@ class PreMerge(Base):
 
     def test_red_early_approve_needs_the_same_proof(self):
         new = "e" * 40
-        self.transcript(f"Review the PR at {new}", f"fine\nF8-REVIEW: APPROVE {new}",
+        self.transcript(f"Review the PR at {new} (git diff {BASE}..{new} in /w)", f"fine\nF8-REVIEW: APPROVE {new}",
                         calls=[bash("git status -sb"), bash("ls"), read("/x/f.py")])
         code, err = self.hook()
         self.assertEqual(code, 2, err)
@@ -565,10 +567,14 @@ class PreMerge(Base):
         calls = [bash("git status -sb"), bash(f"git diff {BASE}..{new}"), read("/x/f.py")]
         self.transcript("Review the open PR", f"fine\nF8-REVIEW: APPROVE {new}", calls=calls)  # not in its task
         self.assertEqual(self.hook(), (0, ""))
+        self.transcript(f"Review commit {new}", f"fine\nF8-REVIEW: APPROVE {new}", calls=[bash("ls")])  # not f8-ship's
+        self.assertEqual(self.hook(), (0, ""))  # an ordinary commit review: never checked, never sent back
         self.append({"head_sha": new, "url": "u/e", "pr": 5, "status": "pre_block", "remote_url": "r"})
-        self.transcript(f"Review the PR at {new}", f"fine\nF8-REVIEW: APPROVE {new}", calls=calls)  # decided
+        self.transcript(f"Review the PR at {new} (git diff {BASE}..{new} in /w)", f"fine\nF8-REVIEW: APPROVE {new}",
+                        calls=calls)  # decided
         self.assertEqual(self.hook(), (0, ""))
         self.assertEqual(self.early_lines(), [])
+        self.assertEqual(self.reject_lines(), [])
         self.assertEqual(self.statuses()[new], "pre_block")
 
     def test_red_a_merged_sha_never_gets_a_pre_verdict(self):
