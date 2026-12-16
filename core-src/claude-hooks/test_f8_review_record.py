@@ -509,18 +509,67 @@ class PreMerge(Base):
                 self.assertEqual([(r["head_sha"], r["reason"]) for r in self.reject_lines()], [(A, reason)])
 
     def test_red_verdict_for_another_pr_or_an_unknown_sha(self):
-        """T8 RED: B's verdict changes only B; a sha the ledger does not know is ignored"""
+        """T8 RED: B's verdict changes only B; a sha the ledger does not know never reaches the ledger"""
         self.transcript(f"Review u/b at {B}", f"fine\nF8-REVIEW: APPROVE {B}")
         self.assertEqual(self.hook(), (0, ""))
         self.assertEqual(self.statuses(), {A: "requested", B: "pre_approve", self.P: "pending"})
         unknown = "e" * 40
         with open(self.ledger) as fh:
             before = fh.read()
-        self.transcript(f"Review u/e at {unknown}: git diff {BASE}..{unknown}", f"fine\nF8-REVIEW: APPROVE {unknown}")
+        calls = [bash("git status -sb"), bash(f"git diff {BASE}..{unknown}"), read("/x/f.py")]
+        self.transcript(f"Review u/e at {unknown}: git diff {BASE}..{unknown}", f"fine\nF8-REVIEW: APPROVE {unknown}",
+                        calls=calls)
         self.assertEqual(self.hook(), (0, ""))
         with open(self.ledger) as fh:
             self.assertEqual(fh.read(), before)
         self.assertEqual(self.reject_lines(), [])
+        self.assertEqual([(r["head_sha"], r["verdict"]) for r in self.early_lines()], [(unknown, "approve")])
+
+    # --- a verdict that comes before its request (2026-12-16) ---
+
+    def early_lines(self):
+        path = os.path.join(self.tmp.name, "review-early.jsonl")
+        if not os.path.exists(path):
+            return []
+        with open(path) as fh:
+            return [json.loads(line) for line in fh]
+
+    def test_verdict_before_its_request_is_kept_for_f8_ship(self):
+        new = "e" * 40
+        with open(self.ledger) as fh:
+            before = fh.read()
+        calls = [bash("git status -sb"), bash(f"git diff {BASE}..{new}"), read("/x/f.py")]
+        self.transcript(f"Review the PR at {new}", f"fine\nF8-REVIEW: APPROVE {new}", calls=calls)
+        self.assertEqual(self.hook(), (0, ""))
+        row, = self.early_lines()
+        self.assertEqual((row["head_sha"], row["verdict"], row["model"], row["tool_calls"], row["source"]),
+                         (new, "approve", "opus", 3, "SubagentStop"))
+        self.transcript(f"Review the PR at {new}", f"bad\nF8-REVIEW: BLOCK {new}", calls=[read("/x/f.py")])
+        self.assertEqual(self.hook(), (0, ""))  # a BLOCK needs no proof
+        self.assertEqual([r["verdict"] for r in self.early_lines()], ["approve", "block"])
+        with open(self.ledger) as fh:
+            self.assertEqual(fh.read(), before)  # the ledger never holds a verdict without its request
+
+    def test_red_early_approve_needs_the_same_proof(self):
+        new = "e" * 40
+        self.transcript(f"Review the PR at {new}", f"fine\nF8-REVIEW: APPROVE {new}",
+                        calls=[bash("git status -sb"), bash("ls"), read("/x/f.py")])
+        code, err = self.hook()
+        self.assertEqual(code, 2, err)
+        self.assertIn("no-evidence", err)
+        self.assertEqual(self.early_lines(), [])
+        self.assertEqual([(r["head_sha"], r["reason"]) for r in self.reject_lines()], [(new, "no-evidence")])
+
+    def test_red_early_needs_the_sha_in_the_task_and_no_ledger_record(self):
+        new = "e" * 40
+        calls = [bash("git status -sb"), bash(f"git diff {BASE}..{new}"), read("/x/f.py")]
+        self.transcript("Review the open PR", f"fine\nF8-REVIEW: APPROVE {new}", calls=calls)  # not in its task
+        self.assertEqual(self.hook(), (0, ""))
+        self.append({"head_sha": new, "url": "u/e", "pr": 5, "status": "pre_block", "remote_url": "r"})
+        self.transcript(f"Review the PR at {new}", f"fine\nF8-REVIEW: APPROVE {new}", calls=calls)  # decided
+        self.assertEqual(self.hook(), (0, ""))
+        self.assertEqual(self.early_lines(), [])
+        self.assertEqual(self.statuses()[new], "pre_block")
 
     def test_red_a_merged_sha_never_gets_a_pre_verdict(self):
         """M1 RED: P was merged (pending); a `requested` record appended for it later does not make its BLOCK a
