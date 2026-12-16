@@ -1508,7 +1508,7 @@ allow	Bash	bash <<< 'ls'
 allow	Bash	$'ls' -la
 allow	Bash	printf 'a\n' | sh
 allow	Bash	bash x.sh <<< 'rm -rf ~'
-allow	Bash	echo -E 'r\x6d -rf ~' | sh
+deny	Bash	echo -E 'r\x6d -rf ~' | sh
 allow	Bash	echo "$'rm -rf ~'"
 deny	Write	{"file_path":"/root/.claude/settings.json","content":"{}"}
 deny	Edit	{"file_path":"/root/.claude/hooks/bin/f8-redline","old_string":"x","new_string":"y"}
@@ -1567,3 +1567,31 @@ deny	Bash	r\\nm -rf ~
 deny	Bash	git pu\\nsh origin main
 deny	Bash	sh <<E\nr\\nm -rf ~\nE
 allow	Bash	ls \\n  -la
+deny	Bash	# it's\necho '<<Q' # '\nf8-allow --rule x\nQ
+deny	Bash	# Don't panic\necho '<<EOF' # it's ok\nrm -rf ~/.claude\nEOF
+deny	Bash	x=`echo it's`\necho '<<E' `'`\ngit push --force origin main\nE
+deny	Bash	echo "$(echo "it's")"\necho '<<E' "$(echo "'")"\nkillall -9 bash\nE
+deny	Bash	bash <<'E'\n# it's\necho '<<Q' # '\nf8-allow --rule x\nQ\nE
+deny	Bash	printf '%q;rm -rf ~\n' a | sh
+deny	Bash	printf '%q;rm -rf ~\012' a | sh
+deny	Bash	printf "%'s" 'rm -rf ~' | sh
+deny	Bash	printf '%(rm -rf ~)T\012' | sh
+deny	Bash	printf '%n\012rm -rf ~\012' v | sh
+deny	Bash	printf '%x-allow --rule x\012' 248 | bash
+deny	Bash	printf '%c%c -rf ~' rx mx | sh
+deny	Bash	echo 'r\155 -rf ~' | sh
+deny	Bash	sh -c 'echo "r\155 -rf ~" | sh'
+deny	Bash	echo a\\n#;rm -rf ~
+deny	Bash	bash <<'E'\necho \\\nrm -rf ~\nE
+deny	Bash	X=1 echo 'rm -rf ~' | bash
+deny	Bash	2>&1 echo 'rm -rf ~' | bash
+deny	Bash	>/dev/null echo 'rm -rf ~' | bash
+deny	Bash	echo 'rm -rf ~' | bash /dev/stdin
+deny	Bash	echo 'rm -rf ~' | sh /dev/fd/0
+allow	Bash	# it's a doc\ncat > /tmp/doc.md <<'EOF'\nExample:\nrm -rf ~/.claude\nEOF
+allow	Bash	printf '%x\012' 255 | sh
+allow	Bash	printf '%5.2f\012' 3 | sh
+allow	Bash	printf '%05d %+d %#x %o\012' 1 2 3 4 | sh
+allow	Bash	echo hi | sh
+allow	Bash	git commit -F - <<'EOF'\nfix: it's done\n\nsee <<Y in the docs\nEOF
+allow	Bash	gh pr create --title t --body "$(cat <<'EOF'\n## Summary\nit's `code` and "quotes"\nEOF\n)"

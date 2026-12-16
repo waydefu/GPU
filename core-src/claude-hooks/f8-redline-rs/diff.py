@@ -137,7 +137,10 @@ ATOMS = [';', '|', '||', '&&', '&', '|&', '(', ')', '$(', '`', '>', '>>', '2>&1'
          # bash's escape tables ($'..', echo -e, printf format and %b), printf conversions, `+` shell options, quotes over lines
          '\\c', '\\c\\\\', '\\c\u0280', '\\c?', '\\U8', '\\U80000000', '\\U7fffffff', '\\0', '\\012', '\\47', '\\0101',
          '%s', '%b', '%%', '%.2s', '%-3s', '%*s', '%(%Y)T', '%y', "printf '%s' ", 'printf -- ', 'printf -v x ', ' +x', 'bash +o posix ',
-         "'x\n<<E'\n", "$'x\\n<<E'\n", '"a\n<<E"\n', "'\\\n", '#\\\n']
+         "'x\n<<E'\n", "$'x\\n<<E'\n", '"a\n<<E"\n', "'\\\n", '#\\\n',
+         # comments, backticks and $(…) inside the here-doc scan; printf conversions; echo after assignments; stdin paths
+         "# it's\n", "`'`", '"$(echo "\'")"', '%q', "%'s", '%(x)T', '%n', '%x', '%#5.3x', '%c', 'X=1 echo ', '2>&1 echo ',
+         ' /dev/stdin', "echo '<<Q' # '\n"]
 # rule 17: package runners, their options, file and directory operands, the queue
 HEAVY_ATOMS = ['npx ', 'npm ', 'pnpm ', 'yarn ', 'corepack ', 'corepack pnpm@9 ', 'pnpm exec ', 'pnpm dlx ', 'npm run ', 'yarn run ',
                'vitest ', 'vitest run ', 'vitest related ', 'playwright test ', 'tsc ', 'eslint ', 'cargo test ', 'cargo +nightly ',

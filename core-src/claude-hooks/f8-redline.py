@@ -723,18 +723,21 @@ def unescape(s, mode="ansi"):
 
 def ansi_c(text, comments=False):
     """The text with bash's quoting read: `$'...'` outside quotes rewritten as the plain '...' string bash makes of
-    it, `$"..."` as "...", a backslash-newline outside single quotes removed (bash joins the lines), and (comments) a `#` that starts a
-    word outside quotes dropped up to the newline. An unterminated `$'` leaves the rest as it is."""
+    it, `$"..."` as "...", a backslash-newline outside single quotes removed (bash joins the lines), and (comments) a
+    `#` that starts a word outside quotes (after what is written so far) dropped up to the newline. An unterminated
+    `$'` leaves the rest as it is."""
     if '$' not in text and '\\\n' not in text and not (comments and '#' in text):
         return text
-    out, sq, dq, i = [], False, False, 0
+    out, sq, dq, i, last = [], False, False, 0, ''  # last: the last character written
     while i < len(text):
         c = text[i]
         if c == '\\' and not sq:
-            out.append('' if text.startswith('\\\n', i) else text[i:i + 2]); i += 2; continue
+            if not text.startswith('\\\n', i):
+                out.append(text[i:i + 2]); last = text[i:i + 2][-1]
+            i += 2; continue
         if c == '$' and not sq:
             if text.startswith('$$', i):
-                out.append('$$'); i += 2; continue
+                out.append('$$'); last = '$'; i += 2; continue
             if text.startswith("$'", i) and not dq:
                 j = i + 2
                 while j < len(text) and text[j] != "'":
@@ -743,7 +746,7 @@ def ansi_c(text, comments=False):
                     out.append(text[i:])
                     break
                 out.append("'" + unescape(text[i + 2:j])[0].replace("'", "'\\''") + "'")
-                i = j + 1
+                i, last = j + 1, "'"
                 continue
             if text.startswith('$"', i) and not dq:
                 i += 1
@@ -752,11 +755,11 @@ def ansi_c(text, comments=False):
             sq = not sq
         elif c == '"' and not sq:
             dq = not dq
-        elif comments and c == '#' and not sq and not dq and (i == 0 or text[i - 1] in ' \t\n;&|('):
+        elif comments and c == '#' and not sq and not dq and (not last or last in ' \t\n;&|('):
             j = text.find('\n', i)
             i = len(text) if j < 0 else j
             continue
-        out.append(c); i += 1
+        out.append(c); last = c; i += 1
     return ''.join(out)
 
 
@@ -769,11 +772,45 @@ def num(a, cap=10 ** 6):
     return -v if a.startswith('-') else v
 
 
+def bash_int(a):
+    """An integer argument as bash's printf reads it: leading blanks, a sign, then 0x hex, leading-0 octal or decimal
+    (the longest valid prefix; none is 0), or `'c`/`"c`, the character's code; clamped to 64 bits."""
+    s = a.lstrip(' \t\n\r\f\v')
+    if s[:1] in ("'", '"'):
+        return ord(s[1]) if len(s) > 1 else 0
+    m = re.match(r'([+-]?)(?:0[xX]([0-9a-fA-F]+)|(0[0-7]*)|([1-9][0-9]*))', s)
+    if not m:
+        return 0
+    d, base = (m.group(2), 16) if m.group(2) else (m.group(3), 8) if m.group(3) else (m.group(4), 10)
+    d = d.lstrip('0')
+    v = 2 ** 64 if len(d) > 30 else int(d or '0', base)
+    v = -v if m.group(1) == '-' else v
+    return max(-2 ** 63, min(v, 2 ** 63 - 1))
+
+
+def int_text(conv, v, flags, width, prec):
+    """%d %i %u %o %x %X of v as C's printf writes it (zero padding and precision capped at 64 digits)."""
+    if conv in "di":
+        sign, digits = '-' if v < 0 else '+' if '+' in flags else ' ' if ' ' in flags else '', str(abs(v))
+    else:
+        sign, digits = '', format(v % 2 ** 64, 'd' if conv == 'u' else conv)
+    if prec is not None and prec >= 0:
+        digits = '' if prec == 0 and digits == '0' else digits.rjust(min(prec, 64), '0')
+    if '#' in flags and conv == 'o' and not digits.startswith('0'):
+        digits = '0' + digits
+    elif '#' in flags and conv in 'xX' and v % 2 ** 64:
+        digits = '0' + conv + digits
+    if '0' in flags and '-' not in flags and prec is None and width > 0:
+        digits = digits.rjust(min(width, 64) - len(sign), '0')
+    return sign + digits
+
+
 def printf_out(args):
     """What bash's printf writes for these arguments (None for -v, which writes a variable, or another option): the
-    format's escapes decoded, each %-conversion filled with the next argument (%b decoded, %c its first character,
-    the others the argument as written, width and precision applied), and the format reused while arguments remain.
-    An invalid conversion or a `\\c` in a %b argument ends the output."""
+    format's escapes decoded and each conversion filled from the next argument: %s, %q and %Q the argument as written,
+    %b decoded, %c its first character, the integer ones parsed and printed as bash does, the floating ones as `0`,
+    %(fmt)T its fmt without strftime's `%X`, %n nothing; width, precision and flags applied. The format is reused while
+    arguments remain. An invalid conversion or a `\\c` in a %b argument ends the output."""
     if args[:1] == ["--"]:
         args = args[1:]
     elif args and len(args[0]) > 1 and args[0].startswith('-'):
@@ -794,7 +831,7 @@ def printf_out(args):
                 out.append('%'); i += 2; lit = i
                 continue
             j, flags, width, prec = i + 1, "", 0, None
-            while j < len(fmt) and fmt[j] in "-+ #0":
+            while j < len(fmt) and fmt[j] in "-+ #0'":
                 flags += fmt[j]; j += 1
             if fmt[j:j + 1] == '*':
                 width, used, j = num(rest[used] if used < len(rest) else ""), used + 1, j + 1
@@ -812,47 +849,92 @@ def printf_out(args):
                     while j < len(fmt) and fmt[j] in '0123456789':
                         j += 1
                     prec = num(fmt[k:j])
-            while j < len(fmt) and fmt[j] in "hlLqjzt":
+            while j < len(fmt) and fmt[j] in "hlLjzt":
                 j += 1
-            conv = fmt[j:j + 1]
-            if conv == '(':  # %(datefmt)T
+            conv, a = fmt[j:j + 1], ""
+            if conv == '(':  # %(datefmt)T: the text of datefmt; its %X fields are digits or names
                 k = fmt.find(')T', j)
-                conv, j = ('T', k + 1) if k >= 0 else ('', j)
-            if not conv or conv not in "diouxXeEfFgGaAcsbqQT":
+                if k < 0:
+                    return ''.join(out)
+                a = re.sub(r'%(.)', lambda m: '%' if m.group(1) == '%' else '', fmt[j + 1:k], flags=re.S)
+                conv, j = 'T', k + 1
+            elif not conv or conv not in "diouxXeEfFgGaAcsbqQn":
                 return ''.join(out)
-            a = rest[used] if used < len(rest) else ""
+            arg = rest[used] if used < len(rest) else ""
             used += 1
+            i = lit = j + 1
             stop = False
+            if conv == 'n':
+                continue
             if conv == 'b':
-                a, stop = unescape(a, "b")
+                a, stop = unescape(arg, "b")
             elif conv == 'c':
-                a = a[:1]
-            if conv in "sbqQ" and prec is not None and prec >= 0:
+                a = arg[:1]
+            elif conv in "diouxX":
+                a = int_text(conv, bash_int(arg), flags, width, prec)
+            elif conv in "eEfFgGaA":
+                a = '0'
+            elif conv != 'T':
+                a = arg
+            if conv in "sbqQT" and prec is not None and prec >= 0:
                 a = a[:prec]
             pad = ' ' * min(max(abs(width) - len(a), 0), 64)
             out.append(a + pad if width < 0 or '-' in flags else pad + a)
             if stop:
                 return ''.join(out)
-            i = lit = j + 1
         if not used or len(rest) <= used:
             return ''.join(out)
         rest = rest[used:]
 
 
+def redir_op(t):
+    return bool(t) and all(c in '<>&|' for c in t) and ('<' in t or '>' in t)
+
+
 def echo_out(seg):
-    """What an echo/printf segment writes into a pipe, as a shell reading it gets it (echo's own options dropped,
-    escapes decoded for `echo -e`; printf as printf_out); None for another command."""
+    """What an echo/printf segment writes into a pipe, as a shell reading it may get it ([] for another command;
+    leading assignments and redirections skipped). echo drops its own options; its text counts as bash's echo writes
+    it and, since dash's and zsh's echo decode escapes by default, also decoded (the %b table). printf as printf_out."""
+    k = 0
+    while k < len(seg):
+        if re.match(r'[A-Za-z_]\w*=', seg[k]):
+            k += 1
+        elif redir_op(seg[k]):
+            k += 2
+        elif seg[k].isdigit() and k + 1 < len(seg) and redir_op(seg[k + 1]):
+            k += 1
+        else:
+            break
+    seg = seg[k:]
     if seg[:1] == ["printf"]:
-        return printf_out(seg[1:])
+        o = printf_out(seg[1:])
+        return [] if o is None else [o]
     if seg[:1] != ["echo"]:
-        return None
+        return []
     k, esc = 1, False
     while k < len(seg) and re.fullmatch(r'-[neE]+', seg[k]):
         for ch in seg[k][1:]:
             esc = True if ch == 'e' else False if ch == 'E' else esc
         k += 1
     text = ' '.join(seg[k:])
-    return unescape(text, "echo")[0] if esc else text
+    outs = [unescape(text, "echo")[0] if esc else text, unescape(text, "b")[0]]
+    return outs[:1] if outs[0] == outs[1] else outs
+
+
+def drop_line_joins(s):
+    """A here-doc body with each backslash-newline removed, as bash reads it: a backslash that is itself escaped
+    (`\\\\` before the newline) joins nothing."""
+    if '\\\n' not in s:
+        return s
+    out, i = [], 0
+    while i < len(s):
+        if s[i] == '\\':
+            if s[i + 1:i + 2] != '\n':
+                out.append(s[i:i + 2])
+            i += 2
+        else:
+            out.append(s[i]); i += 1
+    return ''.join(out)
 
 
 def plain_subst(s):
@@ -1401,8 +1483,10 @@ class Judge:
     @staticmethod
     def heredocs(text):
         """Split here-doc bodies out. Returns (main_text, [(heredoc_line, body)]). Quotes (`'…'`, `"…"`, `$'…'`) carry
-        over newlines, so a `<<` inside an open quote opens no here-doc; a here-doc's line ends at the first newline
-        outside quotes that no backslash escapes."""
+        over newlines, each `$(…)`/backtick level with its own, and comments are skipped, so a `<<` inside an open
+        quote opens no here-doc; a here-doc's line ends at the first newline outside quotes that no backslash escapes.
+        A body is cut only where the per-line scan (_heredoc_pos, the scan before #232) sees the same `<<` too: where
+        the two disagree the lines stay in the command and are judged."""
         lines, starts, k = text.split('\n'), [], 0
         exact, loose = {}, {}  # line -> indices, built once: an unterminated `<<X` per line is linear, not quadratic
         for j, ln in enumerate(lines):
@@ -1411,30 +1495,60 @@ class Judge:
             exact.setdefault(ln, []).append(j)
             loose.setdefault(ln.strip(), []).append(j)  # `<<-`: lstrip('\t') then strip() == strip()
         main, bodies, n = [], [], len(text)
-        seg, pos, q, arith, i = 0, None, "", 0, 0  # q: the open quote, "'", '"' or "$'" (a backslash escapes in the last two)
+        # one [closer, open quote, paren depth] per level: the command, then each open `$(` (closer ')') or backtick;
+        # the open quote is "'", '"' or "$'" (a backslash escapes in the last two)
+        st = [["", "", 0]]
+        seg, pos, arith, prev, i = 0, None, 0, "\n", 0  # prev: the last character read, for a comment's word start
         while i < n:
-            c = text[i]
-            if c == '\\' and q != "'":
+            c, f = text[i], st[-1]
+            if c == '\\' and f[1] != "'":
+                prev = prev if text.startswith('\\\n', i) else text[i + 1:i + 2]
                 i += 2; continue
-            if q:
-                if c == "'" and q != '"' or c == '"' and q == '"':
-                    q = ""
+            if f[1] in ("'", "$'"):
+                if c == "'":
+                    f[1] = ""
+            elif f[1] == '"':
+                if c == '"':
+                    f[1] = ""
+                elif text.startswith('$(', i) and not text.startswith('$((', i):
+                    st.append([")", "", 0]); prev = '('; i += 2; continue
+                elif c == '`':
+                    st.append(["`", "", 0])
             elif c in "'\"":
-                q = c
+                f[1] = c
             elif text.startswith(("$'", "$$"), i):
-                q = "$'" if text[i + 1] == "'" else ""
-                i += 2; continue
+                f[1] = "$'" if text[i + 1] == "'" else ""
+                prev = text[i + 1]; i += 2; continue
             elif text.startswith('$((', i):
-                arith += 1; i += 3; continue
+                arith += 1; prev = '('; i += 3; continue
             elif arith and text.startswith('))', i):
-                arith -= 1; i += 2; continue
+                arith -= 1; prev = ')'; i += 2; continue
+            elif text.startswith('$(', i):
+                st.append([")", "", 0]); prev = '('; i += 2; continue
+            elif c == '`':
+                if f[0] == '`':
+                    st.pop()
+                else:
+                    st.append(["`", "", 0])
+            elif c == '(' and f[0] == ')':
+                f[2] += 1
+            elif c == ')' and f[0] == ')':
+                if f[2]:
+                    f[2] -= 1
+                else:
+                    st.pop()
+            elif c == '#' and prev in ' \t\n;&|(':
+                j = text.find('\n', i)
+                i = n if j < 0 else j
+                continue
             elif not arith and pos is None and text.startswith('<<', i) and not text.startswith('<<<', i) and \
                     (i == 0 or text[i - 1] != '<'):
                 pos = i
             elif c == '\n':
                 m = re.match(r'<<(-?)\s*([\'"]?)([^\s\'";|&)<>]+)\2', text[pos:i]) if pos is not None else None
                 line, end, ln = text[seg:i], None, bisect.bisect_right(starts, i) - 1
-                if m:
+                lp = bisect.bisect_right(starts, pos) - 1 if m else 0
+                if m and Judge._heredoc_pos(lines[lp]) == pos - starts[lp]:
                     idx = (loose if m.group(1) else exact).get(m.group(3), [])
                     k = bisect.bisect_right(idx, ln)
                     end = idx[k] if k < len(idx) else None
@@ -1444,8 +1558,9 @@ class Judge:
                 else:
                     bodies.append((line, '\n'.join(lines[ln + 1:end])))  # whole line: `cat <<EOF | bash` feeds bash
                     i = starts[end + 1] if end + 1 < len(lines) else n + 1
-                seg, pos, arith = i, None, 0
+                seg, pos, arith, prev = i, None, 0, '\n'
                 continue
+            prev = c
             i += 1
         if seg <= n:
             main.append(text[seg:])
@@ -1458,6 +1573,29 @@ class Judge:
         if not any(interp(os.path.basename(w)) for h, _ in bodies for w in Judge.lex(h)):
             return text
         return main + ''.join('\n' + b for h, b in bodies if not any(interp(os.path.basename(w)) for w in Judge.lex(h)))
+
+    @staticmethod
+    def _heredoc_pos(line):
+        sq = dq = False
+        arith = 0
+        i = 0
+        while i < len(line):
+            c = line[i]
+            if c == '\\' and not sq:
+                i += 2; continue
+            if c == "'" and not dq:
+                sq = not sq
+            elif c == '"' and not sq:
+                dq = not dq
+            elif not sq and not dq:
+                if line.startswith('$((', i):
+                    arith += 1; i += 3; continue
+                if arith and line.startswith('))', i):
+                    arith -= 1; i += 2; continue
+                if not arith and line.startswith('<<', i) and not line.startswith('<<<', i) and (i == 0 or line[i - 1] != '<'):
+                    return i
+            i += 1
+        return None
 
     def heavy_direct(self):
         """Rule 17, after every other rule has let the command through (a catastrophic deny must not hide behind a
@@ -1516,7 +1654,7 @@ class Judge:
         ctx = {"cwd_frozen": bool(here and fz(self.cwd0)),
                "cwd_live": bool(here and LIVE_DIR.search(GLOB.sub('', self.cwd0))), "pipe_frozen": False,
                "blk_frozen": 0, "cd_seen": False, "piped_in": False, "cwd": self.cwd0 if here else "",
-               "pipe_text": None, "pipe_shell": None}
+               "pipe_text": None, "pipe_shell": []}
         seg, piped = [], False
         # an unquoted $(…) or `…` in command position: [closer, open depth, names f8-allow]; `args` then holds
         # True while the words after it (its arguments) are collected
@@ -1561,7 +1699,7 @@ class Judge:
                 if sub is not None and allow_word(t):
                     sub[2] = True
         for hline, body in bodies:
-            body = body.replace('\\\n', '')
+            body = drop_line_joins(body)
             ptoks = self.lex(hline)
             words = [os.path.basename(w) for w in ptoks]
             # a body fed to python/perl/node/ruby is script text, judged like `python3 -c` text (rule 16)
@@ -1997,8 +2135,8 @@ class Judge:
             self.deny("guard-pass", R_PASS)
         # a shell that reads its script from stdin (no -c text, no script operand; `-s` too) runs a here-string and what
         # echo/printf pipes in: judged like `bash -c` text
-        if w in SHELLS and k is None:
-            for s in herestr + ([ctx["pipe_shell"]] if ctx["piped_in"] and ctx["pipe_shell"] is not None else []):
+        if w in SHELLS and (k is None or rest[k] in ("/dev/stdin", "/dev/fd/0", "/proc/self/fd/0")):
+            for s in herestr + (ctx["pipe_shell"] if ctx["piped_in"] else []):
                 self.nested(s, on_device, depth + 1, queued)
 
     @staticmethod
