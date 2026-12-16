@@ -68,3 +68,12 @@
   | 12-15 02:18 | 主會話（部署後檢查） | 對現役程式跑測試 | 7 |
 
   其餘 54 行沒有逐行歸屬。旁證：其中 75 行的 `cmd_sha` 算出來和 `f8-redline.cases.tsv` 的案例一模一樣（client `claude`，cwd 為空，也就是腳本餵的輸入沒帶 cwd）。同一晚另一支腳本 `h.py` 有設 `HOME=/tmp`，就沒有寫進正式紀錄。正式測試 `f8-redline.test.sh`、`f8-redline.client-test.sh`、`f8-redline-rs/diff.py` 都有導開紀錄，不是來源。這份紀錄從 12-10 開始，在這之前沒有發生過同樣的事。之後用它算擋下次數，要排除這段時間。
+
+## 12-16 收工（晚間修正）
+
+- 守門紀錄的根治：每筆決策紀錄最後多一欄 `via`，正式 hook 呼叫寫 `hook`，腳本直接呼叫寫 `direct`（[#242](https://github.com/waydefu/GPU/pull/242)，12-16 部署 `6274f4f`）。之後統計守門擋下次數只算 `via != "direct"`；12-16 以前的列沒有 `via`，照上表扣除。Claude Code 的新 hook 字串要開新會話才載入。
+- 審查紀錄 hook：任務派去審的待審 sha 漏寫結論時退回一次；只是順帶提到的 sha 不追問（[#240](https://github.com/waydefu/GPU/pull/240)，已部署）。`f8-update` 測試補驗中途補回（同 PR）。
+- `/root/fpt.*` 36 個資料夾（12-08 fastpath 測試殘留，mount 案例讓 `rm -rf` 刪錯邊）已刪；`g-review.sh` 改放在 `/root/.cache/f8fp-review/<工作目錄 cksum>`，每次開跑先清（[#241](https://github.com/waydefu/GPU/pull/241)）。預設工作目錄 `job/` 裡的舊副本沒換（`stage-work.sh` 不寫那裡）。
+- Hermes：D1 驗收通過（`TracerPid`）；手機外掛升 2.0.3；firebase 的過時 `connect_timeout` 拿掉；`compression.codex_responses_native` 依使用者決定維持 `false`（要看得到 Hermes 自己的摘要）。
+- `mcp__ccd_pr__set_monitor` 由使用者加進允許清單（12-16），開 PR 後的 Auto-fix 不再被自動模式擋。
+- 刻意不修（只在刻意製造的輸入下出現）：`F8FP_TMP` 含空白時 fptests 會寫到 base 外；`F8_REDLINE_VIA` 含 U+10F800..U+10FFFF 時 Python 與 Rust 的標籤不同。
