@@ -11,13 +11,13 @@
 ### B1. 「外接 App」沒滿版，Linux 開著時外接螢幕還是 Linux 桌面
 - **症狀**：從「F8 外接 → 外接 App」開《鳴潮》，外接螢幕顯示手機鏡像（沒滿版）；Linux 桌面開在外接螢幕時則一直是 Linux 桌面。小工具沒有報錯。
 - **原因**：A1 的 `move-stack` 有搬過去，但很多 App 的開場畫面會用新工作（`FLAG_ACTIVITY_NEW_TASK`）叫下一個畫面。這次啟動找到的是已在外接螢幕的工作，可是外接螢幕不准開畫面（`Not allow to launch ... on display 4`、`Failed to put Task ... on display 4`），Android 就把整個工作搬回手機（events log `wm_task_moved [task,task,0,...]`，原因 `bringingFoundTaskToFront`）。《鳴潮》在搬過去 1.1 秒後被彈回；104 工作快找 0.5 秒內；Canva 約 2.5 秒與 11.5 秒各一次。小工具只在搬完當下檢查一次，所以看不出來。另外舊版用 `am start -S`，會把已經開著的 App 強制關掉重開（遊戲進度跟著沒了）。
-- **修法**：`f8-app-launcher` 搬完後在手機上起一個監聽（`/data/local/tmp/f8-extwatch.sh`，`nohup` 脫離 adb 連線；手機端的啟動、搬移、驗證與起監聽合併成一次 `adb shell sh -s`，整個流程約 3.8 秒）：跟著 `logcat -b events` 的 `wm_task_moved`／`wm_task_removed`，這個 App 的工作一離開外接螢幕就搬回去（實測 0.21–0.24 秒）。App 沒有工作了（關掉）、搬移失敗（拔線）、搬超過 50 次或滿 12 小時就自己結束；同一個 App 再開一次會先停掉舊的監聽。拿掉 `-S`。紀錄在手機的 `/data/local/tmp/f8-extwatch.<套件>.log`。備份：`$PREFIX/bin/f8-app-launcher.bak-20261218-watch`。
+- **修法**：`f8-app-launcher` 搬完後在手機上起一個監聽（`/data/local/tmp/f8-extwatch.sh`，`nohup` 脫離 adb 連線；手機端的啟動、搬移、驗證與起監聽合併成一次 `adb shell sh -s`，整個流程約 3.8 秒）：跟著 `logcat -b events` 的 `wm_task_moved`／`wm_task_removed`，這個 App 的工作一離開外接螢幕就搬回去（實測 0.21–0.24 秒）。App 沒有工作了（關掉）、搬移失敗（拔線）、搬超過 50 次，或滿 12 小時後的下一個視窗事件時，就自己結束；同一個 App 再開一次會先停掉舊的監聽。拿掉 `-S`。紀錄在手機的 `/data/local/tmp/f8-extwatch.<套件>.log`。備份：`$PREFIX/bin/f8-app-launcher.bak-20261218-watch`。
 - **避免**：`/data/local/tmp` 不准 shell 建 fifo（`mkfifo: Permission denied`），要用管線；`adb shell input` 在 `persist.security.adbinput=0` 時被拒，不能拿來模擬點擊。真正的根治（外接螢幕可直接開 App）仍需 A1 那些被擋的路。
 
 ### B2. 外接 App 上鍵盤滑鼠沒反應（《鳴潮》），104 卻可以
 - **症狀**：《鳴潮》在外接螢幕上，鍵盤滑鼠都沒反應；其他 App 有時正常。
 - **原因**：跟遊戲無關。當時 Linux 桌面（Termux:X11）在手機螢幕上、握有輸入焦點，並開著指標擷取（`dumpsys input`：`Pointer Capture: RELATIVE`，視窗 `com.termux.x11`）。指標擷取會把滑鼠整個交給那個視窗，不管滑鼠綁在哪個螢幕；鍵盤則送到有焦點的螢幕（`mTopFocusedDisplayId=0`），所以兩者都進了手機上的 Linux。
-- **修法**：`move-stack` 本身會把焦點交給外接螢幕，焦點離開 X11 時 Android 會解除它的擷取（實測 `UNCAPTURED`、`mTopFocusedDisplayId=4`）。`f8-app-launcher` 搬完後在背景跑 `f8-mouse-external` 綁滑鼠；Linux 桌面在手機上時跳提示，因為碰手機螢幕會讓 X11 拿回焦點與擷取。App 關掉後焦點回到外接螢幕上的 X11，幾秒內自己重新擷取（實測）。
+- **修法**：`move-stack` 本身會把焦點交給外接螢幕，焦點離開 X11 時 Android 會解除它的擷取（實測 `UNCAPTURED`、`mTopFocusedDisplayId=4`）。`f8-app-launcher` 搬完後在背景跑 `f8-mouse-external` 綁滑鼠（有接外接指標裝置時才跑，免得沒滑鼠時每次跳錯誤提示）；Linux 桌面在手機上時跳提示，因為碰手機螢幕會讓 X11 拿回焦點與擷取。App 關掉後焦點回到外接螢幕上的 X11，幾秒內自己重新擷取（實測）。
 - **避免**：鍵盤滑鼠「沒反應」先看 `dumpsys input` 的 `Current Window with Pointer Capture` 與 `dumpsys window` 的 `mTopFocusedDisplayId`，不要先怪 App。
 
 ### B3. 「禁止 HDMI 搶音訊」其實從沒生效
