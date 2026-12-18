@@ -374,6 +374,11 @@ def run_antigravity(app, s, dry, yes):
         if sh(["tar", "-xzf", tgz, "-C", stage, "--strip-components=1"], show=False)[0]:
             say("✗ 解壓失敗")
             return "FAILED"
+        # 2.42.0 renamed the executable to antigravity-app. Keep the old name as a relative link to it, so
+        # antigravity-hub-zh (AGENT_TOOL_ANTIGRAVITY_EXE=/opt/antigravity-hub/antigravity) and the checks below hold.
+        exe = stage / "antigravity"
+        if not exe.exists() and not exe.is_symlink() and (stage / "antigravity-app").is_file():
+            exe.symlink_to("antigravity-app")
         got = asar_version(stage / "resources/app.asar")
         if got != ver or not (stage / "antigravity").is_file():
             say(f"✗ 解出的版本是 {got}，不是 {ver}（或缺執行檔）")
