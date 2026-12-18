@@ -8,6 +8,7 @@
 | `termux-bin/` | Termux `$PREFIX/bin`（`/data/data/com.termux/files/usr/bin`） |
 | `usr-local-bin/` | PRoot Ubuntu `/usr/local/bin` |
 | `local-bin/` | PRoot Ubuntu `/root/.local/bin` |
+| `usr-local-share/` | PRoot Ubuntu `/usr/local/share`（只收原始碼；編好的 `.dex` 不進倉庫） |
 
 不在這裡、已收錄在別處的：
 
@@ -28,7 +29,7 @@
 | `termux-bin/f8-devmode`、`f8-gamemode` | 「F8 開發模式」／「F8 遊戲模式」：一鍵切換無線偵錯等設定 |
 | `termux-bin/f8-adb-port` | 找出無線偵錯（adb over TLS）的埠 |
 | `termux-bin/f8-app-launcher`、`f8-app-launcher-phone` | 在外接螢幕或手機上開 Android App（固定 adb 裝置） |
-| `termux-bin/f8-fullscreen`、`f8-mouse-external` | 外接螢幕的全螢幕與滑鼠設定。Android 17 起外接螢幕不能直接開 App，`f8desk-external` 與 `f8-app-launcher` 改成先開在手機再搬過去（`am display move-stack`），`f8-fullscreen` 不再列在「F8 外接」選單（`docs/PITFALLS-LOG.md` 2026-12-14） |
+| `termux-bin/f8-fullscreen`、`f8-mouse-external` | 外接螢幕的全螢幕與滑鼠設定。Android 17 起外接螢幕不能直接開 App，`f8desk-external` 與 `f8-app-launcher` 改成先開在手機再搬過去（`am display move-stack`），`f8-fullscreen` 不再列在「F8 外接」選單（`docs/PITFALLS-LOG.md` 2026-12-14）。2026-12-18 起 `f8-app-launcher` 搬完後在手機上留一個監聽，App 被 Android 彈回手機時立即搬回；開 App 時順便綁滑鼠、確認媒體音訊不走 HDMI（`docs/PITFALLS-LOG.md` B1–B3） |
 | `termux-bin/f8-pulse-restart` | 重啟 Termux PulseAudio（AAudio sink＋給 PRoot 的 localhost TCP） |
 | `termux-bin/f8-x11gpu` | 實驗版 `com.waydefu.x11gpu` 並排啟動器 |
 | `usr-local-bin/f8-update`、`f8-update.test.py` | 更新中心：Claude、ChatGPT、Cursor、Antigravity、Hermes 的檢查與更新；Hermes 更新後補回本機補丁 |
@@ -36,7 +37,7 @@
 | `usr-local-bin/f8-gpu` | 讓 glibc 程式經 `/opt/mesa-kgsl`（Turnip＋Zink）用 Adreno |
 | `usr-local-bin/f8-adb-port` | 從 PRoot 呼叫 Termux 端的 `f8-adb-port` |
 | `usr-local-bin/f8-android-apps` | rofi 選單開 Android App |
-| `usr-local-bin/f8-audio-route`、`f8-audio-restart` | 切換 Android 媒體音訊輸出（ADB lane 5038），切換後重啟 PulseAudio |
+| `usr-local-bin/f8-audio-route`、`f8-audio-restart` | 切換 Android 媒體音訊輸出（ADB lane 5038），切換後重啟 PulseAudio。手機端小程式的原始碼在 `usr-local-share/f8-audio-route/F8AudioRoute.java`；重編：`javac --release 11 F8AudioRoute.java` 後 `~/android-sdk/build-tools/36.0.0/d8 --min-api 30 --output . F8AudioRoute*.class`，產出的 `classes.dex` 改名為 `/usr/local/share/f8-audio-route/f8-audio-route.dex`（大小不同時工具會自動重推到手機）。2026-12-18 修了兩個錯：Android 17 的 `getAudioProductStrategies` 多了 `boolean` 參數（舊版一呼叫就當掉）；HDMI 位址 `controller=0;stream=0` 沒加引號被手機 shell 從分號截斷 |
 | `usr-local-bin/f8-ekbar-toggle`、`f8-mousebar-toggle` | 切換 Termux:X11 額外鍵列／滑鼠列 |
 | `usr-local-bin/f8-xfce-session` | XFCE session 環境（`DISPLAY`、fcitx） |
 | `usr-local-bin/hermes-desktop-f8` | Hermes 桌面版：獨立 shard，PATH 前置 f8hb（指令走 D1） |
