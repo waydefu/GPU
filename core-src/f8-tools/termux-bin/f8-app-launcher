@@ -81,21 +81,75 @@ fi
 mapfile -t ROWS < "$CACHE"
 [ "${#ROWS[@]}" -gt 0 ] || fail "F8：App 清單是空的"
 
-declare -a LABELS COMPONENTS
-for ROW in "${ROWS[@]}"; do
-    LABELS+=("${ROW%%$'\t'*}")
-    COMPONENTS+=("${ROW#*$'\t'}")
+# 2026-12-18 (user): the menu lists only the apps the user picked, not every launcher app on the phone (244).
+# One package name per line in $FAV_FILE; the menu's last two entries add or remove apps through a checkbox list.
+# First run seeds it with the apps used on the external display so far. Delete the file to start over.
+FAV_FILE="$HOME/.config/f8-external-apps/favorites"
+if [ ! -e "$FAV_FILE" ]; then
+    mkdir -p "${FAV_FILE%/*}"
+    printf '%s\n' com.kurogame.wutheringwaves.global com.m104 com.canva.editor > "$FAV_FILE"
+fi
+ADD_ITEM="＋ 加入 App…"
+DEL_ITEM="－ 移除 App…"
+
+# checkbox: prints the chosen indexes, one per line; nothing when cancelled or nothing ticked.
+pick_many() {
+    local title=$1; shift
+    local values
+    values="$(IFS=,; printf '%s' "$*")"
+    termux-dialog checkbox -t "$title" -v "$values" 2>/dev/null | jq -r '.values[]?.index' 2>/dev/null
+}
+
+while :; do
+    declare -A FAV=()
+    # A hand-edited file may lack the final newline: read that line too, and add the newline before appending.
+    P=  # `|| [ -n "$P" ]` would loop forever on a read error (e.g. a directory) with P left from the last pass
+    while IFS= read -r P || [ -n "$P" ]; do
+        [ -n "$P" ] && FAV["$P"]=1
+    done < "$FAV_FILE"
+    [ -s "$FAV_FILE" ] && [ -n "$(tail -c 1 "$FAV_FILE")" ] && echo >> "$FAV_FILE"
+
+    LABELS=(); COMPONENTS=(); OTHER_LABELS=(); OTHER_PKGS=(); FAV_PKGS=()
+    for ROW in "${ROWS[@]}"; do
+        L="${ROW%%$'\t'*}"; C="${ROW#*$'\t'}"; P="${C%%/*}"
+        if [ -n "${FAV[$P]:-}" ]; then
+            LABELS+=("$L"); COMPONENTS+=("$C"); FAV_PKGS+=("$P")
+        else
+            OTHER_LABELS+=("$L"); OTHER_PKGS+=("$P")
+        fi
+    done
+    MENU=("${LABELS[@]}" "$ADD_ITEM")
+    [ "${#LABELS[@]}" -gt 0 ] && MENU+=("$DEL_ITEM")
+
+    VALUES="$(IFS=,; printf '%s' "${MENU[*]}")"
+    RESULT="$(termux-dialog sheet -t 'F8 外接 App' -v "$VALUES" 2>/dev/null)" || exit 0
+    CODE="$(printf '%s' "$RESULT" | jq -r '.code // -1')"
+    INDEX="$(printf '%s' "$RESULT" | jq -r '.index // -1')"
+    [ "$CODE" = "0" ] || exit 0
+    [[ "$INDEX" =~ ^[0-9]+$ ]] || exit 0
+    [ "$INDEX" -lt "${#MENU[@]}" ] || exit 0
+
+    if [ "$INDEX" -lt "${#COMPONENTS[@]}" ]; then
+        break
+    elif [ "${MENU[$INDEX]}" = "$ADD_ITEM" ]; then
+        for I in $(pick_many "加入外接清單" "${OTHER_LABELS[@]}"); do
+            printf '%s\n' "${OTHER_PKGS[$I]}" >> "$FAV_FILE"
+        done
+    else
+        declare -A DROP=()
+        for I in $(pick_many "從外接清單移除" "${LABELS[@]}"); do
+            DROP["${FAV_PKGS[$I]}"]=1
+        done
+        if [ "${#DROP[@]}" -gt 0 ]; then
+            P=
+            while IFS= read -r P || [ -n "$P" ]; do
+                if [ -n "$P" ] && [ -z "${DROP[$P]:-}" ]; then printf '%s\n' "$P"; fi
+            done < "$FAV_FILE" > "$FAV_FILE.tmp" && mv "$FAV_FILE.tmp" "$FAV_FILE"
+        fi
+        unset DROP
+    fi
+    unset FAV
 done
-
-VALUES="$(IFS=,; printf '%s' "${LABELS[*]}")"
-
-RESULT="$(termux-dialog sheet -t 'F8 外接 App' -v "$VALUES" 2>/dev/null)" || exit 0
-CODE="$(printf '%s' "$RESULT" | jq -r '.code // -1')"
-INDEX="$(printf '%s' "$RESULT" | jq -r '.index // -1')"
-
-[ "$CODE" = "0" ] || exit 0
-[[ "$INDEX" =~ ^[0-9]+$ ]] || exit 0
-[ "$INDEX" -lt "${#COMPONENTS[@]}" ] || exit 0
 
 COMPONENT="${COMPONENTS[$INDEX]}"
 
