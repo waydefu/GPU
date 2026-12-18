@@ -17,9 +17,9 @@
 
 ### B2. 外接 App 上鍵盤滑鼠沒反應（《鳴潮》），104 卻可以
 - **症狀**：《鳴潮》在外接螢幕上，鍵盤滑鼠都沒反應；其他 App 有時正常。
-- **原因**（12-18 晚更正：下面只對其他 App 成立。綁定與焦點修好後《鳴潮》仍不吃滑鼠，查到玩家回報 Android 版《鳴潮》會出現游標但不接受滑鼠輸入，官方的鍵鼠支援指 PC 版；所以《鳴潮》在手機上用不了滑鼠是遊戲本身，不是綁定問題）：當時 Linux 桌面（Termux:X11）在手機螢幕上、握有輸入焦點，並開著指標擷取（`dumpsys input`：`Pointer Capture: RELATIVE`，視窗 `com.termux.x11`）。指標擷取會把滑鼠整個交給那個視窗，不管滑鼠綁在哪個螢幕；鍵盤則送到有焦點的螢幕（`mTopFocusedDisplayId=0`），所以兩者都進了手機上的 Linux。
+- **原因**（12-18 晚更正：下面只對其他 App 成立。綁定與焦點修好後《鳴潮》仍不吃滑鼠，查到玩家回報 Android 版《鳴潮》會出現游標但不接受滑鼠輸入，官方的鍵鼠支援指 PC 版；所以《鳴潮》在手機上用不了滑鼠是遊戲本身，不是綁定問題。12-18 23:05–23:10 開著《鳴潮》實測：焦點在外接螢幕的 `GameActivity`、`Pointer Capture: UNCAPTURED`，滑鼠按下／放開各 105 次，標出目標的 70 筆全部送到 `GameActivity`，遊戲畫面沒有反應；這段時間 `resolvedPointerType: 0`（游標圖示為「不顯示」，由滑鼠所在視窗決定），所以本機上游標是遊戲自己藏的，和玩家回報的「游標會出現」不同。系統設定沒有強制顯示游標的選項）：當時 Linux 桌面（Termux:X11）在手機螢幕上、握有輸入焦點，並開著指標擷取（`dumpsys input`：`Pointer Capture: RELATIVE`，視窗 `com.termux.x11`）。指標擷取會把滑鼠整個交給那個視窗，不管滑鼠綁在哪個螢幕；鍵盤則送到有焦點的螢幕（`mTopFocusedDisplayId=0`），所以兩者都進了手機上的 Linux。
 - **修法**：`move-stack` 本身會把焦點交給外接螢幕，焦點離開 X11 時 Android 會解除它的擷取（實測 `UNCAPTURED`、`mTopFocusedDisplayId=4`）。`f8-app-launcher` 搬完後在背景跑 `f8-mouse-external` 綁滑鼠（有接外接指標裝置時才跑，免得沒滑鼠時每次跳錯誤提示）。Linux 桌面在手機上時，碰手機螢幕會讓 X11 拿回焦點與擷取（原本會跳提示，12-18 晚精簡時拿掉）。App 關掉後焦點回到外接螢幕上的 X11，幾秒內自己重新擷取（實測）。
-- **避免**：鍵盤滑鼠「沒反應」先看 `dumpsys input` 的 `Current Window with Pointer Capture` 與 `dumpsys window` 的 `mTopFocusedDisplayId`，不要先怪 App。
+- **避免**：鍵盤滑鼠「沒反應」先看 `dumpsys input` 的 `Current Window with Pointer Capture` 與 `dumpsys window` 的 `mTopFocusedDisplayId`，不要先怪 App。要確認事件送到哪個視窗，用 logcat 的 `MIUIInput` 行（`deviceId=<id>` 與 `channel '<視窗>'`）；`<id>` 是 `dumpsys input` 裡 `Device <id>: <名稱>` 那一行的號碼，不是開頭 `<號碼>: <名稱>` 列表的號碼（兩者不同，例：滑鼠是 66 不是 81）。
 
 ### B3. 「禁止 HDMI 搶音訊」其實從沒生效
 - **症狀**：媒體音訊跑到 HDMI（螢幕喇叭）。`f8-audio-route no-hdmi` 回報成功，`dumpsys audio` 的 `Non-default devices for strategy` 卻是空的；查到時 `active_for_media` 是 `hdmi`。
