@@ -197,11 +197,12 @@ while [ -z "$T" ] && [ $i -lt 20 ]; do
     i=$((i + 1))
 done
 [ -n "$T" ] || { echo "ERR task"; exit 0; }
+export S="$(date '+%m-%d %H:%M:%S.000')"  # the watcher replays events from here: a bounce before it attaches counts
 am display move-stack "$T" "$D" >/dev/null 2>&1
 am stack list 2>/dev/null | grep -q "^RootTask id=$T .*displayId=$D " || { echo "ERR move"; exit 0; }
 echo OK
 nohup sh -c '
-    timeout 60 logcat -b events -v brief -T 1 -s wm_task_moved:I 2>/dev/null | while read -r e; do
+    timeout 60 logcat -b events -v brief -T "$S" -s wm_task_moved:I 2>/dev/null | while read -r e; do
         L=$(am stack list 2>/dev/null)
         for t in $(echo "$L" | sed -n "s/^ *taskId=\([0-9][0-9]*\): $RE\/.*/\1/p"); do
             echo "$L" | grep -q "^RootTask id=$t .*displayId=$D " && continue
