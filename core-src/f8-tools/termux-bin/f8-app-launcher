@@ -104,22 +104,139 @@ COMPONENT="${COMPONENTS[$INDEX]}"
 # phone, then `am display move-stack <taskId> <displayId>`. The moved task is fullscreen on the external display
 # (no Android taskbar there, so no back/home keys). Revert: <this file>.bak-20261214-movestack.
 PKG="${COMPONENT%%/*}"
-PKG_RE="${PKG//./\\.}"
 
-"${ADB[@]}" shell am start -S -n "$COMPONENT" </dev/null >/dev/null 2>&1 || fail "F8：App 啟動失敗"
+# 2026-12-18 (user): media audio goes to Bluetooth or the phone, never HDMI. Mark the HDMI output non-default for
+# the media strategy with f8-audio-route's helper (pushed to the phone by /usr/local/bin/f8-audio-route); when
+# that changed the route, restart Termux PulseAudio, whose AAudio sink hangs on Android route changes. Runs in the
+# background (about 2 s, mostly the helper's app_process start), so the app does not wait for it.
+enforce_no_hdmi() {
+    local adb=(fakeroot env ANDROID_NO_USE_FWMARK_CLIENT=1 adb -s "127.0.0.1:$PORT") dex=/data/local/tmp/f8-audio-route.dex
+    local addr status
+    addr="$("${adb[@]}" shell dumpsys media.audio_policy </dev/null 2>/dev/null |
+        sed -n 's/.*{AUDIO_DEVICE_OUT_HDMI, @:\([^}]*\)}.*/\1/p' | head -n 1 | tr -d '\r')"
+    [ -n "$addr" ] || return 0
+    status="$("${adb[@]}" shell "CLASSPATH=$dex app_process /system/bin F8AudioRoute status" </dev/null 2>/dev/null)"
+    if [ -z "$status" ]; then
+        termux-toast "F8：手機上的音訊工具沒回應，先在 Linux 跑一次 f8-audio-route status" >/dev/null 2>&1
+    elif ! printf '%s\n' "$status" | sed -n '/^nondefault:/,/^active_for_media:/p' | grep -qF "type:hdmi addr:$addr "; then
+        "${adb[@]}" shell "CLASSPATH=$dex app_process /system/bin F8AudioRoute nondefault 9 '$addr'" </dev/null >/dev/null 2>&1 &&
+            f8-pulse-restart >/dev/null 2>&1
+    fi
+}
+export PORT
+export -f enforce_no_hdmi
+setsid -f bash -c enforce_no_hdmi >/dev/null 2>&1 </dev/null
 
-TASK_ID=""
-for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
-    TASK_ID="$(
-        "${ADB[@]}" shell am stack list </dev/null 2>/dev/null |
-        sed -n "s/^ *taskId=\([0-9][0-9]*\): $PKG_RE\/.*/\1/p" | head -n 1
-    )"
-    [ -n "$TASK_ID" ] && break
-    sleep 0.3
+# Android 17 / HyperOS 4 (2026-12-14): the wired display is forced to mirror and cannot host tasks, so
+# `am start --display <id>` is refused. Moving an existing task there is still allowed: start the app on the
+# phone, then `am display move-stack <taskId> <displayId>`. The moved task is fullscreen on the external display
+# (no Android taskbar there, so no back/home keys). Revert: <this file>.bak-20261214-movestack.
+# 2026-12-18: no `-S` any more (it force-stopped an app that was already running: a game lost its session); an
+# existing task is brought to the front and moved like a new one.
+# 2026-12-18: apps whose launcher activity starts the next screen as a new task (splash screens: Wuthering Waves,
+# 104, Canva) get sent back to the phone by Android, because the mirrored display may not receive launches
+# ("Not allow to launch ... on display 4", then wm_task_moved back to display 0, 0.5-12 s after the move, and again
+# whenever the app opens a new-task screen later). The HDMI screen then shows the Linux desktop again, or the phone
+# mirror (not fullscreen) when Linux is closed. A watcher on the phone (f8-extwatch.sh below) follows the
+# window-manager event log and moves every task of the package back as soon as one leaves the display. It runs
+# detached on the phone (survives wireless-debugging drops) and stops when the app has no task left, when a move
+# fails (display unplugged), after 50 moves, or at the first window event after 12 h. One watcher per package: a new launch stops the old one
+# (exact logcat pid from its pid file). Log of the last run: /data/local/tmp/f8-extwatch.<package>.log on the phone.
+# All phone-side steps run in one adb shell (each adb round trip costs about 0.6 s here); it prints OK or ERR <step>,
+# and X11PHONE when the Linux desktop (Termux:X11) is on the phone screen.
+RESULT="$(
+    {
+        printf 'COMPONENT=%s\nPKG=%s\nD=%s\n' "$COMPONENT" "$PKG" "$DISPLAY_ID"
+        cat <<'DEVICE'
+RE=$(echo "$PKG" | sed 's/\./\\./g')
+am start -n "$COMPONENT" >/dev/null 2>&1 || { echo "ERR start"; exit 0; }
+T=""; i=0
+while [ -z "$T" ] && [ $i -lt 20 ]; do
+    T=$(am stack list 2>/dev/null | sed -n "s/^ *taskId=\([0-9][0-9]*\): $RE\/.*/\1/p" | head -n 1)
+    [ -n "$T" ] || sleep 0.3
+    i=$((i + 1))
 done
-[ -n "$TASK_ID" ] || fail "F8：找不到 App 的工作視窗"
-
-"${ADB[@]}" shell am display move-stack "$TASK_ID" "$DISPLAY_ID" </dev/null >/dev/null 2>&1
+[ -n "$T" ] || { echo "ERR task"; exit 0; }
+am display move-stack "$T" "$D" >/dev/null 2>&1
+L=$(am stack list 2>/dev/null)
 # the task's root-task line names the display it is on now
-"${ADB[@]}" shell am stack list </dev/null 2>/dev/null |
-    grep "RootTask id=$TASK_ID .*displayId=$DISPLAY_ID " >/dev/null || fail "F8：App 搬到外接螢幕失敗"
+echo "$L" | grep -q "^RootTask id=$T .*displayId=$D " || { echo "ERR move"; exit 0; }
+echo OK
+# a root task's line names its display; its task lines (after a configuration line) name the app
+echo "$L" | awk '/^RootTask/ { phone = ($0 ~ / displayId=0 /) } phone && /taskId=[0-9]+: com\.termux\.x11\// { f = 1 } END { exit !f }' &&
+    echo X11PHONE
+cat >/data/local/tmp/f8-extwatch.sh <<'WATCH'
+PKG=$1; D=$2
+RE=$(echo "$PKG" | sed 's/\./\\./g')
+F=/data/local/tmp/f8-extwatch.$PKG
+# stop this package's previous watcher: its logcat pid, only if that pid still is a logcat
+old=$(cat "$F.pid" 2>/dev/null)
+[ -n "$old" ] && tr '\0' ' ' <"/proc/$old/cmdline" 2>/dev/null | grep -q '^logcat -b events' && kill "$old"
+log() { echo "$(date +%T) $*"; }
+moves=0
+# fix: 0 = all on D, 1 = a move failed, 2 = the app has no task, 3 = move cap reached (4 = 12 h limit, loop only)
+fix() {
+    L=$(am stack list 2>/dev/null)
+    T=$(echo "$L" | sed -n "s/^ *taskId=\([0-9][0-9]*\): $RE\/.*/\1/p")
+    [ -n "$T" ] || return 2
+    for t in $T; do
+        echo "$L" | grep -q "^RootTask id=$t .*displayId=$D " && continue
+        moves=$((moves + 1)); [ $moves -gt 50 ] && return 3
+        log "task $t left display $D, moving back"
+        am display move-stack "$t" "$D" >/dev/null 2>&1 || return 1
+    done
+    return 0
+}
+# /data/local/tmp refuses mkfifo for the shell user, so the event log comes through a pipe; the pid file holds the
+# logcat pid: killing it ends the loop below (read hits EOF). The logcat reports its pid into a file of this watcher
+# only ($F.lp.$$); this watcher then publishes it in $F.pid and, when done, kills and removes only its own entry, so
+# an older watcher ending late cannot delete or kill a newer one's (review of PR #246).
+log "watching $PKG on display $D"
+end=$(($(date +%s) + 43200))
+sh -c 'echo $$ >"$1"; exec logcat -b events -v brief -T 1 -s wm_task_moved:I wm_task_removed:I 2>/dev/null' sh "$F.lp.$$" | {
+    me=""; i=0
+    while [ -z "$me" ] && [ $i -lt 50 ]; do
+        me=$(cat "$F.lp.$$" 2>/dev/null); [ -n "$me" ] || sleep 0.1; i=$((i + 1))
+    done
+    rm -f "$F.lp.$$"
+    echo "$me" >"$F.pid"
+    fix; r=$?
+    while [ $r -eq 0 ] && read -r line; do
+        [ "$(date +%s)" -lt $end ] || { r=4; break; }
+        case "$line" in
+            *wm_task_moved*) d=$(echo "$line" | sed -n 's/.*\[[0-9]*,[0-9]*,\(-*[0-9]*\),.*/\1/p'); [ "$d" = "$D" ] && continue ;;
+        esac
+        fix; r=$?
+    done
+    case $r in 0) log "event log ended" ;; 1) log "move failed, stop" ;; 2) log "app closed, stop" ;; 3) log "too many moves, stop" ;; 4) log "12 h limit, stop" ;; esac
+    [ $r -eq 0 ] || { [ -n "$me" ] && kill "$me" 2>/dev/null; }
+    # a newer watcher may own the pid file by now: remove it only while it still names this watcher's logcat
+    [ -n "$me" ] && [ "$(cat "$F.pid" 2>/dev/null)" = "$me" ] && rm -f "$F.pid"
+}
+WATCH
+nohup sh /data/local/tmp/f8-extwatch.sh "$PKG" "$D" >"/data/local/tmp/f8-extwatch.$PKG.log" 2>&1 </dev/null &
+DEVICE
+    } | "${ADB[@]}" shell sh -s 2>/dev/null | tr -d '\r'
+)"
+case "$RESULT" in
+    *OK*) ;;
+    *"ERR start"*) fail "F8：App 啟動失敗" ;;
+    *"ERR task"*) fail "F8：找不到 App 的工作視窗" ;;
+    *) fail "F8：App 搬到外接螢幕失敗" ;;
+esac
+
+# 2026-12-18 (user): keyboard and mouse go to the app. The move gives the external display the input focus, so
+# keys reach the app; bind the mouse to that display too (f8-mouse-external, background, shows its own toast).
+# Termux:X11 holds pointer capture while its window has focus, and capture takes the mouse whatever display it is
+# bound to: with the Linux desktop on the phone screen, touching the phone hands keyboard and mouse back to Linux.
+# Closing the app gives focus back to the Linux desktop on the external display, which captures the mouse again.
+# Only when an external pointer device is connected: without one f8-mouse-external toasts an error every time.
+bind_mouse() {
+    fakeroot env ANDROID_NO_USE_FWMARK_CLIENT=1 adb -s "127.0.0.1:$PORT" shell dumpsys input </dev/null 2>/dev/null |
+        grep -qE 'Classes:.*CURSOR.*EXTERNAL' && f8-mouse-external >/dev/null 2>&1
+}
+export -f bind_mouse
+setsid -f bash -c bind_mouse >/dev/null 2>&1 </dev/null
+case "$RESULT" in
+    *X11PHONE*) termux-toast "F8：Linux 桌面在手機上，碰手機螢幕會讓 Linux 搶走鍵盤滑鼠" >/dev/null 2>&1 || true ;;
+esac

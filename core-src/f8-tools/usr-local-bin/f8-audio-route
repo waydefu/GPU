@@ -10,6 +10,7 @@ Termux module-aaudio-sink deadlocks in futex_wait_queue on Android route changes
 import argparse
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -139,7 +140,10 @@ def ensure_remote_dex(dev: str) -> None:
 def run_dex(dev: str, args: list[str]) -> subprocess.CompletedProcess:
     ensure_remote_dex(dev)
     return adb_cmd(
-        ["-s", dev, "shell", f"CLASSPATH={REMOTE_DEX}", "app_process", "/system/bin", "F8AudioRoute", *args],
+        # adb shell joins its arguments into one device shell line: quote them, or the HDMI address
+        # "controller=0;stream=0" is cut at ";" (2026-12-18: no-hdmi had only ever registered "controller=0").
+        ["-s", dev, "shell", f"CLASSPATH={REMOTE_DEX}", "app_process", "/system/bin", "F8AudioRoute",
+         *(shlex.quote(a) for a in args)],
         timeout=10,
     )
 
