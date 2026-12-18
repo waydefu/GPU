@@ -86,7 +86,7 @@ if [ "$REFRESH_BROWSER" -eq 1 ]; then
         first_tok="${cmdline%% *}"
         tok_base="${first_tok##*/}"
         case "$comm:$tok_base" in
-            chrome:*|chromium:*|chromium-browser:*|*:chrome|*:chromium|*:chromium-browser|*:brave|*:vivaldi-bin|*:msedge|antigravity:*|*:antigravity|claude-desktop:*|*:claude-desktop|cursor:*|*:cursor|electron:*|*:electron)
+            chrome:*|chromium:*|chromium-browser:*|*:chrome|*:chromium|*:chromium-browser|*:brave|*:vivaldi-bin|*:msedge|antigravity:*|*:antigravity|antigravity-app:*|*:antigravity-app|claude-desktop:*|*:claude-desktop|cursor:*|*:cursor|electron:*|*:electron)
                 case "$cmdline" in
                     *"--type=utility"*"--utility-sub-type=audio.mojom.AudioService"*)
                         if kill -TERM "$pid" 2>/dev/null; then
