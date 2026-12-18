@@ -144,16 +144,17 @@ with tempfile.TemporaryDirectory() as d:
     m.HB_TARGETS = []
 
     # Antigravity swap on a scratch tree: normal path, then Ctrl+C between the two renames (review P1-2)
-    def make_tgz(ver):
-        src = d / f"src-{ver}" / "Antigravity-arm64"
+    def make_tgz(ver, exe="antigravity"):
+        src = d / f"src-{ver}-{exe}" / "Antigravity-arm64"
         (src / "resources").mkdir(parents=True)
         body = json.dumps({"version": ver}).encode()
         hdr = json.dumps({"files": {"package.json": {"size": len(body), "offset": "0"}}}).encode()
         pad = (4 - len(hdr) % 4) % 4
         pk = struct.pack("<Ii", 4 + len(hdr) + pad, len(hdr)) + hdr + b"\0" * pad
         (src / "resources/app.asar").write_bytes(struct.pack("<II", 4, len(pk)) + pk + body)
-        (src / "antigravity").write_text("#!/bin/sh\n")
-        tgz = d / f"ag-{ver}.tar.gz"
+        if exe:
+            (src / exe).write_text("#!/bin/sh\n")
+        tgz = d / f"ag-{ver}-{exe}.tar.gz"
         subprocess.run(["tar", "-czf", str(tgz), "-C", str(src.parent), "Antigravity-arm64"], check=True)
         return tgz
 
@@ -202,6 +203,16 @@ with tempfile.TemporaryDirectory() as d:
        "antigravity RED: Ctrl+C mid-swap rolls back, app dir never missing")
     ok(m.run_antigravity("antigravity", {"cur": "1.1.0-beta", "new": "1.2.0", "eid": "2", "upd": None}, True, True)
        == "FAILED", "antigravity RED: incomparable version -> FAILED, not UP_TO_DATE")
+    # 2.42.0 layout: the executable is antigravity-app; the old name must keep working as a link to it
+    m.sh = ag_sh(make_tgz("1.3.0", "antigravity-app"))
+    r = m.run_antigravity("antigravity", {"cur": "1.1.0", "new": "1.3.0", "eid": "3", "upd": True}, False, True)
+    exe = m.AG_DIR / "antigravity"
+    ok(r == "UPDATED" and exe.is_symlink() and os.readlink(exe) == "antigravity-app" and os.access(exe, os.X_OK),
+       f"antigravity 2.42 layout: antigravity -> antigravity-app, executable ({r})")
+    m.sh = ag_sh(make_tgz("1.4.0", ""))
+    r = m.run_antigravity("antigravity", {"cur": "1.3.0", "new": "1.4.0", "eid": "4", "upd": True}, False, True)
+    ok(r == "FAILED" and m.asar_version(m.AG_DIR / "resources/app.asar") == "1.3.0",
+       "antigravity RED: no executable under either name -> FAILED, old version stays")
 
     # Hermes: owed after the one retry must fail (review P1-1)
     hroot, hhome = d / "hermes-agent", d / "hermes-home"
