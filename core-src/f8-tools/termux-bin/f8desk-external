@@ -112,6 +112,14 @@ show_x11() {
                 adb_sh am display move-stack "$task_id" "$display_id" >/dev/null
                 # the task's root-task line names the display it is on now
                 if adb_sh am stack list | grep -q "RootTask id=$task_id .*displayId=$display_id "; then
+                    # 2026-12-18: an app put there by f8-app-launcher covers the desktop, and move-stack to the
+                    # display a task is already on does not raise it. Send such apps back to the phone, to the
+                    # background (they keep running; the launcher moves them back without a restart).
+                    for i in $(adb_sh am stack list | awk -v d=" displayId=$display_id " -v x="id=$task_id" \
+                            '/^RootTask/ && index($0, d) && $2 != x { sub(/^id=/, "", $2); print $2 }'); do
+                        adb_sh am display move-stack "$i" 0 >/dev/null
+                        adb_sh am start -a android.intent.action.MAIN -c android.intent.category.HOME >/dev/null
+                    done
                     bind_external_mouse
                     return
                 fi
