@@ -20,6 +20,16 @@
 # epoch, admitted|refused|ci-only|override, seconds queued, need MB, MemAvailable MB, first reason it had to wait
 # (for ci-only and override: why), command (80 chars).
 # shortcut: the log is never rotated (about 100 bytes a job).
+# Every job that ran appends one line to F8_HEAVY_USAGE (default usage.tsv next to that log; 2026-12-19): epoch at
+# the end, exit code, seconds it ran, need MB, MemAvailable MB at admission, lowest MemAvailable MB seen while it
+# ran (sampled every F8_HEAVY_SAMPLE seconds, default 2), the drop between the two, how many other slots held a
+# job at admission, command (80 chars). The drop is what `need` should cover; with another slot busy, or anything
+# else on the phone allocating meanwhile, it is theirs too, so read it per command over many runs. Nothing reads
+# this file yet: it is there to set `need` from measurements (docs/WORKSTATION-PLAN-20261219.md).
+# "Other slots" is counted at admission only; whether jobs overlapped is read from the end epoch and the seconds.
+# A job killed by a signal is missing here, so an overlap with it is missed: queue.tsv still has its admitted line.
+# shortcut: a job killed by a signal writes no usage line; a few-byte sample file (<slot lock>.min) stays, one per
+# slot, and the next job in that slot overwrites it.
 # shortcut: a job of the old one-slot version writes no .info, so a job starting right after it does not
 # reserve for it; that gap closes once the old queue has drained.
 # CI-only (2026-12-15, user's rule): a whole run that CI does anyway is not run on this phone. F8_HEAVY_CI_ONLY
@@ -283,6 +293,37 @@ while :; do
   [ "$SECONDS" -lt "$wait" ] || { note refused; echo "f8-heavy: $why after ${wait} s, refused" >&2; exit 75; }
   sleep 3
 done
+# Usage record: sample MemAvailable while the command runs and keep the lowest value.
+use=${F8_HEAVY_USAGE:-${log%/*}/usage.tsv}; mf=${F8_HEAVY_MEMINFO:-/proc/meminfo}; m0=${m:-0}; t0=$SECONDS; busy=0; sp=
+# Another slot is busy when its .info is set and its lock is held: a job killed by a signal leaves its .info behind.
+for ((k = 1; k <= slots; k++)); do
+  [ "$k" != "$i" ] && [ -s "$(lockf "$k").info" ] && ! ( exec 7>>"$(lockf "$k")" && flock -n 7 ) 2>/dev/null && busy=$((busy + 1))
+done
+minf="$(lockf "$i").min"   # one per slot, overwritten by the next job: nothing piles up when a job is killed
+if echo "$m0" 2>/dev/null >"$minf"; then
+  # Started inside ( ), so it is not a child of this shell: a command that waits for every child (`f8-heavy eval
+  # 'a & wait'`, `exec` of a program that reaps) would wait for it, and it for this process. Its output goes nowhere
+  # and fds 3-9 are closed, so the sleep it may leave behind holds no slot and no pipe of the caller there.
+  # shortcut: a caller's fd above 9 stays open in it for up to one sample interval after the job (bash keeps its own there).
+  # Nothing stops it: once this process is gone (a zombie counts as gone) it ends at its next sample. A KILL that
+  # hits it while it forks leaves a process that PRoot never releases (14 of 650 `f8-heavy true`, 2026-12-20).
+  # It never removes the sample file: the next job in the slot may already own it.
+  sp=1
+  ( ( exec 3>&- 4>&- 5>&- 6>&- 7>&- 8>&- 9>&-
+    lo=$m0
+    while read -r st </proc/$$/stat && [[ $st != *") Z "* ]]; do
+      while read -r key v _; do
+        [ "$key" = MemAvailable: ] && [[ $v =~ ^[0-9]+$ ]] && [ $((v / 1024)) -lt "$lo" ] && { lo=$((v / 1024)); echo "$lo" >"$minf"; }
+      done <"$mf"
+      sleep "${F8_HEAVY_SAMPLE:-2}"
+    done ) >/dev/null 2>&1 & )
+fi
 "$@" 9>&- 8>&-; rc=$?
 : >"$(lockf "$i").info"
+if [ -n "$sp" ]; then
+  lo=$(cat "$minf" 2>/dev/null); rm -f "$minf"   # still our slot
+  [[ $lo =~ ^[0-9]+$ ]] || lo=$m0
+  { mkdir -p "${use%/*}" && printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%.80s\n' "$(date +%s)" "$rc" "$((SECONDS - t0))" "$need" "$m0" "$lo" \
+      "$((m0 - lo))" "$busy" "${cmd//[$'\t\n']/ }" >>"$use"; } 2>/dev/null
+fi
 exit $rc
