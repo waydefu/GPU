@@ -7,6 +7,7 @@ import json
 import os
 import subprocess
 import sys
+import shutil
 import signal
 import tempfile
 import time
@@ -1496,6 +1497,123 @@ sys.exit(main(["review"]))
                 self.assertEqual(code, 8, err)
                 self.assertIn(f"f8-ship: {why} nothing recorded", err)
         self.assertEqual(self.ship("owed")[0], 7)
+
+    # f8-ship review --reviewer hermes|agy (#253): the real command lines, run against fake hermes / agy executables
+    NAMED_REVIEWER = """#!%s
+import json, os, re, sys
+argv = sys.argv[1:]
+with open(os.environ["FAKE_ARGV"], "w") as fh:
+    json.dump([os.path.basename(sys.argv[0])] + argv, fh)
+text = open(argv[argv.index("--query-file") + 1]).read() if "--query-file" in argv else " ".join(argv)
+print("review report")
+print("F8-REVIEW: APPROVE " + re.search(r"the commit ([0-9a-f]{40})", text).group(1))
+"""
+
+    def named_setup(self, names=("hermes", "agy")):
+        """A requested review, F8_SHIP_REVIEW_CMD unset, fake `names` first on PATH (nothing real starts)."""
+        bin_dir = os.path.join(self.tmp.name, "bin")
+        os.makedirs(bin_dir, exist_ok=True)
+        for name in names:
+            path = os.path.join(bin_dir, name)
+            with open(path, "w") as fh:
+                fh.write(self.NAMED_REVIEWER % sys.executable)
+            os.chmod(path, 0o755)
+        self.argv = os.path.join(self.tmp.name, "argv.json")
+        for key in ("F8_SHIP_REVIEW_CMD", "F8_SHIP_REVIEWER"):
+            self.env.pop(key, None)
+        self.env.update(PATH=bin_dir + os.pathsep + self.env.get("PATH", ""), F8_SHIP_REVIEW_MIN_MB="0",
+                        FAKE_ARGV=self.argv)
+        head = self.pr_setup({"x.py": "1\n"})
+        self.assertEqual(self.ship("review-request", "7")[0], 0)
+        return head
+
+    def ran(self):
+        with open(self.argv) as fh:
+            return json.load(fh)
+
+    def test_review_default_is_hermes(self):
+        head = self.named_setup()
+        code, _, err = self.ship("review")
+        self.assertEqual(code, 0, err)
+        argv = self.ran()
+        self.assertEqual(argv[0], "hermes")
+        self.assertEqual(argv[1:3], ["chat", "--cli"])
+        self.assertIn("gpt-6.2-sol", argv)
+        rec = json.loads(self.ledger_lines()[-1])
+        self.assertEqual((rec["head_sha"], rec["status"], rec["reviewer"]), (head, "pre_approve", "hermes gpt-6.2-sol high"))
+
+    def test_review_with_agy(self):
+        for how in ("flag", "env", "flag over env"):
+            with self.subTest(how=how):
+                self.setUp()
+                head = self.named_setup()
+                args = ["review"]
+                if how != "env":
+                    args += ["--reviewer", "agy"]
+                if how != "flag":
+                    self.env["F8_SHIP_REVIEWER"] = "agy" if how == "env" else "hermes"
+                code, _, err = self.ship(*args, head)
+                self.assertEqual(code, 0, err)
+                argv = self.ran()
+                self.assertEqual(argv[0], "agy")
+                self.assertEqual(argv[argv.index("--model") + 1], "gemini-helium-high")
+                self.assertEqual(argv[argv.index("--mode") + 1], "plan")
+                self.assertIn("git diff ", argv[argv.index("-p") + 1])  # the prompt text itself, not a path
+                self.assertIn(f"the commit {head}", argv[argv.index("-p") + 1])
+                self.assertNotIn("--dangerously-skip-permissions", argv)
+                rec = json.loads(self.ledger_lines()[-1])
+                self.assertEqual((rec["head_sha"], rec["status"], rec["reviewer"]),
+                                 (head, "pre_approve", "agy gemini-helium-high"))
+
+    def test_review_agy_falls_back_to_its_install_dir(self):
+        head = self.named_setup(names=("hermes",))
+        if shutil.which("agy", path=self.env["PATH"]):
+            self.skipTest("an agy on PATH would be found first")
+        home = os.path.join(self.tmp.name, "home")
+        os.makedirs(os.path.join(home, ".gemini", "bin"))
+        os.rename(os.path.join(self.tmp.name, "bin", "hermes"), os.path.join(home, ".gemini", "bin", "agy"))
+        self.env["HOME"] = home
+        code, out, err = self.ship("review", "--reviewer", "agy")
+        self.assertEqual(code, 0, err)
+        self.assertIn(os.path.join(home, ".gemini", "bin", "agy"), out)
+        self.assertEqual(self.status_of(head)["status"], "pre_approve")
+
+    def test_review_unknown_reviewer(self):
+        """Red controls: an unknown name, from the flag or the environment, starts nothing and records nothing."""
+        self.named_setup()
+        lines = len(self.ledger_lines())
+        for args, env in ((["--reviewer", "codex"], {}), ([], {"F8_SHIP_REVIEWER": "gemini"}),
+                          (["--reviewer", "Agy"], {"F8_SHIP_REVIEWER": "agy"})):
+            with self.subTest(args=args, env=env):
+                saved = dict(self.env)
+                self.env.update(env)
+                code, _, err = self.ship("review", *args)
+                self.env.clear()
+                self.env.update(saved)
+                self.assertEqual(code, 2, err)
+                self.assertIn("unknown reviewer", err)
+                self.assertFalse(os.path.exists(self.argv))
+                self.assertEqual(len(self.ledger_lines()), lines)
+        code, _, err = self.ship("review", "--reviewer")
+        self.assertEqual(code, 2, err)
+        self.assertIn("usage: f8-ship review [--reviewer hermes|agy] [<sha>]", err)
+        self.assertFalse(os.path.exists(self.argv))
+
+    def test_review_agy_needs_the_same_memory(self):
+        head = self.named_setup()
+        lines = len(self.ledger_lines())
+        self.env["F8_SHIP_REVIEW_MIN_MB"] = "99999999"
+        for args, env in ((["--reviewer", "agy"], {}), ([], {"F8_SHIP_REVIEWER": "agy"})):
+            with self.subTest(args=args, env=env):
+                saved = dict(self.env)
+                self.env.update(env)
+                code, _, err = self.ship("review", *args, head)
+                self.env.clear()
+                self.env.update(saved)
+                self.assertEqual(code, 75, err)
+                self.assertIn("not starting the reviewer", err)
+                self.assertFalse(os.path.exists(self.argv))
+                self.assertEqual(len(self.ledger_lines()), lines)
 
     # pre-merge review (2026-12-15, design docs/REVIEW-GOVERNANCE-DESIGN-20261210.md 4.1, 4.1.1, 4.1.2, 7.4)
     def push_head(self, files=None, merge_base=False, edit=None):

@@ -8,7 +8,10 @@ Usage:
   f8-ship merge <number> [--merge|--squash|--rebase] [--delete-branch] [--auto]
   f8-ship revert <number> [--by <revert-pr>]  after a review BLOCK of a merged PR
   f8-ship owed [--all]                        reviews and BLOCKs still owed (exit 7 if any)
-  f8-ship review [<sha>]                      outside Claude Code: run the reviewer (Hermes) and record its verdict
+  f8-ship review [--reviewer hermes|agy] [<sha>]
+                                              outside Claude Code: run the reviewer (default Hermes; agy runs
+                                              Antigravity's gemini-helium-high, e.g. when Hermes is out of quota;
+                                              F8_SHIP_REVIEWER sets the default, the flag wins) and record its verdict
   f8-ship classify [<A>..<B>]                 does this diff need a review
   -h / --help anywhere prints this and does nothing else.
 A PR that needs a review is reviewed BEFORE it is merged: review-request (or a merge attempt) records `requested`
@@ -779,6 +782,11 @@ VERDICT = re.compile(r"^[ \t>*`]*F8-REVIEW: (APPROVE|BLOCK) ([0-9a-f]{40})[ \t*`
 REVIEW_CMD = ["hermes", "chat", "--cli", "--oneshot", "-Q", "--query-file", "{prompt}", "-m", "gpt-6.2-sol",
               "--provider", "openai-codex", "--reasoning", "high", "--max-turns", "60", "--run-budget", "1200",
               "--source", "tool", "--in", "{dir}"]
+# agy -p takes the prompt text itself (no file option); --mode plan is its read-only mode; no auto-approve flag.
+# Not on PATH on this machine: ~/.gemini/bin/agy is the fallback.
+AGY_REVIEW_CMD = ["agy", "-p", "{prompt_text}", "--model", "gemini-helium-high", "--mode", "plan",
+                  "--output-format", "text", "--add-dir", "{dir}"]
+REVIEWERS = {"hermes": REVIEW_CMD, "agy": AGY_REVIEW_CMD}
 REVIEW_BRIEF = """You are an independent, read-only code reviewer. Do not edit, commit, push, merge or install anything;
 experiments only in a fresh mktemp -d directory that you delete afterwards. Read the diff and the code it touches
 (callers, tests, config: bugs are often outside the diff), run the existing tests, and write minimal reproductions
@@ -810,10 +818,22 @@ def mem_available_mb():
 
 def do_review(args):
     """Outside Claude Code there is no background f8-reviewer and no SubagentStop hook: run an independent reviewer
-    (Hermes, a separate model process) on a pending merge or a requested pre-merge review and record the verdict
-    line of its report (approve/block, or pre_approve/pre_block). The calling agent never writes the verdict itself."""
+    (Hermes or agy, a separate model process) on a pending merge or a requested pre-merge review and record the
+    verdict line of its report (approve/block, or pre_approve/pre_block). The calling agent never writes the verdict
+    itself."""
+    usage = "usage: f8-ship review [--reviewer hermes|agy] [<sha>]"
+    args = list(args)
+    reviewer = os.environ.get("F8_SHIP_REVIEWER") or "hermes"
+    if "--reviewer" in args:  # the flag wins over F8_SHIP_REVIEWER
+        i = args.index("--reviewer")
+        if i + 1 == len(args):
+            raise Exit(2, usage)
+        reviewer = args.pop(i + 1)
+        del args[i]
+    if reviewer not in REVIEWERS:  # before the ledger is read or anything is started
+        raise Exit(2, f"f8-ship: unknown reviewer {reviewer!r}: use hermes or agy")
     if len(args) > 1 or (args and not re.fullmatch(r"[0-9a-f]{40}", args[0])):
-        raise Exit(2, "usage: f8-ship review [<sha>]")
+        raise Exit(2, usage)
     top = toplevel()
     want = same_repo(git("remote", "get-url", "origin", cwd=top))
     # a merged head waiting for its review (pending), or an open PR's head waiting for its pre-merge review (requested)
@@ -853,13 +873,16 @@ def do_review(args):
     stamp = int(time.time())
     prompt_path = os.path.join(reports, f"{sha}-{stamp}.prompt")
     report_path = os.path.join(reports, f"{sha}-{stamp}.txt")
+    prompt = (REVIEW_BRIEF + f"\nReview {e['url']} at {sha}: `git diff {e['diff_base']}..{sha}` in {top}.\n"
+              "The last line of your report must be the verdict: the words F8-REVIEW, a colon, APPROVE or BLOCK "
+              f"(BLOCK only for a CONFIRMED blocker or major; otherwise APPROVE), then the commit {sha}, all on one line.\n")
     with open(prompt_path, "w", encoding="utf-8") as fh:
-        fh.write(REVIEW_BRIEF + f"\nReview {e['url']} at {sha}: `git diff {e['diff_base']}..{sha}` in {top}.\n"
-                 "The last line of your report must be the verdict: the words F8-REVIEW, a colon, APPROVE or BLOCK "
-                 f"(BLOCK only for a CONFIRMED blocker or major; otherwise APPROVE), then the commit {sha}, all on one line.\n")
+        fh.write(prompt)
     custom = os.environ.get("F8_SHIP_REVIEW_CMD")
-    template = shlex.split(custom) if custom else REVIEW_CMD
-    cmd = [a.replace("{prompt}", prompt_path).replace("{dir}", top) for a in template]
+    template = shlex.split(custom) if custom else REVIEWERS[reviewer]
+    cmd = [a.replace("{prompt}", prompt_path).replace("{dir}", top).replace("{prompt_text}", prompt) for a in template]
+    if not custom and cmd[0] == "agy":
+        cmd[0] = shutil.which("agy") or os.path.expanduser("~/.gemini/bin/agy")
     print(f"f8-ship: reviewing {e['url']} at {sha} with {cmd[0]} (minutes; report: {report_path})", flush=True)
     # output goes to files, not pipes: a process that left the group and kept the pipe open cannot hold f8-ship
     try:
@@ -931,7 +954,8 @@ def do_review(args):
                f"(report: {report_path})")
     status = verdict if waiting == "pending" else "pre_" + verdict
     append_ledger({"head_sha": sha, "status": status, "source": "f8-ship review", "reviewer": " ".join(template[:1] + [
-        a for a in template if a.startswith("gpt-") or a in ("high", "xhigh", "medium")]), "report": report_path})
+        a for a in template if a.startswith(("gpt-", "gemini-")) or a in ("high", "xhigh", "medium")]),
+        "report": report_path})
     if waiting == "requested":
         print(f"f8-ship: pre-merge review {verdict.upper()} recorded for {e['url']} at {sha}")
         if verdict == "block":
