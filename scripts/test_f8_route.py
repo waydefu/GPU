@@ -2039,5 +2039,40 @@ class Gaps1215(Base):
         self.assertTrue(out.startswith("MemAvailable 5000 MB, CPU None C: caps readonly"), out)
 
 
+class Audit1219(Base):
+    """`audit`: a read-only audit that is not the pre-merge review of `f8-ship`, with the parameters of `security` (2026-12-19)."""
+    KEYS = ("model", "effort_target", "type", "floor", "start", "level", "class", "model_source")
+
+    def same_as_security(self, params):
+        got = []
+        for n in ("", "+1"):
+            a, s = (self.decide(f"{k}{n}: x", typ="f8-reviewer", params=params)[1] for k in ("audit", "security"))
+            got.append(({k: a[k] for k in self.KEYS}, a["skills"]["routed"]) == ({k: s[k] for k in self.KEYS}, s["skills"]["routed"]))
+        return got
+
+    def test_audit_is_security_under_another_name(self):
+        p = self.base
+        self.assertEqual(p["kinds"]["audit"], p["kinds"]["security"])
+        self.assertEqual(p["kinds"]["audit"][1], "f8-reviewer")
+        self.assertEqual(p["policy"]["kind_phase"]["audit"], p["policy"]["kind_phase"]["security"])
+        self.assertIn("audit", p["policy"]["floor_kinds"])
+        ks = list(p["kinds"])
+        self.assertEqual(ks.index("audit"), ks.index("security") + 1)
+        self.assertEqual(self.same_as_security(self.pf), [True, True])
+        self.assertEqual(self.decide("audit+1: x", typ="f8-reviewer")[1]["kind"], "audit")
+        _, out, _ = self.run_cli(["status-line", "--params", self.pf])
+        self.assertIn(" security audit ", out)
+
+    def test_red_without_audit_in_the_table(self):
+        def drop(p):
+            del p["kinds"]["audit"], p["policy"]["kind_phase"]["audit"]
+            p["policy"]["floor_kinds"].remove("audit")
+        p = copy.deepcopy(self.base)
+        drop(p)
+        pf = self.write_params(p, "no-audit.json")
+        self.assertEqual(self.decide("audit: x", typ="f8-reviewer", params=pf)[1]["kind"], None)
+        self.assertEqual(self.same_as_security(pf), [False, False])
+
+
 if __name__ == "__main__":
     unittest.main()
