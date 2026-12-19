@@ -80,7 +80,8 @@ class Brief(unittest.TestCase):
         """f8-reviewer.md step 0 and the fixed first line of a finding reach the other clients' reviewer too."""
         for words in ("Before reading the diff", "an earlier\nverdict is a lead", "what observation would\nrefute it",
                       "checkable by a program", "failure path,\nbreaks existing behaviour, security, weak tests",
-                      "interface contract, process, scope, other"):
+                      "interface contract, process, scope, other", "docs mismatch", 'separated by " | "',
+                      "trigger (which input or state)", "expected and actual", "| CONFIRMED or PLAUSIBLE."):
             self.assertIn(words, M.REVIEW_BRIEF, words)
         self.assertLessEqual(max(len(line) for line in M.REVIEW_BRIEF.splitlines()), 120)
 
