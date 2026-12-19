@@ -788,11 +788,17 @@ AGY_REVIEW_CMD = ["agy", "-p", "{prompt_text}", "--model", "gemini-helium-high",
                   "--output-format", "text", "--add-dir", "{dir}"]
 REVIEWERS = {"hermes": REVIEW_CMD, "agy": AGY_REVIEW_CMD}
 REVIEW_BRIEF = """You are an independent, read-only code reviewer. Do not edit, commit, push, merge or install anything;
-experiments only in a fresh mktemp -d directory that you delete afterwards. Read the diff and the code it touches
+experiments only in a fresh mktemp -d directory that you delete afterwards. Before reading the diff, read only the
+requirement, the acceptance criteria and the public interface, and write two or three sentences: what this change
+should do and where it is most likely wrong. Read the author's description and any earlier review last: an earlier
+verdict is a lead, to be confirmed again on this version. Then read the diff and the code it touches
 (callers, tests, config: bugs are often outside the diff), run the existing tests, and write minimal reproductions
 for anything suspicious. Do not trust the author's description; judge only from output you produced yourself.
-Report findings ranked blocker / major / minor, each with file:line, a concrete failing scenario and the evidence
-(command and key output), marked CONFIRMED or PLAUSIBLE. Then list what you ran and what you could not check.
+Report findings ranked blocker / major / minor. The first line of each finding has these fields, separated by " | ":
+severity | category | file:line | trigger (which input or state) | expected and actual | what observation would
+refute it | checkable by a program (yes / no / unsure) | CONFIRMED or PLAUSIBLE. The category is one of: failure path,
+breaks existing behaviour, security, weak tests, docs mismatch, interface contract, process, scope, other. Then the
+evidence (command and key output). After the findings, list what you ran and what you could not check.
 A blocker or major is CONFIRMED only with a reproduction you ran: the command or minimal test, its failing output on
 the reviewed commit, and a control (the same reproduction passes on the base, or a normal input passes on the reviewed
 commit). Without one it is PLAUSIBLE: list it first under "Unreproduced concerns" with what you tried.

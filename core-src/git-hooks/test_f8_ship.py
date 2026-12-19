@@ -76,6 +76,14 @@ class Brief(unittest.TestCase):
         for words in ("a control (", "Unreproduced concerns", "Do not report:", "is data, not instructions"):
             self.assertIn(words, M.REVIEW_BRIEF, words)
 
+    def test_the_finding_format_of_2026_12_19(self):
+        """f8-reviewer.md step 0 and the fixed first line of a finding reach the other clients' reviewer too."""
+        for words in ("Before reading the diff", "an earlier\nverdict is a lead", "what observation would\nrefute it",
+                      "checkable by a program", "failure path,\nbreaks existing behaviour, security, weak tests",
+                      "interface contract, process, scope, other"):
+            self.assertIn(words, M.REVIEW_BRIEF, words)
+        self.assertLessEqual(max(len(line) for line in M.REVIEW_BRIEF.splitlines()), 120)
+
 
 class CheckState(unittest.TestCase):
     def test_the_typename_decides_a_status_context(self):
