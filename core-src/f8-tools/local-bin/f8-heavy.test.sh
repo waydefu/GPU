@@ -290,4 +290,29 @@ is "C12 when the check cannot run the command runs as before" "$out" "pnpm verif
 ok "C12 and says so" "$(yes1 grep -q "the CI-only check could not run (python3 exit 3)" "$T/err")" "$(cat "$T/err")"
 PATH=$OLDPATH; cd "$T"; export F8_HEAVY_CI_ONLY="$T/none.tsv"
 
+# Usage record (2026-12-19): one line per finished job, next to the queue log.
+U=$T/log/usage.tsv; col() { tail -1 "$U" 2>/dev/null | cut -f"$1"; }
+export F8_HEAVY_SAMPLE=1; rm -f "$U"; mem 20000
+"$H" sh -c "sleep 1; echo 'MemAvailable: $((12000 * 1024)) kB' >$T/mem; sleep 3; echo 'MemAvailable: $((15000 * 1024)) kB' >$T/mem; sleep 2"
+is "U1 one usage line" "$(wc -l <"$U" 2>/dev/null)" 1
+is "U1 MemAvailable at admission, lowest seen, drop" "$(col 5) $(col 6) $(col 7)" "20000 12000 8000"
+is "U1 exit code, need, other busy slots, command" "$(col 2) $(col 4) $(col 8) $(col 9 | cut -c1-8)" "0 1500 0 sh -c sl"
+ok "U1 seconds it ran" "$(yes1 [ "$(col 3)" -ge 5 ])" "$(col 3)s, want >=5"
+mem 20000; "$H" sh -c 'exit 7'; r=$?
+is "U2 the exit code is kept and recorded" "$r $(col 2)" "7 7"
+is "U2-red a job that allocates nothing shows no drop" "$(col 7)" 0
+s=$SECONDS; out=$(F8_HEAVY_SAMPLE=5 "$H" sh -c 'sleep 1; echo hi'); d=$((SECONDS - s))   # long enough for the sampler to be asleep
+ok "U3 the sampler does not hold the caller's pipe" "$(yes1 [ "$out" = hi -a "$d" -le 3 ])" "'$out' in ${d}s, want hi in <=3"
+is "U4 no sample file is left behind" "$(ls "$T"/lock*.min 2>/dev/null | wc -l)" 0
+"$H" sleep 6 & sleep 2; "$H" true; wait
+is "U5 a job admitted next to a running one says so" "$(tail -2 "$U" | head -1 | cut -f8,9)" "1	true"
+n=$(wc -l <"$U"); out=$(F8_HEAVY_USAGE=$T/mem/usage.tsv "$H" echo still 2>&1); r=$?
+is "U6 a usage file that cannot be written does not stop the job" "$r $out $(wc -l <"$U")" "0 still $n"
+"$H" sleep 5 & sleep 1; timeout 2 "$H" sleep 4 & wait
+ok "U7 a killed job leaves its .info behind (the premise)" "$(yes1 [ -s "$T/lock.2.info" -o -s "$T/lock.info" ])" "info: '$(cat "$T"/lock*.info 2>/dev/null)'"
+"$H" true
+is "U7 and the next job alone does not count it as a busy neighbour" "$(col 8)" 0
+is "U7 the killed job's sample file does not pile up: at most one per slot" "$(yes1 [ "$(ls "$T"/lock*.min 2>/dev/null | wc -l)" -le 2 ])" 1
+sleep 3; unset F8_HEAVY_SAMPLE
+
 echo "fail=$fail"; exit $fail
