@@ -1,6 +1,6 @@
 # GPU加速 / 非 Root Android PRoot 工作站總覽 — 2026-12-15
 
-> **入口權威（≤150 行）**。本專案原為 POCO F8 Ultra Termux:X11 GPU 加速研究，現已收斂為 **非 Root Android / PRoot Linux 工作站效能與穩定性工程**。本檔與 GitHub `waydefu/GPU` `main` 的 `HANDOFF.md` 內容一致（2026-11-27 起以 PR 同步，改一邊就要同步另一邊）。歷史交接見文末「重要文件索引」。
+> **入口權威（≤150 行）**。本專案原為 POCO F8 Ultra Termux:X11 GPU 加速研究，現已收斂為 **非 Root Android / PRoot Linux 工作站效能與穩定性工程**。本檔與 GitHub `waydefu/GPU` `main` 的 `HANDOFF.md` 內容一致（2026-11-27 起以 PR 同步，改一邊就要同步另一邊）。**最新收尾交接（2026-12-20）：總追蹤 [#251](https://github.com/waydefu/GPU/issues/251) 最後一則「收尾交接」留言**，接手先讀。歷史交接見文末「重要文件索引」。
 
 ## 各戰線現況總表
 
@@ -80,11 +80,6 @@
 - **PRoot P00/P01：HOLD，不開補丁。** 固定 `c0b2d09` 已在 Android 原生建置並實跑 `-0 -l` 對照；ARM64 的核心呼叫 79 對應內部 `PR_fstatat64`，且原流程確實會改寫 UID/GID。無法證明已核准 `PR_newfstatat` 範圍有可安全略過的子集。不重投 #430；`statx`／`fstat` 維持 HOLD。
 - **Hybrid 2.0：GO 保留隔離候選／NO-GO 發行。** 本機獨立工作樹 `feat/hybrid2-standalone-pilot`，程式 `a4ab55b`，只有兩個唯讀工具、字面搜尋、無 `git_ro`、保留 F14/F15 路徑防護及拒絕 PRoot 本地回退。Android 原生與 PRoot→原生 MCP 有隔離證據；跨平台、AI 自動選用及公開授權仍未過關。詳細結果、矩陣與下一道閘門見[工程報告](docs/HYBRID2-STANDALONE-ENGINEERING-20261129.md)。不覆蓋四路日用或 fast9+09c；草稿只在本機、未推送。
 - **全原始碼研究與 Stage 7.7 路線圖**（docs-only，非實機驗收）：[`F8-FULL-SOURCE-RESEARCH-20261129.md`](docs/F8-FULL-SOURCE-RESEARCH-20261129.md)（[PR #57](https://github.com/waydefu/GPU/pull/57)，2026-11-30 合併 `b11de43`）。
-
-## 2026-12-20｜收尾交接
-
-- **接手先讀**：總追蹤 [#251](https://github.com/waydefu/GPU/issues/251) 最後一則「收尾交接」留言（使用者原話、待驗收、證據位置、授權、未決事項）。
-- **當日結果**：`f8-heavy` 記錄每件工作的記憶體用量，已部署（[#263](https://github.com/waydefu/GPU/pull/263)）。`f8-ship` 的畫面關卡已合併，未安裝，沒有倉庫啟用（[#265](https://github.com/waydefu/GPU/pull/265)）。技能包釘選 `18063e8` 已合併，未部署（[#264](https://github.com/waydefu/GPU/pull/264)）。
 
 ## 2026-12-19｜工作站定案（取代 2026-12-15 收斂決定裡的「只修不加」）
 
