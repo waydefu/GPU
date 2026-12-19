@@ -17,6 +17,7 @@ TERMUX_SVC = "com.termux/com.termux.app.TermuxService"
 TERMUX_BASH = "/data/data/com.termux/files/usr/bin/bash"
 TERMUX_TIMEOUT = "/data/data/com.termux/files/usr/bin/timeout"
 TERMUX_HEAD = "/data/data/com.termux/files/usr/bin/head"
+TERMUX_STDBUF = "/data/data/com.termux/files/usr/bin/stdbuf"
 CACHE_DIR = Path("/data/data/com.termux/files/home/.cache/termux-bg-run")
 DEFAULT_MAX_LOG_MB = 64
 TAIL_MAX_READ_BYTES = 262144  # 256 KiB O(1)-memory tail read cap
@@ -104,11 +105,12 @@ def _make_wrapper(script: Path, rc_path: Path, log_path: Path, timeout_s: int, m
     max_bytes = max_log_mb * 1024 * 1024 if max_log_mb > 0 else 0
     if max_bytes > 0:
         fifo = CACHE_DIR / f"fifo-{int(time.time())}-{os.getpid()}"
+        # stdbuf -o0: head block-buffers a file, so at the timeout the tail read below saw an empty or cut log.
         run_block = (
             f'FIFO="{fifo}"\n'
             'rm -f "$FIFO" && mkfifo "$FIFO"\n'
             '(\n'
-            f'  "{TERMUX_HEAD}" -c {max_bytes} < "$FIFO" > "{log_path}"\n'
+            f'  "{TERMUX_STDBUF}" -o0 "{TERMUX_HEAD}" -c {max_bytes} < "$FIFO" > "{log_path}"\n'
             f'  sz=$(stat -c %s "{log_path}" 2>/dev/null || echo 0)\n'
             f'  if [ "$sz" -ge {max_bytes} ]; then\n'
             f'    printf "\\n[TERMUX_BG_RUN_LOG_TRUNCATED max_mb={max_log_mb}]\\n" >> "{log_path}"\n'
@@ -133,7 +135,12 @@ def _make_wrapper(script: Path, rc_path: Path, log_path: Path, timeout_s: int, m
         "set -u\n"
         "unset BASH_ENV ENV\n"
         'export PATH="/data/data/com.termux/files/usr/bin:/system/bin:${PATH:-}"\n'
+        # An unwritable log must fail before the script runs, not report the script's own rc without a log.
+        f'if : > "{log_path}"; then\n'
         f"{run_block}"
+        'else\n'
+        '  rc=1\n'
+        'fi\n'
         f'printf "%s\\n" "$rc" > "{rc_path}.tmp" && mv -f "{rc_path}.tmp" "{rc_path}"\n'
         'exit "$rc"\n'
     )
@@ -151,7 +158,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument(
         "--max-log-mb",
         type=int,
-        default=int(os.environ.get("TERMUX_BG_RUN_MAX_LOG_MB", DEFAULT_MAX_LOG_MB)),
+        default=int(os.environ.get("TERMUX_BG_RUN_MAX_LOG_MB") or DEFAULT_MAX_LOG_MB),
         help=f"Hard cap on auto-captured log file size in MiB (default: {DEFAULT_MAX_LOG_MB}, 0=unlimited)",
     )
     ap.add_argument("script", help="Path to Termux-accessible script under /data/data/com.termux/")

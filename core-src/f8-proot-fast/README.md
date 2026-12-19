@@ -49,11 +49,11 @@
 | `fastpath/`（P1 安裝） | `~/build/proot-fast/outfp-20261201-9e8e24e3/`（唯讀；`bin/proot-fp`、`libexec/loader`、`libexec/loader32`、`lib/libf8fp.so`、`SHA256SUMS`） | `proot-fp` `5dfa0716…`、loader `4de42dbd…`、loader32 `91381891…`（同 out8）、`libf8fp.so` `9e8e24e3…`；只有 `shard/f8-git` 用。任何 proot-fp tracer 還活著時不能刪（每次 execve 都讀 loader） |
 | `deploy/` | — | `deploy-proot-candidate.sh`（含 `09b`、`shared-memory-region` 檢查、fail-closed `fast9_regress` 與 `claude-desktop` non-SIGTRAP 閘門）與 `rollback-to-fast8.sh` |
 | `scripts/` | — | `android-host-audit-readonly.sh`（唯讀 Android 主機稽核腳本） |
-| `scripts/termux-bg-run` | `/usr/local/bin/termux-bg-run`（PRoot 內） | `302cb1c3977fdefdade3f661e86f28f722bffd88d399acd26dfad1de2af77856`（2026-12-06 起現役，2026-12-19 入庫；前版 `738226b3…`）；缺 `ANDROID_ART_ROOT`／`BOOTCLASSPATH` 等 7 個變數時 exit `4`（Termux `am` 會靜默 exit 0 不送 intent）；自動擷取的 log 上限 64 MiB（`--max-log-mb`／`TERMUX_BG_RUN_MAX_LOG_MB`，`0`＝不限），讀尾端最多 256 KiB；逾時後對該程序群組補送 SIGKILL，清掉不理 SIGTERM 的子程序 |
+| `scripts/termux-bg-run` | `/usr/local/bin/termux-bg-run`（PRoot 內） | `c415f189df9092240242bfed725862cf911632d71af0c87cd9299119de7f8391`（2026-12-19 修正：逾時時 log 尾端遺失或截斷、log 不可寫仍回報成功、空的 `TERMUX_BG_RUN_MAX_LOG_MB` 當掉；前版 `302cb1c3…`、`738226b3…`）；缺 `ANDROID_ART_ROOT`／`BOOTCLASSPATH` 等 7 個變數時 exit `4`（Termux `am` 會靜默 exit 0 不送 intent）；自動擷取的 log 上限 64 MiB（`--max-log-mb`／`TERMUX_BG_RUN_MAX_LOG_MB`，`0`＝不限），讀尾端最多 256 KiB；逾時後對該程序群組補送 SIGKILL，清掉不理 SIGTERM 的子程序（自己 `setsid` 的不在內）；腳本在背景執行，stdin 是 `/dev/null`；帶 `--rc-file` 時不經包裝，log 上限與補殺都不適用 |
 | `scripts/restart-desktop.py` | 單次實測腳本（11-27 fast9+09c 換版） | PID／身分／SHA256 為該次專用；修正後只從呼叫端帶入上述 7 個變數（允許清單，不繼承其餘環境），並在 SIGTERM 舊桌面前檢查 |
 | `scripts/restart-stable-desktop.py` | `~/build/proot-fast/tools/restart-stable-desktop.py` | `72f879c770df7859307ef843e1bdeade0e1e7a0d71fc9ae924adfa2341e911ef`；可重複使用的 Stable XFCE 重啟（現場偵測 pid，`--dry-run` 不送訊號，`--apply` 需 `--confirm-stable-restart`），實跑步驟與驗收見 [`STABLE-RESTART-APPLY-20261127.md`](../../evidence/session/proot/STABLE-RESTART-APPLY-20261127.md) |
 | `scripts/restart-stable-desktop.{dryrun,apply}.sh` | 同上 `tools/` | `3eb19e0d…`／`102e6a72…`；固定模式的包裝（`termux-bg-run` 不能帶參數） |
-| `tests/` | — | `test_restart_stable_desktop.py`（非破壞性：不送訊號、不啟動桌面；5 個突變對照皆 FAIL）、裁判單元測試、`fast9_regress.c`、mutation check、daemon fix3/fix4 離線回歸測試、`test_android_env_guard.py`（裝置上執行的非破壞性測試：不觸發 TermuxService、不重啟 Stable 桌面，並比對 Stable 身分前後不變） |
+| `tests/` | — | `test_restart_stable_desktop.py`（非破壞性：不送訊號、不啟動桌面；5 個突變對照皆 FAIL）、裁判單元測試、`fast9_regress.c`、mutation check、daemon fix3/fix4 離線回歸測試、`test_termux_bg_run.py`（裝置上經 TermuxService 跑 7 項行為；可帶路徑測別的副本，前版 `302cb1c3…` 有 3 項 FAIL）、`test_android_env_guard.py`（裝置上執行的非破壞性測試：不觸發 TermuxService、不重啟 Stable 桌面，並比對 Stable 身分前後不變） |
 
 ## 常用環境開關與回退方式
 
