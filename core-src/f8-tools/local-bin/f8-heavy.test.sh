@@ -321,6 +321,28 @@ ok "U9 the sampler does not hold another fd of the caller either" "$(yes1 [ "$ou
 F8_HEAVY_SLOTS=1 F8_HEAVY_SAMPLE=4 "$H" sleep 30 & a=$!; sleep 1; kill -KILL $a 2>/dev/null; wait $a 2>/dev/null
 mem 20000; F8_HEAVY_SLOTS=1 "$H" sh -c "sleep 1; echo 'MemAvailable: $((9000 * 1024)) kB' >$T/mem; sleep 5"
 is "U10 the sampler of a killed job does not take the next job's lowest value" "$(col 6)" 9000
-mem 20000; unset F8_HEAVY_SAMPLE
+mem 20000; printf 'sleep 0.5 & sleep 0.5 & wait; echo src\n' >"$T/src.sh"
+reap='import os,subprocess
+subprocess.Popen(["sleep","0.5"])
+try:
+    while True: os.wait()
+except ChildProcessError: print("reaped")'
+u11() { # u11 NAME WANT ARGS... : a command that waits for every child of this shell still ends
+  local name=$1 want=$2 s=$SECONDS out r; shift 2
+  out=$(timeout -s KILL 8 "$H" "$@" 2>/dev/null); r=$?
+  ok "U11 $name does not wait for the sampler" "$(yes1 [ "$r" = 0 -a "$out" = "$want" -a $((SECONDS - s)) -le 3 ])" "rc $r '$out', want 0 '$want' in <=3"
+}
+u11 wait "" wait; u11 eval ev eval 'sleep 0.5 & wait; echo ev'; u11 source src source "$T/src.sh"; u11 exec reaped exec python3 -c "$reap"
+python3 - "$H" "$T" <<'PY'   # U12: f8-heavy killed but not reaped by its parent
+import os, subprocess, sys, time
+p = subprocess.Popen([sys.argv[1], "sleep", "2"], start_new_session=True); time.sleep(1); p.kill(); time.sleep(4)
+def mine(pid):
+    try: return open(f"/proc/{pid}/stat").read().rsplit(")", 1)[1].split()[3] == str(p.pid)  # its session
+    except OSError: return False
+open(sys.argv[2] + "/left", "w").write(str(sum(mine(d) for d in os.listdir("/proc") if d.isdigit() and int(d) != p.pid)))
+p.wait()
+PY
+is "U12 the sampler of a killed, unreaped f8-heavy ends" "$(cat "$T/left")" 0
+unset F8_HEAVY_SAMPLE
 
 echo "fail=$fail"; exit $fail
