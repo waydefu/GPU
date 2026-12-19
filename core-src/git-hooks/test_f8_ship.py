@@ -373,7 +373,9 @@ class Ship(unittest.TestCase):
         text = os.path.join(self.tmp.name, "t.png")
         with open(text, "w") as fh:
             fh.write("not an image")
-        for args in (["pass", "7"], ["pass", "7", text], ["pass", "7", "/nonexistent.png"], ["ok", "7", text],
+        fifo = os.path.join(self.tmp.name, "f.png")
+        os.mkfifo(fifo)
+        for args in (["pass", "7"], ["pass", "7", text], ["pass", "7", fifo], ["pass", "7", "/nonexistent.png"], ["ok", "7", text],
                      ["none", "7", text, "--note", "x"], ["pass", "x", text]):
             self.assertEqual(self.ship("visual", *args)[0], 2, args)
         self.assertEqual(self.ship("merge", "7")[0], 9)
@@ -385,9 +387,126 @@ class Ship(unittest.TestCase):
         for cfg in ("x", {"pre": "x"}, {"before": ["x"]}):
             with self.subTest(cfg):
                 self.commit({".f8-ship.json": json.dumps({"visual": cfg})})
+                base = self.git("rev-parse", "HEAD")
                 with self.assertRaises(M.Exit) as caught:
-                    M.visual_config(self.repo, self.git("rev-parse", "HEAD"))
+                    M.visual_config(self.repo, base, base, ["x.css"])
                 self.assertEqual(caught.exception.code, 2)
+                self.git("checkout", "-q", "-B", "feat9")
+                code, _, err = self.ship("push")  # stopped before it can reach the base branch
+                self.assertEqual(code, 2)
+                self.assertIn('"visual" is', err)
+                self.git("checkout", "-q", "main")
+
+    def test_visual_malformed_config_can_be_repaired(self):
+        self.commit({".f8-ship.json": '{"visual": {"pre": "*.css"}}'})
+        self.git("push", "-q", "origin", "main")
+        head = self.pr_setup({".f8-ship.json": '{"visual": {"pre": ["*.css"]}}', "x.css": "1\n"})
+        self.approve_first(head)
+        self.assertEqual(self.ship("merge", "7")[0], 9)  # judged by the repaired file
+        self.assertEqual(self.ship("visual", "pass", "7", self.image("a.png"))[0], 0)
+        self.assertEqual(self.ship("merge", "7")[0], 0)
+
+    def test_visual_config_that_is_not_json_sets_nothing(self):
+        self.git("rm", "-q", "-r", ".github")  # without CI nothing else reads the file, as before
+        self.commit({".f8-ship.json": "{broken"})
+        self.git("push", "-q", "origin", "main")
+        self.approve_first(self.pr_setup({"x.css": "1\n"}))
+        self.assertEqual(self.ship("merge", "7")[0], 0)
+
+    def rows(self):
+        return [(r["pr"], r["status"]) for r in map(json.loads, self.lines(os.path.join(self.tmp.name, "visual.jsonl")))]
+
+    def visual_row(self, **kw):
+        rec = dict({"ts": "2026-12-01T00:00:00+00:00", "repo": M.same_repo(self.remote), "pr": 6, "head_sha": "6" * 40,
+                    "url": "https://example.invalid/pr/6", "status": "owed", "paths": ["band/x"], "images": []}, **kw)
+        with open(os.path.join(self.tmp.name, "visual.jsonl"), "a") as fh:
+            fh.write(json.dumps(rec) + "\n")
+
+    def test_visual_pass_before_the_merge_is_not_a_look_at_post(self):
+        self.visual_setup({"pre": ["*.css"], "post": ["band/*"]}, {"x.css": "1\n", "band/x.tsx": "1\n"})
+        image = self.image("a.png")
+        self.assertEqual(self.ship("visual", "pass", "7", image)[0], 0)
+        self.visual_row()  # PR 6 still owes its look: PR 7's own pass does not skip that
+        code, _, err = self.ship("merge", "7")
+        self.assertEqual(code, 9)
+        self.assertIn("pr/6", err)
+        self.visual_row(status="none")
+        code, out, err = self.ship("merge", "7")
+        self.assertEqual(code, 0, err)
+        self.assertIn("look owed once installed", out)
+        self.assertEqual(self.rows()[-1], (7, "owed"))
+
+    def test_visual_rows_of_others_do_not_count(self):
+        head = self.visual_setup({"pre": ["*.css"], "post": ["band/*"]}, {"x.css": "1\n", "band/x.tsx": "1\n"})
+        self.visual_row(repo="example.invalid/other")               # another repository owes a look
+        self.visual_row(repo="example.invalid/other", pr=7, head_sha=head, status="pass")  # same number, same sha
+        self.visual_row(pr=8, head_sha=head, status="pass")         # another PR
+        self.visual_row(pr=7, head_sha="7" * 40, status="pass")     # a commit this clone does not have
+        code, _, err = self.ship("merge", "7")
+        self.assertEqual(code, 9)
+        self.assertIn("nobody has recorded a look", err)
+        self.assertEqual(self.ship("visual")[1], "")
+        self.visual_row(pr=7, head_sha=head, status="pass")
+        self.assertEqual(self.ship("merge", "7")[0], 0)
+
+    def test_visual_the_latest_look_counts(self):
+        head = self.visual_setup({"pre": ["*.css"]}, {"x.css": "1\n"})
+        self.visual_row(pr=7, head_sha=head, status="pass")
+        self.visual_row(pr=7, head_sha=head, status="fail", note="cut off")
+        self.assertEqual(self.ship("merge", "7")[0], 9)
+        image = self.image("a.png", b"pixels")  # looked at again: the same image for the same version is fine
+        for _ in range(2):
+            self.assertEqual(self.ship("visual", "pass", "7", image)[0], 0)
+        with open(json.loads(self.lines(os.path.join(self.tmp.name, "visual.jsonl"))[-1])["images"][0]["file"], "rb") as fh:
+            self.assertEqual(fh.read(), self.PNG + b"pixels")
+        self.assertEqual(self.ship("merge", "7")[0], 0)
+
+    def test_visual_one_unchanged_screen_is_fine(self):
+        self.visual_setup({"pre": ["*.css"]}, {"x.css": "1\n"})
+        old, new = self.image("old.png", b"o"), self.image("new.png", b"n")
+        self.visual_row(pr=7, status="fail", images=[{"sha256": M.hashlib.sha256(self.PNG + b"o").hexdigest()}])
+        self.assertEqual(self.ship("visual", "pass", "7", old)[0], 3)
+        self.assertEqual(self.ship("visual", "pass", "7", old, new)[0], 0)
+
+    def test_visual_renamed_away_is_a_change(self):
+        head = self.visual_setup({"pre": ["web/*"]}, {"web/a.css": "a\n" * 50, "web/b.css": "b\n"})
+        self.visual_row(pr=7, head_sha=head, status="pass")
+        self.git("checkout", "-q", "feat")
+        self.git("mv", "web/a.css", "a.css")
+        self.git("commit", "-q", "-m", "mv")
+        moved = self.git("rev-parse", "HEAD")
+        self.git("push", "-q", "origin", "feat", "feat:refs/pull/7/head")
+        self.git("checkout", "-q", "main")
+        self.write_view(moved)
+        self.approve_first(moved)
+        self.assertEqual(self.ship("merge", "7")[0], 9)
+
+    def test_visual_auto(self):
+        self.commit({".f8-ship.json": json.dumps({"visual": {"post": ["*.md"]}})})
+        self.git("push", "-q", "origin", "main")
+        head = self.pr_setup({"band.md": "1\n"}, [self.RUNNING])
+        code, _, err = self.ship("merge", "7", "--auto")
+        self.assertEqual(code, 6)
+        self.assertIn("looked at after the merge", err)
+        self.assertEqual(self.merge_calls(), [])
+        self.write_view(head)  # everything passed: merged now, not queued
+        self.assertEqual(self.ship("merge", "7", "--auto")[0], 0)
+        self.assertEqual(self.rows(), [(7, "owed")])
+
+    def test_visual_unwritable_record_stops_the_merge(self):
+        self.visual_setup({"post": ["band/*"]}, {"band/x.tsx": "1\n"})
+        os.symlink(os.path.join(self.tmp.name, "gone", "x"), os.path.join(self.tmp.name, "visual.jsonl"))
+        code, _, err = self.ship("merge", "7")
+        self.assertEqual(code, 2)
+        self.assertIn("cannot write", err)
+        self.assertEqual(self.merge_calls(), [])
+
+    def test_visual_registered_revert_is_exempt(self):
+        self.visual_setup({"pre": ["*.css"]}, {"x.css": "1\n"})
+        self.assertEqual(self.ship("merge", "7")[0], 9)
+        self.verdict("8" * 40, "block", remote_url=self.remote, pr=5, url="https://example.invalid/pr/5", revert_pr=7)
+        code, _, err = self.ship("merge", "7")
+        self.assertEqual(code, 0, err)
 
     def test_help_does_nothing(self):
         """Red control from the behaviour test: `f8-ship pr --help` pushed the branch (and in the sandbox, whose gh ignores --help, opened a PR)."""

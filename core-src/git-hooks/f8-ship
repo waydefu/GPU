@@ -121,6 +121,7 @@ def repo_check(top):
             data = json.load(fh)
         if not isinstance(data, dict) or not isinstance(data.get("check", ""), str):
             raise ValueError("expected an object with an optional string 'check'")
+        visual_globs(data)  # here, before it can reach the base branch and hold back every later PR
     except (ValueError, OSError) as error:
         raise Exit(2, f"f8-ship: malformed .f8-ship.json: {error}")
     if data.get("check") and run(["bash", "-c", data["check"]], cwd=top, capture=False).returncode:
@@ -415,13 +416,27 @@ def open_ledger():
 
 
 # ---- a look at the real screen (2026-12-20) ----
-def visual_config(top, base_sha):
-    """{"pre": globs, "post": globs} from .f8-ship.json on the base branch."""
-    cfg = base_config(top, base_sha).get("visual", {})
+def visual_globs(data):
+    """{"pre": globs, "post": globs} of a parsed .f8-ship.json; ValueError when "visual" has another shape."""
+    cfg = data.get("visual", {}) if isinstance(data, dict) else {}
     if not isinstance(cfg, dict) or set(cfg) - {"pre", "post"} or \
             not all(isinstance(v, list) and all(isinstance(g, str) for g in v) for v in cfg.values()):
-        raise Exit(2, 'f8-ship: malformed .f8-ship.json on the base branch: "visual" is {"pre": [globs], "post": [globs]}')
+        raise ValueError('"visual" is {"pre": [globs], "post": [globs]}')
     return {"pre": cfg.get("pre", []), "post": cfg.get("post", [])}
+
+
+def visual_config(top, base_sha, sha, paths):
+    """The globs on the base branch, so a PR cannot loosen them for itself. Only when they are malformed there does the
+    PR that repairs the file count with its own. A file that is not JSON sets nothing here (base_config refuses it)."""
+    for rev in (base_sha, sha):
+        shown = run(["git", "show", f"{rev}:.f8-ship.json"], cwd=top)
+        try:
+            return visual_globs(json.loads(shown.stdout) if not shown.returncode else {})
+        except json.JSONDecodeError:
+            return {"pre": [], "post": []}
+        except ValueError as error:
+            if rev == sha or ".f8-ship.json" not in paths:
+                raise Exit(2, f"f8-ship: malformed .f8-ship.json on the base branch: {error}; a PR that repairs it can merge")
 
 
 def matching(paths, globs):
@@ -444,10 +459,17 @@ def visual_rows(repo):
         raise Exit(2, f"f8-ship: cannot read {visual_path()}: {type(error).__name__}: {error}")
 
 
-def append_visual(rec):
-    os.makedirs(os.path.dirname(visual_path()), mode=0o700, exist_ok=True)
-    with open(visual_path(), "a", encoding="utf-8") as fh:
-        fh.write(json.dumps(dict(ts=now(), **rec)) + "\n")
+def open_visual():
+    try:
+        os.makedirs(os.path.dirname(visual_path()), mode=0o700, exist_ok=True)
+        return open(visual_path(), "a", encoding="utf-8")
+    except OSError as error:
+        raise Exit(2, f"f8-ship: cannot write {visual_path()}: {error}")
+
+
+def append_visual(rec, fh=None):
+    with fh or open_visual() as out:
+        out.write(json.dumps(dict(ts=now(), **rec)) + "\n")
 
 
 def visual_debts(rows):
@@ -463,29 +485,32 @@ def visual_debts(rows):
 
 def visual_gate(top, pr, sha, paths, base_sha, remote_url):
     """(why this PR cannot merge yet or None, the `owed` row to write once it has merged or None). A look counts for
-    this head while no interface file differs between the commit it was recorded for and this one."""
-    cfg, number, repo = visual_config(top, base_sha), pr["number"], same_repo(remote_url)
+    this head while no interface file differs between the commit it was recorded for and this one. Before the merge a
+    `pass` is a look at the `pre` files only; `none` (nothing visible changed) stands for both kinds."""
+    cfg, number, repo = visual_config(top, base_sha, sha, paths), pr["number"], same_repo(remote_url)
     pre, post = matching(paths, cfg["pre"]), matching(paths, cfg["post"])
     if not pre and not post:
         return None, None
-    rows = visual_rows(repo)
-    look = None
+    rows, look = visual_rows(repo), {}
     for r in reversed([r for r in rows if r["pr"] == number and r["status"] != "owed"]):
         diff = run(["git", "diff", "--name-only", "--no-renames", "-z", r["head_sha"], sha], cwd=top)
         if not diff.returncode and not matching(diff.stdout.split("\0"), cfg["pre"] + cfg["post"]):
             look = r
             break
-    if look and look["status"] == "fail":
+    if look.get("status") == "fail":
         return f"the look at {pr['url']} failed ({look.get('note')}): push a fix and look again", None
-    if look:
+    if look.get("status") == "none":
         return None, None
-    if pre:
+    if pre and not look:
         return (f"{pr['url']} changes the interface ({', '.join(pre[:5])}) and nobody has recorded a look at it: take "
                 f"screenshots of this version, read them, then f8-ship visual pass|fail {number} <image>... "
                 f"(nothing visible changed: f8-ship visual none {number} --note <why>)"), None
+    if not post:
+        return None, None
     for d in visual_debts(rows).values():
         return (f"{d['url']} changed the interface and nobody has looked at it since: install it, take a screenshot, "
-                f"read it, then f8-ship visual pass|fail {d['pr']} <image>..."), None
+                f"read it, then f8-ship visual pass|fail {d['pr']} <image>... "
+                f"(reverted or nothing to see: f8-ship visual none {d['pr']} --note <why>)"), None
     return None, {"repo": repo, "pr": number, "url": pr["url"], "head_sha": sha, "status": "owed", "paths": post[:10]}
 
 
@@ -521,19 +546,24 @@ def do_visual(args):
     sha, images = pr["headRefOid"], []
     for name in files:
         try:
+            if not os.path.isfile(name):  # a FIFO would block
+                raise Exit(2, f"f8-ship: not a file: {name}")
             with open(name, "rb") as fh:
-                data, taken = fh.read(), os.fstat(fh.fileno()).st_mtime
+                data, taken = fh.read(8), os.fstat(fh.fileno()).st_mtime
+                if not data.startswith(IMAGE_MAGIC):
+                    raise Exit(2, f"f8-ship: not a PNG or JPEG: {name}")
+                data += fh.read()
         except OSError as error:
             raise Exit(2, f"f8-ship: cannot read {name}: {error}")
-        if not data.startswith(IMAGE_MAGIC):
-            raise Exit(2, f"f8-ship: not a PNG or JPEG: {name}")
         digest = hashlib.sha256(data).hexdigest()
-        if any(digest == i["sha256"] and r["head_sha"] != sha for r in rows for i in r.get("images", [])):
-            refuse(f"{name} was already used for another version: take a new screenshot")
         # shortcut: newer than the merge, not than the installation; f8-deploy keeps no time per repository to compare with
         if pr["state"] != "OPEN" and taken < datetime.datetime.fromisoformat(debts[number]["ts"]).timestamp():
             refuse(f"{name} is older than the merge of {pr['url']}: install it, then take a new screenshot")
         images.append((digest, data))
+    used = {i["sha256"] for r in rows if r["head_sha"] != sha for i in r.get("images", [])}
+    if images and all(digest in used for digest, _ in images):  # one unchanged screen among new ones is fine
+        refuse("every image was already used for another version: take a new screenshot "
+               "(nothing visible changed: f8-ship visual none)")
     keep = os.path.join(os.path.dirname(visual_path()), "visual", sha[:12])
     if images:
         os.makedirs(keep, mode=0o700, exist_ok=True)
@@ -860,8 +890,6 @@ def do_merge(args):
     missing, look_owed = (None, None) if reverting else visual_gate(top, pr, sha, paths, base_sha, remote_url)
     if missing:
         raise Exit(9, f"f8-ship: not merged: {missing}")
-    if auto and look_owed:
-        raise Exit(6, "f8-ship: a PR whose interface is looked at after the merge is not queued with --auto")
     if auto:  # everything passed already: merge now instead of queueing
         auto = not required_checks(gh, top, number, sha, allow_none)
         if auto and review:
@@ -869,10 +897,14 @@ def do_merge(args):
             # a commit pushed while the merge waits would be merged unreviewed
             raise Exit(6, "f8-ship: a PR that needs review is not queued with --auto: run f8-ship merge "
                           f"{number} again once its checks pass")
+        if auto and look_owed:
+            raise Exit(6, "f8-ship: a PR whose interface is looked at after the merge is not queued with --auto: run "
+                          f"f8-ship merge {number} again once its checks pass")
     else:
         check_rollup(pr.get("statusCheckRollup") or [], allow_none)
     leak_scan(top, ["--scan-range", f"{mb}..{sha}"])
     ledger_fh = open_ledger() if review or reverting else None  # an unwritable ledger stops the merge
+    look_fh = open_visual() if look_owed else None  # so does an unwritable record of looks
     cmd = ([gh, "pr", "merge", number, "--" + method, "--match-head-commit", sha] + (["--delete-branch"] if delete else [])
            + (["--auto"] if auto else []))
     rc = run(cmd, cwd=top, capture=False).returncode
@@ -917,7 +949,7 @@ def do_merge(args):
         print("f8-ship: review exempt (docs/evidence data only)", flush=True)
     if look_owed:
         try:
-            append_visual(look_owed)
+            append_visual(look_owed, look_fh)
             print(f"f8-ship: look owed once installed: f8-ship visual pass|fail {number} <image>...", flush=True)
         except OSError as error:  # the merge stays as it is
             print(f"f8-ship: merged, but the owed look was not noted: {error}", file=sys.stderr)

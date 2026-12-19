@@ -26,11 +26,12 @@ git `pre-push` 掃描器：推送前檢查「這次會新增到遠端的物件�
 - merge 之後的「待部署」：合併進預設分支後，拿這個 PR 的檔案清單比對 PR 頭那一版 `core-src/f8-tools/release.json` 的 `src` 樣式（agent-skills 以 origin 的 repo 名辨認，要審的檔案才算），有命中就在 `~/.local/state/f8-deploy/owed.jsonl`（`F8_DEPLOY_STATE_DIR` 可改）追加一行 `{ts, repo, merge_sha, artefacts}`（讀不到 merge commit 時 `merge_sha` 為 null，由 f8-deploy 以之後第一次抓到的 origin/main 判斷），在合併那一行之後印 `f8-ship: deploy owed for … (f8-deploy status)`。這一步做不到時只在 stderr 說一聲，合併結果與退出碼不變。`--auto` 排隊時還沒合併，不記；之後由 `f8-deploy status --fetch` 從 origin/main 看出來。
 - merge `--auto`：改用 GraphQL 讀 head commit 的 check 與 `isRequired`（head 不符→head moved）。已有失敗的 check→拒絕；全部通過→直接合併（不排隊）；其餘未完成的 check 必須全是基底分支規定必過的，GitHub 才會等它們，這時帶 `--auto` 交給 GitHub 自動合併（只限免審的 PR；需審的 PR 這時退出 6，`f8-ship: a PR that needs review is not queued with --auto`，等 check 通過再執行一次 `f8-ship merge`。原因：GitHub 只在**開啟**自動合併時比對 `--match-head-commit`，真正合併時不再比，排隊期間再推的 commit 會沒審就合併）；有未完成但非必過的 check→拒絕（GitHub 不會等）。剛開 PR 時 check 可能還沒登記，最多等 `F8_SHIP_REGISTER_WAIT` 秒（預設 60，每 `F8_SHIP_REGISTER_POLL` 秒查一次）；超過 100 個 check 拒絕（請不加 `--auto`）；GraphQL 回錯誤時退出碼 2。repo 要開 Allow auto-merge 並在分支保護規定 check。限制：自動合併排隊後，有寫入權的人再推 commit，GitHub 不會取消排隊；用 `f8-ship push` 推的仍會掃描。現在只有免審的 PR 會排隊，它們不寫帳本，所以排隊期間換掉的 head 不影響帳本；2026-12-15 以前由舊流程排隊的需審 PR，帳本記的是排隊當下的 `head_sha`。
 - 畫面關卡（2026-12-20）：介面改動要有人看過實際畫面。哪些檔案算介面，寫在**基底分支**的 `.f8-ship.json`：`{"visual": {"pre": [樣式], "post": [樣式]}}`（`fnmatch`，`*` 會跨 `/`）；沒寫的倉庫不受影響。
-  - `pre`（網頁等合併前就看得到的）：合併前要有這一版的紀錄，沒有或是 `fail` 就退出 9、不合併。紀錄之後的 commit 沒再動到列出的檔案時，紀錄繼續有效。`review-request` 會先提醒，截圖和審查可以同時做。
-  - `post`（Task Band 這類裝上去才看得到的）：照常合併，記一筆「欠看」；下一個改到 `post` 檔案的 PR 要等它補上才能合併（退出 9）。補的是 `fail` 也算看過，這樣修正才進得來。**它讓退步更早被發現，不能在合併前擋住。**
-  - 紀錄：`visual pass|fail <PR> <圖>...`（`fail` 要寫 `--note`）；看不出差別的改動用 `visual none <PR> --note <原因>`。只給 `visual` 列出還欠的。紀錄在帳本同目錄的 `visual.jsonl`，圖檔複製到 `visual/<sha>/`（只留在本機）。
-  - 圖要是 PNG／JPEG、沒用在別的版本過；`post` 的圖要比合併晚。已知限制：工具只確認有圖，不判斷圖裡是什麼，也分不出圖是不是在安裝之後拍的。
+  - `pre`（網頁等合併前就看得到的）：合併前要有這一版的紀錄，沒有或是 `fail` 就退出 9、不合併。紀錄之後的 commit 沒再動到列出的檔案時，紀錄繼續有效。`review-request` 會先提醒，截圖和審查可以同時做。合併前的 `pass` 只算看過 `pre`。
+  - `post`（Task Band 這類裝上去才看得到的）：照常合併，記一筆「欠看」；下一個改到 `post` 檔案的 PR 要等它補上才能合併（退出 9）。補的是 `fail` 也算看過，這樣修正才進得來。欠看紀錄寫不進去時不合併；`--auto` 只在 check 已全過（直接合併）時可用。**它讓退步更早被發現，不能在合併前擋住。**
+  - 紀錄：`visual pass|fail <PR> <圖>...`（`fail` 要寫 `--note`）；看不出差別的改動用 `visual none <PR> --note <原因>`，`pre` 和 `post` 都免；欠看的 PR 已經被還原時也用它清掉。只給 `visual` 列出還欠的。紀錄在帳本同目錄的 `visual.jsonl`，圖檔複製到 `visual/<sha>/`（只留在本機）。
+  - 圖要是 PNG／JPEG，至少一張沒用在別的版本過；`post` 的圖要比合併晚。已知限制：工具只確認有圖，不判斷圖裡是什麼，也分不出圖是不是在安裝之後拍的。
   - 已登記的 revert PR 不受這道關卡限制。
+  - `visual` 形狀寫錯時 `push`／`pr` 就擋下；萬一已經進了基底，只有把它改對的 PR 能合併。
   - 撤回條件：到 2027-01-03 誤擋超過 2 次，或 `visual.jsonl` 裡沒有任何一筆 `fail`，就拿掉。
 - 審查分類：路徑為 `.md`（非 CLAUDE／AGENTS／GEMINI／SOUL／SKILL／VISION／WORKTREE-MAP.md），或在 `evidence` 目錄下且副檔名屬資料類（md txt json jsonl tsv csv log png jpg jpeg zst gz xz），且路徑任一層都不是 `.claude`／`.github`／`.codex`／`.gemini`／`skills`／`hooks`，所在目錄任一層也都不是 `agents`／`claude-agents`／`commands`／`prompts`／`output-styles`／`rules`／`local-context`（給代理的指令），才免審；其他路徑都要審。需審的 PR 要先有合併前的 APPROVE 才合併（見下）；合併前先開好 ledger（開不了→2，不合併）；免審不寫 ledger。
 - 合併前審查（2026-12-15 起；設計 `docs/REVIEW-GOVERNANCE-DESIGN-20261210.md` 4.1、4.1.1、4.1.2）：需審的 PR 一律先審再合併（使用者決定：全部照設計的嚴格級處理，不分級）。
