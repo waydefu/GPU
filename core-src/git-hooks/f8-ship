@@ -427,20 +427,21 @@ def visual_globs(data):
 
 def visual_config(top, base_sha, sha, paths):
     """The globs on the base branch, so a PR cannot loosen them for itself. Only when they are malformed there does the
-    PR that repairs the file count with its own. A file that is not JSON sets nothing here (base_config refuses it)."""
+    PR that repairs the file count with its own. A base file that is not JSON sets nothing (base_config refuses it)."""
     for rev in (base_sha, sha):
-        shown = run(["git", "show", f"{rev}:.f8-ship.json"], cwd=top)
         try:
+            shown = run(["git", "show", f"{rev}:.f8-ship.json"], cwd=top)
             return visual_globs(json.loads(shown.stdout) if not shown.returncode else {})
-        except json.JSONDecodeError:
-            return {"pre": [], "post": []}
         except ValueError as error:
+            if rev == base_sha and isinstance(error, (json.JSONDecodeError, UnicodeDecodeError)):
+                return {"pre": [], "post": []}
             if rev == sha or ".f8-ship.json" not in paths:
                 raise Exit(2, f"f8-ship: malformed .f8-ship.json on the base branch: {error}; a PR that repairs it can merge")
 
 
 def matching(paths, globs):
-    return [p for p in paths if any(fnmatch.fnmatchcase(p, g) for g in globs)]
+    """Without the empty string that splitting an empty `git diff -z` leaves: "*" would match it."""
+    return [p for p in paths if p and any(fnmatch.fnmatchcase(p, g) for g in globs)]
 
 
 def visual_path():
@@ -560,9 +561,10 @@ def do_visual(args):
         if pr["state"] != "OPEN" and taken < datetime.datetime.fromisoformat(debts[number]["ts"]).timestamp():
             refuse(f"{name} is older than the merge of {pr['url']}: install it, then take a new screenshot")
         images.append((digest, data))
-    used = {i["sha256"] for r in rows if r["head_sha"] != sha for i in r.get("images", [])}
+    # once merged, an image recorded before the merge is an old one too, whatever the time of its copy says
+    used = {i["sha256"] for r in rows if r["head_sha"] != sha or pr["state"] != "OPEN" for i in r.get("images", [])}
     if images and all(digest in used for digest, _ in images):  # one unchanged screen among new ones is fine
-        refuse("every image was already used for another version: take a new screenshot "
+        refuse("every image was already used for another version or before the merge: take a new screenshot "
                "(nothing visible changed: f8-ship visual none)")
     keep = os.path.join(os.path.dirname(visual_path()), "visual", sha[:12])
     if images:
@@ -897,9 +899,10 @@ def do_merge(args):
             # a commit pushed while the merge waits would be merged unreviewed
             raise Exit(6, "f8-ship: a PR that needs review is not queued with --auto: run f8-ship merge "
                           f"{number} again once its checks pass")
-        if auto and look_owed:
-            raise Exit(6, "f8-ship: a PR whose interface is looked at after the merge is not queued with --auto: run "
-                          f"f8-ship merge {number} again once its checks pass")
+        if auto and any(matching(paths, globs) for globs in visual_config(top, base_sha, sha, paths).values()):
+            # for the same reason: the version GitHub merges later may not be the one that was looked at
+            raise Exit(6, "f8-ship: a PR that changes the interface is not queued with --auto: run f8-ship merge "
+                          f"{number} again once its checks pass")
     else:
         check_rollup(pr.get("statusCheckRollup") or [], allow_none)
     leak_scan(top, ["--scan-range", f"{mb}..{sha}"])

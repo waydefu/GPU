@@ -406,6 +406,22 @@ class Ship(unittest.TestCase):
         self.assertEqual(self.ship("visual", "pass", "7", self.image("a.png"))[0], 0)
         self.assertEqual(self.ship("merge", "7")[0], 0)
 
+    def test_visual_a_repair_must_repair(self):
+        self.commit({".f8-ship.json": '{"visual": {"pre": "*.css"}}'})
+        base = self.git("rev-parse", "HEAD")
+        for text in ('{"visual": {"pre": "x"}}', "{broken"):
+            with self.subTest(text), self.assertRaises(M.Exit) as caught:
+                M.visual_config(self.repo, base, self.commit({".f8-ship.json": text}), [".f8-ship.json"])
+            self.assertEqual(caught.exception.code, 2)
+
+    def test_visual_config_that_is_not_utf8_sets_nothing(self):
+        with open(os.path.join(self.repo, ".f8-ship.json"), "wb") as fh:
+            fh.write(b'{"x": "\xff"}')
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", "x")
+        base = self.git("rev-parse", "HEAD")
+        self.assertEqual(M.visual_config(self.repo, base, base, ["x.css"]), {"pre": [], "post": []})
+
     def test_visual_config_that_is_not_json_sets_nothing(self):
         self.git("rm", "-q", "-r", ".github")  # without CI nothing else reads the file, as before
         self.commit({".f8-ship.json": "{broken"})
@@ -487,11 +503,73 @@ class Ship(unittest.TestCase):
         head = self.pr_setup({"band.md": "1\n"}, [self.RUNNING])
         code, _, err = self.ship("merge", "7", "--auto")
         self.assertEqual(code, 6)
-        self.assertIn("looked at after the merge", err)
+        self.assertIn("changes the interface", err)
         self.assertEqual(self.merge_calls(), [])
         self.write_view(head)  # everything passed: merged now, not queued
         self.assertEqual(self.ship("merge", "7", "--auto")[0], 0)
         self.assertEqual(self.rows(), [(7, "owed")])
+
+    def test_visual_auto_does_not_queue_a_looked_at_version(self):
+        self.commit({".f8-ship.json": json.dumps({"visual": {"pre": ["*.md"]}})})
+        self.git("push", "-q", "origin", "main")
+        self.pr_setup({"page.md": "1\n"}, [self.RUNNING])
+        self.assertEqual(self.ship("visual", "pass", "7", self.image("a.png"))[0], 0)
+        self.assertEqual(self.ship("merge", "7", "--auto")[0], 6)
+        self.assertEqual(self.merge_calls(), [])
+
+    def test_visual_a_star_is_every_file_not_no_file(self):
+        self.visual_setup({"pre": ["*"], "post": ["**"]}, {"x.css": "1\n"})
+        self.assertEqual(self.ship("merge", "7")[0], 9)
+        self.assertEqual(self.ship("visual", "fail", "7", self.image("a.png"), "--note", "cut off")[0], 0)
+        self.assertIn("cut off", self.ship("merge", "7")[2])
+        self.assertEqual(self.ship("visual", "none", "7", "--note", "comments only")[0], 0)
+        code, _, err = self.ship("merge", "7")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(self.rows()[-1], (7, "none"))
+
+    def test_visual_none_does_not_wait_for_others(self):
+        self.visual_setup({"post": ["band/*"]}, {"band/x.tsx": "1\n"})
+        self.visual_row()
+        self.assertEqual(self.ship("merge", "7")[0], 9)
+        self.assertEqual(self.ship("visual", "none", "7", "--note", "comments only")[0], 0)
+        self.assertEqual(self.ship("merge", "7")[0], 0)
+
+    def test_visual_none_ends_when_a_post_file_changes_again(self):
+        self.visual_setup({"post": ["band/*"]}, {"band/x.tsx": "1\n"})
+        self.assertEqual(self.ship("visual", "none", "7", "--note", "comments only")[0], 0)
+        self.git("checkout", "-q", "feat")
+        head = self.commit({"band/x.tsx": "2\n"})
+        self.git("push", "-q", "origin", "feat", "feat:refs/pull/7/head")
+        self.git("checkout", "-q", "main")
+        self.write_view(head)
+        self.approve_first(head)
+        self.assertEqual(self.ship("merge", "7")[0], 0)
+        self.assertEqual(self.rows()[-1], (7, "owed"))
+
+    def test_visual_owed_only_when_merged(self):
+        self.visual_setup({"post": ["band/*"]}, {"band/x.tsx": "1\n"})
+        self.env["GH_MERGE_RC"] = "1"
+        self.assertEqual(self.ship("merge", "7")[0], 1)
+        self.assertEqual(self.rows(), [])
+        self.env["GH_MERGED_THEN_FAIL"] = "1"  # merged on GitHub, then a local step failed
+        self.assertEqual(self.ship("merge", "7")[0], 0)
+        self.assertEqual(self.rows(), [(7, "owed")])
+
+    def test_visual_copy_of_an_image_from_before_the_merge(self):
+        head = self.visual_setup({"pre": ["*.css"], "post": ["band/*"]}, {"x.css": "1\n", "band/x.tsx": "1\n"})
+        self.assertEqual(self.ship("visual", "pass", "7", self.image("a.png"))[0], 0)
+        self.assertEqual(self.ship("merge", "7")[0], 0)
+        self.write_view(head, state="MERGED")
+        self.assertEqual(self.ship("visual", "pass", "7", self.image("copy.png", age=-5))[0], 3)
+        self.assertEqual(self.ship("visual", "pass", "7", self.image("new.png", b"n", age=-5))[0], 0)
+
+    def test_visual_jpeg(self):
+        self.visual_setup({"pre": ["*.css"]}, {"x.css": "1\n"})
+        path = os.path.join(self.tmp.name, "a.jpg")
+        with open(path, "wb") as fh:
+            fh.write(b"\xff\xd8\xff\xe0jpeg")
+        self.assertEqual(self.ship("visual", "pass", "7", path)[0], 0)
+        self.assertEqual(self.ship("merge", "7")[0], 0)
 
     def test_visual_unwritable_record_stops_the_merge(self):
         self.visual_setup({"post": ["band/*"]}, {"band/x.tsx": "1\n"})
