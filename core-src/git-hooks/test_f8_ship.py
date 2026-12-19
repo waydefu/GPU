@@ -273,6 +273,122 @@ class Ship(unittest.TestCase):
                                  "diff_base": self.git("merge-base", "main", head), "method": method, "auto": auto,
                                  "reasons": ["x.py"], "status": "pending"}) + "\n")
 
+    # ---- a look at the real screen ----
+    PNG = b"\x89PNG\r\n\x1a\n"
+
+    def visual_setup(self, cfg, files, **kw):
+        """The base lists its interface files; PR 7 changes `files`; already reviewed."""
+        self.commit({".f8-ship.json": json.dumps({"visual": cfg})})
+        self.git("push", "-q", "origin", "main")
+        head = self.pr_setup(files, **kw)
+        self.approve_first(head)
+        return head
+
+    def image(self, name, data=b"a", age=0):
+        path = os.path.join(self.tmp.name, name)
+        with open(path, "wb") as fh:
+            fh.write(self.PNG + data)
+        os.utime(path, (time.time() - age,) * 2)
+        return path
+
+    def test_visual_pre_waits_for_a_look(self):
+        head = self.visual_setup({"pre": ["web/*.css"]}, {"web/a/x.css": "1\n", "y.py": "1\n"})
+        code, _, err = self.ship("merge", "7")
+        self.assertEqual(code, 9, err)
+        self.assertIn("web/a/x.css", err)
+        self.assertNotIn("y.py", err)
+        self.assertEqual(self.merge_calls(), [])
+        self.assertIn("also needed before the merge", self.ship("review-request", "7")[1])
+        self.assertEqual(self.ship("visual", "pass", "7", self.image("a.png"))[0], 0)
+        code, out, err = self.ship("merge", "7")
+        self.assertEqual(code, 0, err)
+        self.assertNotIn("look owed", out)
+        self.assertIn(head, self.merge_calls()[0])
+
+    def test_visual_fail_holds_until_the_interface_changes(self):
+        head = self.visual_setup({"pre": ["*.css"]}, {"x.css": "1\n"})
+        self.assertEqual(self.ship("visual", "fail", "7", self.image("a.png"))[0], 2)  # says what is wrong
+        self.assertEqual(self.ship("visual", "fail", "7", self.image("a.png"), "--note", "cut off")[0], 0)
+        code, _, err = self.ship("merge", "7")
+        self.assertEqual(code, 9)
+        self.assertIn("cut off", err)
+        for files, want in (({"y.py": "2\n"}, "cut off"), ({"x.css": "2\n"}, "nobody has recorded a look")):
+            self.git("checkout", "-q", "feat")
+            head = self.commit(files)
+            self.git("push", "-q", "origin", "feat", "+feat:refs/pull/7/head")
+            self.git("checkout", "-q", "main")
+            self.write_view(head)
+            self.approve_first(head)
+            code, _, err = self.ship("merge", "7")
+            self.assertEqual(code, 9)
+            self.assertIn(want, err)
+        code, _, err = self.ship("visual", "pass", "7", self.image("a.png"))
+        self.assertEqual(code, 3)  # the old screenshot again
+        self.assertIn("another version", err)
+        self.assertEqual(self.ship("visual", "pass", "7", self.image("b.png", b"b"))[0], 0)
+        self.assertEqual(self.ship("merge", "7")[0], 0)
+
+    def test_visual_post_is_owed_after_the_merge(self):
+        head = self.visual_setup({"post": ["band/*"]}, {"band/x.tsx": "1\n"})
+        code, out, err = self.ship("merge", "7")
+        self.assertEqual(code, 0, err)
+        self.assertIn("look owed once installed", out)
+        self.assertIn("pr/7", self.ship("visual")[1])
+        second = self.git("rev-parse", "main")  # PR 8, another interface change
+        self.git("checkout", "-q", "-b", "feat8", "main")
+        second = self.commit({"band/y.tsx": "1\n"})
+        self.git("push", "-q", "origin", "feat8", "feat8:refs/pull/8/head")
+        self.git("checkout", "-q", "main")
+        self.write_view(second, number=8)
+        self.approve_first(second, 8)
+        code, _, err = self.ship("merge", "8")
+        self.assertEqual(code, 9)
+        self.assertIn("pr/7", err)
+        self.write_view(head, state="MERGED")
+        code, _, err = self.ship("visual", "pass", "7", self.image("old.png", age=3600))
+        self.assertEqual(code, 3)
+        self.assertIn("older than the merge", err)
+        code, out, _ = self.ship("visual", "fail", "7", self.image("new.png", b"n", age=-5), "--note", "six rows")
+        self.assertEqual(code, 0)
+        self.assertIn("should be the fix", out)
+        self.assertEqual(self.ship("visual")[1], "")
+        self.assertEqual(self.ship("visual", "none", "7", "--note", "x")[0], 6)  # owes nothing any more
+        self.write_view(second, number=8)
+        self.assertEqual(self.ship("merge", "8")[0], 0)  # the fix can land
+
+    def test_visual_none_and_files_outside_the_list(self):
+        self.visual_setup({"pre": ["*.css"], "post": ["band/*"]}, {"band/x.tsx": "1\n", "x.css": "1\n"})
+        self.assertEqual(self.ship("visual", "none", "7")[0], 2)
+        self.assertEqual(self.ship("visual", "none", "7", "--note", "comments only")[0], 0)
+        code, out, err = self.ship("merge", "7")
+        self.assertEqual(code, 0, err)
+        self.assertNotIn("look owed", out)
+
+    def test_visual_config_is_the_base_branchs(self):
+        self.visual_setup({"pre": ["*.css"]}, {"x.css": "1\n", ".f8-ship.json": "{}"})
+        self.assertEqual(self.ship("merge", "7")[0], 9)
+
+    def test_visual_bad_input(self):
+        self.visual_setup({"pre": ["*.css"]}, {"x.css": "1\n"})
+        text = os.path.join(self.tmp.name, "t.png")
+        with open(text, "w") as fh:
+            fh.write("not an image")
+        for args in (["pass", "7"], ["pass", "7", text], ["pass", "7", "/nonexistent.png"], ["ok", "7", text],
+                     ["none", "7", text, "--note", "x"], ["pass", "x", text]):
+            self.assertEqual(self.ship("visual", *args)[0], 2, args)
+        self.assertEqual(self.ship("merge", "7")[0], 9)
+        with open(os.path.join(self.tmp.name, "visual.jsonl"), "w") as fh:
+            fh.write("{broken\n")
+        self.assertEqual(self.ship("merge", "7")[0], 2)  # an unreadable record is not "nothing owed"
+
+    def test_visual_malformed_config(self):
+        for cfg in ("x", {"pre": "x"}, {"before": ["x"]}):
+            with self.subTest(cfg):
+                self.commit({".f8-ship.json": json.dumps({"visual": cfg})})
+                with self.assertRaises(M.Exit) as caught:
+                    M.visual_config(self.repo, self.git("rev-parse", "HEAD"))
+                self.assertEqual(caught.exception.code, 2)
+
     def test_help_does_nothing(self):
         """Red control from the behaviour test: `f8-ship pr --help` pushed the branch (and in the sandbox, whose gh ignores --help, opened a PR)."""
         self.feature({"x.py": "1\n"})
