@@ -301,26 +301,27 @@ for ((k = 1; k <= slots; k++)); do
 done
 minf="$(lockf "$i").min"   # one per slot, overwritten by the next job: nothing piles up when a job is killed
 if echo "$m0" 2>/dev/null >"$minf"; then
-  # Started inside $( ), so it is not a child of this shell: a command that waits for every child (`f8-heavy eval
+  # Started inside ( ), so it is not a child of this shell: a command that waits for every child (`f8-heavy eval
   # 'a & wait'`, `exec` of a program that reaps) would wait for it, and it for this process. Its output goes nowhere
   # and fds 3-9 are closed, so the sleep it may leave behind holds no slot and no pipe of the caller there.
   # shortcut: a caller's fd above 9 stays open in it for up to one sample interval after the job (bash keeps its own there).
-  # It is killed below; if this process dies first (a zombie counts as dead) it ends at its next sample. It never
-  # removes the sample file: the next job in the slot may already own it.
-  sp=$( ( exec 3>&- 4>&- 5>&- 6>&- 7>&- 8>&- 9>&-
+  # Nothing stops it: once this process is gone (a zombie counts as gone) it ends at its next sample. A KILL that
+  # hits it while it forks leaves a process that PRoot never releases (14 of 650 `f8-heavy true`, 2026-12-20).
+  # It never removes the sample file: the next job in the slot may already own it.
+  sp=1
+  ( ( exec 3>&- 4>&- 5>&- 6>&- 7>&- 8>&- 9>&-
     lo=$m0
     while read -r st </proc/$$/stat && [[ $st != *") Z "* ]]; do
       while read -r key v _; do
         [ "$key" = MemAvailable: ] && [[ $v =~ ^[0-9]+$ ]] && [ $((v / 1024)) -lt "$lo" ] && { lo=$((v / 1024)); echo "$lo" >"$minf"; }
       done <"$mf"
       sleep "${F8_HEAVY_SAMPLE:-2}"
-    done ) >/dev/null 2>&1 & echo $! )
+    done ) >/dev/null 2>&1 & )
 fi
 "$@" 9>&- 8>&-; rc=$?
 : >"$(lockf "$i").info"
 if [ -n "$sp" ]; then
-  # KILL: a TERM that the caller ignores or blocks is inherited by the sampler.
-  kill -KILL "$sp" 2>/dev/null; lo=$(cat "$minf" 2>/dev/null); rm -f "$minf"   # still our slot
+  lo=$(cat "$minf" 2>/dev/null); rm -f "$minf"   # still our slot
   [[ $lo =~ ^[0-9]+$ ]] || lo=$m0
   { mkdir -p "${use%/*}" && printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%.80s\n' "$(date +%s)" "$rc" "$((SECONDS - t0))" "$need" "$m0" "$lo" \
       "$((m0 - lo))" "$busy" "${cmd//[$'\t\n']/ }" >>"$use"; } 2>/dev/null
