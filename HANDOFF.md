@@ -81,6 +81,11 @@
 - **Hybrid 2.0：GO 保留隔離候選／NO-GO 發行。** 本機獨立工作樹 `feat/hybrid2-standalone-pilot`，程式 `a4ab55b`，只有兩個唯讀工具、字面搜尋、無 `git_ro`、保留 F14/F15 路徑防護及拒絕 PRoot 本地回退。Android 原生與 PRoot→原生 MCP 有隔離證據；跨平台、AI 自動選用及公開授權仍未過關。詳細結果、矩陣與下一道閘門見[工程報告](docs/HYBRID2-STANDALONE-ENGINEERING-20261129.md)。不覆蓋四路日用或 fast9+09c；草稿只在本機、未推送。
 - **全原始碼研究與 Stage 7.7 路線圖**（docs-only，非實機驗收）：[`F8-FULL-SOURCE-RESEARCH-20261129.md`](docs/F8-FULL-SOURCE-RESEARCH-20261129.md)（[PR #57](https://github.com/waydefu/GPU/pull/57)，2026-11-30 合併 `b11de43`）。
 
+## 2026-12-20｜收尾交接
+
+- **接手先讀**：總追蹤 [#251](https://github.com/waydefu/GPU/issues/251) 最後一則「收尾交接」留言（使用者原話、待驗收、證據位置、授權、未決事項）。
+- **當日結果**：`f8-heavy` 記錄每件工作的記憶體用量，已部署（[#263](https://github.com/waydefu/GPU/pull/263)）。`f8-ship` 的畫面關卡已合併，未安裝，沒有倉庫啟用（[#265](https://github.com/waydefu/GPU/pull/265)）。技能包釘選 `18063e8` 已合併，未部署（[#264](https://github.com/waydefu/GPU/pull/264)）。
+
 ## 2026-12-19｜工作站定案（取代 2026-12-15 收斂決定裡的「只修不加」）
 
 - **12-19（使用者採用）**：移除「只修不加」，改成效果優先，每個新做法寫明要改善的數字、量法與退場條件（規則在 [`AGENTS.md`](AGENTS.md)「工作方式」）；五條原則、十七項做法與退場條件在 [`docs/WORKSTATION-PLAN-20261219.md`](docs/WORKSTATION-PLAN-20261219.md)，逐項進度在 [#251](https://github.com/waydefu/GPU/issues/251)；當天落地的角色改動是審查者的固定欄位與先預測再看作者說法、實作者的交件前自查三題（`core-src/claude-agents/`）。**12-15 的十項決定仍有效的部分**（已部署的仍要驗收、系統自耗上限照舊；「系統停止擴充到 2027-01-31、產能轉回產品」整句已由 12-19 的決定取代）：十項決定的狀態、已部署未驗收清單與各自的驗收方法、已知限制見 [`docs/CONVERGENCE-20261215.md`](docs/CONVERGENCE-20261215.md)。
