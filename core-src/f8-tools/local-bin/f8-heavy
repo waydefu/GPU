@@ -26,8 +26,9 @@
 # job at admission, command (80 chars). The drop is what `need` should cover; with another slot busy, or anything
 # else on the phone allocating meanwhile, it is theirs too, so read it per command over many runs. Nothing reads
 # this file yet: it is there to set `need` from measurements (docs/WORKSTATION-PLAN-20261219.md).
-# shortcut: a job killed by a signal writes no usage line; its few-byte sample file (<slot lock>.min) stays until
-# the next job in that slot overwrites it.
+# "Other slots" is counted at admission only; whether jobs overlapped is read from the end epoch and the seconds.
+# shortcut: a job killed by a signal writes no usage line; a few-byte sample file (<slot lock>.min) stays, one per
+# slot, and the next job in that slot overwrites it.
 # shortcut: a job of the old one-slot version writes no .info, so a job starting right after it does not
 # reserve for it; that gap closes once the old queue has drained.
 # CI-only (2026-12-15, user's rule): a whole run that CI does anyway is not run on this phone. F8_HEAVY_CI_ONLY
@@ -299,21 +300,24 @@ for ((k = 1; k <= slots; k++)); do
 done
 minf="$(lockf "$i").min"   # one per slot, overwritten by the next job: nothing piles up when a job is killed
 if echo "$m0" 2>/dev/null >"$minf"; then
-  # Its own output goes nowhere and the lock fds are closed: the sleep it may leave behind for a moment must not
-  # hold the caller's pipe or a slot. It ends by itself when this process is gone.
-  ( lo=$m0
+  # Its own output goes nowhere and every other fd it inherited is closed: the sleep it may leave behind for a
+  # moment must not hold a pipe of the caller or a slot. It is killed below; if this process dies first it ends
+  # at its next sample. It never removes the sample file: the next job in the slot may already own it.
+  ( exec 3>&- 4>&- 5>&- 6>&- 7>&- 8>&- 9>&-   # shortcut: fds 3-9 only; bash keeps its own above 9
+    lo=$m0
     while kill -0 $$ 2>/dev/null; do
       while read -r key v _; do
         [ "$key" = MemAvailable: ] && [[ $v =~ ^[0-9]+$ ]] && [ $((v / 1024)) -lt "$lo" ] && { lo=$((v / 1024)); echo "$lo" >"$minf"; }
       done <"$mf"
       sleep "${F8_HEAVY_SAMPLE:-2}"
-    done; rm -f "$minf" ) 9>&- 8>&- >/dev/null 2>&1 &
+    done ) >/dev/null 2>&1 &
   sp=$!
 fi
 "$@" 9>&- 8>&-; rc=$?
 : >"$(lockf "$i").info"
 if [ -n "$sp" ]; then
-  kill "$sp" 2>/dev/null; wait "$sp" 2>/dev/null; lo=$(cat "$minf" 2>/dev/null); rm -f "$minf"
+  # KILL: a TERM that the caller ignores or blocks is inherited by the sampler, and this would wait for it for ever.
+  kill -KILL "$sp" 2>/dev/null; wait "$sp" 2>/dev/null; lo=$(cat "$minf" 2>/dev/null); rm -f "$minf"   # still our slot
   [[ $lo =~ ^[0-9]+$ ]] || lo=$m0
   { mkdir -p "${use%/*}" && printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%.80s\n' "$(date +%s)" "$rc" "$((SECONDS - t0))" "$need" "$m0" "$lo" \
       "$((m0 - lo))" "$busy" "${cmd//[$'\t\n']/ }" >>"$use"; } 2>/dev/null

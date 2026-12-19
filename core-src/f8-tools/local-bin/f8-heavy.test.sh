@@ -313,6 +313,14 @@ ok "U7 a killed job leaves its .info behind (the premise)" "$(yes1 [ -s "$T/lock
 "$H" true
 is "U7 and the next job alone does not count it as a busy neighbour" "$(col 8)" 0
 is "U7 the killed job's sample file does not pile up: at most one per slot" "$(yes1 [ "$(ls "$T"/lock*.min 2>/dev/null | wc -l)" -le 2 ])" 1
-sleep 3; unset F8_HEAVY_SAMPLE
+sleep 3
+s=$SECONDS; out=$(timeout -s KILL 8 bash -c "trap '' TERM; exec \"$H\" echo ran" 2>&1); r=$?; d=$((SECONDS - s))
+ok "U8 a caller that ignores TERM: the job still ends and frees the slot" "$(yes1 [ "$r" = 0 -a "$out" = ran -a "$d" -le 3 ])" "rc $r '$out' in ${d}s, want 0 ran in <=3"
+s=$SECONDS; out=$( { F8_HEAVY_SAMPLE=5 "$H" sh -c 'sleep 1; echo viafd3 >&3' 3>&1 >/dev/null; } | cat ); d=$((SECONDS - s))
+ok "U9 the sampler does not hold another fd of the caller either" "$(yes1 [ "$out" = viafd3 -a "$d" -le 3 ])" "'$out' in ${d}s, want viafd3 in <=3"
+F8_HEAVY_SLOTS=1 F8_HEAVY_SAMPLE=4 "$H" sleep 30 & a=$!; sleep 1; kill -KILL $a 2>/dev/null; wait $a 2>/dev/null
+mem 20000; F8_HEAVY_SLOTS=1 "$H" sh -c "sleep 1; echo 'MemAvailable: $((9000 * 1024)) kB' >$T/mem; sleep 5"
+is "U10 the sampler of a killed job does not take the next job's lowest value" "$(col 6)" 9000
+mem 20000; unset F8_HEAVY_SAMPLE
 
 echo "fail=$fail"; exit $fail
