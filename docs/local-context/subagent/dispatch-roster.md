@@ -12,6 +12,7 @@ Standing user request: proactively delegate safely-splittable work to subagents.
 | | `gpt-6.2-astra` | extreme-case planning ONLY |
 | AGY (`~/.gemini/bin/agy -p --output-format json`; not on PATH) | `gemini-4-hydrogen-{low,medium,high,xhigh}` | normal agent work; pass it explicitly (CLI default = Neon High) |
 | | `gemini-4-neon-{low,medium,high,xhigh}` | very complex engineering |
+| | `gemini-helium-{low,medium,high,xhigh}` | listed by `agy models` on 2026-12-19; `f8-ship review --reviewer agy` uses `gemini-helium-high` (waydefu/GPU#253, #259), for when Hermes / openai-codex quota is exhausted |
 
 Claude subagents (user 2026-12-05): f8-route starts the level by task class and raises it one level only after an objective acceptance failure, which the caller reports by dispatching again as `<kind>+N:` — haiku/medium → sonnet/medium (default for well-specified implementation) → sonnet/high → opus/medium → opus/high (review, root cause, cross-file design, security start here). Prefix the Agent `description` with the kind (`implement:`, `review:`, …) and pass a `model` only when the user names one: f8-route applies model, effort and caps at dispatch from `scripts/f8_dispatch_params.json`.
 

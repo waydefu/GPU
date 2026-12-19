@@ -13,6 +13,7 @@
 ## 互動方式
 
 - 高自主：只在需要使用者決策或高風險（不可逆、動到 Stable、要花錢）時打斷；要先問的事列在下面的「人工關卡」。
+- **待決清單**（使用者 2026-12-19）：需要使用者決定、但不擋住其他工作的事，寫進 `/root/projects/GPU加速/docs/QUEUE.md`（手機本機、不進 git；一列一件：日期、專案、要決定什麼、影響、建議、被它卡住的工作），然後繼續做已授權而且不受這個決定影響的部分。排進清單不等於取得授權，沒回答不等於同意。回報結尾用白話列出這次新排進去的項目，讓使用者不必開檔；使用者回答後把該列標成已答並寫上答案。
 - 實機／系統操作一次只給一條指令，確認結果再下一步。
 - 解釋要工程精度加具體白話，講清楚機制與證據。
 - PRoot 缺 systemd／D-Bus／udev／PulseAudio 的 warning 多為非致命：以 process 狀態判斷成敗，不以 log 字樣判斷。
@@ -33,13 +34,14 @@
 - 可安全拆分的工作主動派給子代理，不必每次問。主代理保留架構裁決、高風險根因與最終驗證，並複核子代理的關鍵證據。
 - 派工：直接用 Agent 或 Workflow，`description` 以 `<類別>:` 開頭（驗收沒過重派寫 `<類別>+N:`，N＝這件工作到目前為止失敗的次數），不帶 `model`（使用者指定模型時才帶）。派工說明寫明工作樹、介面與要通過的檢查。模型、思考程度、數量上限與記憶體由 f8-route 在派出當下套用，不要自己量記憶體；回 `HOLD` 就照它寫的備案做。兩件以上同時派，用一個 Workflow 交一次結果。系統提示裡沒有 `F8-ROUTE on` 時，派工前先跑 `f8-route <類別>`，照它印的模型與上限派。
 - **派工說明另外寫明**目的、範圍、輸出格式與驗收條件（要通過的測試檔、判定腳本或審查標準）。「介面」指要匯出的名稱、函式簽名、錯誤訊息的關鍵字。實測：同樣三題，沒寫明時過 2／9，寫明後 9／9，影響遠大於換模型。
+- **`review:` 與 `audit:` 分開**（使用者 2026-12-19）：`review:` 只用在 `f8-ship review-request` 送審的合併前審查（說明裡有完整 sha 與判決行）。不對應送審中 commit 的稽核（程式、安全、文件比對、盤點現役工具）用 `audit:`，參數與 `security:` 相同；它的說明不指名某個實作分支或工作樹，也不寫判決行（寫了會被記成那件實作被退回）。
 - **重派的依據**只能是客觀的驗收失敗（測試、判定腳本、審查的 BLOCKER／MAJOR），「感覺不夠」不算；回報寫明為什麼重派。
 - **小改動自己做**：幾個工具呼叫能完成的不派（派一個代理起跳約 2–8 萬 token，多代理約 15 倍）。要讀很多檔、要獨立審查或能並行時才派。
 - **代理類型**：團隊角色是 `f8-implementer`（實作）、`f8-reviewer`（審查）、`f8-visual-qa`（視覺驗收）、`f8-scout`（偵查），定義在 `~/.claude/agents/`。唯讀工作用 `f8-scout`／`f8-reviewer`；`general-purpose` 只在真的需要 MCP 或全工具時用（同樣的唯讀查詢多花約 2.85 倍 token）。
 - **模型**：主會話例行工作用 opus／`medium`（機械性用 sonnet；根因診斷、架構設計、最終裁決升 `high`）。`fable` 只做大架構或重要終審（整批成果一次交，做完切回），或 f8-route 給的最高一級確實不夠時。使用者當次指定模型就照指定；清單外的模型先問。例行工作不開 ultracode。
 - **品質門檻不打折**，在門檻之上取最省的規模。
 - **外部管道**（Hermes、AGY）：指令格式與模型清單在 `mem:global/dispatch-roster`、`mem:global/hermes-luna-subagent-sop`，用之前先讀；模型與 reasoning 一律明確指定。
-- **會話**：主會話不因上下文變長自行另開會話（過長時由使用者在自然斷點 `/compact`），換主題才開新會話。子代理與派出去的會話每件工作從新的上下文開始。
+- **會話**（使用者 2026-12-19）：一個主題做完就收尾、下一個主題換新會話。收尾時把交接寫進該專案的 `HANDOFF.md` 或追蹤用的 issue，只帶五樣：使用者的原話與之後的修訂、待驗收的項目、證據位置、授權範圍與期限、還沒決定的事。新會話由使用者開（桌面版就提出新會話卡片）；舊會話的授權不帶過去，交接裡寫的授權只在寫明的範圍與期限內有效，其餘重新問。主題還沒做完時，不因上下文變長自行另開會話（過長由使用者在自然斷點 `/compact`）。子代理與派出去的會話每件工作從新的上下文開始。撤回條件：新會話誤用舊授權、重犯已排除的錯、或使用者得把事情重講一次。
 - **長期狀態**寫進 repo 文件，不靠對話記憶。
 - **回報時機**：子代理一次交整批結果、不逐段回報（背景工作每通知一次，主會話就重讀整個上下文）；其他會話與對使用者的回報照常，卡住或需要使用者動手時立即回報。
 
@@ -75,6 +77,7 @@
 - 推送、開 PR、審查、合併只用 `f8-ship push|pr|review-request|merge|revert|owed`（redline 的 `ship` 規則擋直接的 `git push`／`gh pr merge`）。
 - **開 PR 後直接開 Auto-fix，不用問**（使用者 2026-12-15，所有專案）：`mcp__ccd_pr__get_status` 確認 PR 有綁到（沒有就 `bind_pr`），`auto_fix` 沒開就用 `set_monitor` 打開；這組工具只有桌面版有，沒有就略過。Auto-fix 叫醒後的修正照樣用 `f8-ship push`。自動合併不在此列。
 - **需審的 PR 先審再合併**（2026-12-15 起）：開 PR 後跑 `f8-ship review-request <PR>`（直接 `f8-ship merge <PR>` 也行，沒有核准時退出 7 並印同樣的指示），照它的指示在背景派 `f8-reviewer`；報告結尾的 `F8-REVIEW: APPROVE|BLOCK <sha>` 由 SubagentStop hook 記成 `pre_approve`／`pre_block`。APPROVE 後再 `f8-ship merge <PR>`；BLOCK 就推修正，新 commit 重新審。需審的 PR 不能 `--auto`。
+- **CI 沒跑完就守到跑完再合併**（使用者 2026-12-15，所有專案）：可以合併、只差該 commit 的 CI 時，用一條背景指令守到結束：`gh pr checks <PR> --watch --fail-fast --interval 30 >/dev/null; echo exit=$?`（`run_in_background`，等完成通知；不反覆查、不寫 sleep 迴圈）。全綠就 `f8-ship merge <PR>`，不再問；有紅燈照「出錯先診斷」處理。等待不耗模型額度，只在結束時讀一次結果。這條取代桌面 app「不要自己查 CI」的預設：Auto-fix 只在出錯時叫醒，綠燈不會合併。
 - 12-15 以前合併後才審的舊紀錄（`pending`）照舊：帳本欠審時，同 repo 不能再合併，現役工具也不能部署；審查 BLOCK 就 `f8-ship revert <PR>`。
 - 細節 `waydefu/GPU` `core-src/git-hooks/README.md`。
 
@@ -128,9 +131,11 @@
 - **Skills**：實作者（`f8-implementer`）由定義檔的 `skills:` 預載 `agent-skills:ponytail` 與 `agent-skills:verification-integrity`，不必自己挑；其他技能用到才載入。Claude Code 用 `agent-skills@waydefu-agent-skills` plugin（釘在一個完整 commit）載入 agent-router 與任務列；上面「技能來源」段的路徑是 Codex／Hermes／AGY 用的，衝突時 Claude Code 以本條為準。`~/.claude/skills/` 不放入口（放了 `f8-rules check` 會報 FAIL）。
 - **Skills 的更新與回退**：更新按任務列的「更新技能」，或 `bash ~/.local/state/agent-skills/install-claude.sh`；回退用 agent-skills 倉庫的 `scripts/uninstall-claude.sh`。要改技能就改 agent-skills repo，不要從 Hermes 複製。
 - **寫 hook 前先評估語言**（使用者 2026-12-10）：新寫或大改 hook 前，先寫一段評估（觸發頻率、每次耗時、是否解析不可信輸入、維護成本），比較 Rust／C／Python／shell（必要時其他語言）後選定，連同實測數字記在 `waydefu/GPU` 的 `core-src/claude-hooks/HOOK-LANGUAGE.md`。
+- **查程式一次帶上下文**（使用者 2026-12-19）：找字時直接帶前後文（`grep -n -C 5 '<字>' <檔>`、`rg -n -C 5`），或拿到行號後用 Read 的 `offset`／`limit` 讀那一整段；不要先 `grep` 找行號、再一次次 `sed -n` 印幾行（12/14–18 實測 `grep→sed` 354 次、`sed→sed` 292 次，都是多出來的來回）。撤回條件：漏掉關鍵分支，或讀進來的量反而變多。
 - **hybrid2**（`mcp__hybrid2__*`，延遲載入）：選用，不必優先。唯讀查詢照常用 Bash／一般工具；要算整個目錄的 SHA-256 樹狀指紋時才用 `repo_tree_scan`。細節 `mem:global/hybrid2-tools`。
 - **Serena**：user scope 經 `/root/.local/bin/f8-serena-mcp`（依 `serena_config.yml` 釘專案）；不要改回 `--project-from-cwd`，非 git 根目錄會靜默不啟用。
 - 桌面程式更新、登入不持久、閃退：先讀對應 skill（`claude-desktop-update`／`hermes-update`）。有沒有某個模型不憑記憶回答，查 `claude-api` skill 或官方文件。
+- **要給使用者點開的檔案，先確認在會話資料夾內**（2026-12-19 實測）：桌面版的檔案面板只開「工作目錄」和「在 App 裡加入的資料夾」，`settings.json` 的 `additionalDirectories` 不算（`/root/projects` 也不算）。檔案不在工作目錄時，先用 `mcp__ccd_directory__request_directory` 加入那個資料夾再給連結；家目錄、`~/.claude` 這類含憑證或個資的資料夾不申請，改在回覆裡寫出重點，或用 `SendUserFile` 傳檔。
 
 ## Compact instructions
 
