@@ -6,10 +6,10 @@ Project root `/root/projects/GPU加速` is a plain folder holding source trees (
 
 [`VISION.md`](VISION.md)（使用者 2026-12-05 訂定）是本專案的最高準則：所有設計、取捨與優先順序以它為前提，只由使用者修改。下面的 Redlines 是願景裡「遵守限制」的具體內容，不因任何最佳化放寬。
 
-## 建設期規則（使用者 2026-12-15 決定，適用到 2027-01-31；之後是否延長由使用者決定）
+## 工作方式（使用者 2026-12-19 決定；取代 2026-12-15 的「只修不加」）
 
-- **只修壞掉的**：代理系統（本倉庫的 `core-src/`、`scripts/` 與 `waydefu/agent-skills`）不加新功能、工具、hook 或規則；2026-12-15 核准的清單（[`docs/CONVERGENCE-20261215.md`](docs/CONVERGENCE-20261215.md)）是最後一批。修缺陷、刪除、把自製零件換成平台內建的都算修；真的要加，先刪掉等量的東西並寫明理由。
-- **先驗證再做新的**：已部署但還沒驗收的項目排在新工作之前（清單在同一份文件）。
+- **效果優先**：代理系統（本倉庫的 `core-src/`、`scripts/` 與 `waydefu/agent-skills`）可以加新做法。每個新做法先寫明三件事：要改善哪個數字、怎麼量、什麼情況撤回；到了寫明的條件還沒改善就刪。現行項目與各自的驗收、退場條件在 [`docs/WORKSTATION-PLAN-20261219.md`](docs/WORKSTATION-PLAN-20261219.md)。
+- **已部署的照樣要驗收**：已部署但還沒驗收的項目仍要驗（清單在 [`docs/CONVERGENCE-20261215.md`](docs/CONVERGENCE-20261215.md)），但不再排在新工作之前。
 - **系統自耗有上限**：唯一的算法是 `python3 scripts/f8_cost_share.py`。長期上限 15%（`VISION.md` 原則 10）；建設期內超過不算違規，2027-01-31 之後超過就先刪減、不新增。
 
 ## Entry order by task scope

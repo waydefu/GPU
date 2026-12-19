@@ -1,6 +1,7 @@
 # 2026-12-15 收斂決定（使用者核准的十項）
 
-> 記錄文件：當天的決定、狀態與驗收方法。現況以 [`HANDOFF.md`](../HANDOFF.md) 與 [#153](https://github.com/waydefu/GPU/issues/153) 為準；規則本文在 [`AGENTS.md`](../AGENTS.md)「建設期規則」。
+> 記錄文件：當天的決定、狀態與驗收方法。現況以 [`HANDOFF.md`](../HANDOFF.md) 與 [#153](https://github.com/waydefu/GPU/issues/153) 為準；規則本文當時在 [`AGENTS.md`](../AGENTS.md)「建設期規則」，2026-12-19 起該節改為「工作方式」。
+> 2026-12-19 更新：使用者移除了「只修不加」。本文件的十項決定與驗收清單仍有效，但不再排在新工作之前（見 [`AGENTS.md`](../AGENTS.md)「工作方式」與 [`WORKSTATION-PLAN-20261219.md`](WORKSTATION-PLAN-20261219.md)）。
 
 **為什麼收斂**：代理系統自己花掉的額度，12/01–05 占 27.8%、12/06–10 占 50.9%、12/11–15 占 42.8%（`python3 scripts/f8_cost_share.py --days 5 --trend 3`；長期上限 15%，`VISION.md` 原則 10）。使用者決定：系統停止擴充，先把已部署的驗收完，產能轉回產品。規則適用到 2027-01-31。
 
