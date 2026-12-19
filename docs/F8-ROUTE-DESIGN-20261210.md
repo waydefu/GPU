@@ -208,6 +208,10 @@ ignoring case, from `description`, then from the first line of the prompt (first
 `kind_source` is `description`, `prompt` or `none`. A token that is not in `kinds` gives `kind: null`
 and, if it is a plain word of at most 12 letters, is stored as `kind_raw` (so S5 can see what the model writes).
 
+`review` is only the pre-merge review that `f8-ship review-request` asks for. A read-only code, security or
+document audit that judges no commit under review is `audit` (a security-only one may stay `security`), so the
+two costs separate at dispatch. `audit` has the parameters of `security` (added 2026-12-19).
+
 Why this carrier: `description` is a required field of the Agent tool, is shown in the UI, and reaches
 the hook unchanged **[V]**; a workflow's `label` arrives as `description` too **[P]**, and the first
 prompt line is the second place.
@@ -242,7 +246,7 @@ elif kind is null and type is a listed writer and risk == "high":
 elif kind is null:              model = null; model_source = "definition"        # agent file or inheritance
 else:
     base   = kinds[kind].start                              # reviewed prior = today's ladder
-    floor  = base if kind in policy.floor_kinds else 1      # review, blind-test, root-cause, security, ci,
+    floor  = base if kind in policy.floor_kinds else 1      # review, blind-test, root-cause, security, audit, ci,
                                                             # research-lead, design: never below today
     if class == "writer" and risk == "high":                # program guard; can only raise
         floor = max(floor, policy.risk_floor)               # 5 = opus/high, the level the rule names
@@ -623,7 +627,7 @@ system prompt section (`id: "f8-route:status"`), for example:
 ```
 F8-ROUTE on. Dispatch with Agent or Workflow; start description with <kind>: (after a failed acceptance <kind>+N:).
 Kinds: find inventory log checklist counter-check read doc-compare git-trace explore implement test review
-blind-test root-cause security ci research-lead design. Model, effort, skills and caps are applied at spawn: do not
+blind-test root-cause security audit ci research-lead design. Model, effort, skills and caps are applied at spawn: do not
 pass model or effort unless the user named one (effort xhigh: allowed for the hardest root-cause, security, design;
 required on f8-reviewer after +1). An implement or test brief needs the lines Worktree:, Interface: and Check:, or it is held.
 Do not read MemAvailable; a HOLD states the fallback.
@@ -772,10 +776,10 @@ the request (the reserve-then-commit idea from oh-my-claudecode's pool, without 
   by the next `plan`.
   *Retired by 14.10: `plan` stores nothing and `decide` reads no plan.*
 - The dispatch kinds are not translated into router task kinds anywhere. `policy.kind_phase` maps
-  each of the 18 kinds to one of the router's phase names (`find`, `inventory`, `log`, `checklist`,
+  each of the 19 kinds to one of the router's phase names (`find`, `inventory`, `log`, `checklist`,
   `read`, `doc-compare`, `git-trace`, `explore`, `research-lead` → `discover`; `design` → `design`;
-  `root-cause`, `ci` → `diagnose`; `implement`, `test` → `implement`; `review`, `security` →
-  `review`; `counter-check`, `blind-test` → `verify`); what a phase means for skills is decided in
+  `root-cause`, `ci` → `diagnose`; `implement`, `test` → `implement`; `review`, `security`,
+  `audit` → `review`; `counter-check`, `blind-test` → `verify`); what a phase means for skills is decided in
   agent-skills.
 
 ### 7.6 F — Q4 and Q5

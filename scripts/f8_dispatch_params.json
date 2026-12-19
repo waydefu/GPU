@@ -17,6 +17,7 @@
     "blind-test": [5, "f8-visual-qa", false],
     "root-cause": [5, "f8-reviewer", false],
     "security": [5, "f8-reviewer", false],
+    "audit": [5, "f8-reviewer", false],
     "ci": [5, "f8-reviewer", false],
     "research-lead": [5, "f8-reviewer", false],
     "design": [5, "f8-implementer", true]
@@ -66,9 +67,9 @@
       "find": "discover", "inventory": "discover", "log": "discover", "checklist": "discover", "read": "discover",
       "doc-compare": "discover", "git-trace": "discover", "explore": "discover", "research-lead": "discover",
       "design": "design", "root-cause": "diagnose", "ci": "diagnose", "implement": "implement", "test": "implement",
-      "review": "review", "security": "review", "counter-check": "verify", "blind-test": "verify"
+      "review": "review", "security": "review", "audit": "review", "counter-check": "verify", "blind-test": "verify"
     },
-    "floor_kinds": ["review", "blind-test", "root-cause", "security", "ci", "research-lead", "design"],
+    "floor_kinds": ["review", "blind-test", "root-cause", "security", "audit", "ci", "research-lead", "design"],
     "risk_paths": [
       "claude-settings-hooks.json", "settings.json", "settings.local.json", "/.env", "secret", "credential", "auth.json", "/auth/",
       "core-src/f8-tools/", "core-src/f8-proot-fast/"
