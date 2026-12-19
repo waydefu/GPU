@@ -1,6 +1,6 @@
 # GPU加速 / 非 Root Android PRoot 工作站總覽 — 2026-12-15
 
-> **入口權威（≤150 行）**。本專案原為 POCO F8 Ultra Termux:X11 GPU 加速研究，現已收斂為 **非 Root Android / PRoot Linux 工作站效能與穩定性工程**。本檔與 GitHub `waydefu/GPU` `main` 的 `HANDOFF.md` 內容一致（2026-11-27 起以 PR 同步，改一邊就要同步另一邊）。歷史交接見文末「重要文件索引」。
+> **入口權威（≤150 行）**。本專案原為 POCO F8 Ultra Termux:X11 GPU 加速研究，現已收斂為 **非 Root Android / PRoot Linux 工作站效能與穩定性工程**。本檔與 GitHub `waydefu/GPU` `main` 的 `HANDOFF.md` 內容一致（2026-11-27 起以 PR 同步，改一邊就要同步另一邊）。**最新收尾交接（2026-12-20）：總追蹤 [#251](https://github.com/waydefu/GPU/issues/251) 最後一則「收尾交接」留言**，接手先讀。歷史交接見文末「重要文件索引」。
 
 ## 各戰線現況總表
 
