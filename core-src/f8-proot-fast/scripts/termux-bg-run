@@ -16,7 +16,10 @@ AM_BIN = "/data/data/com.termux/files/usr/bin/am"
 TERMUX_SVC = "com.termux/com.termux.app.TermuxService"
 TERMUX_BASH = "/data/data/com.termux/files/usr/bin/bash"
 TERMUX_TIMEOUT = "/data/data/com.termux/files/usr/bin/timeout"
+TERMUX_HEAD = "/data/data/com.termux/files/usr/bin/head"
 CACHE_DIR = Path("/data/data/com.termux/files/home/.cache/termux-bg-run")
+DEFAULT_MAX_LOG_MB = 64
+TAIL_MAX_READ_BYTES = 262144  # 256 KiB O(1)-memory tail read cap
 # Termux `am` is an app_process wrapper: without these it exits 0 in ~5 ms and never sends the intent.
 AM_REQUIRED_ENV = (
     "ANDROID_ART_ROOT", "ANDROID_I18N_ROOT", "ANDROID_TZDATA_ROOT",
@@ -63,21 +66,74 @@ def _read_rc(rc_path: Path) -> int | None:
 def _print_tail(log_path: Path | None, n: int) -> None:
     if not log_path or n <= 0 or not log_path.exists():
         return
-    lines = log_path.read_text(encoding="utf-8", errors="replace").splitlines()
+    try:
+        with log_path.open("rb") as f:
+            f.seek(0, os.SEEK_END)
+            total_bytes = f.tell()
+            start = max(0, total_bytes - TAIL_MAX_READ_BYTES)
+            f.seek(start)
+            chunk = f.read(TAIL_MAX_READ_BYTES)
+    except OSError:
+        return
+    text = chunk.decode("utf-8", errors="replace")
+    lines = text.splitlines()
+    if start > 0 and len(lines) > 1:
+        # Drop the partial line split by the byte seek boundary.
+        lines = lines[1:]
     if lines:
-        print(f"=== LOG TAIL ({min(n, len(lines))}/{len(lines)} lines: {log_path}) ===")
-        print("\n".join(lines[-n:]))
+        tail = lines[-n:]
+        size_note = f"{total_bytes / 1048576:.1f} MiB" if total_bytes >= 1048576 else f"{total_bytes} B"
+        print(f"=== LOG TAIL ({len(tail)} lines, size={size_note}: {log_path}) ===")
+        print("\n".join(tail))
 
 
-def _make_wrapper(script: Path, rc_path: Path, log_path: Path, timeout_s: int) -> Path:
+# timeout makes itself a process-group leader; once the script exits on SIGTERM, timeout exits too and
+# never sends its -k SIGKILL, so a grandchild that ignores SIGTERM (2026-12-05: ffmpeg hevc_mediacodec
+# retry loop, 38.8 GiB log) runs on orphaned. On timeout, SIGKILL whatever is left in that group.
+REAP_ORPHANS = (
+    'tpid=$!\n'
+    'wait "$tpid"\n'
+    'rc=$?\n'
+    'if [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ]; then kill -KILL -- "-$tpid" 2>/dev/null; fi\n'
+)
+
+
+def _make_wrapper(script: Path, rc_path: Path, log_path: Path, timeout_s: int, max_log_mb: int) -> Path:
     CACHE_DIR.mkdir(parents=True, exist_ok=True)
     wrap = CACHE_DIR / f"wrap-{int(time.time())}-{os.getpid()}.sh"
+    max_bytes = max_log_mb * 1024 * 1024 if max_log_mb > 0 else 0
+    if max_bytes > 0:
+        fifo = CACHE_DIR / f"fifo-{int(time.time())}-{os.getpid()}"
+        run_block = (
+            f'FIFO="{fifo}"\n'
+            'rm -f "$FIFO" && mkfifo "$FIFO"\n'
+            '(\n'
+            f'  "{TERMUX_HEAD}" -c {max_bytes} < "$FIFO" > "{log_path}"\n'
+            f'  sz=$(stat -c %s "{log_path}" 2>/dev/null || echo 0)\n'
+            f'  if [ "$sz" -ge {max_bytes} ]; then\n'
+            f'    printf "\\n[TERMUX_BG_RUN_LOG_TRUNCATED max_mb={max_log_mb}]\\n" >> "{log_path}"\n'
+            '  fi\n'
+            ') &\n'
+            'sink_pid=$!\n'
+            f'"{TERMUX_TIMEOUT}" -k 5 {timeout_s} "{script}" > "$FIFO" 2>&1 &\n'
+            + REAP_ORPHANS +
+            'rm -f "$FIFO"\n'
+            'for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do\n'
+            '  kill -0 "$sink_pid" 2>/dev/null || break\n'
+            '  sleep 0.1\n'
+            'done\n'
+        )
+    else:
+        run_block = (
+            f'"{TERMUX_TIMEOUT}" -k 5 {timeout_s} "{script}" > "{log_path}" 2>&1 &\n'
+            + REAP_ORPHANS
+        )
     body = (
         f"#!{TERMUX_BASH}\n"
         "set -u\n"
         "unset BASH_ENV ENV\n"
-        f'"{TERMUX_TIMEOUT}" -k 5 {timeout_s} "{script}" > "{log_path}" 2>&1\n'
-        "rc=$?\n"
+        'export PATH="/data/data/com.termux/files/usr/bin:/system/bin:${PATH:-}"\n'
+        f"{run_block}"
         f'printf "%s\\n" "$rc" > "{rc_path}.tmp" && mv -f "{rc_path}.tmp" "{rc_path}"\n'
         'exit "$rc"\n'
     )
@@ -92,6 +148,12 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--log-file", help="Log file to tail on finish or timeout")
     ap.add_argument("--timeout", type=int, default=300, help="Hard wait timeout in seconds (default: 300)")
     ap.add_argument("--tail", type=int, default=40, help="Trailing log lines to print (default: 40)")
+    ap.add_argument(
+        "--max-log-mb",
+        type=int,
+        default=int(os.environ.get("TERMUX_BG_RUN_MAX_LOG_MB", DEFAULT_MAX_LOG_MB)),
+        help=f"Hard cap on auto-captured log file size in MiB (default: {DEFAULT_MAX_LOG_MB}, 0=unlimited)",
+    )
     ap.add_argument("script", help="Path to Termux-accessible script under /data/data/com.termux/")
     args = ap.parse_args(argv)
 
@@ -127,7 +189,7 @@ def main(argv: list[str] | None = None) -> int:
         stamp = f"{int(time.time())}-{os.getpid()}"
         rc_path = CACHE_DIR / f"run-{stamp}.rc"
         log_path = Path(args.log_file) if args.log_file else (CACHE_DIR / f"run-{stamp}.log")
-        created_wrap = _make_wrapper(script, rc_path, log_path, args.timeout)
+        created_wrap = _make_wrapper(script, rc_path, log_path, args.timeout, args.max_log_mb)
         target_script = created_wrap
 
     rc_path.parent.mkdir(parents=True, exist_ok=True)
