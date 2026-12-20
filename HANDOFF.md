@@ -72,7 +72,7 @@
 
 - **Chromium（`chromium-f8`，Playwright chromium-1228，`--disable-gpu`）**：不支援 H.264（無專利編碼），YouTube 只給 VP9／AV1。合成片 1080p60 VP9 掉 3/900、AV1 1/900（約 1.2 核）；背景放音樂整組 0.12 核。結論：不需改動；Linux 端無 Adreno VA-API，GPU 只能接合成，歷史實測無淨收益。
 - **Hermes**：每個 profile（default／luna／muse）各起一組 MCP。firebase（48 個工具、232 MB，只 clinic 用）三個 profile 都關，luna／muse 的 serena 也關（使用者只用 default）；備份 `*.pre-firebase-off-20261130`。Hermes 全部程序 1.7 GB → 約 0.7 GB，工具 79 → 31。gateway 的 change watcher 穩態只讓 tracer 用 0.05 核（先前 0.45 為啟動期誤讀），不改。
-- **Claude 的 Serena 延遲啟動**：`~/.local/bin/f8-serena-mcp` 改經 `~/.local/bin/f8-mcp-lazy`（stdio MCP 代理，快取 `initialize`／`*/list`，第一次 `tools/call` 才啟動 Serena）。GPU加速：直接啟動 5.65 s／520 MB（serena＋clangd）→ 延遲 0.21 s／13 MB，首次工具呼叫 5.2 s；測試 12/12（含 `F8_MCP_EAGER` 應紅對照）。只影響新會話；回退 `f8-serena-mcp.pre-lazy-20261130` 或 `F8_MCP_EAGER=1`。
+- **Serena 延遲啟動（Claude、Codex）**：`~/.local/bin/f8-serena-mcp` 經 `~/.local/bin/f8-mcp-lazy`（stdio MCP 代理，快取 `initialize`／`*/list`，第一次 `tools/call` 才啟動 Serena）。2026-12-20 修正：原本快取鍵含資料夾與設定檔時間，Serena 每登記一個新專案就讓全部快取作廢，6 個會話有 5 個照樣啟動；改看設定內容，沒快取時抄完答案就關掉本體（專案第一次使用例外：Serena 要在背景偵測語言，整個會話保留）。測試 `core-src/f8-tools/test_f8_mcp_lazy.py`（CI 會跑）。只影響新會話；`F8_MCP_EAGER=1` 關閉延遲。
 - **Android 背景 app**：Messenger、Instagram 等關閉後可用記憶體 2.8 → 3.0 GB；微信、Facebook 會被推播叫醒，但 OOM 等級低於 Termux（Perceptible），不再處理。
 
 ## 2026-11-29｜上游候選與 Hybrid 2.0 獨立工程
