@@ -6,7 +6,9 @@ spawns its user-scope MCP servers at connect; Serena then keeps 100-440 MB (plus
 resident in sessions that never call it. With a cache from an earlier run, this answers `initialize`,
 the `*/list` queries and `ping` itself and spawns the server on the first other request (normally
 `tools/call`), replaying the client's `initialize` first. Without a usable cache it runs the server at
-once, forwards everything unchanged, and records the answers for next time.
+once, forwards everything unchanged, and records the answers for next time; when the client has asked for
+nothing but those answers, the server is stopped again F8_MCP_REST_S seconds (2) after the last one, and
+the session goes on from the cache (2026-12-20: before that, one miss kept the server for the whole session).
 Messages are newline-delimited JSON-RPC (MCP stdio); forwarded lines are passed through byte for byte.
 F8_MCP_EAGER=1 disables the lazy path.
 """
@@ -42,8 +44,12 @@ def main() -> int:
 
     # seeded from the cache, so a lazy session that has to spawn adds what it learns instead of replacing it
     st = {"proc": None, "init_params": None, "record": {}, "lists": dict(cache["lists"]) if cache else {},
-          "init_result": cache["initialize"] if cache else None}
+          "init_result": cache["initialize"] if cache else None, "lazy": cache is not None, "used": False, "timer": None,
+          "protocol": cache.get("protocolVersion") if cache else None}
     init_done = threading.Event()
+    pending = set()             # ids sent to the server and not answered yet
+    gate = threading.Lock()     # one client message at a time, and none while the server is being stopped
+    rest_s = float(os.environ.get("F8_MCP_REST_S") or 2)
 
     def save_cache() -> None:
         if st["init_result"] is None or "tools/list" not in st["lists"]:
@@ -78,9 +84,36 @@ def main() -> int:
                     st["lists"][kind] = res
                 save_cache()
             emit(raw)
-        os._exit(0)                                  # server gone: the client must see the disconnect
+            if isinstance(msg, dict) and "method" not in msg and mid in pending:
+                pending.discard(mid); rest_later()
+        if st["proc"] is p:
+            os._exit(0)                              # server gone: the client must see the disconnect
+
+    def rest_later() -> None:
+        if st["timer"]:
+            st["timer"].cancel()
+        st["timer"] = threading.Timer(rest_s, rest)
+        st["timer"].daemon = True
+        st["timer"].start()
+
+    def rest() -> None:
+        """Stop a server that was only needed for answers the cache now holds."""
+        with gate:
+            p = st["proc"]
+            if (p is None or st["used"] or pending or os.environ.get("F8_MCP_EAGER")
+                    or st["init_result"] is None or "tools/list" not in st["lists"]):
+                return
+            st["proc"], st["lazy"] = None, True
+            end(p)
+
+    def end(p) -> None:
+        if p.poll() is None:
+            p.terminate()
+            try: p.wait(5)
+            except subprocess.TimeoutExpired: p.kill()
 
     def spawn(replay_init: bool) -> None:
+        init_done.clear()
         p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE)
         st["proc"] = p
         threading.Thread(target=reader, args=(p,), daemon=True).start()
@@ -104,52 +137,56 @@ def main() -> int:
             os._exit(0)
 
     def stop(*_):
-        p = st["proc"]
-        if p and p.poll() is None:
-            p.terminate()
-            try: p.wait(5)
-            except subprocess.TimeoutExpired: p.kill()
+        if st["proc"]:
+            end(st["proc"])
         os._exit(0)
     signal.signal(signal.SIGTERM, stop)
 
-    lazy = cache is not None
-    if not lazy:
-        spawn(False)
-    for raw in sys.stdin.buffer:
-        if not raw.strip():
-            continue
+    def handle(raw: bytes) -> None:
         try:
             msg = json.loads(raw)
         except ValueError:
             msg = None
         method = msg.get("method") if isinstance(msg, dict) else None
         mid = msg.get("id") if isinstance(msg, dict) else None
+        notice = mid is None and method is not None and method.startswith("notifications/")
         if method == "initialize":
             st["init_params"] = msg.get("params") or {}
-            if lazy and st["init_params"].get("protocolVersion") != cache.get("protocolVersion"):
-                lazy = False; spawn(False)           # a different protocol: let the server answer
-        if not lazy:
-            if mid is not None and wants_record(msg, method):
-                st["record"][mid] = method
-            forward(raw); continue
-        # lazy: answer what the cache holds, spawn for anything else
-        if method == "initialize":
-            emit(json.dumps({"jsonrpc": "2.0", "id": mid, "result": cache["initialize"]}).encode())
-        elif method in LISTS and method in cache["lists"]:
-            emit(json.dumps({"jsonrpc": "2.0", "id": mid, "result": cache["lists"][method]}).encode())
-        elif method == "ping" and mid is not None:
-            emit(json.dumps({"jsonrpc": "2.0", "id": mid, "result": {}}).encode())
-        elif mid is None and method is not None and method.startswith("notifications/"):
-            pass                                     # initialized / cancelled before the server exists
-        else:
+            if st["lazy"] and st["init_params"].get("protocolVersion") != st["protocol"]:
+                # a different protocol: let the server answer, and learn everything again
+                st["lazy"], st["init_result"], st["lists"] = False, None, {}
+                spawn(False)
+            st["protocol"] = st["init_params"].get("protocolVersion")
+        if st["lazy"]:
+            # answer what the cache holds, spawn for anything else
+            if method == "initialize":
+                emit(json.dumps({"jsonrpc": "2.0", "id": mid, "result": st["init_result"]}).encode()); return
+            if method in LISTS and method in st["lists"]:
+                emit(json.dumps({"jsonrpc": "2.0", "id": mid, "result": st["lists"][method]}).encode()); return
+            if method == "ping" and mid is not None:
+                emit(json.dumps({"jsonrpc": "2.0", "id": mid, "result": {}}).encode()); return
+            if notice or isinstance(msg, dict) and method is None:
+                return                               # no server to notify; or an answer to one that is gone
             if st["init_params"] is None:
-                st["init_params"] = {"protocolVersion": cache.get("protocolVersion"), "capabilities": {},
+                st["init_params"] = {"protocolVersion": st["protocol"], "capabilities": {},
                                      "clientInfo": {"name": "f8-mcp-lazy", "version": "1"}}
-            lazy = False
+            st["lazy"] = False
             spawn(True)
-            if mid is not None and method in LISTS and wants_record(msg, method):
-                st["record"][mid] = method               # e.g. a list the cache lacks: learn it for next time
-            forward(raw)
+        answer = isinstance(msg, dict) and method is None      # the client answering a request of the server
+        if not (method in LISTS or method in ("initialize", "ping") or notice or answer):
+            st["used"] = True                        # real work: from here on the server stays
+        if mid is not None and method is not None:
+            if wants_record(msg, method):
+                st["record"][mid] = method
+            pending.add(mid)
+        forward(raw)
+
+    if not st["lazy"]:
+        spawn(False)
+    for raw in sys.stdin.buffer:
+        if raw.strip():
+            with gate:
+                handle(raw)
     stop()
     return 0
 

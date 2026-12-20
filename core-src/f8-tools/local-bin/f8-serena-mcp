@@ -34,20 +34,19 @@ while [ $# -gt 0 ]; do
     esac
 done
 
-pick_project() {
-    [ -r "$CFG" ] || return 1
+# Two lines: the project to pin (may be empty), and what decides Serena's `initialize` and `*/list` answers, for the
+# cache of f8-mcp-lazy. That is the kind of project (a session without one gets two more tools) and the settings
+# themselves, not their timestamps or the folder: Serena registers every new folder in serena_config.yml, and each
+# registration used to throw away the cache of all projects (2026-12-20: 5 of 6 sessions ran a Serena nobody called).
+probe() {
     python3 - "$CFG" "$PWD" <<'PY'
-import sys, os, yaml
+import hashlib, json, os, sys, yaml
 cfg, cwd = sys.argv[1], os.path.realpath(sys.argv[2])
-try:
-    roots = yaml.safe_load(open(cfg, encoding="utf-8")).get("projects") or []
-except Exception:
-    sys.exit(1)
+conf = yaml.safe_load(open(cfg, encoding="utf-8")) or {}
+roots = conf.pop("projects", None) or []
 roots = [os.path.realpath(r) for r in roots if isinstance(r, str) and os.path.isdir(r)]
 best = max((r for r in roots if cwd == r or cwd.startswith(r + os.sep)),
            key=len, default=None)
-if not best:
-    sys.exit(1)
 
 cur = cwd
 repo_root = None
@@ -60,29 +59,51 @@ while True:
         break
     cur = parent
 
-if repo_root is not None and len(repo_root) > len(best):
-    sys.exit(1)
+if best and repo_root and len(repo_root) > len(best):
+    best = None
 
-print(best)
+# The project fields that can change the answers (Serena 1.7.0; its version is in the key). Empty values are left
+# out, so the file Serena generates on the first visit counts the same as no file.
+FIELDS = ("excluded_tools", "included_optional_tools", "fixed_tools", "read_only", "default_modes", "added_modes",
+          "base_modes", "language_backend", "initial_prompt")
+root, own = best or repo_root, {}
+if root:
+    folder = conf.get("project_serena_folder_location") or "$projectDir/.serena"
+    folder = folder.replace("$projectDir", root).replace("$projectFolderName", os.path.basename(root))
+    if not os.path.isdir(folder):
+        folder = os.path.join(root, ".serena")
+    for name in ("project.yml", "project.local.yml"):
+        try:
+            data = yaml.safe_load(open(os.path.join(folder, name), encoding="utf-8")) or {}
+        except FileNotFoundError:
+            data = {}
+        own.update({f: data[f] for f in FIELDS if f in data})      # the local file overrides, with empty values too
+own = {f: v for f, v in own.items() if v}
+digest = hashlib.sha256(json.dumps([conf, own], sort_keys=True, default=str).encode()).hexdigest()[:16]
+print(best or "")
+print(("pinned" if best else "found" if root else "none") + "|" + digest)
 PY
 }
 
-if proj=$(pick_project 2>/dev/null) && [ -n "$proj" ]; then
+proj="" SETTINGS=""
+if out=$(probe 2>/dev/null); then
+    proj=${out%%$'\n'*} SETTINGS=${out#*$'\n'}
+else   # unreadable settings: start without a pinned project, and share no cache with a readable state
+    SETTINGS="unread|$PWD|$(stat -c %Y "$CFG" 2>/dev/null || true)"
+fi
+if [ -n "$proj" ]; then
     CMD=("$SERENA" start-mcp-server --context "$CONTEXT" --project "$proj")
-    KEYPROJ="$proj"
 else
     CMD=("$SERENA" start-mcp-server --context "$CONTEXT" --project-from-cwd)
-    KEYPROJ="cwd:$PWD"
 fi
 CMD+=(--enable-web-dashboard False --open-web-dashboard False "${EXTRA_ARGS[@]}")
 
 # 2026-11-30: start Serena (and its clangd / tsserver) only on the first tool call; f8-mcp-lazy answers
 # initialize and the list queries from a cache. F8_MCP_EAGER=1 (or no proxy) runs Serena at once as before.
-LAZY=/root/.local/bin/f8-mcp-lazy
+LAZY="${F8_MCP_LAZY_BIN:-/root/.local/bin/f8-mcp-lazy}"
 if [ -x "$LAZY" ] && [ -z "${F8_MCP_EAGER:-}" ]; then
-    mt() { { stat -c %Y "$@" 2>/dev/null || true; } | tr '\n' .; }   # a missing project.yml is fine
-    ver=$(cd /root/.local/share/uv/tools/serena-agent/lib/python3*/site-packages 2>/dev/null && ls -d serena_agent-*.dist-info 2>/dev/null)
-    KEY="serena|$CONTEXT|$KEYPROJ|$ver|$(mt "$CFG" "$KEYPROJ/.serena/project.yml")|${CMD[*]}"
+    ver=$(cd /root/.local/share/uv/tools/serena-agent/lib/python3*/site-packages 2>/dev/null && ls -d serena_agent-*.dist-info 2>/dev/null || true)
+    KEY="serena|$CONTEXT|$SETTINGS|$ver|$SERENA|${EXTRA_ARGS[*]}"
     exec "$LAZY" --key "$KEY" -- "${CMD[@]}"
 fi
 exec "${CMD[@]}"

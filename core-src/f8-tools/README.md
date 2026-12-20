@@ -46,8 +46,8 @@
 | `local-bin/f8-restore` | 一鍵還原代理設定（接線、守門、規則檔、`f8-*` 工具、git 推送前掃描）：`save` 存下目前狀態（`f8-rules check` 全過、守門也真的會擋才存），`f8-restore` 換回最近一份好的，`apply --cloud 備份包` 用雲端私人備份補（包裡只有設定、規則與筆記；守門、工具與 git hooks 要靠存檔，或從倉庫重跑各安裝腳本）。還原要在自己的終端機輸入 `yes`，還原前會先存一份可反悔的副本。部署現役工具並確認 `f8-rules check` 全過後，跑一次 `f8-restore save`。測試：`test_f8_restore.py`。雲端備份包的 `settings.json` 若比現行接線舊，檢查會報 FAIL，再跑 `core-src/claude-hooks/install-wiring.py` |
 | `local-bin/f8-heavy`、`f8-heavy.test.sh` | 重指令排隊（build、整套測試、headless 瀏覽器）。CI 已經會跑的整套檢查不在本機跑（2026-12-15）：`~/.config/f8-heavy/ci-only.tsv` 一行一個倉庫（`<owner>/<repo> 代號…`）。代號寫 `verify` 表示沒有「只跑指定檔」的版本，一律以 exit 76 拒絕；寫 `test:unit=files` 表示指令要指定 1–5 個測試檔、不含目錄或萬用字元才放行。`bash -c '…'` 裡的指令逐條判斷，倉庫看該指令實際執行的目錄（`cd`、`-C`）。`F8_HEAVY_LOCAL='<原因>'` 可照跑並留紀錄。沒列在表裡的倉庫不受影響。判斷用內嵌的 Python（只有指令提到表內代號時才啟動；語言比較見 `core-src/claude-hooks/HOOK-LANGUAGE.md`） |
 | `local-bin/f8-shot` | 排隊的 headless Chromium 截圖 |
-| `local-bin/f8-mcp-lazy` | 延遲啟動的 stdio MCP 代理（Claude Code 用） |
-| `local-bin/f8-serena-mcp` | Serena MCP 啟動器（Claude Code、Antigravity、Cursor） |
+| `local-bin/f8-mcp-lazy`、`test_f8_mcp_lazy.py` | 延遲啟動的 stdio MCP 代理（Claude Code、Codex 用）：有快取就自己回答開場與清單，第一次真的用工具才啟動本體。沒有快取時先啟動本體抄下答案，沒人用就在 2 秒後關掉（`F8_MCP_REST_S`）；`F8_MCP_EAGER=1` 關閉延遲 |
+| `local-bin/f8-serena-mcp` | Serena MCP 啟動器（Claude Code、Codex、Antigravity、Cursor）。快取看的是設定內容，不看檔案時間與資料夾，所以新增專案不會讓快取作廢 |
 | `local-bin/f8-claude-flags` | 把 F8 啟動旗標補回 Claude Desktop 的 `.desktop` 檔 |
 | `local-bin/f8-web-open` | 用桌面 Chromium（`chromium-f8`）開網址或本機 HTML |
 | `install-f8-route.sh` | 把 `scripts/` 的 f8-route CLI（`f8_route.py`、`f8_dispatch.py`、參數檔）裝進 `~/.local/share/f8-route/releases/<commit>/`，用一次 rename 切換 `current`，連結 `~/.local/bin/f8-route`（部署現役工具需使用者同意；測試只對暫時 HOME 跑）。設計：`docs/F8-ROUTE-DESIGN-20261210.md` |
