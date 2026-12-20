@@ -182,3 +182,18 @@ Notes (judgement unless marked measured):
   publishes). Doing the scoping in the first reading instead would be less code but could take a deny of 88c01f5
   away (a value only the subshell had), which the invariant forbids; a second judgment only adds denies. It stays
   Rust with the Python reference, for the reasons above.
+  Second review of #275 (same day), three corrections. The `time -x` reading shared the first reading's state, so
+  `command time -p A=--dry-run; … $A` and `command time -p cd /root; …` lost a deny of 88c01f5: it now works on
+  copies (the directory state copied, the variables put back after it) and leaves only denies, heavy commands
+  and queued texts. `case` after `coproc [NAME]` or `function NAME` was not seen as the keyword: the exception
+  now never applies to a text with the plain word `case` outside quotes. The exception's condition was a list of
+  names that run text (`eval`, shells, wrappers), which `trap`, `awk`, `sed e`, `ssh`, `ksh -c`, `git -c` and
+  `GIT_SSH_COMMAND=` passed: it is now an allowlist (`quiet_only`; README Known limits, Shell text (d)), which
+  also leaves out arithmetic expansions, `printf -v`/`%n`, `test -v` and output redirections to a file. Cost: the
+  allowlist is one lexing of a text already denied `ship`, as before; the copies are made only at a command with
+  `time -x`. Measured as above against the build of 60793f4, medians of 440 runs each, two rounds: 5.00 -> 5.05
+  ms and 3.94 -> 3.89 ms over the same eleven commands. `diff.py`: 15415 inputs, 0 differences (59 with the
+  build of 60793f4 as a red control). `f8-redline-monotone.py`: 4766 inputs, 0 flips outside the exception, 10
+  inside, each an `echo`, `cat`, `cmp`, `printf | grep` or read-only `gh` call (57 flips with the reference of
+  60793f4 as a red control). The 72159 distinct Bash commands of 14 days of transcripts, installed build against
+  the new one: no allow turned deny, one `ship` deny taken back, the GraphQL query the exception was made for.
