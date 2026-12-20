@@ -13,9 +13,11 @@ Usage:
                                               Antigravity's gemini-helium-high, e.g. when Hermes is out of quota;
                                               F8_SHIP_REVIEWER sets the default, the flag wins) and record its verdict
   f8-ship classify [<A>..<B>]                 does this diff need a review
-  f8-ship visual                              looks at the real screen this repository still owes
+  f8-ship visual                              looks at the real screen this repository still owes, and (stderr) how
+                                              many files each pattern of this checkout's .f8-ship.json matches
   f8-ship visual pass|fail <number> <image>... [--note <text>]   record a look at what the PR changes (fail: --note)
-  f8-ship visual none <number> --note <why>   record that the PR changes nothing visible
+  f8-ship visual none <number> --note <why>   record that the PR changes nothing visible, before or after it
+                                              is installed (no look is owed after the merge either)
   -h / --help anywhere prints this and does nothing else.
 A PR that needs a review is reviewed BEFORE it is merged: review-request (or a merge attempt) records `requested`
 for its head sha and prints how to dispatch the reviewer; its verdict becomes `pre_approve` or `pre_block`; merge
@@ -112,10 +114,11 @@ def leak_scan(top, argv, stdin=""):
         raise Exit(5, "f8-ship: leak scan blocked")
 
 
-def repo_check(top):
+def checkout_config(top):
+    """.f8-ship.json as it is in this checkout, checked; {} when there is none."""
     cfg = os.path.join(top, ".f8-ship.json")
     if not os.path.exists(cfg):
-        return
+        return {}
     try:
         with open(cfg, encoding="utf-8") as fh:
             data = json.load(fh)
@@ -124,6 +127,12 @@ def repo_check(top):
         visual_globs(data)  # here, before it can reach the base branch and hold back every later PR
     except (ValueError, OSError) as error:
         raise Exit(2, f"f8-ship: malformed .f8-ship.json: {error}")
+    return data
+
+
+def repo_check(top):
+    data = checkout_config(top)
+    visual_coverage(top, data)
     if data.get("check") and run(["bash", "-c", data["check"]], cwd=top, capture=False).returncode:
         raise Exit(4, "f8-ship: repo check failed")
 
@@ -444,6 +453,26 @@ def matching(paths, globs):
     return [p for p in paths if p and any(fnmatch.fnmatchcase(p, g) for g in globs)]
 
 
+def visual_coverage(top, data, every=False):
+    """Say on stderr which patterns match no tracked file (a mistyped one turns the gate off without a word), or with
+    `every` how many files each one matches. Only a warning: the files may be yet to come."""
+    globs = [(kind, g) for kind, listed in visual_globs(data).items() for g in listed]
+    if not globs:
+        return
+    listed = subprocess.run(["git", "ls-files", "-z"], cwd=top, capture_output=True)
+    if listed.returncode:
+        raise Exit(2, f"f8-ship: git ls-files failed: {os.fsdecode(listed.stderr).strip()}")
+    paths = os.fsdecode(listed.stdout).split("\0")
+    for kind, g in globs:
+        n = len(matching(paths, [g]))
+        if not n:
+            print(f"f8-ship: warning: .f8-ship.json visual.{kind} {g!r} matches no tracked file, so it guards nothing "
+                  "(it is compared with the whole path from the top of the repository: no leading or trailing \"/\", "
+                  "and \"*\" also crosses \"/\")", file=sys.stderr)
+        elif every:
+            print(f"f8-ship: .f8-ship.json visual.{kind} {g!r} matches {n} tracked file(s)", file=sys.stderr)
+
+
 def visual_path():
     return os.path.join(os.path.dirname(os.path.abspath(ledger_path())), "visual.jsonl")
 
@@ -503,9 +532,13 @@ def visual_gate(top, pr, sha, paths, base_sha, remote_url):
     if look.get("status") == "none":
         return None, None
     if pre and not look:
+        none = ("nothing visible changed, before or after the installation: f8-ship visual none "
+                f"{number} --note <why>; it also waives the look owed once {', '.join(post[:5])} is installed, so when only "
+                "that can be seen, look at this version and record pass" if post else
+                f"nothing visible changed: f8-ship visual none {number} --note <why>")
         return (f"{pr['url']} changes the interface ({', '.join(pre[:5])}) and nobody has recorded a look at it: take "
                 f"screenshots of this version, read them, then f8-ship visual pass|fail {number} <image>... "
-                f"(nothing visible changed: f8-ship visual none {number} --note <why>)"), None
+                f"({none})"), None
     if not post:
         return None, None
     for d in visual_debts(rows).values():
@@ -529,6 +562,7 @@ def do_visual(args):
     if not args:
         for d in debts.values():
             print(f"f8-ship: look owed: {d['url']} ({', '.join(d['paths'])}): f8-ship visual pass|fail {d['pr']} <image>...")
+        visual_coverage(top, checkout_config(top), every=True)
         return 0
     note = None
     if "--note" in args:
@@ -565,7 +599,7 @@ def do_visual(args):
     used = {i["sha256"] for r in rows if r["head_sha"] != sha or pr["state"] != "OPEN" for i in r.get("images", [])}
     if images and all(digest in used for digest, _ in images):  # one unchanged screen among new ones is fine
         refuse("every image was already used for another version or before the merge: take a new screenshot "
-               "(nothing visible changed: f8-ship visual none)")
+               "(nothing visible changed, before or after the installation: f8-ship visual none)")
     keep = os.path.join(os.path.dirname(visual_path()), "visual", sha[:12])
     if images:
         os.makedirs(keep, mode=0o700, exist_ok=True)
