@@ -85,7 +85,10 @@ if root:
         except (yaml.YAMLError, TypeError):
             own[name] = text                                       # for Serena to judge; the project choice stands
 own = {f: v for f, v in own.items() if v or (f == "default_modes" and v is not None)}      # [] there overrides the global modes
-digest = hashlib.sha256(yaml.safe_dump([conf, own]).encode()).hexdigest()[:16]
+class Sorted(yaml.SafeDumper):      # by repr: PyYAML keeps the written order when the keys of a mapping mix types
+    pass
+Sorted.add_representer(dict, lambda d, m: d.represent_mapping("tag:yaml.org,2002:map", sorted(m.items(), key=lambda i: repr(i[0]))))
+digest = hashlib.sha256(yaml.dump([conf, own], Dumper=Sorted).encode()).hexdigest()[:16]
 print(best or "")
 print("1" if new else "")
 print(("pinned" if best else "found" if root else "none") + "|" + digest)
