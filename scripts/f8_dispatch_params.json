@@ -22,6 +22,10 @@
     "research-lead": [5, "f8-reviewer", false],
     "design": [5, "f8-implementer", true]
   },
+  "kind_aliases": {
+    "research": "research-lead",
+    "_provenance": "a prefix word that dispatches as the kind it names (scripts/f8_route.py parse_kind). research: by 2026-12-21 the ledger held 15 decide rows with kind_raw research and kind null, each dispatched with no model, effort or skills from f8-route. Remove an alias that no decide row used (kind_alias) for 30 days; learn does not count it."
+  },
   "params_schema": 1,
   "agent_classes": {
     "f8-scout": "readonly", "f8-reviewer": "readonly", "f8-visual-qa": "readonly", "Explore": "readonly", "Plan": "readonly", "claude-code-guide": "readonly", "web-fetch": "readonly", "f8-implementer": "writer",

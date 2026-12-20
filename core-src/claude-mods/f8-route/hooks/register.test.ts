@@ -812,3 +812,36 @@ test(
     expect([w.spawned.at(-1)!.subagentType, w.spawned.at(-1)!.model]).toEqual([HIGH, 'sonnet'])
   },
 )
+
+const HINT = '[f8-route] The description prefix "researc:" is not a dispatch kind, so this agent was not routed by kind: f8-route set no model, effort or skills. Closest kind: research-lead. Use a kind from the F8-ROUTE line of the system prompt.'
+
+test('K1 the hint of an unknown kind goes above the first report of that agent, and the verdict is still read', async ($, on) => {
+  const w = world(on, () => proceed({ kind_hint: HINT }))
+  await $.agent.spawn(input({ description: 'researc: look', subagentType: 'f8-reviewer' }))
+  expect(w.spawned[0]!.prompt).toBe(input().prompt) // the agent itself is not told
+  expect(await $.agent.report(report({ text: 'found\nF8-REVIEW: BLOCK abc1234' }))).toEqual({ text: `${HINT}\n\nfound\nF8-REVIEW: BLOCK abc1234` })
+  expect(await $.agent.report(report())).toEqual({ text: 'the report' }) // a resumed agent's next report: once is enough
+  await w.clock.settle()
+  expect(w.noted('finish').map(r => r.verdict)).toEqual(['BLOCK', null])
+  expect(w.noted('error')).toEqual([])
+})
+
+for (const [name, hint] of [['a hint of another form', 'Use research-lead'], ['a hint of two lines', `${HINT}\nmore`], ['a hint over 400 characters', '[f8-route] '.padEnd(401, 'x')]] as const)
+  test(`K1 RED ${name}: the report is unchanged`, async ($, on) => {
+    const w = world(on, () => proceed({ kind_hint: hint }))
+    await $.agent.spawn(input())
+    expect(await $.agent.report(report())).toEqual({ text: 'the report' })
+    await w.clock.settle()
+    expect(w.noted('error')).toEqual([{ session: 's-1', where: 'kind_hint', kind: 'bad_line' }])
+  })
+
+test('K2 RED no hint without one in the answer, or for a workflow agent', async ($, on) => {
+  let n = 0
+  const w = world(on, () => proceed(n++ === 0 ? {} : { kind_hint: HINT }))
+  await $.agent.spawn(input())
+  expect(await $.agent.report(report())).toEqual({ text: 'the report' })
+  await $.agent.spawn(inWorkflow(1))
+  expect(await $.agent.report(report({ agentId: 'a2' }))).toEqual({ text: 'the report' })
+  await w.clock.settle()
+  expect(w.noted('error')).toEqual([])
+})

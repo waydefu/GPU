@@ -10,6 +10,7 @@ exit code. The ledger and the state directory never hold prompt text, descriptio
 import argparse
 import collections
 import datetime
+import difflib
 import hashlib
 import json
 import math
@@ -141,6 +142,10 @@ def validate(p):
         raise ValueError("policy.kind_phase must name exactly the kinds")
     if not set(pol["floor_kinds"]) <= set(kinds):
         raise ValueError("policy.floor_kinds names an unknown kind")
+    al = p.get("kind_aliases", {})
+    if not (isinstance(al, dict) and all(k.startswith("_") or re.fullmatch(r"[a-z][a-z-]{1,24}", k) and k not in kinds
+                                         and isinstance(v, str) and v in kinds for k, v in al.items())):
+        raise ValueError("kind_aliases must map a word that is no kind to a known kind")
     if not (MIN_RISK_FLOOR <= pol["risk_floor"] <= top):
         raise ValueError("policy.risk_floor must be between %d and the top level" % MIN_RISK_FLOOR)
     if pol["switch"]["auto"] is not False:
@@ -236,7 +241,7 @@ def append_rows(rows):
         os.close(fd)
 
 
-ROW_TEXT = ("session", "id", "ref", "by", "task_key", "kind", "outcome", "family", "what", "effort_call", "class", "decision",
+ROW_TEXT = ("session", "id", "ref", "by", "task_key", "kind", "kind_alias", "outcome", "family", "what", "effort_call", "class", "decision",
             "model_resolved", "model_call", "model_applied", "model_expected", "policy_rev", "agent_id", "type")
 ROW_INT = ("level", "failed", "failed_auto", "failed_level", "feat_v")
 
@@ -409,20 +414,36 @@ def heavy_state(p, now):
 
 # ------------------------------------------------------------------ features
 
-def parse_kind(desc, prompt, kinds):
-    """(kind, failed, source, raw): the prefix of the description, else of the first prompt line."""
+def parse_kind(desc, prompt, kinds, aliases=None):
+    """(kind, failed, source, raw, word): the prefix of the description, else of the first prompt line. `word` is the prefix as
+    written, lower-cased: a word of kind_aliases gives the kind it names, a word that is neither gives kind None."""
+    aliases = aliases or {}
     raw = None
     for src, text in (("description", desc), ("prompt", prompt[:200].split("\n", 1)[0])):
         m = KIND_RE.match(text)
         if not m:
             continue
         word = m.group(1).lower()
-        if word in kinds:
-            return word, int(m.group(3) or 0), src, None
+        kind = word if word in kinds else aliases.get(word)          # KIND_RE starts with a letter: no `_provenance` here
+        if kind:
+            return kind, int(m.group(3) or 0), src, None, word
         raw = raw or (word, src)
     if not raw:
-        return None, 0, "none", None
-    return None, 0, raw[1], raw[0] if KIND_RAW_RE.fullmatch(raw[0]) else None      # a plain short word only: it may be a project name
+        return None, 0, "none", None, None
+    # kind_raw: a plain short word only, it may be a project name; the word itself goes only into the answer, never the ledger
+    return None, 0, raw[1], raw[0] if KIND_RAW_RE.fullmatch(raw[0]) else None, raw[0]
+
+
+def kind_hint(kinds, word, source, guarded):
+    """The line put above the report of an agent whose description prefix named no kind. None without such a prefix: a first
+    brief line such as `Purpose:` (source prompt) was no attempt at a kind. `guarded`: the risk floor set the model anyway."""
+    if not word or source != "description":
+        return None
+    near = [k for k in kinds if k.startswith(word)]
+    near = near if len(near) == 1 else difflib.get_close_matches(word, list(kinds), n=1, cutoff=0.7)
+    why = "only the risk floor set its model and effort." if guarded else "f8-route set no model, effort or skills."
+    return (f'[f8-route] The description prefix "{word}:" is not a dispatch kind, so this agent was not routed by kind: {why}'
+            + (f" Closest kind: {near[0]}." if near else "") + " Use a kind from the F8-ROUTE line of the system prompt.")
 
 
 def normalised(text):
@@ -678,7 +699,7 @@ def gate(req, c):
     g.prompt = prompt[:65536] if isinstance(prompt, str) else ""
     g.model_call, g.effort_call = clean(req.get("model"), 40), clean(req.get("effort"), 10)
     g.workflow = req.get("workflow") if isinstance(req.get("workflow"), dict) else None
-    g.kind, g.failed, g.ksrc, g.kraw = parse_kind(g.desc, g.prompt, p["kinds"])
+    g.kind, g.failed, g.ksrc, g.kraw, g.kword = parse_kind(g.desc, g.prompt, p["kinds"], p.get("kind_aliases"))
     cls = g.cls = class_of(p, g.typ, g.kind)
     did = g.did = "d-" + os.urandom(6).hex()
     rows, limited = g.rows, g.limited = [], []
@@ -704,7 +725,8 @@ def gate(req, c):
             known = t.get("class") if isinstance(t, dict) else None       # the class `decide` gave that agent, when the mod kept it
             # A spawn still waiting for its own answer has no class yet; the kind word of its description classes it as `decide`
             # will (a workflow-subagent explore: is a reader, not the "*" writer).
-            sk = t.get("kind") if isinstance(t, dict) and isinstance(t.get("kind"), str) and t["kind"] in p["kinds"] else None
+            sk = t.get("kind") if isinstance(t, dict) and isinstance(t.get("kind"), str) else None
+            sk = sk if sk in p["kinds"] else p.get("kind_aliases", {}).get(sk) if sk and not sk.startswith("_") else None
             running[known if known in ("readonly", "writer") else class_of(p, clean(t.get("type") if isinstance(t, dict) else t, 60), sk)] += 1
 
     g.hold = None
@@ -732,12 +754,13 @@ def answer(req, c, g, feat, failed_level, fa, floor, start, level, effort_target
             "skills": skills, "skills_line": line, "caps": g.caps, "running": g.running, "limited_by": limited,
             "facts": {"mem_available_mb": c.mem_mb, "cpu_c": c.cpu_c, "heavy_jobs": c.jobs, "ramp_reserved_mb": c.ramp_mb,
                       "browser": c.browser},
-            "note": note, "hold": hold, "brief_gaps": gaps}
+            "note": note, "hold": hold, "brief_gaps": gaps, "kind_hint": None if kind else kind_hint(kinds, g.kword, g.ksrc, level is not None)}
     if g.s1:
-        for k in ("type", "failed_level", "failed_auto", "floor", "start", "skills", "skills_line", "brief_gaps"):
+        for k in ("type", "failed_level", "failed_auto", "floor", "start", "skills", "skills_line", "brief_gaps", "kind_hint"):
             resp.pop(k)
     drow = row(c, "decide", session=g.session, id=g.did, tool_use_id=g.tuid, parent_agent=clean(req.get("parent_agent")), type=typ,
-               **{"class": g.cls}, kind=kind, kind_raw=g.kraw, kind_source=g.ksrc, failed=g.failed, failed_level=failed_level,
+               **{"class": g.cls}, kind=kind, kind_raw=g.kraw, kind_alias=g.kword if kind and g.kword != kind else None,
+               kind_source=g.ksrc, failed=g.failed, failed_level=failed_level,
                failed_auto=fa, feat=feat, floor=floor, start=start, level=level, model_call=g.model_call,
                effort_call=g.effort_call, model_applied=model, model_expected=pol["model_epoch"].get(model), model_source=model_source,
                effort_target=effort_target, type_applied=type_out,
@@ -1144,13 +1167,14 @@ def cmd_list(a, c):
 
 def cmd_kind(a, c):
     m = re.fullmatch(r"([a-z][a-z-]*)(?:\+([0-9]))?", a.kindspec)
-    if not m or m.group(1) not in c.p["kinds"]:
+    kind = m and (m.group(1) if m.group(1) in c.p["kinds"] else c.p.get("kind_aliases", {}).get(m.group(1)))
+    if not kind:
         say(f"unknown kind {a.kindspec}")
         return 2
     if a.n < 1:
         say("bad request: -n needs at least 1")
         return 2
-    kind, failed = m.group(1), int(m.group(2) or 0)
+    failed = int(m.group(2) or 0)
     caps, limits = c.caps()                           # the caps `decide` uses: ramping heavy jobs count here too
     adv = D.advise(kind, failed, c.usable_kb, c.browser, c.cpu_c, c.p)
     typ = a.type or adv["agent_type"]
