@@ -13,6 +13,9 @@ command, which only the transcripts have, and written down once as a label.
 - A label is a line `<sha><TAB>real|false|test<TAB><why>` in ~/.local/state/f8-guard-labels.tsv; the last one for a
   sha wins. real: the rule was right to stop it. false: harmless. test: text written to try the guard.
 - `subagent`: denied inside a subagent. `no match`: no transcript has this deny (another client, or a deleted one).
+- `lifted`: a pass (`f8-allow`) used on a command this window shows denied. A rule-wide pass also logs the commands it
+  let through that were never denied; those are not counted.
+- A log row that is not JSON, or lacks `ts` (a number), `id`, `cmd_sha` or `decision`, is skipped.
 
 Kept only while it is used: delete it if no decision has quoted its output by 2027-01-10.
 """
@@ -74,7 +77,7 @@ def denials(root, since, wanted):
 def read_labels(path):
     out = {}
     if os.path.exists(path):
-        with open(path, encoding="utf-8") as fh:
+        with open(path, encoding="utf-8", errors="replace") as fh:
             for n, line in enumerate(fh, 1):
                 part = line.rstrip("\n").split("\t")
                 if part == [""]:
@@ -95,10 +98,13 @@ def main(argv=None):
     ap.add_argument("--root", default=home + "/.claude/projects")
     ap.add_argument("--labels", default=home + "/.local/state/f8-guard-labels.tsv")
     a = ap.parse_args(argv)
+    if not os.path.exists(a.log):
+        sys.exit(f"no decision log at {a.log}")
     since = time.time() - a.days * 86400
-    recent = [r for _, r in rows(a.log) if r.get("ts", 0) >= since]
-    hook = [r for r in recent if r.get("via") == "hook"]
+    recent = [r for _, r in rows(a.log) if isinstance(r.get("ts"), (int, float)) and r["ts"] >= since]
+    hook = [r for r in recent if r.get("via") == "hook" and all(isinstance(r.get(k), str) for k in ("id", "cmd_sha", "decision"))]
     denied = [r for r in hook if r["decision"] == "deny"]
+    stopped = {r["cmd_sha"] for r in denied}
     found = denials(a.root, since, {r["cmd_sha"] for r in denied})
     labels = read_labels(a.labels)
     if a.show:
@@ -120,7 +126,7 @@ def main(argv=None):
         for key in (r["id"], "total"):
             c = table[key]
             if r["decision"] != "deny":
-                c["lifted"] += 1
+                c["lifted"] += r["cmd_sha"] in stopped
                 continue
             c["denied"] += 1
             c[labels.get(r["cmd_sha"], "unlabelled")] += 1

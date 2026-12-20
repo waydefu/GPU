@@ -75,6 +75,25 @@ class Report(unittest.TestCase):
         self.assertIn(SHA["c"] + "\tno match", listed)
         self.assertNotIn(SHA["a"], listed)
 
+    def test_rows_it_cannot_read_and_passes_that_lifted_nothing_are_left_out(self):
+        now = int(time.time())
+        with open(self.log, "a", encoding="utf-8") as fh:
+            for rec in ({"ts": now, "via": "hook", "id": "kill", "cmd_sha": SHA["b"]},
+                        {"ts": "2026-12-20T00:00:00+08:00", "via": "hook", "id": "kill", "cmd_sha": SHA["b"], "decision": "deny"},
+                        self.row("f", decision="allow-by-pass")):
+                fh.write(json.dumps(rec) + "\n")
+        t = self.table()
+        self.assertEqual((t["total"]["denied"], t["total"]["lifted"]), (3, 1))
+        os.remove(self.log)
+        with self.assertRaises(SystemExit) as caught:
+            self.run_it()
+        self.assertIn("no decision log", str(caught.exception))
+
+    def test_a_label_that_is_not_utf8_still_reads(self):
+        with open(self.labels, "wb") as fh:
+            fh.write(SHA["a"].encode() + b"\treal\tcaf\xe9\n")
+        self.assertEqual(self.table()["ship"]["real"], 1)
+
     def test_a_bad_label_is_an_error(self):
         for line in (SHA["a"] + "\tmaybe\tx\n", SHA["a"] + "\treal\n", SHA["a"] + "\treal\t \n"):
             with open(self.labels, "w") as fh:
