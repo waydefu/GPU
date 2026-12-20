@@ -1808,6 +1808,8 @@ class Judge:
         self.cfg_home = False  # HOME or a GIT_CONFIG* variable exported in an earlier segment (rule 18)
         self.head = None
         self.seg_end = ""
+        self.tick_open = False  # the segment ended at an opening backtick: its output adds words
+        self.spread = False  # expand gave a word that an expansion split into more (`merg$x`, x='e -X PUT')
         self.cwd0 = ""  # the session's cwd from the hook input; commands without a `cd` run there
         self.client = ""  # set for Codex/Hermes/AGY input (see to_claude)
         self.passes = passes or Passes()
@@ -2203,6 +2205,7 @@ class Judge:
             if t and all(c in PUNCT for c in t) and not ('<' in t or '>' in t) or t in ('<(', '>('):
                 ctx["piped_in"] = piped  # this segment's stdin comes from a pipe
                 self.seg_end = t  # a word cut by a backtick continues with output not known before the shell runs
+                self.tick_open = '`' in t and not (par and par[-1][2] == '`')
                 self.head = None
                 self.command(seg, ctx, on_device, depth)
                 for c in t:  # a subshell's variables are its own (nested)
@@ -2307,7 +2310,10 @@ class Judge:
                 v = sub(t)
                 out.extend(v.split() if v != t else [t])
                 continue
-            out.append(sub(t))
+            v = sub(t)
+            if len(v.split()) > len(t.split()):  # bash splits it unquoted; read as one word here (rule 7 only)
+                self.spread = True
+            out.append(v)
         if self.counting:  # extra_checks reads the words
             self.spend(sum(map(len, out)))
         return out
@@ -2341,6 +2347,7 @@ class Judge:
         cut = '`' in self.seg_end  # read before the substitutions below evaluate (and reset it)
         # the last word was cut by an unquoted $(…): `a$` before the `(`; the rest of it and the words after are unseen
         scut = '(' in self.seg_end and toks[-1].endswith('$')
+        tick = self.tick_open  # an opening backtick: unlike `cut`, not the end of `x=\`gh pr list\``
         wrapped = any(os.path.basename(t) in HEAVY_QUEUE for t in toks)
         for t in toks:  # $(...) / `...` inside quoted tokens still run
             for inner in self.substs(t):
@@ -2356,7 +2363,9 @@ class Judge:
             if frozen_ctx or (raw0 in SKIP_SEG and any(fz(t) for t in toks)): ctx["blk_frozen"] += 1
         elif raw0 in BLOCK_CLOSE:
             ctx["blk_frozen"] = max(0, ctx["blk_frozen"] - 1)
+        self.spread = False
         toks = self.expand(toks)
+        spread = self.spread
         # redirections
         args, writes, herestr = [], [], []
         stdin_in = ctx["piped_in"]  # input from a pipe, file or here-doc: not an interactive shell
@@ -2538,7 +2547,7 @@ class Judge:
         # catastrophic: GitHub, publishing, recursive deletes, block devices, the guard itself, memory. Judged before
         # the f8-ship reroute, so `gh api -X DELETE repos/o/r` is repo-delete, not ship.
         self.catastrophic(w, rest, raw_rest, ctx, on_device, writes)
-        if not self.client and w in ("git", "gh") and (cfg_env or self.publishes(w, raw_rest, cut, in_xargs, scut)):
+        if not self.client and w in ("git", "gh") and (cfg_env or self.publishes(w, raw_rest, cut, in_xargs, scut, tick, spread)):
             self.deny("ship", R_SHIP)
         # rule 18: git that turns the pre-push scan off (every client; a Claude push was denied as ship above)
         if w == "git" and self.hooks_off(raw_rest, self.cfg_home or home_off or
@@ -3103,9 +3112,10 @@ class Judge:
         return git_env or any(a.startswith("--no-veri") and "--no-verify".startswith(a) for a in opts)
 
     @staticmethod
-    def publishes(w, rest, opaque=False, xargs=False, scut=False):
+    def publishes(w, rest, opaque=False, xargs=False, scut=False, tick=False, spread=False):
         """git push (not --dry-run/-n/--help), gh pr merge, or a gh api call that writes. scut: the last word was cut by an
-        unquoted $(…)."""
+        unquoted $(…); tick: by an opening backtick; spread: an expansion inside a word split it into more words. Each
+        adds words the shell sees and this reading does not."""
         pos, k = [], 0  # positional words, skipping the values of options that take one
         valued = GIT_VALUED if w == "git" else GH_VALUED
         while k < len(rest):
@@ -3117,6 +3127,20 @@ class Judge:
             k += 1
         if any(a in ("--help", "-h") for a in Judge.options(rest, valued)):
             return False
+        # the subcommand word cut (`git pu$(echo sh)`) or split by an expansion (`gh pr mer$x`). A backtick leaves no
+        # mark on the word before it, glued or not (`gh pr mer\`echo ge\``, `gh pr view \`…\``): there, only a last word
+        # that could still grow into a publishing subcommand counts
+        sub = 1 if w == "git" else 2
+        if scut and len(pos) <= sub and pos[:1] != ["api"] or spread and any(len(a.split()) != 1 for a in pos[:sub]):
+            return True
+        if tick and len(pos) <= sub:
+            if w == "git" or len(pos) < 2:
+                grow = ("push", "config") if w == "git" else ("pr", "repo", "alias", "api")
+                if not pos or any(x.startswith(pos[0]) for x in grow):
+                    return True
+            elif pos[0] == "alias" or pos[0] == "pr" and "merge".startswith(pos[1]) \
+                    or pos[0] == "repo" and any(x.startswith(pos[1]) for x in ("create", "edit", "sync")):
+                return True
         if w == "git":
             if (opaque or xargs) and not pos:  # xargs or a backtick supplies the subcommand
                 return True
@@ -3183,13 +3207,12 @@ class Judge:
                         break
         endpoint = pos[1] if len(pos) > 1 else ""
         gql = endpoint in ("graphql", "/graphql")
-        if scut:
-            # `pulls/1/merg$(echo e -X PUT)`, `repos/o/r -f d=$(echo x -X DELETE)`: bash adds the words the cut hid, read or
-            # not. Only a cut field value on a REST path that every method may write (not the repository itself, not
-            # git/refs) passes on to the checks below: what the hidden words can change there is allowed anyway.
-            last, prev = rest[-1], rest[-2] if len(rest) > 1 else ""
-            value = prev in ("-f", "-F", "--field", "--raw-field") or last.startswith(("--field=", "--raw-field="))
-            if gql or not value or not Judge.rest_governance(endpoint, "POST", False, set()):
+        if scut or tick or spread:
+            # `pulls/1/merg$(echo e -X PUT)`, `repos/o/r -f d=$(echo x -X DELETE)`, `merg$x`: bash adds words this
+            # reading does not see, read or not. Only a REST path that every method may write (not the repository
+            # itself, not git/refs, never graphql) passes on to the checks below: what hidden words can change there is
+            # allowed anyway (a second endpoint is an error of gh's). A cut endpoint fails the path check itself.
+            if gql or not Judge.rest_governance(endpoint, "POST", False, set()):
                 return True
         if method is not None and method.upper() in ("GET", "HEAD"):
             return False
