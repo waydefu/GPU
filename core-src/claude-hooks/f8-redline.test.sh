@@ -100,8 +100,7 @@ done <<'EOF'
 /root/projects/x|deny|rm -rf .git
 EOF
 # rule ids (cwd|allow or the id|command): self-granted passes (rule 16) and glob cleanups (rule 12), both directions;
-# and quotes nested in a quoted $(...): the body gets the id it has when written directly, and only a `ship` deny of
-# a text read to its end is taken back
+# and quotes nested in a quoted $(...): the body gets the id it has when written directly (no deny is ever taken back)
 id_of() { local o; o=$(cat); [ -n "$o" ] || { echo allow; return; }; jq -r '.hookSpecificOutput.permissionDecisionReason' <<<"$o" | head -1 | sed 's/.*\[\([a-z-]*\) sha=[0-9a-f]\{12\}\]$/\1/'; }
 while IFS='|' read -r cwd want cmd; do
   got=$(jq -cn --arg c "$cwd" --arg v "$cmd" '{tool_name:"Bash",tool_input:{command:$v},cwd:$c}' | $HOOK | id_of)
@@ -219,8 +218,8 @@ done <<'EOF'
 /tmp|make-public|x="$(echo "a b"; gh repo edit a/b --visibility public)"
 /tmp|kill|x="$(echo "a b"; pkill node)"
 /tmp|kill|echo "$(echo "a b; pkill node")"
-/tmp|allow|echo "$(gh api graphql -f query='{viewer{login}}' --jq 'join(", ")')"
-/tmp|allow|echo "$(echo "x; git push origin main")"
+/tmp|ship|echo "$(gh api graphql -f query='{viewer{login}}' --jq 'join(", ")')"
+/tmp|ship|echo "$(echo "x; git push origin main")"
 /tmp|ship|echo "$(echo "x; git push origin main")" `true`
 /tmp|ship|echo "$(echo "(x; git push origin main")"
 /x/evidence/session/gate-a-a1/R3|frozen|command time -p cd /root; rm -f x
@@ -746,8 +745,8 @@ check delete-root "$(hid 'pnpm build && rm -rf /root/projects')" "catastrophic b
 echo "{\"id\": \"heavy-direct\", \"until\": $(($(date +%s)+3600))}" >"$t/allow/h.json"
 check allow "$(hid 'npx tsc')" "id pass for heavy-direct"; check pass "$(rows .verdict)" "row of a passed deny"
 rm -f "$t/allow/h.json"
-# no deny is taken back (nest_allows) for a text with a heavy command: it is no quiet one (quiet_only)
+# a heavy command with nested quotes: the deny stands (no deny is ever taken back), one heavy row
 c='npm test; echo a\ #"$(gh api graphql -f query='\''{viewer{login}}'\'' --jq '\''join(", ")'\'')"'
-mem 5000; check ship "$(hid "$c")" "heavy and nested quotes: no exception"
-check allow "$(hid 'npm test; echo a')" "heavy off the exception path"; check "H2:pass" "$(rows '"\(.class):\(.verdict)"')" "one heavy row off it"
+mem 5000; check ship "$(hid "$c")" "heavy and nested quotes: denied"
+check allow "$(hid 'npm test; echo a')" "heavy alone"; check "H2:pass" "$(rows '"\(.class):\(.verdict)"')" "one heavy row"
 echo "cases=$n fail=$fail"; exit $fail
