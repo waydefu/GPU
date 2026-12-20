@@ -2205,7 +2205,14 @@ class Judge:
             if t and all(c in PUNCT for c in t) and not ('<' in t or '>' in t) or t in ('<(', '>('):
                 ctx["piped_in"] = piped  # this segment's stdin comes from a pipe
                 self.seg_end = t  # a word cut by a backtick continues with output not known before the shell runs
-                self.tick_open = '`' in t and not (par and par[-1][2] == '`')
+                # opening: the stack as the separator's characters before its first backtick leave it (`)\`` closes)
+                kinds = [p[2] for p in par]
+                for c in t.partition('`')[0]:
+                    if c == ')' and kinds and kinds[-1] != '`':
+                        kinds.pop()
+                    elif c == '(':
+                        kinds.append(c)
+                self.tick_open = '`' in t and not (kinds and kinds[-1] == '`')
                 self.head = None
                 self.command(seg, ctx, on_device, depth)
                 for c in t:  # a subshell's variables are its own (nested)

@@ -2849,7 +2849,16 @@ impl Judge<'_> {
             if (!t.is_empty() && all_punct(&t) && !(t.contains('<') || t.contains('>'))) || t == "<(" || t == ">(" {
                 ctx.piped_in = piped;
                 self.seg_end = t.clone();
-                self.tick_open = t.contains('`') && !par.last().is_some_and(|p| p.2 == '`');
+                // opening: the stack as the separator's characters before its first backtick leave it (`)\`` closes)
+                let mut kinds: Vec<char> = par.iter().map(|p| p.2).collect();
+                for c in t.split('`').next().unwrap_or("").chars() {
+                    if c == ')' && kinds.last().is_some_and(|k| *k != '`') {
+                        kinds.pop();
+                    } else if c == '(' {
+                        kinds.push(c);
+                    }
+                }
+                self.tick_open = t.contains('`') && kinds.last() != Some(&'`');
                 self.head = None;
                 self.command(&seg, &mut ctx, on_device, depth, false)?;
                 // a subshell's variables are its own (nested)

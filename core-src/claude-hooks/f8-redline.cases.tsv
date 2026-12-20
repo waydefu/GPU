@@ -328,6 +328,7 @@ allow	Bash	msg='hi there'; gh api repos/o/r/issues/1/comments -f body="note: $ms
 allow	Bash	msg='a b'; git commit -m "fix: $msg"
 allow	Bash	gh api repos/o/r/commits --jq '.[0] | .sha'
 allow	Bash	git show `git rev-parse HEAD`
+allow	Bash	n=`echo $(gh api user --jq .login)`
 deny	Bash	git conf`echo ig` alias.p push
 allow	Bash	gh api repos/a/b/pulls
 allow	Bash	gh api -X GET search/issues -f q=x
