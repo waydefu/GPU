@@ -2477,6 +2477,8 @@ struct Judge<'a> {
     head: Option<String>,       // command word of the last simple command once wrappers are stripped ("" when none)
     cwd0: String, // the session's cwd from the hook input; commands without a `cd` run there
     seg_end: String, // separator after the current segment: a word cut by a backtick continues with unknown output
+    tick_open: bool, // the segment ended at an opening backtick: its output adds words
+    spread: bool,    // expand gave a word that an expansion split into more (`merg$x`, x='e -X PUT')
     client: String, // set for Codex/Hermes/AGY input (see to_claude)
     queued: bool, // inside the `bash -c`/eval text or here-doc of an f8-heavy/f8-shot command
     heavy: Vec<(usize, String)>, // (class 0-4 = H1-H5, word) of the heavy commands not run through f8-heavy
@@ -2847,6 +2849,16 @@ impl Judge<'_> {
             if (!t.is_empty() && all_punct(&t) && !(t.contains('<') || t.contains('>'))) || t == "<(" || t == ">(" {
                 ctx.piped_in = piped;
                 self.seg_end = t.clone();
+                // opening: the stack as the separator's characters before its first backtick leave it (`)\`` closes)
+                let mut kinds: Vec<char> = par.iter().map(|p| p.2).collect();
+                for c in t.split('`').next().unwrap_or("").chars() {
+                    if c == ')' && kinds.last().is_some_and(|k| *k != '`') {
+                        kinds.pop();
+                    } else if c == '(' {
+                        kinds.push(c);
+                    }
+                }
+                self.tick_open = t.contains('`') && kinds.last() != Some(&'`');
                 self.head = None;
                 self.command(&seg, &mut ctx, on_device, depth, false)?;
                 // a subshell's variables are its own (nested)
@@ -3045,6 +3057,9 @@ impl Judge<'_> {
                 }
                 continue;
             }
+            if py_split(&v).len() > py_split(t).len() {
+                self.spread = true; // bash splits it unquoted; read as one word here (rule 7 only)
+            }
             out.push(v);
         }
         if self.counting {
@@ -3090,6 +3105,7 @@ impl Judge<'_> {
         let cut = self.seg_end.contains('`'); // read before the substitutions below evaluate (and reset it)
         // the last word was cut by an unquoted $(…): `a$` before the `(`; the rest of it and the words after are unseen
         let scut = self.seg_end.contains('(') && toks.last().is_some_and(|t| t.ends_with('$'));
+        let tick = self.tick_open; // an opening backtick: unlike `cut`, not the end of `x=\`gh pr list\``
         let wrapped = toks.iter().any(|t| has(HEAVY_QUEUE, basename(t)));
         for t in toks {
             // $(...) / `...` inside quoted tokens still run
@@ -3112,7 +3128,9 @@ impl Judge<'_> {
         } else if has(BLOCK_CLOSE, raw0) {
             ctx.blk_frozen = ctx.blk_frozen.saturating_sub(1);
         }
+        self.spread = false;
         let toks = self.expand(toks)?;
+        let spread = self.spread;
         // redirections
         let (mut args, mut writes, mut herestr): (Vec<String>, Vec<String>, Vec<String>) = (Vec::new(), Vec::new(), Vec::new());
         let mut stdin_in = ctx.piped_in; // input from a pipe, file or here-doc: not an interactive shell
@@ -3404,7 +3422,7 @@ impl Judge<'_> {
         // catastrophic: GitHub, publishing, recursive deletes, block devices, the guard itself, memory. Judged before
         // the f8-ship reroute, so `gh api -X DELETE repos/o/r` is repo-delete, not ship.
         self.catastrophic(&w, &rest, &raw_rest, ctx, on_device, &writes)?;
-        if self.client.is_empty() && (w == "git" || w == "gh") && (cfg_env || publishes(&w, &raw_rest, cut, in_xargs, scut)) {
+        if self.client.is_empty() && (w == "git" || w == "gh") && (cfg_env || publishes(&w, &raw_rest, cut, in_xargs, scut, tick, spread)) {
             self.deny("ship", R_SHIP)?;
         }
         // rule 18: git that turns the pre-push scan off (every client; a Claude push was denied as ship above)
@@ -5015,8 +5033,9 @@ fn hooks_off(rest: &[String], git_env: bool) -> bool {
     }
     git_env || opts.iter().any(|a| a.starts_with("--no-veri") && "--no-verify".starts_with(a))
 }
-/// scut: the last word was cut by an unquoted $(…).
-fn publishes(w: &str, rest: &[String], opaque: bool, xargs: bool, scut: bool) -> bool {
+/// scut: the last word was cut by an unquoted $(…); tick: by an opening backtick; spread: an expansion inside a word
+/// split it into more words. Each adds words the shell sees and this reading does not.
+fn publishes(w: &str, rest: &[String], opaque: bool, xargs: bool, scut: bool, tick: bool, spread: bool) -> bool {
     let valued = if w == "git" { GIT_VALUED } else { GH_VALUED };
     let mut pos: Vec<&str> = Vec::new();
     let mut k = 0;
@@ -5031,6 +5050,26 @@ fn publishes(w: &str, rest: &[String], opaque: bool, xargs: bool, scut: bool) ->
     }
     if options(rest, valued).iter().any(|a| *a == "--help" || *a == "-h") {
         return false;
+    }
+    // the subcommand word cut (`git pu$(echo sh)`) or split by an expansion (`gh pr mer$x`). A backtick leaves no
+    // mark on the word before it, glued or not (`gh pr mer\`echo ge\``, `gh pr view \`…\``): there, only a last word
+    // that could still grow into a publishing subcommand counts
+    let sub = if w == "git" { 1 } else { 2 };
+    if (scut && pos.len() <= sub && pos.first() != Some(&"api")) || (spread && pos.iter().take(sub).any(|a| py_split(a).len() != 1)) {
+        return true;
+    }
+    if tick && pos.len() <= sub {
+        if w == "git" || pos.len() < 2 {
+            let grow: &[&str] = if w == "git" { &["push", "config"] } else { &["pr", "repo", "alias", "api"] };
+            if pos.is_empty() || grow.iter().any(|x| x.starts_with(pos[0])) {
+                return true;
+            }
+        } else if pos[0] == "alias"
+            || (pos[0] == "pr" && "merge".starts_with(pos[1]))
+            || (pos[0] == "repo" && ["create", "edit", "sync"].iter().any(|x| x.starts_with(pos[1])))
+        {
+            return true;
+        }
     }
     if w == "git" {
         if (opaque || xargs) && pos.is_empty() {
@@ -5147,14 +5186,12 @@ fn publishes(w: &str, rest: &[String], opaque: bool, xargs: bool, scut: bool) ->
     }
     let endpoint = pos.get(1).copied().unwrap_or("");
     let gql = endpoint == "graphql" || endpoint == "/graphql";
-    if scut {
-        // `pulls/1/merg$(echo e -X PUT)`, `repos/o/r -f d=$(echo x -X DELETE)`: bash adds the words the cut hid, read or
-        // not. Only a cut field value on a REST path that every method may write (not the repository itself, not
-        // git/refs) passes on to the checks below: what the hidden words can change there is allowed anyway.
-        let last = rest.last().map_or("", |s| s.as_str());
-        let prev = if rest.len() > 1 { rest[rest.len() - 2].as_str() } else { "" };
-        let value = matches!(prev, "-f" | "-F" | "--field" | "--raw-field") || last.starts_with("--field=") || last.starts_with("--raw-field=");
-        if gql || !value || !rest_governance(endpoint, "POST", false, &[]) {
+    if scut || tick || spread {
+        // `pulls/1/merg$(echo e -X PUT)`, `repos/o/r -f d=$(echo x -X DELETE)`, `merg$x`: bash adds words this
+        // reading does not see, read or not. Only a REST path that every method may write (not the repository
+        // itself, not git/refs, never graphql) passes on to the checks below: what hidden words can change there is
+        // allowed anyway (a second endpoint is an error of gh's). A cut endpoint fails the path check itself.
+        if gql || !rest_governance(endpoint, "POST", false, &[]) {
             return true;
         }
     }
@@ -5743,6 +5780,8 @@ impl<'a> Judge<'a> {
             head: None,
             cwd0,
             seg_end: String::new(),
+            tick_open: false,
+            spread: false,
             client: client.to_string(),
             queued: false,
             heavy: Vec::new(),
