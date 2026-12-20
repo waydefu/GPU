@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Monotone check: the reference hook never allows a Bash command that the hook at 88c01f5 denied, but for one
 exception (README, Known limits, Shell text (d)): 88c01f5 denied it by rule `ship`, nest_view reads it to its end with
-nothing it does not support and with quotes nested in a `$(...)` inside double quotes, and 88c01f5 itself allows the
-text with those quotes escaped. Such inputs are counted and printed; any other one fails the check.
+nothing it does not support and with quotes nested in a `$(...)` inside double quotes, no command of it may run a
+substitution's output as a command (runs_text), and 88c01f5 itself allows the text with those quotes escaped. Such
+inputs are counted and printed; any other one fails the check.
 
 Usage: f8-heavy python3 -I f8-redline-monotone.py [N_MUTATIONS] [SEED]   (N defaults to 3000; SEED random, printed)
 Loads `git show 88c01f5:core-src/claude-hooks/f8-redline.py` (base) and ./f8-redline.py (head) into this process and
@@ -11,7 +12,7 @@ backslash-newlines, `$'..'`, printf/echo into a shell, comments, quotes, quotes 
 when base denies and head allows outside the exception (each such input is printed), or when an input takes longer than
 20 s. Stdlib only; memory capped at 1.5 GB.
 MONO_HEAD=<file> judges that file instead of ./f8-redline.py (a red control: the PR head 3896c89 fails; so does a head
-whose nest_allows answers True for every `ship` deny).
+whose nest_allows answers True for every `ship` deny, and 88f6c04, whose exception took `eval "$(echo "…")"` back).
 """
 import atexit, importlib.util, os, random, resource, shutil, signal, subprocess, sys, tempfile
 
@@ -45,6 +46,7 @@ def load(path, name):
 
 HEAD = os.environ.get("MONO_HEAD", os.path.join(HERE, "f8-redline.py"))  # override = red control
 base, head = load(os.path.join(tmp, "base.py"), "f8_base"), load(HEAD, "f8_head")
+ref = load(os.path.join(HERE, "f8-redline.py"), "f8_ref")  # the exception's conditions are this tree's, whatever the head
 
 values = []
 with open(os.path.join(HERE, "f8-redline.cases.tsv"), encoding="utf-8") as f:
@@ -75,6 +77,11 @@ NEST_ATOMS = ['"$(', ')"', 'x="$(', 'echo "$(echo "a b"; ', ' "x y")"', '"${v:-'
 NEST_OPEN = ['x="$(', 'echo "$(', 'echo "a $(echo "b c"; ', 'echo "$(echo "b c" ', 'echo "${v:-$(echo "b c"; ']
 NEST_CLOSE = [')"', ' "p q")"', ')" "z"', ')}"', '; echo "d e")"']
 ATOMS += NEST_ATOMS
+# a subshell's variables (Judge.sub_end) and `time`'s options
+ATOMS += ['A=push; ', 'A=--dry-run; ', '( A=--dry-run ); ', 'echo "$(A=--dry-run)"; ', 'x=$(A=status; echo a); ',
+          '`A=--dry-run`; ', "bash -c 'A=--dry-run'; ", "eval 'A=push'; ", 'export A=status; ', ' $A ', '"${A:-x}" ',
+          'git push origin main $A', 'git $A origin main', 'DISPLAY=:1; ', '( DISPLAY=:3 ); ', 'time -- ', 'time -p -- ',
+          '/usr/bin/time -o t ', 'echo "$(echo \'"\'; A=--dry-run; echo \'"\')"; ', 'echo "$(time -p case \'"\' in *) ']
 
 def mutate(v):
     for _ in range(rnd.randint(1, 5)):
@@ -111,10 +118,13 @@ bad = slow = bdeny = hdeny = excepted = 0
 
 def excepted_flip(v, cwd, b):
     """The exception, checked with the base: its rule was `ship` and it allows the text with the nested quotes
-    escaped, which nest_view (head) made of a text it read to the end."""
+    escaped, which nest_view made of a text it read to the end and of which no command may run a substitution's
+    output (runs_text)."""
     if b[0] != "ship":
         return False
-    e, ok = head.nest_view(v, False)
+    e, ok = ref.nest_view(v, False)
+    if ref.runs_text(ref.Judge.lex(ref.Judge.strip_comments(ref.nest_view(v, True)[0]))):
+        return False
     d = {"tool_name": "Bash", "tool_input": {"command": e}}
     if cwd is not None:
         d["cwd"] = cwd

@@ -741,4 +741,8 @@ check delete-root "$(hid 'pnpm build && rm -rf /root/projects')" "catastrophic b
 echo "{\"id\": \"heavy-direct\", \"until\": $(($(date +%s)+3600))}" >"$t/allow/h.json"
 check allow "$(hid 'npx tsc')" "id pass for heavy-direct"; check pass "$(rows .verdict)" "row of a passed deny"
 rm -f "$t/allow/h.json"
+# a deny taken back by the second reading (nest_allows): that reading reads memory and logs no second time
+c='npm test; echo a\ #"$(gh api graphql -f query='\''{viewer{login}}'\'' --jq '\''join(", ")'\'')"'
+mem 5000; check allow "$(hid "$c")" "heavy on the exception path"; check "H2:pass" "$(rows '"\(.class):\(.verdict)"')" "one heavy row on the exception path"
+check allow "$(hid 'npm test; echo a')" "heavy off the exception path"; check "H2:pass" "$(rows '"\(.class):\(.verdict)"')" "one heavy row off it"
 echo "cases=$n fail=$fail"; exit $fail

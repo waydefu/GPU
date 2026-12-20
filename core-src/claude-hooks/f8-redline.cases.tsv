@@ -1728,3 +1728,40 @@ deny	Bash	x="`echo "a b"; git push origin main`"
 deny	Bash	echo "a `echo "b c"; pkill node` d"
 allow	Bash	echo "n: `grep -c "a b" f.txt`"
 allow	Bash	echo "$(echo "a b")" "`date`"
+deny	Bash	A=push; echo "$(echo '"'; A=--dry-run; echo '"')"; git push origin main $A
+deny	Bash	Y=push; echo "$(echo '"'; Y=status; echo '"')"; git $Y origin main
+deny	Bash	A=push; echo "$(A=--dry-run)"; git push origin main $A
+deny	Bash	echo "$(time -p case '"' in *) git push origin main ;; esac)"
+deny	Bash	echo "$(time -p case x in *) git push origin main ;; esac)"
+deny	Bash	echo "$(time -- case '"' in *) git push origin main ;; esac)"
+deny	Bash	echo "$(time -p -- case '"' in *) git push origin main ;; esac)"
+deny	Bash	A=push; echo $(A=--dry-run); git push origin main $A
+deny	Bash	A=push; ( A=--dry-run ); git push origin main $A
+deny	Bash	A=push; x=`A=--dry-run`; git push origin main $A
+deny	Bash	A=push; cat <(A=--dry-run); git push origin main $A
+deny	Bash	A=push; bash -c 'A=--dry-run'; git push origin main $A
+deny	Bash	Y=push; x=$(Y=status; echo a); git $Y origin main
+deny	Bash	Y=push; ( export Y=status ); git $Y origin main
+deny	Bash	A=push; ( ( A=--dry-run ); A=--dry-run ); git push origin main $A
+deny	Bash	time -p git push origin main
+deny	Bash	time -- git push origin main
+deny	Bash	time -p -- git push origin main
+deny	Bash	/usr/bin/time -o t.txt git push origin main
+allow	Bash	B=main; n=$(git rev-list --count origin/$B..HEAD); git log --oneline -n 3 origin/$B
+allow	Bash	A=--dry-run; echo "$(date)"; git push origin main $A
+allow	Bash	A=--dry-run; ( A=--dry-run; echo a ); git push origin main $A
+allow	Bash	V=status; ( V=log; git $V -1 ); git $V
+allow	Bash	eval 'V=status'; git $V
+allow	Bash	time -p ls -la
+allow	Bash	time -p -- git status
+allow	Bash	echo "$(time -p ls "a b")"
+allow	Bash	time -p; git status
+allow	Bash	git commit -m "$(cat <<'EOF'\nfix: read "time -p" as bash does\n\nCo-Authored-By: x <x@example.com>\nEOF\n)"
+allow	Bash	gh pr create --title "fix: x" --body "$(cat <<'EOF'\n## Summary\n- reads "quoted" text (and parentheses)\nEOF\n)"
+allow	Bash	gh pr create --title t --body "$(printf '%s\n' "a b" "c d")"
+deny	Bash	eval "$(echo "x; git push origin main")"
+deny	Bash	bash -c "$(echo "x; git push origin main")"
+deny	Bash	echo "$(echo "x; git push origin main")" | bash
+deny	Bash	source <(echo "$(echo "x; git push origin main")")
+deny	Bash	echo "$(echo "x; git push origin main")" | python3 -
+allow	Bash	echo "pins: $(gh api graphql -f query='{viewer{login}}' --jq 'join(", ")')" > /tmp/pins.txt

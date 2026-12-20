@@ -174,6 +174,11 @@ NEST_ATOMS = ['"$(', ')"', 'x="$(', 'echo "$(echo "a b"; ', ' "x y")"', '"${v:-'
 NEST_OPEN = ['x="$(', 'echo "$(', 'echo "a $(echo "b c"; ', 'echo "$(echo "b c" ', 'echo "${v:-$(echo "b c"; ']
 NEST_CLOSE = [')"', ' "p q")"', ')" "z"', ')}"', '; echo "d e")"']
 ATOMS += NEST_ATOMS
+# a subshell's variables (Judge.sub_end) and `time`'s options
+ATOMS += ['A=push; ', 'A=--dry-run; ', '( A=--dry-run ); ', 'echo "$(A=--dry-run)"; ', 'x=$(A=status; echo a); ',
+          '`A=--dry-run`; ', "bash -c 'A=--dry-run'; ", "eval 'A=push'; ", 'export A=status; ', ' $A ', '"${A:-x}" ',
+          'git push origin main $A', 'git $A origin main', 'DISPLAY=:1; ', '( DISPLAY=:3 ); ', 'time -- ', 'time -p -- ',
+          '/usr/bin/time -o t ', 'echo "$(echo \'"\'; A=--dry-run; echo \'"\')"; ', 'echo "$(time -p case \'"\' in *) ']
 
 def mutate(v, atoms=ATOMS):
     for _ in range(rnd.randint(1, 4)):

@@ -1209,7 +1209,8 @@ NEST_BRACE = re.compile(r'[^\\"\'$`}]+')  # inside ${...}
 class NestFrame:
     """What nest_view is inside: C a command text (the whole text, a `$(...)` body, or `$((...))` with arith),
     D a "..." string, B a `${...}`. dq: the first reading's lexer is inside double quotes here."""
-    __slots__ = ("kind", "dq", "sp", "q", "arith", "par", "cs", "cmd", "ws", "hd", "o0", "b0", "adj", "tr", "oq", "re")
+    __slots__ = ("kind", "dq", "sp", "q", "arith", "par", "cs", "cmd", "ws", "hd", "o0", "b0", "adj", "tr", "oq", "re",
+                 "tm")
 
     def __init__(self, kind, dq):
         self.kind, self.dq = kind, dq
@@ -1217,6 +1218,7 @@ class NestFrame:
         self.q = self.arith = False  # C: a `$(...)` inside double quotes; `$((...))`
         self.par, self.cs, self.cmd, self.ws, self.hd = 0, [], True, True, []  # C: open `(`, `case` states (W before
         # `in`, P in a pattern, B in a branch), a command word is next, a word starts here, here-docs not yet read
+        self.tm = 0  # C: the last word was `time` (1) or `time -p` (2), with only blanks since: `-p`, `--` are its options
         self.o0 = self.b0 = 0  # C: where its `$(` is in the output, where its body starts in the text
         self.adj = False  # C: its `$(` comes right after the opening quote of the string
         self.tr, self.oq, self.re = False, -1, False  # D: its quotes are dropped (a "..." in a `${...}` in a "..."),
@@ -1404,10 +1406,10 @@ def nest_view(text, hoist):
                     f.hd.append((''.join(d), tabs))
                 out.append(text[i:k])
                 i, f.sp = k, True
-            f.ws = True
+            f.ws, f.tm = True, 0
         elif c == '\n':
             out.append(c)
-            i, f.ws, f.cmd = i + 1, True, True
+            i, f.ws, f.cmd, f.tm = i + 1, True, True, 0
             if f.hd and lines is None:  # line -> where it starts, built once: an unterminated `<<X` per line is linear
                 lines, k = ({}, {}), 0
                 for ln in text.split('\n'):
@@ -1474,6 +1476,8 @@ def nest_view(text, hoist):
             out.append(text[i:e])
             i, f.ws = e, True
             f.cmd = f.cmd or c not in ' \t<>'
+            if c not in ' \t':
+                f.tm = 0
         else:
             m = NEST_WORD.match(text, i)
             w, e = m.group(), m.end()
@@ -1486,9 +1490,12 @@ def nest_view(text, hoist):
                     f.cs[-1] = 'P'
                 elif w == "esac" and (st == 'P' or st == 'B' and f.cmd):
                     f.cs.pop()
-                f.cmd = w in NEST_CMD
+                # `time [-p] [--]`: bash reads these two as options of the keyword, and a command word follows them
+                opt = f.cmd and (f.tm == 1 and w == "-p" or f.tm and w == "--")
+                f.tm = 2 if opt and w == "-p" else 1 if f.cmd and w == "time" else 0
+                f.cmd = opt or w in NEST_CMD
             else:
-                f.cmd = False
+                f.cmd, f.tm = False, 0
             out.append(w)
             i, f.ws = e, False
     if len(stack) > 1 or stack[0].par or stack[0].cs:
@@ -1520,6 +1527,14 @@ def pipe_shell(toks):
         else:
             seg.append(t)
     return False
+
+
+def time_opts(args):
+    """args without the options of a `time` before them: the keyword's `-p` and `--`, time(1)'s (`-o`, `-f` take a
+    value). The command word is the first word after them."""
+    while args and args[0].startswith('-'):
+        args = args[2:] if args[0] in ('-o', '-f', '--output', '--format') else args[1:]
+    return args
 
 
 def heavy_env(k):
@@ -1808,6 +1823,12 @@ class Judge:
         self.work = 0  # characters extra_checks read, and made for its queue (past WORK_MAX: big-var)
         self.spent = False  # work passed WORK_MAX: nothing more is read
         self.esc = None  # nest_allows: (the text with nested quotes escaped, the nest view of the text as written)
+        self.hv = None  # heavy_direct ran: (MemAvailable kB, now, ramp MB), read and logged once per command (nest_allows)
+        self.alog = []  # the names of the shell variables given a new value, in order
+        self.tainted = set()  # names a subshell gave a value that is still there after it (evaluate, nested)
+        self.leak = False  # a tainted variable was read: the command is judged again scoped (extra_checks, scope)
+        self.scoped = False  # that second judgment is running: each subshell works on a copy of the variables
+        self.root = None  # the command text, until it is queued for it
 
     def deny(self, rid, r, zh="", hint=""):
         if not self.passes.lift(rid, self.sha, self.word, (rid, r, self.sha, self.word, zh, hint)):
@@ -1942,8 +1963,12 @@ class Judge:
         reroute). The neediest match decides for the whole command; memory is read only when there is one."""
         if not self.heavy:
             return
-        kb, now = mem_kb(), heavy_now()
-        mb, ramp = None if kb is None else kb // 1024, heavy_ramp(now)
+        first = self.hv is None
+        if first:
+            now = heavy_now()
+            self.hv = (mem_kb(), now, heavy_ramp(now))
+        kb, now, ramp = self.hv
+        mb = None if kb is None else kb // 1024
         cls, word = max(self.heavy, key=lambda x: HEAVY_NEED_MB[x[0]])  # the first of equals
         thr, verdict = HEAVY_FLOOR_MB + HEAVY_NEED_MB[cls] + ramp, "pass"
         try:
@@ -1954,15 +1979,38 @@ class Judge:
             verdict = "deny"
             raise
         finally:
-            heavy_log([{"ts": now, "client": self.client or "claude", "class": c, "need": HEAVY_NEED_MB[c], "mem_mb": mb,
-                        "ramp_mb": ramp, "verdict": verdict, "cmd_sha": self.sha} for c, _ in self.heavy])
+            if first:
+                heavy_log([{"ts": now, "client": self.client or "claude", "class": c, "need": HEAVY_NEED_MB[c], "mem_mb": mb,
+                            "ramp_mb": ramp, "verdict": verdict, "cmd_sha": self.sha} for c, _ in self.heavy])
 
     # ---------- evaluation ----------
-    def nested(self, text, on_device, depth, queued):
-        """evaluate text that an f8-heavy/f8-shot command runs (queued) or that inherits the caller's state."""
+    def nested(self, text, on_device, depth, queued, same=False):
+        """evaluate text that an f8-heavy/f8-shot command runs (queued) or that inherits the caller's state.
+        same: the shell that runs it is the caller's (eval). Any other text (a `$(...)` or backtick body, a child
+        shell's script) runs in a shell of its own, whose variables do not reach the caller (sub_end)."""
         old, self.queued = self.queued, self.queued or queued
+        n, own = len(self.alog), self.scoped and not same
+        if own:
+            self.spend(1 + len(self.vars))
+            saved = dict(self.vars)
         self.evaluate(text, on_device, depth)
         self.queued = old
+        if not same:
+            self.sub_end(n, saved if own else None)
+
+    def sub_end(self, n, saved):
+        """A subshell ends: what it assigned (the names logged since n) does not reach the text after it. Read scoped,
+        the variables are again the copy made at its start (saved); otherwise those names are tainted."""
+        if n != len(self.alog):
+            if saved is not None:
+                self.vars, self.vars_dirty = saved, True
+            elif not self.scoped:
+                self.tainted.update(self.alog[n:])
+
+    def var(self, name, dflt):
+        if name in self.tainted:
+            self.leak = True
+        return self.vars.get(name, dflt)
 
     def extra_checks(self):
         """The checks added after 88c01f5, run only once its evaluation (evaluate without view, unchanged) has let
@@ -1979,12 +2027,18 @@ class Judge:
         (nest_view), read as the first reading reads any text, but with its here-docs cut by a scan that keeps the
         quotes open from line to line (heredocs with carry; its view, cview, likewise): the first reading ends the
         outer string at the first quote of the body and leaves the rest of the body in a word nobody judges.
-        Each text is judged from the variables as they were when it was queued (the first reading's later
-        assignments, which bash may read otherwise, do not reach it). Past WORK_MAX characters read: big-var
-        (spend)."""
+        scope: the command text once more, when a reading above read a variable whose value a subshell assigned (the
+        parentheses of `( )`, `$( )`, `<( )`, `>( )` as the lexer pairs them, a backtick body, a child shell's script;
+        the readings above keep such a value after the subshell, bash does not). This second judgment gives each
+        subshell a copy of the variables, and so does every text it queues. Not seen: a `case` pattern's `)` inside
+        a subshell (it ends the subshell here), a pipeline stage, a `&` job.
+        Each text is judged from the variables, and the tainted names, as they were when it was queued (the first
+        reading's later assignments, which bash may read otherwise, do not reach it). Past WORK_MAX characters read:
+        big-var (spend)."""
         self.counting = True
         self.spend(0)  # what the queue holds may be past it already
-        for kind, x, on_device, depth, queued, st in self.extra:  # judging queues more: they are read too
+        self.rescope()
+        for kind, x, on_device, depth, queued, st, scoped, tainted in self.extra:  # judging queues more: read too
             if self.spent:
                 break
             texts = []  # (text, queued, view, carry)
@@ -1994,6 +2048,8 @@ class Judge:
                     texts = [(v, queued, True, kind == "cview")]
             elif kind == "nest":
                 texts = [(x, queued, False, True)]
+            elif kind == "scope":
+                texts = [(x, queued, False, False)]
             elif kind == "stdin":
                 w, rest, herestr, seg = x
                 k = self.script_of(w, rest, True)[0]
@@ -2025,8 +2081,10 @@ class Judge:
                     break
                 self.restore(st)
                 old, self.queued = self.queued, q
+                self.scoped, self.tainted = scoped, set(tainted)
                 self.evaluate(s, on_device, depth, view, carry)
-                self.queued = old
+                self.queued, self.scoped = old, False
+            self.rescope()
         self.spend(0)
 
     def spend(self, n):
@@ -2072,9 +2130,16 @@ class Judge:
     def queue(self, kind, x, on_device, depth, queued, made=0):
         """Queue x for extra_checks with the variables now. made: the characters made for it (expanded words), counted
         as work so that the queue holds no more than WORK_MAX of them."""
-        self.work += made
+        self.work += made + len(self.tainted)
         if self.work <= WORK_MAX:
-            self.extra.append((kind, x, on_device, depth, queued, self.snapshot()))
+            self.extra.append((kind, x, on_device, depth, queued, self.snapshot(), self.scoped,
+                               frozenset(self.tainted)))
+
+    def rescope(self):
+        """Queue the second judgment (extra_checks, scope) once a tainted variable was read."""
+        if self.leak and self.root is not None:
+            self.extra.append(("scope", self.root, False, 0, False, EMPTY_SNAP, True, frozenset()))
+            self.root = None
 
     def evaluate(self, text, on_device=False, depth=0, view=False, carry=False):
         if depth > 4 or not text.strip():
@@ -2085,7 +2150,7 @@ class Judge:
             if self.spent:
                 return
             if self.pristine():  # a text that decodes alike is read alike as a view and not (mode None)
-                key = (text, depth, on_device, self.snap[5], view if decodes(text) else None, carry)
+                key = (text, depth, on_device, self.snap[5], view if decodes(text) else None, carry, self.scoped)
                 if key in self.read:
                     return
                 self.read.add(key)
@@ -2134,12 +2199,23 @@ class Judge:
         # an unquoted $(…) or `…` in command position: [closer, open depth, names f8-allow]; `args` then holds
         # True while the words after it (its arguments) are collected
         sub, args, ticks = None, False, 0
+        par = []  # per open `(` or backtick: len(self.alog) at it, the variables then when read scoped, which it is
         for t in toks + [';']:
             if t and all(c in PUNCT for c in t) and not ('<' in t or '>' in t) or t in ('<(', '>('):
                 ctx["piped_in"] = piped  # this segment's stdin comes from a pipe
                 self.seg_end = t  # a word cut by a backtick continues with output not known before the shell runs
                 self.head = None
                 self.command(seg, ctx, on_device, depth)
+                for c in t:  # a subshell's variables are its own (nested)
+                    if c not in '()`':
+                        continue
+                    if c != '(' and par and (par[-1][2] == '`') == (c == '`'):  # the innermost one ends here
+                        n, saved, _ = par.pop()
+                        self.sub_end(n, saved)
+                    elif c != ')':
+                        if self.scoped:
+                            self.spend(1 + len(self.vars))
+                        par.append((len(self.alog), dict(self.vars) if self.scoped else None, c))
                 # what an echo/printf writes into a pipe: script text when the next command is an interpreter
                 ctx["pipe_text"] = ' '.join(seg[1:]) if seg[:1] in (["echo"], ["printf"]) else None
                 ctx["pipe_seg"] = seg  # and what it writes into a shell (echo_out, in command)
@@ -2219,9 +2295,9 @@ class Judge:
     def expand(self, toks):
         def val(m):
             name, dflt = m.group(1), m.group(2)
-            return self.vars.get(name, dflt if dflt is not None else m.group(0))
+            return self.var(name, dflt if dflt is not None else m.group(0))
         ref = r'\$\{(\w+)(?::?-([^}]*))?\}|\$(\w+)'
-        sub = lambda t: re.sub(ref, lambda m: val(m) if m.group(1) else self.vars.get(m.group(3), m.group(0)), t)
+        sub = lambda t: re.sub(ref, lambda m: val(m) if m.group(1) else self.var(m.group(3), m.group(0)), t)
         out = []
         for t in toks:
             if len(sub(t)) > 65536:  # `A=$A$A` repeated doubles each time; stop before memory runs out
@@ -2237,7 +2313,9 @@ class Judge:
             self.spend(sum(map(len, out)))
         return out
 
-    def command(self, toks, ctx, on_device, depth):
+    def command(self, toks, ctx, on_device, depth, topt=False):
+        """topt: the second reading of a command with a `time` that has options (see there)."""
+        toks0, timed = toks, False
         if not toks:
             self.head = ""
             return
@@ -2251,9 +2329,11 @@ class Judge:
         self.head = None  # the command word once wrappers are stripped ("" when none): see evaluate
         raw0 = toks[0]
         frozen_ctx = ctx["pipe_frozen"] or ctx["blk_frozen"] > 0
-        if raw0 in BLOCK_OPEN or raw0 in SKIP_SEG:
+        if topt:  # the first reading counted the block
+            pass
+        elif raw0 in BLOCK_OPEN or raw0 in SKIP_SEG:
             if frozen_ctx or (raw0 in SKIP_SEG and any(fz(t) for t in toks)): ctx["blk_frozen"] += 1
-        if raw0 in BLOCK_CLOSE:
+        elif raw0 in BLOCK_CLOSE:
             ctx["blk_frozen"] = max(0, ctx["blk_frozen"] - 1)
         toks = self.expand(toks)
         # redirections
@@ -2288,6 +2368,15 @@ class Judge:
         env, in_xargs, queued, home_off = {}, False, False, False
         while args:
             a, b = args[0], os.path.basename(args[0])
+            if b == "time" and args[1:2] and args[1].startswith('-'):
+                # bash runs the word after time's options. 88c01f5 goes on with the option as the command word (below):
+                # the command is read a second time with the options skipped, so this only adds denies
+                if topt:
+                    args = time_opts(args[1:])
+                    continue
+                if not timed:
+                    timed = True
+                    self.command(toks0, ctx, on_device, depth, True)
             if a in KEYWORDS:
                 args = args[1:]
             elif a in SKIP_SEG:
@@ -2305,7 +2394,9 @@ class Judge:
                 if not args:  # a bare assignment sets a shell variable; a prefix one is per-command only
                     # `x=$(...)` is split by the lexer; a variable that names f8-allow stays a reference (rule 16)
                     self.vars_dirty = True
-                    self.vars.update({k: v for k, v in env.items() if v not in ('$', '`') and k not in self.allowvars})
+                    new = {k: v for k, v in env.items() if v not in ('$', '`') and k not in self.allowvars}
+                    self.alog += [k for k, v in new.items() if self.vars.get(k) != v]
+                    self.vars.update(new)
                     self.var_check(env.values())
             elif b in ("export", "local", "declare", "readonly", "typeset"):
                 # `declare -p F8_SHIP_SCAN` prints it and `export -n F8_SHIP_SCAN` unexports it: the bare name passes
@@ -2323,6 +2414,8 @@ class Judge:
                         k, v = x.split('=', 1)
                         if k not in self.allowvars:
                             self.vars_dirty = True
+                            if self.vars.get(k) != v:
+                                self.alog.append(k)
                             self.vars[k] = v
                         self.var_check([v])
                 return
@@ -2356,7 +2449,7 @@ class Judge:
                 while args and args[0].startswith('-'):
                     args = args[2:] if args[0] in ('-n', '-I', '-P', '-L', '-d', '-s', '-a', '-E') else args[1:]
             elif b == "eval":
-                return self.nested(' '.join(args[1:]), on_device, depth + 1, queued)
+                return self.nested(' '.join(args[1:]), on_device, depth + 1, queued, True)
             elif b in SHELLS | {"su"}:
                 for k, o in enumerate(args[1:], 1):
                     if re.fullmatch(r'-[a-z]*c[a-z]*', o) and k + 1 < len(args):
@@ -2378,6 +2471,8 @@ class Judge:
             if cls:
                 self.heavy.append((cls, w))
         allv = {**self.vars, **env}
+        if "DISPLAY" in self.tainted or "ANDROID_ADB_SERVER_PORT" in self.tainted:  # what the rules below read of it
+            self.leak = True
         if w in PATCHERS:
             self.patch_check(patch_paths('\n'.join(rest)), ctx)
         if self.client and w in SHELLS | {"su"} and not stdin_in and not [a for a in rest if not a.startswith('-')] \
@@ -3264,6 +3359,28 @@ def mem_kb():
         return None
 
 
+NEST_RUNS = {"su", "eval", "source", ".", "parallel", "watch", "script", "flock"}  # and the shells, interp(), wrappers
+
+
+def runs_text(toks):
+    """A command of this lexed text may run, as a command, text that is only made when the shell runs (the output of
+    a substitution, which no reading sees): a word that names a shell, an interpreter or one of NEST_RUNS anywhere,
+    or a command word (the first word after assignments and keywords) that is a wrapper or starts with `$`."""
+    first = True
+    for t in toks:
+        if t and all(c in PUNCT for c in t):
+            first = first or not ('<' in t or '>' in t)  # a redirection ends no command
+            continue
+        b = os.path.basename(t)
+        if b in SHELLS or b in NEST_RUNS or interp(b):
+            return True
+        if first and not (re.match(r'[A-Za-z_]\w*=', t) or t in KEYWORDS):
+            if t.startswith('$') or b in PIPE_WRAPPERS:
+                return True
+            first = False
+    return False
+
+
 def bash_rules(j, judged):
     """Every rule for a shell command text."""
     shell = Judge.shell_text(judged)  # a python/perl/node/ruby here-doc body is not a shell command
@@ -3273,6 +3390,7 @@ def bash_rules(j, judged):
         j.deny("regex-bomb", R_REGEX)
     if "${F8_SHIP_SCAN=" in shell or "${F8_SHIP_SCAN:=" in shell:  # rule 18: an expansion that assigns it
         j.deny("scan-off", R_SCAN_OFF)
+    j.root = judged
     j.evaluate(judged)
     j.heavy_direct()
     j.extra_checks()
@@ -3281,16 +3399,21 @@ def bash_rules(j, judged):
 def nest_allows(j, judged):
     """The one way a deny of the first reading is taken back (README, Known limits, Shell text): rule `ship` denied
     a command that nest_view reads to its end as bash does, with quotes nested in a `$(...)` inside double quotes
-    (so the first reading cut that body where bash does not), and the text with those quotes escaped passes every
-    rule, as does the text with the substitutions taken out of their strings. The passes that reading used replace
+    (so the first reading cut that body where bash does not), no command of it may run a substitution's output as
+    a command (runs_text: `eval "$(echo "x; git push origin main")"` is denied by the cut alone, and bash pushes), and
+    the text with those quotes escaped passes every rule, as does the text with the substitutions taken out of their
+    strings. The passes that reading used replace
     the ones the first reading used."""
     v, ok = nest_view(judged, False)
     if not ok or v == judged:
         return False
+    flat = nest_view(judged, True)[0]
+    if runs_text(Judge.lex(Judge.strip_comments(flat))):
+        return False
     ps = j.passes
     used, consume, ps.used, ps.consume = ps.used, ps.consume, [], []
     j2 = Judge(ps, j.sha)
-    j2.cwd0, j2.client, j2.esc = j.cwd0, j.client, (v, nest_view(judged, True)[0])
+    j2.cwd0, j2.client, j2.esc, j2.hv = j.cwd0, j.client, (v, flat), j.hv
     try:
         bash_rules(j2, v)
         return True
