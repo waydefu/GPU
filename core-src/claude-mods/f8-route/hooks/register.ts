@@ -31,8 +31,19 @@ const MODEL_FAILS_MAX = 3
 // kind: the kind word of the description, so that a spawn still waiting for its answer is classed as `decide` will class it.
 type Slot = { type: string; class?: string; kind?: string; agentId?: string }
 // isFinishOwed: a workflow agent raises no `agent.report`, so its finish is taken from its `turn.complete`.
-type Agent = Slot & { agentId: string; dispatch: string | null; at: number; isFinishOwed: boolean }
-type Decision = { id: string | null; class?: string; hold?: string; model?: string; type?: string; line?: string; badLine: boolean }
+// hint: the CLI's line for a description prefix that named no kind, put above the agent's first report and then dropped.
+type Agent = Slot & { agentId: string; dispatch: string | null; at: number; isFinishOwed: boolean; hint?: string }
+type Decision = {
+  id: string | null
+  class?: string
+  hold?: string
+  model?: string
+  type?: string
+  line?: string
+  badLine: boolean
+  hint?: string
+  badHint: boolean
+}
 
 class Fault extends Error {
   constructor(readonly kind: string) {
@@ -62,9 +73,22 @@ const parse = ({ exitCode, stdout }: ProcessRunResult): Decision => {
   }
   const hold = exitCode === 1 && d?.decision === 'hold' ? text(d.hold?.text) : undefined
   if (d?.schema !== 2 || (hold === undefined && !(exitCode === 0 && d.decision === 'proceed'))) throw new Fault('bad_answer')
+  const isOneLine = (v: string | undefined) => v === undefined || (v.startsWith(LINE_PREFIX) && v.length <= LINE_MAX && !v.includes('\n'))
   const line = text(d.skills_line)
-  const badLine = line !== undefined && !(line.startsWith(LINE_PREFIX) && line.length <= LINE_MAX && !line.includes('\n'))
-  return { id: text(d.id) ?? null, class: text(d.class), hold, model: text(d.model), type: text(d.type), line: badLine ? undefined : line, badLine }
+  const hint = text(d.kind_hint)
+  const badLine = !isOneLine(line)
+  const badHint = !isOneLine(hint)
+  return {
+    id: text(d.id) ?? null,
+    class: text(d.class),
+    hold,
+    model: text(d.model),
+    type: text(d.type),
+    line: badLine ? undefined : line,
+    badLine,
+    hint: badHint ? undefined : hint,
+    badHint,
+  }
 }
 
 // This module is loaded once a session, so its state is the session's. The host follows `$` only into top-level functions.
@@ -312,6 +336,7 @@ export const register: Register = on => {
       }
       if (!d) toast($, 'decide', lost!)
       if (d?.badLine) void note($, 'error', { where: 'skills_line', kind: 'bad_line' })
+      if (d?.badHint) void note($, 'error', { where: 'kind_hint', kind: 'bad_line' })
       const isOurs = e.model === undefined
       const model = isOurs && d?.model !== undefined && (modelFails.get(d.model) ?? 0) < MODEL_FAILS_MAX ? d.model : undefined
       const isVariantOk = isOurs && !e.workflow && d?.type !== undefined && !stale(e).includes(e.subagentType)
@@ -344,7 +369,9 @@ export const register: Register = on => {
       if (model !== undefined && out.agentId !== undefined) modelFails.delete(model)
       if (out.agentId !== undefined) {
         mine.agentId = out.agentId
-        const agent = { ...mine, agentId: out.agentId, dispatch: d?.id ?? null, at: now, isFinishOwed: !!e.workflow }
+        // A workflow agent raises no `agent.report`, so its hint has nowhere to go: the ledger row is all that says it.
+        const hint = e.workflow ? undefined : d?.hint
+        const agent = { ...mine, agentId: out.agentId, dispatch: d?.id ?? null, at: now, isFinishOwed: !!e.workflow, hint }
         agents.set(agent.agentId, agent)
         if (agents.size > AGENTS_MAX) agents.delete(agents.keys().next().value!)
         if (e.workflow) workflow.set(agent.agentId, agent)
@@ -373,7 +400,12 @@ export const register: Register = on => {
       await finish($, e.agentId, e.text, { type: e.subagentType, status: e.status, model: a?.model ?? null, effort, tokens: a?.tokenCount ?? null })
     }
     void row()
-    return out
+    // Above the report, where the caller reads it: the verdict line stays the last line. Once: a resumed agent keeps its id.
+    const agent = agents.get(e.agentId)
+    if (agent?.hint === undefined || out.consumed !== undefined) return out
+    const hint = agent.hint
+    agent.hint = undefined
+    return { ...out, text: `${hint}\n\n${out.text}` }
   }).catch(($, e, next) => next(e))
 
   on('turn.complete', ($, e, next) => {

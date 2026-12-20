@@ -205,6 +205,54 @@ class Decide(Base):
         self.assertEqual((d["kind"], d["model"]), (None, None))
         self.assertEqual(self.rows()[-1]["kind_raw"], "fix")
 
+    def test_04b_an_alias_dispatches_as_its_kind(self):
+        """research: was written 15 times by 2026-12-21 and got no model; it now routes as research-lead."""
+        self.assertEqual(self.base["kind_aliases"]["research"], "research-lead")
+        _, want, _ = self.decide("research-lead: x", typ="f8-reviewer")
+        for desc, failed in (("research: x", 0), ("Research+1: x", 1)):
+            _, d, _ = self.decide(desc, typ="f8-reviewer")
+            self.assertEqual((d["kind"], d["failed"], d["kind_hint"]), ("research-lead", failed, None), desc)
+            self.assertIsNotNone(d["model"], desc)
+            r = self.rows()[-1]
+            self.assertEqual((r["kind"], r["kind_alias"], r["kind_raw"]), ("research-lead", "research", None), desc)
+        self.assertEqual(self.decide("research: x", typ="f8-reviewer")[1]["model"], want["model"])
+        self.decide("research-lead: x", typ="f8-reviewer")
+        self.assertIsNone(self.rows()[-1]["kind_alias"])
+        rc, out, _ = self.run_cli(["research", "--params", self.pf, "--mem-kb", str(5000 * MB), "--cpu-c", "50", "--now", str(NOW)])
+        self.assertEqual(rc, 0)
+        self.assertTrue(out.startswith("research-lead+0: "), out)
+
+    def test_04c_red_an_unknown_prefix_gets_a_hint_for_the_report(self):
+        cases = {"fix: it": None, "researc: x": "research-lead", "implemnt: x": "implement", "re: x": None}
+        for desc, near in cases.items():
+            _, d, _ = self.decide(desc)
+            h = d["kind_hint"]
+            self.assertEqual((d["kind"], d["model"]), (None, None), desc)
+            self.assertTrue(h.startswith("[f8-route] ") and "\n" not in h and len(h) <= 400, h)
+            self.assertIn(f'"{desc.split(":")[0]}:"', h)
+            if near:
+                self.assertIn(f"Closest kind: {near}.", h)
+            else:
+                self.assertNotIn("Closest", h)
+        # The word of a long prefix may be a project name: it reaches the answer, never the ledger.
+        _, d, _ = self.decide("acme-secret-client: look")
+        self.assertIn("acme-secret-client", d["kind_hint"])
+        self.assertNotIn("acme", json.dumps(self.rows()))
+        for desc in ("just do it", "implement: x"):
+            self.assertIsNone(self.decide(desc)[1]["kind_hint"], desc)
+
+    def test_04d_red_bad_aliases_are_bad_parameters(self):
+        for bad in ({"research": "nothing"}, {"implement": "test"}, {"Research": "research-lead"}, {"research": 3}, ["research"]):
+            p = copy.deepcopy(self.base)
+            p["kind_aliases"] = bad
+            rc, _, err = self.run_cli(["--list", "--params", self.write_params(p, "bad.json")])
+            self.assertEqual(rc, 2, bad)
+            self.assertIn("bad parameters", err, bad)
+        p = copy.deepcopy(self.base)
+        del p["kind_aliases"]
+        _, d, _ = self.decide("research: x", params=self.write_params(p, "none.json"))
+        self.assertEqual((d["kind"], d["kind_hint"] is not None), (None, True))
+
     def test_05_prefix_in_first_prompt_line(self):
         _, d, _ = self.decide("a label", prompt="explore: map callers\nmore text")
         self.assertEqual((d["kind"], d["kind_source"]), ("explore", "prompt"))
@@ -794,8 +842,12 @@ class Schema(Base):
         rc, out, _ = self.run_cli(["decide", "--params", self.pf, "--mem-kb", str(5000 * MB), "--cpu-c", "50"], json.dumps(r))
         d = json.loads(out)
         self.assertEqual((rc, d["schema"], d["level"], d["model"]), (0, 1, 2, "sonnet"))        # no guard
-        for k in ("skills_line", "assign", "floor", "skills", "failed_level"):
+        for k in ("skills_line", "assign", "floor", "skills", "failed_level", "kind_hint"):
             self.assertNotIn(k, d)
+        r = self.req("fix: x")
+        r["schema"] = 1
+        r["prompt_head"] = r.pop("prompt")
+        self.assertNotIn("kind_hint", json.loads(self.run_cli(["decide", "--params", self.pf, "--mem-kb", str(5000 * MB)], json.dumps(r))[1]))
         r["schema"] = 3
         rc, _, err = self.run_cli(["decide", "--params", self.pf], json.dumps(r))
         self.assertEqual(rc, 2)

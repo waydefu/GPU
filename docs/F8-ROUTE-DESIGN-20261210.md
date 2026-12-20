@@ -208,6 +208,15 @@ ignoring case, from `description`, then from the first line of the prompt (first
 `kind_source` is `description`, `prompt` or `none`. A token that is not in `kinds` gives `kind: null`
 and, if it is a plain word of at most 12 letters, is stored as `kind_raw` (so S5 can see what the model writes).
 
+Added 2026-12-21. A word of `kind_aliases` in the parameters dispatches as the kind it names, and its row carries the word
+as `kind_alias` (first alias: `research` → `research-lead`, after 15 rows of `kind_raw: research` with no model applied).
+A prefix that names neither gives the answer a `kind_hint`: one line, starting `[f8-route] `, that says the agent was not
+routed by kind and names the closest kind (the one kind the word begins, else a close spelling at ratio 0.7 or more). The
+mod puts it above that agent's first report, where the caller reads it; the agent's brief is unchanged, and a workflow agent,
+which raises no report, gets none. The word reaches only the answer, never the ledger. Schema 1 answers carry no hint.
+Measure: rows with `kind: null` and `kind_source: description`, by week, in `learn`. Withdraw the hint if that count does not
+fall within 30 days of deploy.
+
 `review` is only the pre-merge review that `f8-ship review-request` asks for. A read-only code, security or
 document audit that judges no commit under review is `audit` (a security-only one may stay `security`), so the
 two costs separate at dispatch. `audit` has the parameters of `security` (added 2026-12-19).
