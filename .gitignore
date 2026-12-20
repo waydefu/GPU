@@ -5,3 +5,5 @@ __pycache__/
 .serena/
 .gradle/
 *.pyc
+# Worktrees of other sessions. Also in .git/info/exclude, but Serena reads only .gitignore files and walked all of them.
+.claude/worktrees/
