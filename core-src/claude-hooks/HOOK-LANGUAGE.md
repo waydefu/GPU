@@ -164,3 +164,21 @@ Notes (judgement unless marked measured):
   (about 33 ms) in front of every Bash call, the reason this hook is Rust; shell cannot read this text safely; C adds
   hand-written memory safety for agent-written text; a bash-parser crate would be the first dependency of a binary
   that has none and would still need its twin in the reference. It stays Rust with the Python reference.
+- **f8-redline subshell variables, `time` options, the exception narrowed (2026-12-20, review of #275).** Changes
+  inside f8-redline (README Known limits, Shell text (d) and (e)), not a hook of its own; evaluated again because one
+  of them judges a command twice. Fires: every reading keeps a log of the variable names assigned and notes, at the
+  end of each subshell, the ones it assigned (two integer compares per parenthesis); the second judgment runs only
+  when a later word reads such a name: 82 of the 71785 distinct Bash commands in 14 days of transcripts (0.11%), none
+  of which changed verdict. A command with `time -x` is read twice at that command only. The exception's new
+  condition is one more lexing of a text that already was denied `ship`. Untrusted input: yes; the copies of the
+  variables a subshell gets are counted in the work budget (1 + the number of variables each), so nested parentheses
+  around many variables end in `big-var`, not in quadratic work. Cost, measured on this machine with the build of
+  88f6c04 and the new build at the same path depth, alternating, medians of 440 runs each, two rounds: 16.18 -> 16.18
+  ms and 16.14 -> 16.28 ms over eleven ordinary commands (the numbers include the measuring script's process start);
+  per command, the ones that take the second judgment +0.4 to +0.5 ms (`( cd d && V=1 && make V=$V ); echo $V`),
+  `time -p ls` +0.3 ms, the others within 0.3 ms either way. Maintenance: about 150 lines of Python and 190 of
+  Rust, compared by `diff.py` (its generator now makes subshell assignments and `time` options: 15377 inputs, 0
+  differences) and checked by `f8-redline-monotone.py` (0 flips outside the exception, 14 inside, none of which
+  publishes). Doing the scoping in the first reading instead would be less code but could take a deny of 88c01f5
+  away (a value only the subshell had), which the invariant forbids; a second judgment only adds denies. It stays
+  Rust with the Python reference, for the reasons above.
