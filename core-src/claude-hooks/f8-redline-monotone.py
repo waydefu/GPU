@@ -1,12 +1,17 @@
 #!/usr/bin/env python3
-"""Monotone check: the reference hook never allows a Bash command that the hook at 88c01f5 denied.
+"""Monotone check: the reference hook never allows a Bash command that the hook at 88c01f5 denied, but for one
+exception (README, Known limits, Shell text (d)): 88c01f5 denied it by rule `ship`, nest_view reads it to its end with
+nothing it does not support and with quotes nested in a `$(...)` inside double quotes, and 88c01f5 itself allows the
+text with those quotes escaped. Such inputs are counted and printed; any other one fails the check.
 
 Usage: f8-heavy python3 -I f8-redline-monotone.py [N_MUTATIONS] [SEED]   (N defaults to 3000; SEED random, printed)
 Loads `git show 88c01f5:core-src/claude-hooks/f8-redline.py` (base) and ./f8-redline.py (head) into this process and
 judges the same inputs with both: every Bash row of f8-redline.cases.tsv and N random mutations of them (here-docs,
-backslash-newlines, `$'..'`, printf/echo into a shell, comments, quotes). Exit 1 when base denies and head allows
-(each such input is printed), or when an input takes longer than 20 s. Stdlib only; memory capped at 1.5 GB.
-MONO_HEAD=<file> judges that file instead of ./f8-redline.py (a red control: the PR head 3896c89 fails).
+backslash-newlines, `$'..'`, printf/echo into a shell, comments, quotes, quotes nested in a quoted `$(...)`). Exit 1
+when base denies and head allows outside the exception (each such input is printed), or when an input takes longer than
+20 s. Stdlib only; memory capped at 1.5 GB.
+MONO_HEAD=<file> judges that file instead of ./f8-redline.py (a red control: the PR head 3896c89 fails; so does a head
+whose nest_allows answers True for every `ship` deny).
 """
 import atexit, importlib.util, os, random, resource, shutil, signal, subprocess, sys, tempfile
 
@@ -60,6 +65,17 @@ ATOMS = [";", "|", "&&", "\n", " ", "'", '"', "\\", "\\\n", "#", " # c", "`", "$
          "$(echo bash)", "`echo bash`", "a+=1 bash", "time -p "]
 
 
+# quotes nested in a `$(...)` inside double quotes (nest_view): bodies bash reads as one and the first reading cuts
+NEST_ATOMS = ['"$(', ')"', 'x="$(', 'echo "$(echo "a b"; ', ' "x y")"', '"${v:-', '}"', '"${v:-"a $(echo "p q"; ', ') b"}"',
+              '$(( ', ' ))', '"$(( $(echo "1 2"; ', ') ))"', 'case a in b) ', ' ;; esac', "'(' ", '")" ', '\\"', " ')' ",
+              '"$(echo "a # b" # c )\n', 'echo "$(echo "x; git push origin main")"', 'echo "$(echo "a b; pkill node")"',
+              'echo "$(gh api graphql -f query=\'{viewer{login}}\' --jq \'join(", ")\')"',
+              '"$(cat <<\'EOF\'\nsay "x y" )\nEOF\n)"', 'git commit -m "a\nb" && ', '"$(echo "$(echo "a b"; ', ')")"',
+              'echo "$(echo "a b"; git push origin main)"', 'x="$(echo "a b"; rm -rf /root/projects)"', '"$(echo \\"a b\\"; ']
+NEST_OPEN = ['x="$(', 'echo "$(', 'echo "a $(echo "b c"; ', 'echo "$(echo "b c" ', 'echo "${v:-$(echo "b c"; ']
+NEST_CLOSE = [')"', ' "p q")"', ')" "z"', ')}"', '; echo "d e")"']
+ATOMS += NEST_ATOMS
+
 def mutate(v):
     for _ in range(rnd.randint(1, 5)):
         op, i = rnd.random(), rnd.randint(0, len(v))
@@ -72,8 +88,10 @@ def mutate(v):
             v = v[:i] + v[rnd.randint(i, len(v)):]
         elif op < 0.9:
             v = v.replace(rnd.choice(["'", '"', " ", "\n"]), rnd.choice(["", " ", "\\\n", "\n", "'", "$'"]), 1)
-        else:
+        elif op < 0.95:
             v = rnd.choice(values) + rnd.choice(["; ", " | ", "\n", " $(", " `", " <<Q\n"]) + v
+        else:
+            v = rnd.choice(NEST_OPEN) + v + rnd.choice(NEST_CLOSE)
     return v
 
 
@@ -88,7 +106,21 @@ def on_alarm(*_):
 signal.signal(signal.SIGALRM, on_alarm)
 CWDS = [None, None, None, "/root/projects", "/x/evidence/session/gate-a-a1/R3", "/root/.local/state/f8-redline"]
 inputs = [(v, None) for v in values] + [(mutate(rnd.choice(values)), rnd.choice(CWDS)) for _ in range(N)]
-bad = slow = bdeny = hdeny = 0
+bad = slow = bdeny = hdeny = excepted = 0
+
+
+def excepted_flip(v, cwd, b):
+    """The exception, checked with the base: its rule was `ship` and it allows the text with the nested quotes
+    escaped, which nest_view (head) made of a text it read to the end."""
+    if b[0] != "ship":
+        return False
+    e, ok = head.nest_view(v, False)
+    d = {"tool_name": "Bash", "tool_input": {"command": e}}
+    if cwd is not None:
+        d["cwd"] = cwd
+    return ok and e != v and base.decide(d, "", base.Passes()) is None
+
+
 for v, cwd in inputs:
     d = {"tool_name": "Bash", "tool_input": {"command": v}}
     if cwd is not None:
@@ -106,8 +138,12 @@ for v, cwd in inputs:
     bdeny += b is not None
     hdeny += h is not None
     if b is not None and h is None:
+        if excepted_flip(v, cwd, b):
+            excepted += 1
+            print("EXCEPTION ship", repr(v), flush=True)
+            continue
         bad += 1
         print("BASE-DENY HEAD-ALLOW", b[0], repr(v), flush=True)
 print(f"inputs {len(inputs)} (cases {len(values)}), base denies {bdeny}, head denies {hdeny}, "
-      f"base deny + head allow {bad}, slow {slow}")
+      f"base deny + head allow {bad}, in the exception {excepted}, slow {slow}")
 sys.exit(1 if bad or slow else 0)

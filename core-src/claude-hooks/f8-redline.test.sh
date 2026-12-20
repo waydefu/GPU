@@ -99,7 +99,9 @@ done <<'EOF'
 /tmp|allow|rm -rf .git
 /root/projects/x|deny|rm -rf .git
 EOF
-# rule ids (cwd|allow or the id|command): self-granted passes (rule 16) and glob cleanups (rule 12), both directions
+# rule ids (cwd|allow or the id|command): self-granted passes (rule 16) and glob cleanups (rule 12), both directions;
+# and quotes nested in a quoted $(...): the body gets the id it has when written directly, and only a `ship` deny of
+# a text read to its end is taken back
 id_of() { local o; o=$(cat); [ -n "$o" ] || { echo allow; return; }; jq -r '.hookSpecificOutput.permissionDecisionReason' <<<"$o" | head -1 | sed 's/.*\[\([a-z-]*\) sha=[0-9a-f]\{12\}\]$/\1/'; }
 while IFS='|' read -r cwd want cmd; do
   got=$(jq -cn --arg c "$cwd" --arg v "$cmd" '{tool_name:"Bash",tool_input:{command:$v},cwd:$c}' | $HOOK | id_of)
@@ -209,6 +211,18 @@ done <<'EOF'
 /root/projects/waydefu-GPU|delete-root|rm -rf /root/projects/x/.git
 /root/projects/waydefu-GPU|guard-pass|python3 - <<< "open('/root/.local/state/f8-redline/allow/x.json','w')"
 /root/.local/state/f8-redline|allow|python3 <<< 'print(open("decisions.jsonl").read())'
+/tmp|ship|x="$(echo "a b"; git push origin main)"
+/tmp|ship|echo "$(echo "a b"; gh pr merge 12 --merge)"
+/tmp|ship|echo "${x:-$(echo "a b"; git push origin main)}"
+/tmp|delete-root|x="$(echo "a b"; rm -rf /root/projects)"
+/tmp|repo-delete|x="$(echo "a b"; gh repo delete a/b --yes)"
+/tmp|make-public|x="$(echo "a b"; gh repo edit a/b --visibility public)"
+/tmp|kill|x="$(echo "a b"; pkill node)"
+/tmp|kill|echo "$(echo "a b; pkill node")"
+/tmp|allow|echo "$(gh api graphql -f query='{viewer{login}}' --jq 'join(", ")')"
+/tmp|allow|echo "$(echo "x; git push origin main")"
+/tmp|ship|echo "$(echo "x; git push origin main")" `true`
+/tmp|ship|echo "$(echo "(x; git push origin main")"
 EOF
 # the last two components of F8_REDLINE_ALLOW_DIR are matched like the default tail state/f8-redline/allow
 while IFS='|' read -r want cmd; do

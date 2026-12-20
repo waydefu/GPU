@@ -164,6 +164,17 @@ HEAVY_ATOMS = ['npx ', 'npm ', 'pnpm ', 'yarn ', 'corepack ', 'corepack pnpm@9 '
                'f8-heavy eval ', ' && f8-heavy bash run.sh', ' && bash run.sh', 'cat > run.sh ', "<<'E'", '{ ', '; } ', ' # f8-heavy', "env -S 'npm test' ", '(', ')']
 ATOMS += HEAVY_ATOMS
 
+# quotes nested in a `$(...)` inside double quotes (nest_view): bodies bash reads as one and the first reading cuts
+NEST_ATOMS = ['"$(', ')"', 'x="$(', 'echo "$(echo "a b"; ', ' "x y")"', '"${v:-', '}"', '"${v:-"a $(echo "p q"; ', ') b"}"',
+              '$(( ', ' ))', '"$(( $(echo "1 2"; ', ') ))"', 'case a in b) ', ' ;; esac', "'(' ", '")" ', '\\"', " ')' ",
+              '"$(echo "a # b" # c )\n', 'echo "$(echo "x; git push origin main")"', 'echo "$(echo "a b; pkill node")"',
+              'echo "$(gh api graphql -f query=\'{viewer{login}}\' --jq \'join(", ")\')"',
+              '"$(cat <<\'EOF\'\nsay "x y" )\nEOF\n)"', 'git commit -m "a\nb" && ', '"$(echo "$(echo "a b"; ', ')")"',
+              'echo "$(echo "a b"; git push origin main)"', 'x="$(echo "a b"; rm -rf /root/projects)"', '"$(echo \\"a b\\"; ']
+NEST_OPEN = ['x="$(', 'echo "$(', 'echo "a $(echo "b c"; ', 'echo "$(echo "b c" ', 'echo "${v:-$(echo "b c"; ']
+NEST_CLOSE = [')"', ' "p q")"', ')" "z"', ')}"', '; echo "d e")"']
+ATOMS += NEST_ATOMS
+
 def mutate(v, atoms=ATOMS):
     for _ in range(rnd.randint(1, 4)):
         op = rnd.random()
@@ -184,8 +195,10 @@ def mutate(v, atoms=ATOMS):
             v = ' '.join(w)
         elif op < 0.9:
             v = v.replace(rnd.choice(["'", '"', ' ', '/']), rnd.choice(['', ' ', '"', '\\ ', '\n']), 1)
-        else:
+        elif op < 0.95:
             v = rnd.choice(values) + rnd.choice([' ; ', ' | ', ' && ', '\n', ' $(', ' `']) + v
+        else:
+            v = rnd.choice(NEST_OPEN) + v + rnd.choice(NEST_CLOSE)
     return v
 
 CWDS = [None] * 6 + ['/x/evidence/session/gate-a-a1/R3', '/usr/local/bin', '/root/projects', '', 5, ['/gate-a-a1'], '/root',
