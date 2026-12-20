@@ -149,3 +149,18 @@ Notes (judgement unless marked measured):
   compared by `diff.py`). Cost measured in `core-src/claude-hooks/README.md`: Rust 4.8 → 4.8 ms for a command that does
   not match, 4.8 → 5.6 ms for one that matches; memory and `.info` files are read only on a match. A separate hook
   would add a second process start to every Bash call for the same parsing.
+- **f8-redline quotes nested in a quoted substitution (2026-12-20).** A change inside f8-redline (a reader for
+  `"$( … "…" … )"`, README Known limits, Shell text (d)), not a hook of its own; evaluated again because it adds a
+  parser. Fires: every judged Bash, Monitor and terminal call; the reader runs only on a text that holds a `"` and a
+  `$(` or backtick (10752 of the 79393 distinct commands in 14 days of transcripts), and the second reading it queues
+  only when a quoted substitution holds a quote, backslash or parenthesis (1292, 1.6%). Untrusted input: yes,
+  agent-written shell text of any size, so no recursion (an explicit stack: 8000 levels of nesting are read) and one
+  pass. Cost, measured on this machine with the build of origin/main and the new build side by side at the same path
+  depth, alternating, medians: commands without nested quotes 9.13 → 9.11 ms (320 runs each); commands with them
+  11.65 → 11.74 ms and 5.42 → 5.47 ms (two rounds of 320 runs each; the machine's load moved between the rounds,
+  each round alternates the two builds). 100 KB worst cases (deep nesting, open quotes, open here-docs, `case` patterns): 64–278 ms, against
+  62–195 ms before; the Python reference 270–950 ms. Maintenance: one reader written twice (about 300 lines of Python,
+  400 of Rust), compared by `diff.py`, whose generator now makes nested quotes. Python alone would put its start
+  (about 33 ms) in front of every Bash call, the reason this hook is Rust; shell cannot read this text safely; C adds
+  hand-written memory safety for agent-written text; a bash-parser crate would be the first dependency of a binary
+  that has none and would still need its twin in the reference. It stays Rust with the Python reference.
