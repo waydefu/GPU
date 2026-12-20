@@ -41,7 +41,7 @@ done
 # sessions ran a Serena nobody called).
 probe() {
     python3 - "$CFG" "$PWD" <<'PY'
-import hashlib, json, os, sys, yaml
+import hashlib, os, sys, yaml
 cfg, cwd = sys.argv[1], os.path.realpath(sys.argv[2])
 conf = yaml.safe_load(open(cfg, encoding="utf-8")) or {}
 roots = conf.pop("projects", None) or []
@@ -84,8 +84,8 @@ if root:
             own.update({f: data[f] for f in FIELDS if f in data})  # the local file overrides, with empty values too
         except (yaml.YAMLError, TypeError):
             own[name] = text                                       # for Serena to judge; the project choice stands
-own = {f: v for f, v in own.items() if v}
-digest = hashlib.sha256(json.dumps([conf, own], sort_keys=True, default=str).encode()).hexdigest()[:16]
+own = {f: v for f, v in own.items() if v or (f == "default_modes" and v is not None)}      # [] there overrides the global modes
+digest = hashlib.sha256(yaml.safe_dump([conf, own]).encode()).hexdigest()[:16]
 print(best or "")
 print("1" if new else "")
 print(("pinned" if best else "found" if root else "none") + "|" + digest)
@@ -95,8 +95,8 @@ PY
 proj="" new="" SETTINGS=""
 if out=$(probe 2>/dev/null); then
     { IFS= read -r proj; IFS= read -r new; IFS= read -r SETTINGS; } <<<"$out"
-else   # unreadable settings: start without a pinned project, and share no cache with a readable state
-    SETTINGS="unread|$PWD|$(stat -c %Y "$CFG" 2>/dev/null || true)"
+else   # unreadable or no settings: no pinned project, no cache shared with a readable state, and maybe a first visit
+    new=1 SETTINGS="unread|$PWD|$(stat -c %Y "$CFG" 2>/dev/null || true)"
 fi
 if [ -n "$proj" ]; then
     CMD=("$SERENA" start-mcp-server --context "$CONTEXT" --project "$proj")

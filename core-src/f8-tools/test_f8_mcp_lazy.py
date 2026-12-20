@@ -121,8 +121,8 @@ class Live:
         end = time.time() + 15
         while self.servers() and time.time() < end: time.sleep(0.05)
         return self.servers() == 0 and self.p.poll() is None
-    def stays(self):
-        time.sleep(1.2)      # three rest periods
+    def stays(self, wait=1.2):      # three rest periods
+        time.sleep(wait)
         return self.servers() == 1
     def close(self):
         self.p.stdin.close(); self.p.wait(10)
@@ -141,8 +141,8 @@ check("T11e.call_wakes_it_again", s.starts() == 2 and r["id"] == 21 and r["resul
 check("R11f.used_server_stays", s.stays(), s.servers())
 s.close()
 # 12 controls: a tool call during the learning run, a list without an answer yet, and eager mode keep the server
-s = Live(key + "-used"); s.ask(INIT); s.ask(INITD); s.ask(LIST); s.ask(CALL)
-check("R12a.call_before_rest_keeps_server", s.stays() and s.starts() == 1, (s.servers(), s.starts())); s.close()
+s = Live(key + "-used", {"F8_MCP_REST_S": "3"}); s.ask(INIT); s.ask(INITD); s.ask(LIST); s.ask(CALL)      # 3 s: a slow runner may pause here
+check("R12a.call_before_rest_keeps_server", s.stays(4) and s.starts() == 1, (s.servers(), s.starts())); s.close()
 s = Live(key + "-nolist"); s.ask(INIT); s.ask(INITD)
 check("R12b.nothing_learned_keeps_server", s.stays(), s.servers()); s.close()
 s = Live(key + "-eager", {"F8_MCP_EAGER": "1"}); s.ask(INIT); s.ask(INITD); s.ask(LIST)
@@ -209,8 +209,17 @@ check("T14k.broken_project_file_keeps_the_project", command(P1) == f"--project {
 config([P1, P2], base_modes=["planning"])
 check("R14f.config_content_changes_the_key", k(C) != base and k(P2) != pinned, k(C))
 config([P1, P2])
+project("p2", default_modes=[])
+check("R14l.empty_default_modes_override_the_global_ones", k(P2) != pinned, k(P2))
+project("p2", default_modes=None)
+check("T14l2.unset_default_modes_do_not", k(P2) == pinned, k(P2))
+text = open(CFG).read()
+open(CFG, "w").write(text[:-1] + ', "ls_specific_settings": {1: a, b: c}}')
+check("T14m.settings_with_mixed_keys_are_read", command(P1) == f"--project {P1}" and k(P1) != pinned and "unread" not in k(P1), (command(P1), k(P1)))
+config([P1, P2])
 check("R14g.context_and_arguments_change_the_key", len({k(C), k(C, "--context", "codex"), k(C, "--mode", "x")}) == 3)
 open(CFG, "w").write("projects: [unclosed")
+check("T14h2.unreadable_config_keeps_the_server", run(C)[1] == "1", run(C))
 bad = k(C); check("T14h.unreadable_config_still_starts", bad.startswith("serena|") and bad != base, bad)
 shutil.rmtree(W, ignore_errors=True)
 print(f"RESULT {n - fails}/{n}"); print("F8_MCP_LAZY_TESTS_PASS" if not fails else "F8_MCP_LAZY_TESTS_FAIL")
