@@ -364,6 +364,46 @@ class Ship(unittest.TestCase):
         self.assertEqual(code, 0, err)
         self.assertNotIn("look owed", out)
 
+    def test_visual_none_hint_names_the_look_it_also_waives(self):
+        self.visual_setup({"pre": ["*.css"], "post": ["band/*"]}, {"band/x.tsx": "1\n", "x.css": "1\n"})
+        err = self.ship("merge", "7")[2]
+        self.assertIn("also waives the look owed once band/x.tsx is installed", err)
+        self.assertIn("record pass", err)
+
+    def test_visual_none_hint_without_post_files_stays_short(self):
+        self.visual_setup({"pre": ["*.css"], "post": ["band/*"]}, {"x.css": "1\n"})
+        err = self.ship("merge", "7")[2]
+        self.assertIn("nothing visible changed: f8-ship visual none 7", err)
+        self.assertNotIn("waives", err)
+
+    def test_visual_pattern_that_matches_nothing_is_said_at_push(self):
+        dead = ["**/*.css", "/web/*", "web/"]
+        self.feature({".f8-ship.json": json.dumps({"visual": {"pre": dead[:1], "post": dead[1:] + ["*.css"]}}),
+                      "x.css": "1\n"})
+        code, _, err = self.ship("push")
+        self.assertEqual(code, 0, err)  # a warning: the files may be yet to come
+        self.assertTrue(self.remote_has("feat"))
+        for g in dead:
+            self.assertIn(f"{g!r} matches no tracked file", err)
+        self.assertEqual(err.count("matches"), 3, err)  # the good pattern is not mentioned
+
+    def test_visual_lists_how_many_files_each_pattern_matches(self):
+        self.commit({".f8-ship.json": json.dumps({"visual": {"pre": ["*.css"], "post": ["band/"]}}),
+                     "x.css": "1\n", "web/y.css": "1\n"})
+        with open(os.path.join(os.fsencode(self.repo), b"\xff.css"), "w") as fh:  # a name that is not UTF-8
+            fh.write("1\n")
+        self.git("add", "-A")
+        with open(os.path.join(self.repo, "untracked.css"), "w") as fh:
+            fh.write("1\n")
+        code, out, err = self.ship("visual")
+        self.assertEqual((code, out), (0, ""), err)  # stdout stays the list of looks owed
+        self.assertIn("visual.pre '*.css' matches 3 tracked file(s)", err)
+        self.assertIn("visual.post 'band/' matches no tracked file", err)
+
+    def test_visual_says_nothing_about_patterns_without_any(self):
+        self.commit({".f8-ship.json": json.dumps({"visual": {"pre": []}})})
+        self.assertEqual(self.ship("visual"), (0, "", ""))
+
     def test_visual_config_is_the_base_branchs(self):
         self.visual_setup({"pre": ["*.css"]}, {"x.css": "1\n", ".f8-ship.json": "{}"})
         self.assertEqual(self.ship("merge", "7")[0], 9)
