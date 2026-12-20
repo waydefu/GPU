@@ -14,7 +14,8 @@ Usage:
                                               F8_SHIP_REVIEWER sets the default, the flag wins) and record its verdict
   f8-ship classify [<A>..<B>]                 does this diff need a review
   f8-ship visual                              looks at the real screen this repository still owes, and (stderr) how
-                                              many files each pattern of this checkout's .f8-ship.json matches
+                                              many files each pattern of this checkout's .f8-ship.json matches;
+                                              exit 2 after that list when that file is malformed
   f8-ship visual pass|fail <number> <image>... [--note <text>]   record a look at what the PR changes (fail: --note)
   f8-ship visual none <number> --note <why>   record that the PR changes nothing visible, before or after it
                                               is installed (no look is owed after the merge either)
@@ -579,6 +580,7 @@ def do_visual(args):
     if pr["state"] != "OPEN" and number not in debts:
         raise Exit(6, f"f8-ship: {pr['url']} is {pr['state'].lower()} and owes no look")
     sha, images = pr["headRefOid"], []
+    # below, "merged" is `number in debts`: right after a merge GitHub can still say OPEN
     for name in files:
         try:
             if not os.path.isfile(name):  # a FIFO would block
@@ -592,14 +594,15 @@ def do_visual(args):
             raise Exit(2, f"f8-ship: cannot read {name}: {error}")
         digest = hashlib.sha256(data).hexdigest()
         # shortcut: newer than the merge, not than the installation; f8-deploy keeps no time per repository to compare with
-        if pr["state"] != "OPEN" and taken < datetime.datetime.fromisoformat(debts[number]["ts"]).timestamp():
+        if number in debts and taken < datetime.datetime.fromisoformat(debts[number]["ts"]).timestamp():
             refuse(f"{name} is older than the merge of {pr['url']}: install it, then take a new screenshot")
         images.append((digest, data))
     # once merged, an image recorded before the merge is an old one too, whatever the time of its copy says
-    used = {i["sha256"] for r in rows if r["head_sha"] != sha or pr["state"] != "OPEN" for i in r.get("images", [])}
+    used = {i["sha256"] for r in rows if r["head_sha"] != sha or number in debts for i in r.get("images", [])}
     if images and all(digest in used for digest, _ in images):  # one unchanged screen among new ones is fine
         refuse("every image was already used for another version or before the merge: take a new screenshot "
-               "(nothing visible changed, before or after the installation: f8-ship visual none)")
+               "of this version (of another screen the change touches, if this one looks the same); nothing visible changed "
+               f"anywhere, before or after the installation: f8-ship visual none {number} --note <why>")
     keep = os.path.join(os.path.dirname(visual_path()), "visual", sha[:12])
     if images:
         os.makedirs(keep, mode=0o700, exist_ok=True)
@@ -612,7 +615,7 @@ def do_visual(args):
     append_visual({"repo": repo, "pr": number, "url": pr["url"], "head_sha": sha, "status": status, "note": note,
                    "images": kept})
     print(f"f8-ship: look recorded for {pr['url']} at {sha}: {status}"
-          + ("; the next interface PR can merge: it should be the fix" if status == "fail" and pr["state"] != "OPEN" else ""))
+          + ("; the next interface PR can merge: it should be the fix" if status == "fail" and number in debts else ""))
     return 0
 
 

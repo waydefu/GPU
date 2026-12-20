@@ -492,6 +492,40 @@ class Ship(unittest.TestCase):
         self.assertIn("look owed once installed", out)
         self.assertEqual(self.rows()[-1], (7, "owed"))
 
+    def test_visual_a_look_settles_only_its_own_pr(self):
+        self.visual_setup({"pre": ["*.css"], "post": ["band/*"]}, {"x.css": "1\n", "band/x.tsx": "1\n"})
+        self.visual_row()  # PR 6 owes its look before PR 7 gets one
+        self.assertEqual(self.ship("visual", "pass", "7", self.image("a.png"))[0], 0)
+        self.assertIn("pr/6", self.ship("visual")[1])
+        code, _, err = self.ship("merge", "7")
+        self.assertEqual(code, 9)
+        self.assertIn("pr/6", err)
+
+    def test_visual_an_owed_look_is_after_the_merge_whatever_github_says(self):
+        head = self.visual_setup({"post": ["band/*"]}, {"band/x.tsx": "1\n"})
+        before = self.image("before.png", b"b", age=-5)  # recorded before the merge, its file time is later
+        self.assertEqual(self.ship("visual", "pass", "7", before)[0], 0)
+        self.assertEqual(self.ship("merge", "7")[0], 0)
+        self.write_view(head, state="OPEN")  # GitHub may still say so right after the merge
+        code, _, err = self.ship("visual", "pass", "7", self.image("old.png", age=3600))
+        self.assertEqual(code, 3)
+        self.assertIn("older than the merge", err)
+        code, _, err = self.ship("visual", "pass", "7", before)
+        self.assertEqual(code, 3)
+        self.assertIn("of another screen the change touches", err)
+        self.assertIn("f8-ship visual none 7 --note <why>", err)
+        code, out, _ = self.ship("visual", "fail", "7", self.image("new.png", b"n", age=-5), "--note", "six rows")
+        self.assertEqual(code, 0)
+        self.assertIn("should be the fix", out)
+
+    def test_visual_lists_the_looks_owed_before_a_malformed_config(self):
+        self.visual_row()
+        self.commit({".f8-ship.json": '{"visual": {"pre": "*.css"}}'})
+        code, out, err = self.ship("visual")
+        self.assertEqual(code, 2)
+        self.assertIn("pr/6", out)
+        self.assertIn("malformed .f8-ship.json", err)
+
     def test_visual_rows_of_others_do_not_count(self):
         head = self.visual_setup({"pre": ["*.css"], "post": ["band/*"]}, {"x.css": "1\n", "band/x.tsx": "1\n"})
         self.visual_row(repo="example.invalid/other")               # another repository owes a look
