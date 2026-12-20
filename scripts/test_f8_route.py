@@ -240,6 +240,21 @@ class Decide(Base):
         self.assertNotIn("acme", json.dumps(self.rows()))
         for desc in ("just do it", "implement: x"):
             self.assertIsNone(self.decide(desc)[1]["kind_hint"], desc)
+        # A first brief line such as `Purpose:` (9 rows by 2026-12-21) was no attempt at a kind: no hint that blames the description.
+        _, d, _ = self.decide("Review PR 1", typ="f8-reviewer", prompt="Purpose: check\nmore")
+        self.assertEqual((d["kind_source"], d["kind_hint"]), ("prompt", None))
+        # With no kind the risk floor still sets a model for a writer: the hint must not say there is none.
+        _, d, _ = self.decide("fixx: x", prompt="change core-src/git-hooks/a.py")
+        self.assertEqual((d["kind"], d["model_source"]), (None, "policy"))
+        self.assertIn("only the risk floor set its model", d["kind_hint"])
+        self.assertNotIn("set no model", d["kind_hint"])
+        self.assertIn("set no model", self.decide("fixx: x")[1]["kind_hint"])
+
+    def test_04e_a_pending_alias_is_classed_as_its_kind(self):
+        for word, want in (("research", {"readonly": 1, "writer": 0}), ("research-lead", {"readonly": 1, "writer": 0}),
+                           ("researc", {"readonly": 0, "writer": 1}), ("_provenance", {"readonly": 0, "writer": 1})):
+            _, d, _ = self.decide("find: x", typ="f8-scout", pending=[{"type": "general-purpose", "kind": word}])
+            self.assertEqual(d["running"], want, word)
 
     def test_04d_red_bad_aliases_are_bad_parameters(self):
         for bad in ({"research": "nothing"}, {"implement": "test"}, {"Research": "research-lead"}, {"research": 3}, ["research"]):

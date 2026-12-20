@@ -434,14 +434,16 @@ def parse_kind(desc, prompt, kinds, aliases=None):
     return None, 0, raw[1], raw[0] if KIND_RAW_RE.fullmatch(raw[0]) else None, raw[0]
 
 
-def kind_hint(kinds, word):
-    """The line put above the report of an agent whose prefix named no kind; None when there was no prefix."""
-    if not word:
+def kind_hint(kinds, word, source, guarded):
+    """The line put above the report of an agent whose description prefix named no kind. None without such a prefix: a first
+    brief line such as `Purpose:` (source prompt) was no attempt at a kind. `guarded`: the risk floor set the model anyway."""
+    if not word or source != "description":
         return None
     near = [k for k in kinds if k.startswith(word)]
     near = near if len(near) == 1 else difflib.get_close_matches(word, list(kinds), n=1, cutoff=0.7)
-    return (f'[f8-route] The description prefix "{word}:" is not a dispatch kind, so f8-route could not route this '
-            "agent by kind: no model, effort or skills of a kind." + (f" Closest kind: {near[0]}." if near else "") + " Use a kind from the F8-ROUTE line of the system prompt.")
+    why = "only the risk floor set its model and effort." if guarded else "f8-route set no model, effort or skills."
+    return (f'[f8-route] The description prefix "{word}:" is not a dispatch kind, so this agent was not routed by kind: {why}'
+            + (f" Closest kind: {near[0]}." if near else "") + " Use a kind from the F8-ROUTE line of the system prompt.")
 
 
 def normalised(text):
@@ -723,7 +725,8 @@ def gate(req, c):
             known = t.get("class") if isinstance(t, dict) else None       # the class `decide` gave that agent, when the mod kept it
             # A spawn still waiting for its own answer has no class yet; the kind word of its description classes it as `decide`
             # will (a workflow-subagent explore: is a reader, not the "*" writer).
-            sk = t.get("kind") if isinstance(t, dict) and isinstance(t.get("kind"), str) and t["kind"] in p["kinds"] else None
+            sk = t.get("kind") if isinstance(t, dict) and isinstance(t.get("kind"), str) else None
+            sk = sk if sk in p["kinds"] else p.get("kind_aliases", {}).get(sk) if sk and not sk.startswith("_") else None
             running[known if known in ("readonly", "writer") else class_of(p, clean(t.get("type") if isinstance(t, dict) else t, 60), sk)] += 1
 
     g.hold = None
@@ -751,7 +754,7 @@ def answer(req, c, g, feat, failed_level, fa, floor, start, level, effort_target
             "skills": skills, "skills_line": line, "caps": g.caps, "running": g.running, "limited_by": limited,
             "facts": {"mem_available_mb": c.mem_mb, "cpu_c": c.cpu_c, "heavy_jobs": c.jobs, "ramp_reserved_mb": c.ramp_mb,
                       "browser": c.browser},
-            "note": note, "hold": hold, "brief_gaps": gaps, "kind_hint": None if kind else kind_hint(kinds, g.kword)}
+            "note": note, "hold": hold, "brief_gaps": gaps, "kind_hint": None if kind else kind_hint(kinds, g.kword, g.ksrc, level is not None)}
     if g.s1:
         for k in ("type", "failed_level", "failed_auto", "floor", "start", "skills", "skills_line", "brief_gaps", "kind_hint"):
             resp.pop(k)

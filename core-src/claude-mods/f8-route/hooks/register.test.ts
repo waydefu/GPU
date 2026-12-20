@@ -813,7 +813,7 @@ test(
   },
 )
 
-const HINT = '[f8-route] The description prefix "researc:" is not a dispatch kind, so f8-route could not route this agent by kind: no model, effort or skills of a kind. Closest kind: research-lead. Use a kind from the F8-ROUTE line of the system prompt.'
+const HINT = '[f8-route] The description prefix "researc:" is not a dispatch kind, so this agent was not routed by kind: f8-route set no model, effort or skills. Closest kind: research-lead. Use a kind from the F8-ROUTE line of the system prompt.'
 
 test('K1 the hint of an unknown kind goes above the first report of that agent, and the verdict is still read', async ($, on) => {
   const w = world(on, () => proceed({ kind_hint: HINT }))
