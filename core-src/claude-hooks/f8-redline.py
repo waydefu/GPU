@@ -1823,8 +1823,7 @@ class Judge:
         self.counting = False  # extra_checks is running: evaluate and expand count their characters in work
         self.work = 0  # characters extra_checks read, and made for its queue (past WORK_MAX: big-var)
         self.spent = False  # work passed WORK_MAX: nothing more is read
-        self.esc = None  # nest_allows: (the text with nested quotes escaped, the nest view of the text as written)
-        self.hv = None  # heavy_direct ran: (MemAvailable kB, now, ramp MB), read and logged once per command (nest_allows)
+        self.hv = None  # heavy_direct ran: (MemAvailable kB, now, ramp MB), read and logged once per command
         self.alog = []  # the names of the shell variables given a new value, in order
         self.tainted = set()  # names a subshell gave a value that is still there after it (evaluate, nested)
         self.leak = False  # a tainted variable was read: the command is judged again scoped (extra_checks, scope)
@@ -2161,8 +2160,7 @@ class Judge:
         else:
             if decodes(text):
                 self.queue("cview" if carry else "view", text, on_device, depth, self.queued)
-            # nest_allows: the escaped text is no text of bash's; its view is the one of the text it was made from
-            flat = self.esc[1] if self.esc and text == self.esc[0] else nest_view(text, True)[0]
+            flat = nest_view(text, True)[0]
             if flat != text:
                 self.queue("nest", flat, on_device, depth, self.queued)
             text = text.replace('\\\n', ' ')
@@ -2341,6 +2339,8 @@ class Judge:
             self.head = ""
             return
         cut = '`' in self.seg_end  # read before the substitutions below evaluate (and reset it)
+        # the last word was cut by an unquoted $(…): `a$` before the `(`; the rest of it and the words after are unseen
+        scut = '(' in self.seg_end and toks[-1].endswith('$')
         wrapped = any(os.path.basename(t) in HEAVY_QUEUE for t in toks)
         for t in toks:  # $(...) / `...` inside quoted tokens still run
             for inner in self.substs(t):
@@ -2538,7 +2538,7 @@ class Judge:
         # catastrophic: GitHub, publishing, recursive deletes, block devices, the guard itself, memory. Judged before
         # the f8-ship reroute, so `gh api -X DELETE repos/o/r` is repo-delete, not ship.
         self.catastrophic(w, rest, raw_rest, ctx, on_device, writes)
-        if not self.client and w in ("git", "gh") and (cfg_env or self.publishes(w, raw_rest, cut, in_xargs)):
+        if not self.client and w in ("git", "gh") and (cfg_env or self.publishes(w, raw_rest, cut, in_xargs, scut)):
             self.deny("ship", R_SHIP)
         # rule 18: git that turns the pre-push scan off (every client; a Claude push was denied as ship above)
         if w == "git" and self.hooks_off(raw_rest, self.cfg_home or home_off or
@@ -3103,8 +3103,9 @@ class Judge:
         return git_env or any(a.startswith("--no-veri") and "--no-verify".startswith(a) for a in opts)
 
     @staticmethod
-    def publishes(w, rest, opaque=False, xargs=False):
-        """git push (not --dry-run/-n/--help), gh pr merge, or a gh api call that writes."""
+    def publishes(w, rest, opaque=False, xargs=False, scut=False):
+        """git push (not --dry-run/-n/--help), gh pr merge, or a gh api call that writes. scut: the last word was cut by an
+        unquoted $(…)."""
         pos, k = [], 0  # positional words, skipping the values of options that take one
         valued = GIT_VALUED if w == "git" else GH_VALUED
         while k < len(rest):
@@ -3182,6 +3183,14 @@ class Judge:
                         break
         endpoint = pos[1] if len(pos) > 1 else ""
         gql = endpoint in ("graphql", "/graphql")
+        if scut:
+            # `pulls/1/merg$(echo e -X PUT)`, `repos/o/r -f d=$(echo x -X DELETE)`: bash adds the words the cut hid, read or
+            # not. Only a cut field value on a REST path that every method may write (not the repository itself, not
+            # git/refs) passes on to the checks below: what the hidden words can change there is allowed anyway.
+            last, prev = rest[-1], rest[-2] if len(rest) > 1 else ""
+            value = prev in ("-f", "-F", "--field", "--raw-field") or last.startswith(("--field=", "--raw-field="))
+            if gql or not value or not Judge.rest_governance(endpoint, "POST", False, set()):
+                return True
         if method is not None and method.upper() in ("GET", "HEAD"):
             return False
         if method is None and not fields and not raw_input:
