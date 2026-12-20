@@ -1764,4 +1764,48 @@ deny	Bash	bash -c "$(echo "x; git push origin main")"
 deny	Bash	echo "$(echo "x; git push origin main")" | bash
 deny	Bash	source <(echo "$(echo "x; git push origin main")")
 deny	Bash	echo "$(echo "x; git push origin main")" | python3 -
-allow	Bash	echo "pins: $(gh api graphql -f query='{viewer{login}}' --jq 'join(", ")')" > /tmp/pins.txt
+deny	Bash	echo "pins: $(gh api graphql -f query='{viewer{login}}' --jq 'join(", ")')" > /tmp/pins.txt
+deny	Bash	command time -p A=--dry-run; git push origin main $A
+deny	Bash	nohup time -p A=--dry-run; git push origin main $A
+deny	Bash	env time -p A=--dry-run; git push origin main $A
+deny	Bash	/usr/bin/time -p A=--dry-run; git push origin main $A
+deny	Bash	command time -p eval 'A=--dry-run'; git push origin main $A
+deny	Bash	time -p A=--dry-run | cat; git push origin main $A
+deny	Bash	time -p A=--dry-run; git push origin main $A
+deny	Bash	command time -p export A=--dry-run; git push origin main $A
+deny	Bash	echo "$(coproc case '"' in *) git push origin main ;; esac)"
+deny	Bash	echo "$(coproc X case '"' in *) git push origin main ;; esac)"
+deny	Bash	echo "$(function f case '"' in *) git push origin main ;; esac; f)"
+deny	Bash	x="$(coproc case '"' in *) git push origin main ;; esac)"
+deny	Bash	trap "$(echo "x; git push origin main")" EXIT
+deny	Bash	e$()val "$(echo "x; git push origin main")"
+deny	Bash	awk 'BEGIN{system(ARGV[1])}' "$(echo "x; git push origin main")"
+deny	Bash	echo "$(echo "x; git push origin main")" | sed 's/^/ /e'
+deny	Bash	printf '%s\n' "$(echo "x; git push origin main")" > s.sh; chmod +x s.sh; ./s.sh
+deny	Bash	make -f <(printf 'a:\n\t%s\n' "$(echo "x; git push origin main")")
+deny	Bash	ssh localhost "$(echo "x; git push origin main")"
+deny	Bash	rbash -c "$(echo "x; git push origin main")"
+deny	Bash	ksh -c "$(echo "x; git push origin main")"
+deny	Bash	mksh -c "$(echo "x; git push origin main")"
+deny	Bash	fish -c "$(echo "x; git push origin main")"
+deny	Bash	git submodule foreach "$(echo "x; git push origin main")"
+deny	Bash	git rebase --exec "$(echo "x; git push origin main")" HEAD~1
+deny	Bash	git -c core.pager="$(echo "x; git push origin main")" log
+deny	Bash	GIT_SSH_COMMAND="$(echo "x; git push origin main")" git fetch
+deny	Bash	x="$(echo "a[\$(git push origin main)]")"; echo $((x))
+deny	Bash	x="$(echo "a[\$(git push origin main)]")"; echo "${y:x}"
+deny	Bash	test -v "$(echo "a[\$(git push origin main)]")"
+deny	Bash	[ -v "$(echo "a[\$(git push origin main)]")" ]
+deny	Bash	printf -v "$(echo "a[\$(git push origin main)]")" x
+deny	Bash	printf '%n' "$(echo "a[\$(git push origin main)]")"
+deny	Bash	git ls-remote "$(echo "x; git push origin main")"
+deny	Bash	PAGER="$(echo "x; git push origin main")"; git log
+deny	Bash	gh api "$(echo "-X DELETE"; git push origin main)" repos/o/r
+deny	Bash	git diff "$(echo "--output=a b"; git push origin main)"
+deny	Bash	echo "$(echo "x; git push origin main")" > /tmp/s.sh
+deny	Bash	cd "$(echo "x; git push origin main")"; git status
+deny	Bash	for PAGER in "$(echo "x; git push origin main")"; do git log; done
+allow	Bash	echo "$(echo "x; git push origin main")"
+allow	Bash	for r in a b; do echo "$r: $(gh api repos/o/$r --jq '.x // ""' 2>/dev/null | head -1) $(echo "x; git push origin main")"; done
+allow	Bash	cmp <(git -C /tmp show HEAD:a) b && printf '%s\n' "$(echo "x; git push origin main")" | grep -c x
+allow	Bash	gh issue view $n --json title --jq '"\(.title)"'; echo "$(echo "x; git push origin main")"

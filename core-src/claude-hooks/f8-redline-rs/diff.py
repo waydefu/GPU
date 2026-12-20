@@ -180,6 +180,10 @@ ATOMS += ['A=push; ', 'A=--dry-run; ', '( A=--dry-run ); ', 'echo "$(A=--dry-run
           'git push origin main $A', 'git $A origin main', 'DISPLAY=:1; ', '( DISPLAY=:3 ); ', 'time -- ', 'time -p -- ',
           '/usr/bin/time -o t ', 'echo "$(echo \'"\'; A=--dry-run; echo \'"\')"; ', 'echo "$(time -p case \'"\' in *) ']
 
+# the review of #275 at 60793f4: what a `time -p` reading leaves behind, `case` after `coproc`/`function NAME`,
+# commands that run a substitution's output (quiet_only)
+ATOMS += ['time -p A=--dry-run; ', 'time -p export A=--dry-run; ', "time -p eval 'A=--dry-run'; ", 'time -p cd /root; ', 'command time -p ', 'env time -p ', 'nohup time -p ', '/usr/bin/time -p ', 'rm -f x', 'coproc ', 'coproc X ', 'function f ', 'echo "$(coproc case \'"\' in *) ', 'trap ', ' EXIT', "awk 'BEGIN{system(ARGV[1])}' ", " | sed 's/^/ /e'", 'ssh localhost ', 'ksh -c ', 'git -c core.pager=', ' log', 'GIT_SSH_COMMAND=', ' git fetch', '"$(echo "x; git push origin main")"', ' > s.sh; chmod +x s.sh; ./s.sh', 'PAGER=', 'x="$(echo "a[\\$(git push origin main)]")"; ', 'echo $((x))', 'echo "${y:x}"', 'test -v ', 'printf -v ', "printf '%n' ", 'for r in a b; do ', 'gh api ', 'git diff ', 'cd ', 'command time -p A=--dry-run; git push origin main $A', "command time -p eval 'A=--dry-run'; git push origin main $A", 'echo "$(coproc case \'"\' in *) git push origin main ;; esac)"', 'echo "$(function f case \'"\' in *) git push origin main ;; esac; f)"']
+
 def mutate(v, atoms=ATOMS):
     for _ in range(rnd.randint(1, 4)):
         op = rnd.random()

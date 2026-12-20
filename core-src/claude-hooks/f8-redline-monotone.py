@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Monotone check: the reference hook never allows a Bash command that the hook at 88c01f5 denied, but for one
 exception (README, Known limits, Shell text (d)): 88c01f5 denied it by rule `ship`, nest_view reads it to its end with
-nothing it does not support and with quotes nested in a `$(...)` inside double quotes, no command of it may run a
-substitution's output as a command (runs_text), and 88c01f5 itself allows the text with those quotes escaped. Such
-inputs are counted and printed; any other one fails the check.
+nothing it does not support and with quotes nested in a `$(...)` inside double quotes, every command of it is one that
+runs none of its words or input as code (quiet_only), and 88c01f5 itself allows the text with those quotes escaped.
+Such inputs are counted and printed; any other one fails the check.
 
 Usage: f8-heavy python3 -I f8-redline-monotone.py [N_MUTATIONS] [SEED]   (N defaults to 3000; SEED random, printed)
 Loads `git show 88c01f5:core-src/claude-hooks/f8-redline.py` (base) and ./f8-redline.py (head) into this process and
@@ -12,7 +12,8 @@ backslash-newlines, `$'..'`, printf/echo into a shell, comments, quotes, quotes 
 when base denies and head allows outside the exception (each such input is printed), or when an input takes longer than
 20 s. Stdlib only; memory capped at 1.5 GB.
 MONO_HEAD=<file> judges that file instead of ./f8-redline.py (a red control: the PR head 3896c89 fails; so does a head
-whose nest_allows answers True for every `ship` deny, and 88f6c04, whose exception took `eval "$(echo "…")"` back).
+whose nest_allows answers True for every `ship` deny, 88f6c04, whose exception took `eval "$(echo "…")"` back,
+and 60793f4: a `time -p` reading that left its assignments, `case` after `coproc`, and `trap "$(echo "…")" EXIT`).
 """
 import atexit, importlib.util, os, random, resource, shutil, signal, subprocess, sys, tempfile
 
@@ -83,6 +84,10 @@ ATOMS += ['A=push; ', 'A=--dry-run; ', '( A=--dry-run ); ', 'echo "$(A=--dry-run
           'git push origin main $A', 'git $A origin main', 'DISPLAY=:1; ', '( DISPLAY=:3 ); ', 'time -- ', 'time -p -- ',
           '/usr/bin/time -o t ', 'echo "$(echo \'"\'; A=--dry-run; echo \'"\')"; ', 'echo "$(time -p case \'"\' in *) ']
 
+# the review of #275 at 60793f4: what a `time -p` reading leaves behind, `case` after `coproc`/`function NAME`,
+# commands that run a substitution's output (quiet_only)
+ATOMS += ['time -p A=--dry-run; ', 'time -p export A=--dry-run; ', "time -p eval 'A=--dry-run'; ", 'time -p cd /root; ', 'command time -p ', 'env time -p ', 'nohup time -p ', '/usr/bin/time -p ', 'rm -f x', 'coproc ', 'coproc X ', 'function f ', 'echo "$(coproc case \'"\' in *) ', 'trap ', ' EXIT', "awk 'BEGIN{system(ARGV[1])}' ", " | sed 's/^/ /e'", 'ssh localhost ', 'ksh -c ', 'git -c core.pager=', ' log', 'GIT_SSH_COMMAND=', ' git fetch', '"$(echo "x; git push origin main")"', ' > s.sh; chmod +x s.sh; ./s.sh', 'PAGER=', 'x="$(echo "a[\\$(git push origin main)]")"; ', 'echo $((x))', 'echo "${y:x}"', 'test -v ', 'printf -v ', "printf '%n' ", 'for r in a b; do ', 'gh api ', 'git diff ', 'cd ', 'command time -p A=--dry-run; git push origin main $A', "command time -p eval 'A=--dry-run'; git push origin main $A", 'echo "$(coproc case \'"\' in *) git push origin main ;; esac)"', 'echo "$(function f case \'"\' in *) git push origin main ;; esac; f)"']
+
 def mutate(v):
     for _ in range(rnd.randint(1, 5)):
         op, i = rnd.random(), rnd.randint(0, len(v))
@@ -118,12 +123,12 @@ bad = slow = bdeny = hdeny = excepted = 0
 
 def excepted_flip(v, cwd, b):
     """The exception, checked with the base: its rule was `ship` and it allows the text with the nested quotes
-    escaped, which nest_view made of a text it read to the end and of which no command may run a substitution's
-    output (runs_text)."""
+    escaped, which nest_view made of a text it read to the end and of which every command is a quiet one
+    (quiet_only)."""
     if b[0] != "ship":
         return False
     e, ok = ref.nest_view(v, False)
-    if ref.runs_text(ref.Judge.lex(ref.Judge.strip_comments(ref.nest_view(v, True)[0]))):
+    if not ref.quiet_only(ref.Judge.lex(ref.Judge.strip_comments(ref.nest_view(v, True)[0]))):
         return False
     d = {"tool_name": "Bash", "tool_input": {"command": e}}
     if cwd is not None:

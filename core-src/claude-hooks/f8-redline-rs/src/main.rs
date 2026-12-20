@@ -3059,6 +3059,28 @@ impl Judge<'_> {
         Ok(out)
     }
 
+    /// The second reading of a command with a `time` that has options: what it denies, queues and counts stays; what
+    /// it assigns, exports, evals or cds to does not reach the first reading: ctx is a copy, the variables are put
+    /// back. As Judge.time_read.
+    fn time_read(&mut self, toks: &[String], ctx: &Ctx, on_device: bool, depth: u32) -> R {
+        let st = (
+            self.vars.clone(),
+            self.procvars.clone(),
+            self.tmpvars.clone(),
+            self.allowvars.clone(),
+            self.cfg_home,
+            self.tainted.clone(),
+            self.head.clone(),
+            self.word.clone(),
+        );
+        let (n, dirty, serial) = (self.alog.len(), self.vars_dirty, self.serial);
+        let r = self.command(toks, &mut ctx.clone(), on_device, depth, true);
+        (self.vars, self.procvars, self.tmpvars, self.allowvars, self.cfg_home, self.tainted, self.head, self.word) = st;
+        self.alog.truncate(n);
+        self.vars_dirty = dirty || self.serial != serial; // a snapshot it took is not of these variables
+        r
+    }
+
     /// topt: the second reading of a command with a `time` that has options (see there).
     fn command(&mut self, toks: &[String], ctx: &mut Ctx, on_device: bool, depth: u32, topt: bool) -> R {
         let (toks0, mut timed) = (toks, false);
@@ -3146,7 +3168,8 @@ impl Judge<'_> {
             let b = basename(first);
             if b == "time" && a.get(1).is_some_and(|x| x.starts_with('-')) {
                 // bash runs the word after time's options. 88c01f5 goes on with the option as the command word (below):
-                // the command is read a second time with the options skipped, so this only adds denies
+                // the command is read a second time with the options skipped, on copies (time_read), so that
+                // reading only adds denies
                 if topt {
                     a = &a[1..];
                     a = &a[skip_opts(a, TIME_OPTS)..];
@@ -3154,7 +3177,7 @@ impl Judge<'_> {
                 }
                 if !timed {
                     timed = true;
-                    self.command(toks0, ctx, on_device, depth, true)?;
+                    self.time_read(toks0, ctx, on_device, depth)?;
                 }
             }
             if has(KEYWORDS, first) {
@@ -4734,9 +4757,12 @@ fn nest_view(text: &str, hoist: bool) -> (String, bool) {
             if f.ws && !f.arith && (e == n || NEST_DELIM.contains(c[e])) {
                 // a whole plain word
                 let st = f.cs.last().copied().unwrap_or(' ');
+                if w == "case" {
+                    // wherever it is: bash reads it as the keyword after `coproc [NAME]`, `function NAME` too
+                    ok = ok && hoist;
+                }
                 if w == "case" && f.cmd {
                     f.cs.push('W');
-                    ok = ok && hoist;
                 } else if w == "in" && st == 'W' {
                     *f.cs.last_mut().unwrap() = 'P';
                 } else if w == "esac" && (st == 'P' || st == 'B' && f.cmd) {
@@ -5693,7 +5719,7 @@ fn decide(d: &[(String, J)], client: &str, ps: &mut Passes) -> Option<Denied> {
 
 /// The one way a deny of the first reading is taken back (README, Known limits, Shell text): rule `ship` denied a
 /// command that nest_view reads to its end as bash does, with quotes nested in a `$(...)` inside double quotes, no
-/// command of it may run a substitution's output as a command (runs_text), and
+/// command of it can run a substitution's output as code (quiet_only), and
 /// the text with those quotes escaped passes every rule, as does the text with the substitutions taken out of their
 /// strings. The passes that reading used replace the ones the first reading used. As nest_allows.
 fn nest_allows(j: &mut Judge, judged: &str) -> bool {
@@ -5702,7 +5728,7 @@ fn nest_allows(j: &mut Judge, judged: &str) -> bool {
         return false;
     }
     let flat = nest_view(judged, true).0;
-    if runs_text(&lex(&strip_comments(&flat))) {
+    if !quiet_only(&lex(&strip_comments(&flat)), 0) {
         return false;
     }
     let (used, consume) = (std::mem::take(&mut j.ps.used), std::mem::take(&mut j.ps.consume));
@@ -5753,30 +5779,164 @@ impl<'a> Judge<'a> {
     }
 }
 
-const NEST_RUNS: &[&str] = &["su", "eval", "source", ".", "parallel", "watch", "script", "flock"]; // and the shells, interp(), wrappers
+const QUIET: &[&str] = &["echo", "printf", "cat", "head", "tail", "wc", "jq", "true", "grep", "base64", "cmp"];
+const QUIET_GIT: &[&str] = &["status", "log", "show", "diff", "rev-parse"];
+const QUIET_RUNS: &[&str] = &["su", "eval", "source", ".", "parallel", "watch", "script", "flock", "trap"]; // and the shells, interp()
 
-/// A command of this lexed text may run, as a command, text that is only made when the shell runs: a word that names
-/// a shell, an interpreter or one of NEST_RUNS anywhere, or a command word (the first word after assignments and
-/// keywords) that is a wrapper or starts with `$`. As runs_text.
-fn runs_text(toks: &[String]) -> bool {
-    let mut first = true;
-    for t in toks {
-        if !t.is_empty() && all_punct(t) {
-            first = first || !t.contains(['<', '>']); // a redirection ends no command
-            continue;
-        }
-        let b = basename(t);
-        if has(SHELLS, b) || has(NEST_RUNS, b) || interp(b) {
-            return true;
-        }
-        if first && !(assign_split(t).is_some() || has(KEYWORDS, t)) {
-            if t.starts_with('$') || has(PIPE_WRAPPERS, b) || has(LAUNCHERS, b) {
-                return true;
+/// An expansion bash evaluates as arithmetic (any `${` but `${NAME}`, `$((`, `$[`), or a backtick. As QUIET_BAD.search.
+fn quiet_bad(t: &str) -> bool {
+    let b = t.as_bytes();
+    (0..b.len()).any(|i| {
+        b[i] == b'`'
+            || b[i] == b'$'
+                && (b[i + 1..].starts_with(b"((")
+                    || b.get(i + 1) == Some(&b'[')
+                    || b.get(i + 1) == Some(&b'{') && {
+                        let mut j = i + 2;
+                        let named = b.get(j).is_some_and(|c| c.is_ascii_alphabetic() || *c == b'_');
+                        while b.get(j).is_some_and(|c| c.is_ascii_alphanumeric() || *c == b'_') {
+                            j += 1;
+                        }
+                        !(named && b.get(j) == Some(&b'}'))
+                    })
+    })
+}
+
+/// A printf format with `%n` (after flags, width and length letters). As the search in quiet_cmd.
+fn pct_n(f: &str) -> bool {
+    let b = f.as_bytes();
+    (0..b.len()).any(|i| {
+        b[i] == b'%' && {
+            let mut j = i + 1;
+            while b.get(j).is_some_and(|c| b"-+ #0123456789.*'hlLjzt".contains(c)) {
+                j += 1;
             }
-            first = false;
+            b.get(j) == Some(&b'n')
+        }
+    })
+}
+
+/// A variable name no program of QUIET, git or gh reads from its environment. As quiet_name.
+fn quiet_name(k: &str) -> bool {
+    k.bytes().any(|c| c.is_ascii_lowercase()) && !k.ends_with("_proxy")
+}
+
+/// This simple command (its words; `for NAME in ...` is one) runs none of its words as code and sends them nowhere
+/// but as written. As quiet_cmd.
+fn quiet_cmd(c: &[&str]) -> bool {
+    let (w, rest) = (c[0], &c[1..]);
+    if w == "for" {
+        return rest.len() > 1 && quiet_name(rest[0]) && rest[1] == "in";
+    }
+    if w == "printf" {
+        return !rest.first().is_some_and(|f| f.starts_with('-') || f.contains('$') || pct_n(f));
+    }
+    if w != "git" && w != "gh" {
+        return true;
+    }
+    let git = w == "git";
+    let mut k = 0;
+    while git && rest.get(k) == Some(&"-C") {
+        k += 2;
+    }
+    let a = rest.get(k).copied().unwrap_or("");
+    let b = rest.get(k + 1).copied().unwrap_or("");
+    if !git && matches!(a, "pr" | "issue" | "run" | "release") && matches!(b, "view" | "list") {
+        return true;
+    }
+    let msg = if git { a == "commit" } else { a == "pr" && matches!(b, "create" | "edit" | "comment") };
+    let plain = if git {
+        has(QUIET_GIT, a) || a == "branch" && b == "--list"
+    } else {
+        a == "api" && !rest.iter().any(|x| *x == "--hostname" || x.starts_with("--hostname="))
+    };
+    if !msg && !plain {
+        return false;
+    }
+    let flags: &[&str] = if git { &["-m", "-am", "--message"] } else { &["-b", "--body", "-t", "--title"] };
+    for (i, x) in rest.iter().enumerate() {
+        if x.starts_with('$') && !(msg && i > 0 && flags.contains(&rest[i - 1])) {
+            return false;
+        }
+        if x.starts_with('-') && x.contains('$') && !(msg && x.split_once('=').is_some_and(|(f, _)| flags.contains(&f))) {
+            return false;
         }
     }
-    false
+    true
+}
+
+/// No command of this lexed text can run, as code, text that is only made when the shell runs: an allowlist of
+/// command words (QUIET, git, gh, `for`), each with its words (quiet_cmd), quiet assignments, no word that names a
+/// shell, an interpreter or one of QUIET_RUNS, no expansion of quiet_bad, no here-doc, no output redirection but to
+/// /dev/null or `>&1`, `>&2`, `>&-`. depth: of the `$(...)` inside words (past 4, not quiet). As quiet_only.
+fn quiet_only(toks: &[String], depth: u32) -> bool {
+    if depth > 4 {
+        return false;
+    }
+    let mut cmds: Vec<Vec<&str>> = Vec::new();
+    let mut stack: Vec<Option<usize>> = Vec::new();
+    let (mut cmd, mut redir, mut prev): (Option<usize>, Option<&str>, &str) = (None, None, "");
+    for t in toks {
+        let t = t.as_str();
+        if !t.is_empty() && all_punct(t) {
+            if t.contains('`') || t == "<<" || redir.is_some_and(|r| r.contains('>')) && t != "<(" && t != ">(" {
+                return false;
+            }
+            redir = None;
+            if t == "<(" || t == ">(" {
+                stack.push(cmd);
+                cmd = None;
+            } else if t.contains(['<', '>']) {
+                redir = Some(t);
+            } else {
+                let sub = prev.ends_with('$'); // prev is a word: a `$(` starts here
+                if sub && t.starts_with("((") {
+                    return false;
+                }
+                for (k, c) in t.chars().enumerate() {
+                    match c {
+                        '(' => {
+                            stack.push(if sub && k == 0 { cmd } else { None });
+                            cmd = None;
+                        }
+                        ')' => match stack.pop() {
+                            None => return false,
+                            Some(x) => cmd = x,
+                        },
+                        _ => cmd = None,
+                    }
+                }
+            }
+            prev = "";
+            continue;
+        }
+        prev = t;
+        let b = basename(t);
+        if has(SHELLS, b) || has(QUIET_RUNS, b) || interp(b) || quiet_bad(t) {
+            return false;
+        }
+        if !substs(t).iter().all(|x| quiet_only(&lex(&strip_comments(x)), depth + 1)) {
+            return false;
+        }
+        if let Some(r) = redir.take() {
+            if r.contains('>') && t != "/dev/null" && !(r.ends_with('&') && matches!(t, "1" | "2" | "-")) {
+                return false;
+            }
+        } else if let Some(i) = cmd {
+            cmds[i].push(t);
+        } else if let Some((k, _)) = assign_split(t) {
+            if !quiet_name(k) {
+                return false;
+            }
+        } else if !has(KEYWORDS, t) {
+            if !(has(QUIET, t) || matches!(t, "git" | "gh" | "for")) {
+                return false;
+            }
+            cmd = Some(cmds.len());
+            cmds.push(vec![t]);
+        }
+    }
+    cmds.iter().all(|c| quiet_cmd(c))
 }
 
 /// Every rule for a shell command text. As bash_rules.

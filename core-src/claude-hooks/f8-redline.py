@@ -1483,9 +1483,10 @@ def nest_view(text, hoist):
             w, e = m.group(), m.end()
             if f.ws and not f.arith and (e == n or text[e] in NEST_DELIM):  # a whole plain word
                 st = f.cs[-1] if f.cs else ''
+                if w == "case":  # wherever it is: bash reads it as the keyword after `coproc [NAME]`, `function NAME` too
+                    ok = ok and hoist
                 if w == "case" and f.cmd:
                     f.cs.append('W')
-                    ok = ok and hoist
                 elif w == "in" and st == 'W':
                     f.cs[-1] = 'P'
                 elif w == "esac" and (st == 'P' or st == 'B' and f.cmd):
@@ -2313,6 +2314,21 @@ class Judge:
             self.spend(sum(map(len, out)))
         return out
 
+    def time_read(self, toks, ctx, on_device, depth):
+        """The second reading of a command with a `time` that has options: what it denies, queues and counts stays;
+        what it assigns, exports, evals or cds to does not reach the first reading (88c01f5 reads none of it, and a
+        later command it denies must stay denied): ctx is a copy, the variables are put back."""
+        st = (self.vars.copy(), set(self.procvars), set(self.tmpvars), set(self.allowvars), self.cfg_home,
+              set(self.tainted), self.head, self.word)
+        n, dirty, serial = len(self.alog), self.vars_dirty, self.serial
+        try:
+            self.command(toks, dict(ctx), on_device, depth, True)
+        finally:
+            self.vars, self.procvars, self.tmpvars, self.allowvars, self.cfg_home, self.tainted, self.head, \
+                self.word = st
+            del self.alog[n:]
+            self.vars_dirty = dirty or self.serial != serial  # a snapshot it took is not of these variables
+
     def command(self, toks, ctx, on_device, depth, topt=False):
         """topt: the second reading of a command with a `time` that has options (see there)."""
         toks0, timed = toks, False
@@ -2370,13 +2386,14 @@ class Judge:
             a, b = args[0], os.path.basename(args[0])
             if b == "time" and args[1:2] and args[1].startswith('-'):
                 # bash runs the word after time's options. 88c01f5 goes on with the option as the command word (below):
-                # the command is read a second time with the options skipped, so this only adds denies
+                # the command is read a second time with the options skipped, on copies (time_read), so that
+                # reading only adds denies
                 if topt:
                     args = time_opts(args[1:])
                     continue
                 if not timed:
                     timed = True
-                    self.command(toks0, ctx, on_device, depth, True)
+                    self.time_read(toks0, ctx, on_device, depth)
             if a in KEYWORDS:
                 args = args[1:]
             elif a in SKIP_SEG:
@@ -3359,26 +3376,114 @@ def mem_kb():
         return None
 
 
-NEST_RUNS = {"su", "eval", "source", ".", "parallel", "watch", "script", "flock"}  # and the shells, interp(), wrappers
+QUIET = {"echo", "printf", "cat", "head", "tail", "wc", "jq", "true", "grep", "base64", "cmp"}
+QUIET_GIT = {"status", "log", "show", "diff", "rev-parse"}
+QUIET_RUNS = {"su", "eval", "source", ".", "parallel", "watch", "script", "flock", "trap"}  # and the shells, interp()
+# an expansion bash evaluates as arithmetic (a variable's value is evaluated again there, `a[$(cmd)]` runs cmd): any
+# `${` but `${NAME}`, `$((`, `$[`; and a backtick
+QUIET_BAD = re.compile(r'`|\$\(\(|\$\[|\$\{(?![A-Za-z_][A-Za-z0-9_]*\})')
 
 
-def runs_text(toks):
-    """A command of this lexed text may run, as a command, text that is only made when the shell runs (the output of
-    a substitution, which no reading sees): a word that names a shell, an interpreter or one of NEST_RUNS anywhere,
-    or a command word (the first word after assignments and keywords) that is a wrapper or starts with `$`."""
-    first = True
+def quiet_name(k):
+    """A variable name no program of QUIET, git or gh reads from its environment: one with a lower-case letter that
+    is no `*_proxy` (PAGER, EDITOR, GIT_*, GH_*, PATH, IFS, ... have none)."""
+    return any('a' <= c <= 'z' for c in k) and not k.endswith("_proxy")
+
+
+def quiet_cmd(c):
+    """This simple command (its words; `for NAME in ...` is one) runs none of its words as code and sends them
+    nowhere but as written. printf: no option (`-v NAME` assigns) and a format without `$` or `%n` (assigns to the
+    variable an argument names, evaluating its subscript). gh: `pr|issue|run|release view|list` with any words;
+    `api` without `--hostname`; `pr create|edit|comment`. git, after `-C DIR`s only: status, log, show, diff,
+    rev-parse, `branch --list`; commit. For all but the view/list ones no word that bash may turn into an option
+    (one starting with `$`, or with `-` and holding a `$`), but the value of a message option of commit and
+    `pr create|edit|comment`."""
+    w, rest = c[0], c[1:]
+    if w == "for":
+        return len(rest) > 1 and quiet_name(rest[0]) and rest[1] == "in"
+    if w == "printf":
+        return not rest or not (rest[0].startswith('-') or '$' in rest[0]
+                                or re.search(r"%[-+ #0-9.*'hlLjzt]*n", rest[0]))
+    if w not in ("git", "gh"):
+        return True
+    k = 0
+    while w == "git" and rest[k:k + 1] == ["-C"]:
+        k += 2
+    a, b = (rest[k:k + 2] + ["", ""])[:2]
+    if w == "gh" and a in ("pr", "issue", "run", "release") and b in ("view", "list"):
+        return True
+    msg = a == "commit" if w == "git" else a == "pr" and b in ("create", "edit", "comment")
+    if not msg and not (a in QUIET_GIT or (a, b) == ("branch", "--list") if w == "git" else a == "api" and
+                        not any(x == "--hostname" or x.startswith("--hostname=") for x in rest)):
+        return False
+    flags = ("-m", "-am", "--message") if w == "git" else ("-b", "--body", "-t", "--title")
+    for i, x in enumerate(rest):
+        if x.startswith('$') and not (msg and i and rest[i - 1] in flags):
+            return False
+        if x.startswith('-') and '$' in x and not (msg and '=' in x and x.split('=', 1)[0] in flags):
+            return False
+    return True
+
+
+def quiet_only(toks, depth=0):
+    """No command of this lexed text can run, as code, text that is only made when the shell runs (the output of a
+    substitution, which no reading sees). An allowlist: every command word (the first word after assignments,
+    keywords and redirections, also inside every `$(...)`, `<(...)`, `>(...)` and `( )`) is, as written, one of
+    QUIET, git, gh or `for`, and passes quiet_cmd with its words (the words after a `$(...)` or `<(...)` that ends go
+    on the command it is in; after any other `)` a command word is next). Every assignment is to a quiet_name.
+    Nowhere: a word that names a shell, an interpreter or one of QUIET_RUNS, an expansion of QUIET_BAD, a here-doc,
+    an output redirection to anything but /dev/null or `>&1`, `>&2`, `>&-`. depth: of the `$(...)` inside words
+    (single-quoted text has them at any depth; past 4, not quiet)."""
+    if depth > 4:
+        return False
+    cmds, stack, cmd, redir, prev = [], [], None, None, ''
     for t in toks:
         if t and all(c in PUNCT for c in t):
-            first = first or not ('<' in t or '>' in t)  # a redirection ends no command
+            if '`' in t or t == '<<' or redir and '>' in redir and t not in ('<(', '>('):
+                return False
+            redir = None
+            if t in ('<(', '>('):
+                stack.append(cmd)
+                cmd = None
+            elif '<' in t or '>' in t:
+                redir = t
+            else:
+                sub = prev.endswith('$')  # prev is a word: a `$(` starts here
+                if sub and t.startswith('(('):
+                    return False
+                for k, c in enumerate(t):
+                    if c == '(':
+                        stack.append(cmd if sub and k == 0 else None)
+                        cmd = None
+                    elif c == ')':
+                        if not stack:
+                            return False
+                        cmd = stack.pop()
+                    else:
+                        cmd = None
+            prev = ''
             continue
+        prev = t
         b = os.path.basename(t)
-        if b in SHELLS or b in NEST_RUNS or interp(b):
-            return True
-        if first and not (re.match(r'[A-Za-z_]\w*=', t) or t in KEYWORDS):
-            if t.startswith('$') or b in PIPE_WRAPPERS:
-                return True
-            first = False
-    return False
+        if b in SHELLS or b in QUIET_RUNS or interp(b) or QUIET_BAD.search(t):
+            return False
+        if not all(quiet_only(Judge.lex(Judge.strip_comments(x)), depth + 1) for x in Judge.substs(t)):
+            return False
+        if redir is not None:
+            if '>' in redir and t != "/dev/null" and not (redir.endswith('&') and t in ("1", "2", "-")):
+                return False
+            redir = None
+        elif cmd is not None:
+            cmd.append(t)
+        elif re.match(r'[A-Za-z_]\w*=', t):
+            if not quiet_name(t.split('=', 1)[0]):
+                return False
+        elif t not in KEYWORDS:
+            if t not in QUIET and t not in ("git", "gh", "for"):
+                return False
+            cmd = [t]
+            cmds.append(cmd)
+    return all(map(quiet_cmd, cmds))
 
 
 def bash_rules(j, judged):
@@ -3399,8 +3504,8 @@ def bash_rules(j, judged):
 def nest_allows(j, judged):
     """The one way a deny of the first reading is taken back (README, Known limits, Shell text): rule `ship` denied
     a command that nest_view reads to its end as bash does, with quotes nested in a `$(...)` inside double quotes
-    (so the first reading cut that body where bash does not), no command of it may run a substitution's output as
-    a command (runs_text: `eval "$(echo "x; git push origin main")"` is denied by the cut alone, and bash pushes), and
+    (so the first reading cut that body where bash does not), no command of it can run a substitution's output as
+    code (quiet_only: `eval "$(echo "x; git push origin main")"` is denied by the cut alone, and bash pushes), and
     the text with those quotes escaped passes every rule, as does the text with the substitutions taken out of their
     strings. The passes that reading used replace
     the ones the first reading used."""
@@ -3408,7 +3513,7 @@ def nest_allows(j, judged):
     if not ok or v == judged:
         return False
     flat = nest_view(judged, True)[0]
-    if runs_text(Judge.lex(Judge.strip_comments(flat))):
+    if not quiet_only(Judge.lex(Judge.strip_comments(flat))):
         return False
     ps = j.passes
     used, consume, ps.used, ps.consume = ps.used, ps.consume, [], []

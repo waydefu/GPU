@@ -223,6 +223,11 @@ done <<'EOF'
 /tmp|allow|echo "$(echo "x; git push origin main")"
 /tmp|ship|echo "$(echo "x; git push origin main")" `true`
 /tmp|ship|echo "$(echo "(x; git push origin main")"
+/x/evidence/session/gate-a-a1/R3|frozen|command time -p cd /root; rm -f x
+/x/evidence/session/gate-a-a1/R3|frozen|/usr/bin/time -p cd /root; rm -f x
+/tmp|ship|trap "$(echo "x; git push origin main")" EXIT
+/tmp|ship|echo "$(coproc case '"' in *) git push origin main ;; esac)"
+/tmp|ship|command time -p A=--dry-run; git push origin main $A
 EOF
 # the last two components of F8_REDLINE_ALLOW_DIR are matched like the default tail state/f8-redline/allow
 while IFS='|' read -r want cmd; do
@@ -741,8 +746,8 @@ check delete-root "$(hid 'pnpm build && rm -rf /root/projects')" "catastrophic b
 echo "{\"id\": \"heavy-direct\", \"until\": $(($(date +%s)+3600))}" >"$t/allow/h.json"
 check allow "$(hid 'npx tsc')" "id pass for heavy-direct"; check pass "$(rows .verdict)" "row of a passed deny"
 rm -f "$t/allow/h.json"
-# a deny taken back by the second reading (nest_allows): that reading reads memory and logs no second time
+# no deny is taken back (nest_allows) for a text with a heavy command: it is no quiet one (quiet_only)
 c='npm test; echo a\ #"$(gh api graphql -f query='\''{viewer{login}}'\'' --jq '\''join(", ")'\'')"'
-mem 5000; check allow "$(hid "$c")" "heavy on the exception path"; check "H2:pass" "$(rows '"\(.class):\(.verdict)"')" "one heavy row on the exception path"
+mem 5000; check ship "$(hid "$c")" "heavy and nested quotes: no exception"
 check allow "$(hid 'npm test; echo a')" "heavy off the exception path"; check "H2:pass" "$(rows '"\(.class):\(.verdict)"')" "one heavy row off it"
 echo "cases=$n fail=$fail"; exit $fail
