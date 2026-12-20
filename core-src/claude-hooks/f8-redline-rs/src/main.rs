@@ -2489,7 +2489,6 @@ struct Judge<'a> {
     counting: bool, // extra_checks is running: evaluate and expand count their characters in work
     work: usize,    // characters extra_checks read, and made for its queue (past WORK_MAX: big-var)
     spent: bool,    // work passed WORK_MAX: nothing more is read
-    esc: Option<(String, String)>, // nest_allows: (the text with nested quotes escaped, the nest view of the text as written)
     hv: Option<(Option<u64>, i64, u64)>, // heavy_direct ran: (MemAvailable kB, now, ramp MB), read and logged once per command
     alog: Vec<Rc<str>>,       // the names of the shell variables given a new value, in order
     tainted: Rc<HashSet<Rc<str>>>, // names a subshell gave a value that is still there after it (evaluate, nested)
@@ -2796,11 +2795,7 @@ impl Judge<'_> {
             if decodes(text) {
                 self.queue(|| Extra::View(text.to_string(), carry), on_device, depth, self.queued, 0)?;
             }
-            // nest_allows: the escaped text is no text of bash's; its view is the one of the text it was made from
-            let flat = match &self.esc {
-                Some((e, h)) if e == text => h.clone(),
-                _ => nest_view(text, true).0,
-            };
+            let flat = nest_view(text, true).0;
             if flat != text {
                 self.queue(|| Extra::Nest(flat), on_device, depth, self.queued, 0)?;
             }
@@ -3093,6 +3088,8 @@ impl Judge<'_> {
             return Ok(());
         }
         let cut = self.seg_end.contains('`'); // read before the substitutions below evaluate (and reset it)
+        // the last word was cut by an unquoted $(…): `a$` before the `(`; the rest of it and the words after are unseen
+        let scut = self.seg_end.contains('(') && toks.last().is_some_and(|t| t.ends_with('$'));
         let wrapped = toks.iter().any(|t| has(HEAVY_QUEUE, basename(t)));
         for t in toks {
             // $(...) / `...` inside quoted tokens still run
@@ -3407,7 +3404,7 @@ impl Judge<'_> {
         // catastrophic: GitHub, publishing, recursive deletes, block devices, the guard itself, memory. Judged before
         // the f8-ship reroute, so `gh api -X DELETE repos/o/r` is repo-delete, not ship.
         self.catastrophic(&w, &rest, &raw_rest, ctx, on_device, &writes)?;
-        if self.client.is_empty() && (w == "git" || w == "gh") && (cfg_env || publishes(&w, &raw_rest, cut, in_xargs)) {
+        if self.client.is_empty() && (w == "git" || w == "gh") && (cfg_env || publishes(&w, &raw_rest, cut, in_xargs, scut)) {
             self.deny("ship", R_SHIP)?;
         }
         // rule 18: git that turns the pre-push scan off (every client; a Claude push was denied as ship above)
@@ -5018,7 +5015,8 @@ fn hooks_off(rest: &[String], git_env: bool) -> bool {
     }
     git_env || opts.iter().any(|a| a.starts_with("--no-veri") && "--no-verify".starts_with(a))
 }
-fn publishes(w: &str, rest: &[String], opaque: bool, xargs: bool) -> bool {
+/// scut: the last word was cut by an unquoted $(…).
+fn publishes(w: &str, rest: &[String], opaque: bool, xargs: bool, scut: bool) -> bool {
     let valued = if w == "git" { GIT_VALUED } else { GH_VALUED };
     let mut pos: Vec<&str> = Vec::new();
     let mut k = 0;
@@ -5149,6 +5147,17 @@ fn publishes(w: &str, rest: &[String], opaque: bool, xargs: bool) -> bool {
     }
     let endpoint = pos.get(1).copied().unwrap_or("");
     let gql = endpoint == "graphql" || endpoint == "/graphql";
+    if scut {
+        // `pulls/1/merg$(echo e -X PUT)`, `repos/o/r -f d=$(echo x -X DELETE)`: bash adds the words the cut hid, read or
+        // not. Only a cut field value on a REST path that every method may write (not the repository itself, not
+        // git/refs) passes on to the checks below: what the hidden words can change there is allowed anyway.
+        let last = rest.last().map_or("", |s| s.as_str());
+        let prev = if rest.len() > 1 { rest[rest.len() - 2].as_str() } else { "" };
+        let value = matches!(prev, "-f" | "-F" | "--field" | "--raw-field") || last.starts_with("--field=") || last.starts_with("--raw-field=");
+        if gql || !value || !rest_governance(endpoint, "POST", false, &[]) {
+            return true;
+        }
+    }
     if method.as_ref().is_some_and(|m| {
         let m = m.to_uppercase();
         m == "GET" || m == "HEAD"
@@ -5745,7 +5754,6 @@ impl<'a> Judge<'a> {
             counting: false,
             work: 0,
             spent: false,
-            esc: None,
             hv: None,
             alog: Vec::new(),
             tainted: Rc::default(),

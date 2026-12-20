@@ -299,6 +299,18 @@ allow	Bash	gh api repos/a/b/issues/1/comments -f body=hi
 allow	Bash	gh api --method=PATCH repos/a/b
 allow	Bash	gh api -XDELETE repos/a/b/git/refs/heads/x
 allow	Bash	gh api repos/a/b/pulls --input body.json
+deny	Bash	gh api repos/o/r/pulls/1/merg$(echo e -X PUT)
+deny	Bash	gh api -X GET repos/o/r/pulls/1/merg$(echo e -X PUT)
+deny	Bash	gh api repos/o/r/pulls/1/$(echo merge) -X PUT
+deny	Bash	gh api repos/o/r/pulls/1/merge -H a$(echo b -X PUT)
+deny	Bash	gh api repos/o/r/commits/$(git rev-parse HEAD)
+allow	Bash	gh api "repos/o/r/commits/$(git rev-parse HEAD)"
+allow	Bash	n=$(gh api repos/o/r/pulls --jq length)
+allow	Bash	gh api repos/o/r/pulls/$N
+deny	Bash	gh api repos/o/r -f description=$(echo x -X DELETE)
+deny	Bash	gh api repos/o/r/git/refs/heads/x -X DELETE -f a=$(echo b)
+deny	Bash	gh api graphql -f query=query{viewer{login}} -f x=$(echo y)
+allow	Bash	gh api repos/o/r/issues/1/comments -f body=$(cat note.txt)
 allow	Bash	gh api repos/a/b/pulls
 allow	Bash	gh api -X GET search/issues -f q=x
 allow	Bash	gh api --paginate repos/a/b/pulls/1/comments
