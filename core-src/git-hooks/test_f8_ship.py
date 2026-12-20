@@ -503,7 +503,7 @@ class Ship(unittest.TestCase):
 
     def test_visual_an_owed_look_is_after_the_merge_whatever_github_says(self):
         head = self.visual_setup({"post": ["band/*"]}, {"band/x.tsx": "1\n"})
-        before = self.image("before.png", b"b", age=-5)  # recorded before the merge, its file time is later
+        before = self.image("before.png", b"b", age=-60)  # recorded before the merge, its file time is later
         self.assertEqual(self.ship("visual", "pass", "7", before)[0], 0)
         self.assertEqual(self.ship("merge", "7")[0], 0)
         self.write_view(head, state="OPEN")  # GitHub may still say so right after the merge
