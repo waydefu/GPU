@@ -1199,6 +1199,311 @@ def decodes(text):
     return "$'" in text or '$"' in text or '\\\n' in text or '#' in text
 
 
+NEST_DELIM = ' \t\n;&|()<>'
+NEST_CMD = {"then", "do", "else", "elif", "if", "while", "until", "{", "!", "time"}  # a command word follows
+NEST_WORD = re.compile(r'[^ \t\n;&|()<>\'"\\$`]+')
+NEST_QUOTED = re.compile(r'[^\\"$`]+')  # inside "..."
+NEST_BRACE = re.compile(r'[^\\"\'$`}]+')  # inside ${...}
+
+
+class NestFrame:
+    """What nest_view is inside: C a command text (the whole text, a `$(...)` body, or `$((...))` with arith),
+    D a "..." string, B a `${...}`. dq: the first reading's lexer is inside double quotes here."""
+    __slots__ = ("kind", "dq", "sp", "q", "arith", "par", "cs", "cmd", "ws", "hd", "o0", "b0", "adj", "tr", "oq", "re",
+                 "tm")
+
+    def __init__(self, kind, dq):
+        self.kind, self.dq = kind, dq
+        self.sp = False  # holds a quote, backslash, parenthesis, backtick, comment or here-doc
+        self.q = self.arith = False  # C: a `$(...)` inside double quotes; `$((...))`
+        self.par, self.cs, self.cmd, self.ws, self.hd = 0, [], True, True, []  # C: open `(`, `case` states (W before
+        # `in`, P in a pattern, B in a branch), a command word is next, a word starts here, here-docs not yet read
+        self.tm = 0  # C: the last word was `time` (1) or `time -p` (2), with only blanks since: `-p`, `--` are its options
+        self.o0 = self.b0 = 0  # C: where its `$(` is in the output, where its body starts in the text
+        self.adj = False  # C: its `$(` comes right after the opening quote of the string
+        self.tr, self.oq, self.re = False, -1, False  # D: its quotes are dropped (a "..." in a `${...}` in a "..."),
+        # where its (last) opening quote is in the output, and whether that one was put there after a hoisted `$(...)`
+
+
+def nest_view(text, hoist):
+    """The text with the quotes inside a `$(...)` that is itself inside double quotes read as bash reads them: there
+    `"` starts a string of its own, while the first reading's lexer ends the outer one at it. -> (view, ok).
+    hoist: every such substitution that holds a quote, backslash, parenthesis, backtick, comment or here-doc is taken
+    out of its string (`"a $(b "c d") e"` becomes `"a "$(b "c d")" e"`, `x="$(b "c")"` becomes `x=$(b "c")`), at every
+    depth, so the first reading's lexer reads the body flat, as it reads an unquoted `$(...)`; so is a backtick
+    substitution inside double quotes that holds a `"` (its body is not read further). The end of a body is
+    found as bash finds it: quotes, `$'..'`, backticks, `${..}`, `$((..))`, `( )`, comments, here-doc bodies and
+    `case` patterns do not end it. A `"` inside a `${...}` inside double quotes is dropped.
+    not hoist: the outermost such substitutions stay where they are, with each `"`, and each backslash before a `"`
+    or a backslash, of the body escaped, so that the lexer makes one word of the string with the body in it as bash
+    has it. ok says that this is the whole of what bash reads otherwise: False when the text has anything not
+    supported there (`<<`, a backslash-newline, a backtick, `$'`, `$"`, `$((`, `case`, a `"` inside a `${...}`
+    inside double quotes, such a substitution with quotes inside another one, a body whose parentheses do not pair up
+    the way Judge.substs counts them, or a quote, `$(`, `${` or `(` left open)."""
+    if '"' not in text or '$(' not in text and '`' not in text:
+        return text, True
+    ok = hoist or not ('<<' in text or '\\\n' in text or '`' in text or "$'" in text)
+    n, i, out, qn, lines = len(text), 0, [], 0, None
+    stack = [NestFrame('C', False)]
+
+    def push_sub(p):  # at `$(`
+        nonlocal i, qn, ok
+        p.sp = True
+        f = NestFrame('C', False)
+        if text.startswith('$((', i):
+            f.arith, f.dq, f.par, ok = True, p.dq, 1, ok and hoist
+            out.append('$((')
+            i += 3
+        else:
+            f.q, f.o0, f.b0 = p.dq, len(out), i + 2
+            f.adj = p.kind == 'D' and not p.tr and p.oq == len(out) - 1
+            qn += f.q
+            out.append('$(')
+            i += 2
+        stack.append(f)
+
+    def skip_tick(f):  # a backtick substitution: up to the next backtick that is not escaped
+        nonlocal i, ok
+        j = i + 1
+        while j < n and text[j] != '`':
+            j += 2 if text[j] == '\\' else 1
+        j = min(j + 1, n)
+        out.append(text[i:j])
+        i, ok, f.sp = j, False, True
+
+    def skip_ansi(f):  # $'...'
+        nonlocal i, ok
+        j = i + 2
+        while j < n and text[j] != "'":
+            j += 2 if text[j] == '\\' else 1
+        j = min(j + 1, n)
+        out.append(text[i:j])
+        i, ok, f.sp = j, False, True
+
+    def skip_sq(f):  # '...'
+        nonlocal i, ok
+        j = text.find("'", i + 1)
+        if j < 0:
+            j, ok = n - 1, False
+        out.append(text[i:j + 1])
+        i, f.sp = j + 1, True
+
+    while i < n:
+        f, c = stack[-1], text[i]
+        if c == '\\':
+            out.append(text[i:i + 2])
+            i, f.sp, f.ws, f.cmd = i + 2, True, False, False
+        elif c == '`':
+            skip_tick(f)
+            f.ws = f.cmd = False
+            if hoist and f.dq and '"' in out[-1] and out[-1].endswith('`', 1):  # as a `$(...)` that holds a quote
+                out[-1] = '"' + out[-1] + '"'
+        elif f.kind == 'D':
+            if c == '"':
+                stack.pop()
+                p = stack[-1]
+                p.sp = True
+                if f.re and f.oq == len(out) - 1:  # nothing after a hoisted `$(...)`: no empty string is left
+                    out[f.oq] = ''
+                elif not f.tr:
+                    out.append('"')
+                i += 1
+            elif text.startswith('$(', i):
+                push_sub(f)
+            elif text.startswith('${', i):
+                out.append('${')
+                i += 2
+                stack.append(NestFrame('B', True))
+            else:
+                m = NEST_QUOTED.match(text, i)
+                e = m.end() if m else i + 1
+                out.append(text[i:e])
+                i = e
+        elif f.kind == 'B':
+            if c == '}':
+                stack.pop()
+                stack[-1].sp |= f.sp
+                out.append('}')
+                i += 1
+            elif c == '"':
+                f.sp = True
+                d = NestFrame('D', True)
+                if f.dq:
+                    d.tr, ok = True, False
+                else:
+                    out.append('"')
+                    d.oq = len(out) - 1
+                stack.append(d)
+                i += 1
+            elif c == "'" and not f.dq:
+                skip_sq(f)
+            elif text.startswith('$(', i):
+                push_sub(f)
+            elif text.startswith('${', i):
+                out.append('${')
+                i += 2
+                stack.append(NestFrame('B', f.dq))
+            elif text.startswith("$'", i) and not f.dq:
+                skip_ansi(f)
+            else:
+                m = NEST_BRACE.match(text, i)
+                e = m.end() if m else i + 1
+                out.append(text[i:e])
+                i = e
+        elif c == "'":
+            skip_sq(f)
+            f.ws = f.cmd = False
+        elif c == '"':
+            f.sp, f.ws, f.cmd = True, False, False
+            out.append('"')
+            d = NestFrame('D', True)
+            d.oq = len(out) - 1
+            stack.append(d)
+            i += 1
+        elif c == '$':
+            if text.startswith('$(', i):
+                push_sub(f)
+            elif text.startswith('${', i):
+                out.append('${')
+                i += 2
+                stack.append(NestFrame('B', f.dq))
+            elif text.startswith("$'", i):
+                skip_ansi(f)
+            else:
+                ok = ok and not text.startswith('$"', i)
+                out.append('$')
+                i += 1
+            f.ws = f.cmd = False
+        elif c == '#' and f.ws and not f.arith:  # a comment
+            e = text.find('\n', i)
+            e = n if e < 0 else e
+            out.append(text[i:e])
+            i, f.sp = e, True
+        elif c == '<' and text.startswith('<<', i) and not f.arith:
+            if text.startswith('<<<', i):
+                out.append('<<<')
+                i += 3
+            else:  # a here-doc: its body starts after the next newline of this command text
+                k = i + 2
+                tabs = text.startswith('-', k)
+                k += tabs
+                while k < n and text[k] in ' \t':
+                    k += 1
+                d = []
+                while k < n and text[k] not in NEST_DELIM:
+                    ch = text[k]
+                    if ch == '\\':
+                        d.append(text[k + 1:k + 2]); k += 2
+                    elif ch in '\'"':
+                        e = text.find(ch, k + 1)
+                        if e < 0:
+                            break
+                        d.append(text[k + 1:e]); k = e + 1
+                    else:
+                        d.append(ch); k += 1
+                k = min(k, n)
+                if d:
+                    f.hd.append((''.join(d), tabs))
+                out.append(text[i:k])
+                i, f.sp = k, True
+            f.ws, f.tm = True, 0
+        elif c == '\n':
+            out.append(c)
+            i, f.ws, f.cmd, f.tm = i + 1, True, True, 0
+            if f.hd and lines is None:  # line -> where it starts, built once: an unterminated `<<X` per line is linear
+                lines, k = ({}, {}), 0
+                for ln in text.split('\n'):
+                    lines[0].setdefault(ln, []).append(k)
+                    lines[1].setdefault(ln.lstrip('\t'), []).append(k)
+                    k += len(ln) + 1
+            while f.hd:
+                d, tabs = f.hd.pop(0)
+                idx = lines[tabs].get(d, [])
+                k = bisect.bisect_left(idx, i)
+                if k == len(idx):  # no end line: nothing is skipped
+                    f.hd = []
+                    break
+                e = text.find('\n', idx[k])
+                e = n if e < 0 else e + 1
+                out.append(text[i:e])
+                i, f.sp = e, True
+        elif c in NEST_DELIM:
+            st = f.cs[-1] if f.cs else ''
+            e = i + 1
+            if c == '(':
+                f.par += st != 'P'
+                f.sp = True
+            elif c == ')':
+                if st == 'P':
+                    f.cs[-1], f.sp = 'B', True
+                elif f.par:
+                    f.par, f.sp = f.par - 1, True
+                elif len(stack) == 1:
+                    ok = False
+                else:  # the end of this `$(...)`
+                    stack.pop()
+                    p = stack[-1]
+                    p.sp = True
+                    out.append(')')
+                    i += 1
+                    if f.q:
+                        qn -= 1
+                        if not f.sp:
+                            pass
+                        elif hoist:
+                            flat = p.kind == 'D' and not p.tr
+                            if f.adj:
+                                out[p.oq] = ''
+                            else:
+                                out[f.o0] = '"$('
+                            out.append('"')
+                            if flat:
+                                p.oq, p.re = len(out) - 1, True
+                        elif qn:
+                            ok = False
+                        else:
+                            body, d = text[f.b0:i - 1], 1
+                            for ch in body:  # Judge.substs ends the body where its count of parentheses does
+                                d += (ch == '(') - (ch == ')')
+                                if not d:
+                                    break
+                            ok = ok and d == 1
+                            del out[f.o0 + 1:]
+                            out.append(re.sub(r'\\(?=[\\"])|"', lambda m: '\\' + m.group(), body) + ')')
+                    continue
+            elif c == ';' and st == 'B' and text[i + 1:i + 2] in (';', '&'):
+                f.cs[-1], e = 'P', i + 2
+            out.append(text[i:e])
+            i, f.ws = e, True
+            f.cmd = f.cmd or c not in ' \t<>'
+            if c not in ' \t':
+                f.tm = 0
+        else:
+            m = NEST_WORD.match(text, i)
+            w, e = m.group(), m.end()
+            if f.ws and not f.arith and (e == n or text[e] in NEST_DELIM):  # a whole plain word
+                st = f.cs[-1] if f.cs else ''
+                if w == "case":  # wherever it is: bash reads it as the keyword after `coproc [NAME]`, `function NAME` too
+                    ok = ok and hoist
+                if w == "case" and f.cmd:
+                    f.cs.append('W')
+                elif w == "in" and st == 'W':
+                    f.cs[-1] = 'P'
+                elif w == "esac" and (st == 'P' or st == 'B' and f.cmd):
+                    f.cs.pop()
+                # `time [-p] [--]`: bash reads these two as options of the keyword, and a command word follows them
+                opt = f.cmd and (f.tm == 1 and w == "-p" or f.tm and w == "--")
+                f.tm = 2 if opt and w == "-p" else 1 if f.cmd and w == "time" else 0
+                f.cmd = opt or w in NEST_CMD
+            else:
+                f.cmd, f.tm = False, 0
+            out.append(w)
+            i, f.ws = e, False
+    if len(stack) > 1 or stack[0].par or stack[0].cs:
+        ok = False
+    return ''.join(out), ok
+
+
 def pipe_shell(toks):
     """A simple command on this line (lexed) that may run a script read from the pipe: its command word, after
     assignments and keywords, is a shell, su or eval, or a wrapper (`env`, `timeout`, `time -p`, `xargs`, a launcher,
@@ -1223,6 +1528,14 @@ def pipe_shell(toks):
         else:
             seg.append(t)
     return False
+
+
+def time_opts(args):
+    """args without the options of a `time` before them: the keyword's `-p` and `--`, time(1)'s (`-o`, `-f` take a
+    value). The command word is the first word after them."""
+    while args and args[0].startswith('-'):
+        args = args[2:] if args[0] in ('-o', '-f', '--output', '--format') else args[1:]
+    return args
 
 
 def heavy_env(k):
@@ -1510,6 +1823,13 @@ class Judge:
         self.counting = False  # extra_checks is running: evaluate and expand count their characters in work
         self.work = 0  # characters extra_checks read, and made for its queue (past WORK_MAX: big-var)
         self.spent = False  # work passed WORK_MAX: nothing more is read
+        self.esc = None  # nest_allows: (the text with nested quotes escaped, the nest view of the text as written)
+        self.hv = None  # heavy_direct ran: (MemAvailable kB, now, ramp MB), read and logged once per command (nest_allows)
+        self.alog = []  # the names of the shell variables given a new value, in order
+        self.tainted = set()  # names a subshell gave a value that is still there after it (evaluate, nested)
+        self.leak = False  # a tainted variable was read: the command is judged again scoped (extra_checks, scope)
+        self.scoped = False  # that second judgment is running: each subshell works on a copy of the variables
+        self.root = None  # the command text, until it is queued for it
 
     def deny(self, rid, r, zh="", hint=""):
         if not self.passes.lift(rid, self.sha, self.word, (rid, r, self.sha, self.word, zh, hint)):
@@ -1571,16 +1891,19 @@ class Judge:
         return res
 
     @staticmethod
-    def heredocs(text):
-        """Split here-doc bodies out. Returns (main_text, [(heredoc_line, body)])."""
+    def heredocs(text, carry=False):
+        """Split here-doc bodies out. Returns (main_text, [(heredoc_line, body)]).
+        carry (a nest view, see extra_checks): a quote left open at the end of a line is still open on the next one
+        and a comment holds no quote, where the first reading takes every line as starting outside quotes."""
         lines, main, bodies, i = text.split('\n'), [], [], 0
+        st = [False, False] if carry else None
         exact, loose = {}, {}  # line -> indices, built once: an unterminated `<<X` per line is linear, not quadratic
         for k, ln in enumerate(lines):
             exact.setdefault(ln, []).append(k)
             loose.setdefault(ln.strip(), []).append(k)  # `<<-`: lstrip('\t') then strip() == strip()
         while i < len(lines):
             line = lines[i]
-            pos = Judge._heredoc_pos(line)
+            pos = Judge._heredoc_pos(line, st)
             if pos is None:
                 main.append(line); i += 1; continue
             m = re.match(r'<<(-?)\s*([\'"]?)([^\s\'";|&)<>]+)\2', line[pos:])
@@ -1605,14 +1928,18 @@ class Judge:
         return main + ''.join('\n' + b for h, b in bodies if not any(interp(os.path.basename(w)) for w in Judge.lex(h)))
 
     @staticmethod
-    def _heredoc_pos(line):
-        sq = dq = False
-        arith = 0
+    def _heredoc_pos(line, st=None):
+        """Where the first `<<` outside quotes is. st: [in '..', in ".."] at the start of the line, updated to the end
+        of the line (heredocs with carry)."""
+        sq, dq = st or (False, False)
+        arith, found = 0, None
         i = 0
         while i < len(line):
             c = line[i]
             if c == '\\' and not sq:
                 i += 2; continue
+            if st is not None and c == '#' and not sq and not dq and (i == 0 or line[i - 1] in ' \t;&|('):
+                break
             if c == "'" and not dq:
                 sq = not sq
             elif c == '"' and not sq:
@@ -1623,17 +1950,26 @@ class Judge:
                 if arith and line.startswith('))', i):
                     arith -= 1; i += 2; continue
                 if not arith and line.startswith('<<', i) and not line.startswith('<<<', i) and (i == 0 or line[i - 1] != '<'):
-                    return i
+                    if st is None:
+                        return i
+                    if found is None:
+                        found = i
             i += 1
-        return None
+        if st is not None:
+            st[:] = sq, dq
+        return found
 
     def heavy_direct(self):
         """Rule 17, after every other rule has let the command through (a catastrophic deny must not hide behind a
         reroute). The neediest match decides for the whole command; memory is read only when there is one."""
         if not self.heavy:
             return
-        kb, now = mem_kb(), heavy_now()
-        mb, ramp = None if kb is None else kb // 1024, heavy_ramp(now)
+        first = self.hv is None
+        if first:
+            now = heavy_now()
+            self.hv = (mem_kb(), now, heavy_ramp(now))
+        kb, now, ramp = self.hv
+        mb = None if kb is None else kb // 1024
         cls, word = max(self.heavy, key=lambda x: HEAVY_NEED_MB[x[0]])  # the first of equals
         thr, verdict = HEAVY_FLOOR_MB + HEAVY_NEED_MB[cls] + ramp, "pass"
         try:
@@ -1644,15 +1980,38 @@ class Judge:
             verdict = "deny"
             raise
         finally:
-            heavy_log([{"ts": now, "client": self.client or "claude", "class": c, "need": HEAVY_NEED_MB[c], "mem_mb": mb,
-                        "ramp_mb": ramp, "verdict": verdict, "cmd_sha": self.sha} for c, _ in self.heavy])
+            if first:
+                heavy_log([{"ts": now, "client": self.client or "claude", "class": c, "need": HEAVY_NEED_MB[c], "mem_mb": mb,
+                            "ramp_mb": ramp, "verdict": verdict, "cmd_sha": self.sha} for c, _ in self.heavy])
 
     # ---------- evaluation ----------
-    def nested(self, text, on_device, depth, queued):
-        """evaluate text that an f8-heavy/f8-shot command runs (queued) or that inherits the caller's state."""
+    def nested(self, text, on_device, depth, queued, same=False):
+        """evaluate text that an f8-heavy/f8-shot command runs (queued) or that inherits the caller's state.
+        same: the shell that runs it is the caller's (eval). Any other text (a `$(...)` or backtick body, a child
+        shell's script) runs in a shell of its own, whose variables do not reach the caller (sub_end)."""
         old, self.queued = self.queued, self.queued or queued
+        n, own = len(self.alog), self.scoped and not same
+        if own:
+            self.spend(1 + len(self.vars))
+            saved = dict(self.vars)
         self.evaluate(text, on_device, depth)
         self.queued = old
+        if not same:
+            self.sub_end(n, saved if own else None)
+
+    def sub_end(self, n, saved):
+        """A subshell ends: what it assigned (the names logged since n) does not reach the text after it. Read scoped,
+        the variables are again the copy made at its start (saved); otherwise those names are tainted."""
+        if n != len(self.alog):
+            if saved is not None:
+                self.vars, self.vars_dirty = saved, True
+            elif not self.scoped:
+                self.tainted.update(self.alog[n:])
+
+    def var(self, name, dflt):
+        if name in self.tainted:
+            self.leak = True
+        return self.vars.get(name, dflt)
 
     def extra_checks(self):
         """The checks added after 88c01f5, run only once its evaluation (evaluate without view, unchanged) has let
@@ -1665,24 +2024,38 @@ class Judge:
         pipe: a here-doc whose operator line ends in a pipe (`cat <<Q |`) feeds its body to the pipeline that goes on
         after the body: judged when a command word of that line is a shell (pipe_shell), as a body is when its own
         line names one.
-        Each text is judged from the variables as they were when it was queued (the first reading's later
-        assignments, which bash may read otherwise, do not reach it). Past WORK_MAX characters read: big-var
-        (spend)."""
+        nest: a text with every `$(...)` that is inside double quotes and holds quotes taken out of its string
+        (nest_view), read as the first reading reads any text, but with its here-docs cut by a scan that keeps the
+        quotes open from line to line (heredocs with carry; its view, cview, likewise): the first reading ends the
+        outer string at the first quote of the body and leaves the rest of the body in a word nobody judges.
+        scope: the command text once more, when a reading above read a variable whose value a subshell assigned (the
+        parentheses of `( )`, `$( )`, `<( )`, `>( )` as the lexer pairs them, a backtick body, a child shell's script;
+        the readings above keep such a value after the subshell, bash does not). This second judgment gives each
+        subshell a copy of the variables, and so does every text it queues. Not seen: a `case` pattern's `)` inside
+        a subshell (it ends the subshell here), a pipeline stage, a `&` job.
+        Each text is judged from the variables, and the tainted names, as they were when it was queued (the first
+        reading's later assignments, which bash may read otherwise, do not reach it). Past WORK_MAX characters read:
+        big-var (spend)."""
         self.counting = True
         self.spend(0)  # what the queue holds may be past it already
-        for kind, x, on_device, depth, queued, st in self.extra:  # judging queues more: they are read too
+        self.rescope()
+        for kind, x, on_device, depth, queued, st, scoped, tainted in self.extra:  # judging queues more: read too
             if self.spent:
                 break
-            texts = []  # (text, queued, view)
-            if kind == "view":
+            texts = []  # (text, queued, view, carry)
+            if kind in ("view", "cview"):
                 v = ansi_c(x)
                 if v != x.replace('\\\n', ' ') or re.search(r'\\[ \t;&|(]#', x):
-                    texts = [(v, queued, True)]
+                    texts = [(v, queued, True, kind == "cview")]
+            elif kind == "nest":
+                texts = [(x, queued, False, True)]
+            elif kind == "scope":
+                texts = [(x, queued, False, False)]
             elif kind == "stdin":
                 w, rest, herestr, seg = x
                 k = self.script_of(w, rest, True)[0]
                 if k is None or rest[k] in ("/dev/stdin", "/dev/fd/0", "/proc/self/fd/0"):
-                    texts = [(s, queued, False) for s in herestr + ([] if seg is None else echo_out(seg))]
+                    texts = [(s, queued, False, False) for s in herestr + ([] if seg is None else echo_out(seg))]
             else:
                 main, bodies = x
                 lines, b = main.split('\n'), 0  # each body's operator line is the next line of main equal to it
@@ -1700,8 +2073,8 @@ class Judge:
                         j += 1
                     ctoks = self.lex(self.strip_comments(lines[j])) if j < len(lines) else []
                     if pipe_shell(ctoks):
-                        texts.append((bodies[b - 1][1], queued or heredoc_queued(ptoks + ctoks), False))
-            for s, q, view in texts:
+                        texts.append((bodies[b - 1][1], queued or heredoc_queued(ptoks + ctoks), False, False))
+            for s, q, view, carry in texts:
                 if kind == "stdin" and len(s) > 65536:  # printf's format reuse multiplies; too large to judge
                     self.deny("big-var", R_WORK)
                     continue
@@ -1709,8 +2082,10 @@ class Judge:
                     break
                 self.restore(st)
                 old, self.queued = self.queued, q
-                self.evaluate(s, on_device, depth, view)
-                self.queued = old
+                self.scoped, self.tainted = scoped, set(tainted)
+                self.evaluate(s, on_device, depth, view, carry)
+                self.queued, self.scoped = old, False
+            self.rescope()
         self.spend(0)
 
     def spend(self, n):
@@ -1756,11 +2131,18 @@ class Judge:
     def queue(self, kind, x, on_device, depth, queued, made=0):
         """Queue x for extra_checks with the variables now. made: the characters made for it (expanded words), counted
         as work so that the queue holds no more than WORK_MAX of them."""
-        self.work += made
+        self.work += made + len(self.tainted)
         if self.work <= WORK_MAX:
-            self.extra.append((kind, x, on_device, depth, queued, self.snapshot()))
+            self.extra.append((kind, x, on_device, depth, queued, self.snapshot(), self.scoped,
+                               frozenset(self.tainted)))
 
-    def evaluate(self, text, on_device=False, depth=0, view=False):
+    def rescope(self):
+        """Queue the second judgment (extra_checks, scope) once a tainted variable was read."""
+        if self.leak and self.root is not None:
+            self.extra.append(("scope", self.root, False, 0, False, EMPTY_SNAP, True, frozenset()))
+            self.root = None
+
+    def evaluate(self, text, on_device=False, depth=0, view=False, carry=False):
         if depth > 4 or not text.strip():
             return
         if self.counting:  # extra_checks reads it, once per text, depth and variables
@@ -1769,18 +2151,22 @@ class Judge:
             if self.spent:
                 return
             if self.pristine():  # a text that decodes alike is read alike as a view and not (mode None)
-                key = (text, depth, on_device, self.snap[5], view if decodes(text) else None)
+                key = (text, depth, on_device, self.snap[5], view if decodes(text) else None, carry, self.scoped)
                 if key in self.read:
                     return
                 self.read.add(key)
         if view:  # extra_checks: the text as bash reads it
-            hmain, bodies = self.heredocs(text)
+            hmain, bodies = self.heredocs(text, carry)
             main = ansi_c(hmain)  # quotes read again without the here-doc bodies
         else:
             if decodes(text):
-                self.queue("view", text, on_device, depth, self.queued)
+                self.queue("cview" if carry else "view", text, on_device, depth, self.queued)
+            # nest_allows: the escaped text is no text of bash's; its view is the one of the text it was made from
+            flat = self.esc[1] if self.esc and text == self.esc[0] else nest_view(text, True)[0]
+            if flat != text:
+                self.queue("nest", flat, on_device, depth, self.queued)
             text = text.replace('\\\n', ' ')
-            hmain, bodies = self.heredocs(text)
+            hmain, bodies = self.heredocs(text, carry)
             main = self.strip_comments(hmain)
         # variables filled from a process listing, for `pids=$(pgrep x); kill $pids`
         # `(?<!\w)[^\WA-Za-z_]*` starts each try at a word's start (the name is the word from its first letter or `_`, as
@@ -1814,12 +2200,23 @@ class Judge:
         # an unquoted $(…) or `…` in command position: [closer, open depth, names f8-allow]; `args` then holds
         # True while the words after it (its arguments) are collected
         sub, args, ticks = None, False, 0
+        par = []  # per open `(` or backtick: len(self.alog) at it, the variables then when read scoped, which it is
         for t in toks + [';']:
             if t and all(c in PUNCT for c in t) and not ('<' in t or '>' in t) or t in ('<(', '>('):
                 ctx["piped_in"] = piped  # this segment's stdin comes from a pipe
                 self.seg_end = t  # a word cut by a backtick continues with output not known before the shell runs
                 self.head = None
                 self.command(seg, ctx, on_device, depth)
+                for c in t:  # a subshell's variables are its own (nested)
+                    if c not in '()`':
+                        continue
+                    if c != '(' and par and (par[-1][2] == '`') == (c == '`'):  # the innermost one ends here
+                        n, saved, _ = par.pop()
+                        self.sub_end(n, saved)
+                    elif c != ')':
+                        if self.scoped:
+                            self.spend(1 + len(self.vars))
+                        par.append((len(self.alog), dict(self.vars) if self.scoped else None, c))
                 # what an echo/printf writes into a pipe: script text when the next command is an interpreter
                 ctx["pipe_text"] = ' '.join(seg[1:]) if seg[:1] in (["echo"], ["printf"]) else None
                 ctx["pipe_seg"] = seg  # and what it writes into a shell (echo_out, in command)
@@ -1899,9 +2296,9 @@ class Judge:
     def expand(self, toks):
         def val(m):
             name, dflt = m.group(1), m.group(2)
-            return self.vars.get(name, dflt if dflt is not None else m.group(0))
+            return self.var(name, dflt if dflt is not None else m.group(0))
         ref = r'\$\{(\w+)(?::?-([^}]*))?\}|\$(\w+)'
-        sub = lambda t: re.sub(ref, lambda m: val(m) if m.group(1) else self.vars.get(m.group(3), m.group(0)), t)
+        sub = lambda t: re.sub(ref, lambda m: val(m) if m.group(1) else self.var(m.group(3), m.group(0)), t)
         out = []
         for t in toks:
             if len(sub(t)) > 65536:  # `A=$A$A` repeated doubles each time; stop before memory runs out
@@ -1917,7 +2314,29 @@ class Judge:
             self.spend(sum(map(len, out)))
         return out
 
-    def command(self, toks, ctx, on_device, depth):
+    def time_read(self, toks, ctx, on_device, depth):
+        """The second reading of a command with a `time` that has options: what it denies, queues and counts stays;
+        what it assigns, exports, evals or cds to does not reach the first reading (88c01f5 reads none of it, and a
+        later command it denies must stay denied): ctx is a copy, the variables are put back."""
+        st = (self.vars.copy(), set(self.procvars), set(self.tmpvars), set(self.allowvars), self.cfg_home,
+              set(self.tainted), self.head, self.word)
+        n, dirty, serial = len(self.alog), self.vars_dirty, self.serial
+        done = False
+        try:
+            self.command(toks, dict(ctx), on_device, depth, True)
+            done = True
+        finally:
+            word = self.word  # a deny raised here logs the word of the command it denied
+            self.vars, self.procvars, self.tmpvars, self.allowvars, self.cfg_home, self.tainted, self.head, \
+                self.word = st
+            if not done:
+                self.word = word
+            del self.alog[n:]
+            self.vars_dirty = dirty or self.serial != serial  # a snapshot it took is not of these variables
+
+    def command(self, toks, ctx, on_device, depth, topt=False):
+        """topt: the second reading of a command with a `time` that has options (see there)."""
+        toks0, timed = toks, False
         if not toks:
             self.head = ""
             return
@@ -1931,9 +2350,11 @@ class Judge:
         self.head = None  # the command word once wrappers are stripped ("" when none): see evaluate
         raw0 = toks[0]
         frozen_ctx = ctx["pipe_frozen"] or ctx["blk_frozen"] > 0
-        if raw0 in BLOCK_OPEN or raw0 in SKIP_SEG:
+        if topt:  # the first reading counted the block
+            pass
+        elif raw0 in BLOCK_OPEN or raw0 in SKIP_SEG:
             if frozen_ctx or (raw0 in SKIP_SEG and any(fz(t) for t in toks)): ctx["blk_frozen"] += 1
-        if raw0 in BLOCK_CLOSE:
+        elif raw0 in BLOCK_CLOSE:
             ctx["blk_frozen"] = max(0, ctx["blk_frozen"] - 1)
         toks = self.expand(toks)
         # redirections
@@ -1968,6 +2389,16 @@ class Judge:
         env, in_xargs, queued, home_off = {}, False, False, False
         while args:
             a, b = args[0], os.path.basename(args[0])
+            if b == "time" and args[1:2] and args[1].startswith('-'):
+                # bash runs the word after time's options. 88c01f5 goes on with the option as the command word (below):
+                # the command is read a second time with the options skipped, on copies (time_read), so that
+                # reading only adds denies
+                if topt:
+                    args = time_opts(args[1:])
+                    continue
+                if not timed:
+                    timed = True
+                    self.time_read(toks0, ctx, on_device, depth)
             if a in KEYWORDS:
                 args = args[1:]
             elif a in SKIP_SEG:
@@ -1985,7 +2416,9 @@ class Judge:
                 if not args:  # a bare assignment sets a shell variable; a prefix one is per-command only
                     # `x=$(...)` is split by the lexer; a variable that names f8-allow stays a reference (rule 16)
                     self.vars_dirty = True
-                    self.vars.update({k: v for k, v in env.items() if v not in ('$', '`') and k not in self.allowvars})
+                    new = {k: v for k, v in env.items() if v not in ('$', '`') and k not in self.allowvars}
+                    self.alog += [k for k, v in new.items() if self.vars.get(k) != v]
+                    self.vars.update(new)
                     self.var_check(env.values())
             elif b in ("export", "local", "declare", "readonly", "typeset"):
                 # `declare -p F8_SHIP_SCAN` prints it and `export -n F8_SHIP_SCAN` unexports it: the bare name passes
@@ -2003,6 +2436,8 @@ class Judge:
                         k, v = x.split('=', 1)
                         if k not in self.allowvars:
                             self.vars_dirty = True
+                            if self.vars.get(k) != v:
+                                self.alog.append(k)
                             self.vars[k] = v
                         self.var_check([v])
                 return
@@ -2036,7 +2471,7 @@ class Judge:
                 while args and args[0].startswith('-'):
                     args = args[2:] if args[0] in ('-n', '-I', '-P', '-L', '-d', '-s', '-a', '-E') else args[1:]
             elif b == "eval":
-                return self.nested(' '.join(args[1:]), on_device, depth + 1, queued)
+                return self.nested(' '.join(args[1:]), on_device, depth + 1, queued, True)
             elif b in SHELLS | {"su"}:
                 for k, o in enumerate(args[1:], 1):
                     if re.fullmatch(r'-[a-z]*c[a-z]*', o) and k + 1 < len(args):
@@ -2058,6 +2493,8 @@ class Judge:
             if cls:
                 self.heavy.append((cls, w))
         allv = {**self.vars, **env}
+        if "DISPLAY" in self.tainted or "ANDROID_ADB_SERVER_PORT" in self.tainted:  # what the rules below read of it
+            self.leak = True
         if w in PATCHERS:
             self.patch_check(patch_paths('\n'.join(rest)), ctx)
         if self.client and w in SHELLS | {"su"} and not stdin_in and not [a for a in rest if not a.startswith('-')] \
@@ -2944,6 +3381,21 @@ def mem_kb():
         return None
 
 
+def bash_rules(j, judged):
+    """Every rule for a shell command text."""
+    shell = Judge.shell_text(judged)  # a python/perl/node/ruby here-doc body is not a shell command
+    if pgrep_wait(shell):
+        j.deny("pgrep-loop", R_PGREP)
+    if regex_bomb(shell):
+        j.deny("regex-bomb", R_REGEX)
+    if "${F8_SHIP_SCAN=" in shell or "${F8_SHIP_SCAN:=" in shell:  # rule 18: an expansion that assigns it
+        j.deny("scan-off", R_SCAN_OFF)
+    j.root = judged
+    j.evaluate(judged)
+    j.heavy_direct()
+    j.extra_checks()
+
+
 def decide(d, client="", passes=None):
     """Judge one Claude-shaped hook input -> None (allow) or (rule id, reason, cmd_sha, word, zh sentence, hint)."""
     tool = d.get("tool_name") or ""
@@ -2983,16 +3435,7 @@ def decide(d, client="", passes=None):
             if guard_file(resolve(judged, cwd)) or settings_off(resolve(judged, cwd), tool, ti):
                 j.deny("guard-delete", R_GUARD_EDIT, zh=ZH_GUARD_EDIT)
         elif tool in ("Bash", "Monitor", "mcp__terminal__run_in_terminal"):
-            shell = Judge.shell_text(judged)  # a python/perl/node/ruby here-doc body is not a shell command
-            if pgrep_wait(shell):
-                j.deny("pgrep-loop", R_PGREP)
-            if regex_bomb(shell):
-                j.deny("regex-bomb", R_REGEX)
-            if "${F8_SHIP_SCAN=" in shell or "${F8_SHIP_SCAN:=" in shell:  # rule 18: an expansion that assigns it
-                j.deny("scan-off", R_SCAN_OFF)
-            j.evaluate(judged)
-            j.heavy_direct()
-            j.extra_checks()
+            bash_rules(j, judged)
         elif tool == "F8Code":
             if CODE_SPAWN.search(judged):
                 j.deny("code-tool", R_CODE)

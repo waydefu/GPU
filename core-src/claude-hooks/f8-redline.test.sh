@@ -99,7 +99,8 @@ done <<'EOF'
 /tmp|allow|rm -rf .git
 /root/projects/x|deny|rm -rf .git
 EOF
-# rule ids (cwd|allow or the id|command): self-granted passes (rule 16) and glob cleanups (rule 12), both directions
+# rule ids (cwd|allow or the id|command): self-granted passes (rule 16) and glob cleanups (rule 12), both directions;
+# and quotes nested in a quoted $(...): the body gets the id it has when written directly (no deny is ever taken back)
 id_of() { local o; o=$(cat); [ -n "$o" ] || { echo allow; return; }; jq -r '.hookSpecificOutput.permissionDecisionReason' <<<"$o" | head -1 | sed 's/.*\[\([a-z-]*\) sha=[0-9a-f]\{12\}\]$/\1/'; }
 while IFS='|' read -r cwd want cmd; do
   got=$(jq -cn --arg c "$cwd" --arg v "$cmd" '{tool_name:"Bash",tool_input:{command:$v},cwd:$c}' | $HOOK | id_of)
@@ -209,6 +210,23 @@ done <<'EOF'
 /root/projects/waydefu-GPU|delete-root|rm -rf /root/projects/x/.git
 /root/projects/waydefu-GPU|guard-pass|python3 - <<< "open('/root/.local/state/f8-redline/allow/x.json','w')"
 /root/.local/state/f8-redline|allow|python3 <<< 'print(open("decisions.jsonl").read())'
+/tmp|ship|x="$(echo "a b"; git push origin main)"
+/tmp|ship|echo "$(echo "a b"; gh pr merge 12 --merge)"
+/tmp|ship|echo "${x:-$(echo "a b"; git push origin main)}"
+/tmp|delete-root|x="$(echo "a b"; rm -rf /root/projects)"
+/tmp|repo-delete|x="$(echo "a b"; gh repo delete a/b --yes)"
+/tmp|make-public|x="$(echo "a b"; gh repo edit a/b --visibility public)"
+/tmp|kill|x="$(echo "a b"; pkill node)"
+/tmp|kill|echo "$(echo "a b; pkill node")"
+/tmp|ship|echo "$(gh api graphql -f query='{viewer{login}}' --jq 'join(", ")')"
+/tmp|ship|echo "$(echo "x; git push origin main")"
+/tmp|ship|echo "$(echo "x; git push origin main")" `true`
+/tmp|ship|echo "$(echo "(x; git push origin main")"
+/x/evidence/session/gate-a-a1/R3|frozen|command time -p cd /root; rm -f x
+/x/evidence/session/gate-a-a1/R3|frozen|/usr/bin/time -p cd /root; rm -f x
+/tmp|ship|trap "$(echo "x; git push origin main")" EXIT
+/tmp|ship|echo "$(coproc case '"' in *) git push origin main ;; esac)"
+/tmp|ship|command time -p A=--dry-run; git push origin main $A
 EOF
 # the last two components of F8_REDLINE_ALLOW_DIR are matched like the default tail state/f8-redline/allow
 while IFS='|' read -r want cmd; do
@@ -727,4 +745,8 @@ check delete-root "$(hid 'pnpm build && rm -rf /root/projects')" "catastrophic b
 echo "{\"id\": \"heavy-direct\", \"until\": $(($(date +%s)+3600))}" >"$t/allow/h.json"
 check allow "$(hid 'npx tsc')" "id pass for heavy-direct"; check pass "$(rows .verdict)" "row of a passed deny"
 rm -f "$t/allow/h.json"
+# a heavy command with nested quotes: the deny stands (no deny is ever taken back), one heavy row
+c='npm test; echo a\ #"$(gh api graphql -f query='\''{viewer{login}}'\'' --jq '\''join(", ")'\'')"'
+mem 5000; check ship "$(hid "$c")" "heavy and nested quotes: denied"
+check allow "$(hid 'npm test; echo a')" "heavy alone"; check "H2:pass" "$(rows '"\(.class):\(.verdict)"')" "one heavy row"
 echo "cases=$n fail=$fail"; exit $fail

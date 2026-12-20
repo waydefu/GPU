@@ -2179,13 +2179,19 @@ fn substs(t: &str) -> Vec<String> {
     res
 }
 
-fn heredoc_pos(line: &[char]) -> Option<usize> {
-    let (mut sq, mut dq, mut arith, mut i) = (false, false, 0u64, 0);
+/// Where the first `<<` outside quotes is. st: (in '..', in "..") at the start of the line, updated to the end of
+/// the line (heredocs with carry). As Judge._heredoc_pos.
+fn heredoc_pos(line: &[char], st: Option<&mut (bool, bool)>) -> Option<usize> {
+    let (mut sq, mut dq) = st.as_deref().copied().unwrap_or((false, false));
+    let (mut arith, mut i, mut found) = (0u64, 0, None);
     while i < line.len() {
         let c = line[i];
         if c == '\\' && !sq {
             i += 2;
             continue;
+        }
+        if st.is_some() && c == '#' && !sq && !dq && (i == 0 || " \t;&|(".contains(line[i - 1])) {
+            break;
         }
         if c == '\'' && !dq {
             sq = !sq;
@@ -2203,12 +2209,18 @@ fn heredoc_pos(line: &[char]) -> Option<usize> {
                 continue;
             }
             if arith == 0 && starts_at(line, i, "<<") && !starts_at(line, i, "<<<") && (i == 0 || line[i - 1] != '<') {
-                return Some(i);
+                if st.is_none() {
+                    return Some(i);
+                }
+                found = found.or(Some(i));
             }
         }
         i += 1;
     }
-    None
+    if let Some(st) = st {
+        *st = (sq, dq);
+    }
+    found
 }
 
 /// re.match(r'<<(-?)\s*([\'"]?)([^\s\'";|&)<>]+)\2', s) -> (dash, word).
@@ -2241,8 +2253,11 @@ fn heredoc_match(s: &[char]) -> Option<(bool, String)> {
 }
 
 /// Split here-doc bodies out. Returns (main_text, [(heredoc_line, body)]).
-fn heredocs(text: &str) -> (String, Vec<(String, String)>) {
+/// carry (a nest view, see extra_checks): a quote left open at the end of a line is still open on the next one and
+/// a comment holds no quote, where the first reading takes every line as starting outside quotes.
+fn heredocs(text: &str, carry: bool) -> (String, Vec<(String, String)>) {
     let lines: Vec<&str> = text.split('\n').collect();
+    let mut st = (false, false);
     let (mut main, mut bodies, mut i) = (Vec::new(), Vec::new(), 0);
     // line content -> ascending line indices, so an unterminated `<<X` costs a lookup, not a rescan.
     // `<<-` compares lstrip('\t').strip(), which equals strip() since '\t' is whitespace.
@@ -2253,7 +2268,7 @@ fn heredocs(text: &str) -> (String, Vec<(String, String)>) {
     while i < lines.len() {
         let line = lines[i];
         let lc: Vec<char> = line.chars().collect();
-        let Some(pos) = heredoc_pos(&lc) else {
+        let Some(pos) = heredoc_pos(&lc, carry.then_some(&mut st)) else {
             main.push(line);
             i += 1;
             continue;
@@ -2396,9 +2411,11 @@ struct Ctx {
 
 /// What Judge.extra_checks judges, queued by evaluate and command (see extra_checks).
 enum Extra {
-    View(String),                                                 // a text evaluate read
+    View(String, bool),                                           // a text evaluate read, and whether with carry
+    Nest(String),                                                 // the nest view (nest_view) of a text evaluate read
     Stdin(String, Vec<String>, Vec<String>, Option<Vec<String>>), // a shell, its arguments, here-strings, the segment piped in
     Pipe(String, Vec<(String, String)>),                          // main text and here-doc bodies, as heredocs returns them
+    Scope(String),                                                // the command text, for the second judgment
 }
 
 /// Python's Deny: rule id, English reason, and for the user a sentence override and the f8-allow command asked for
@@ -2463,7 +2480,8 @@ struct Judge<'a> {
     client: String, // set for Codex/Hermes/AGY input (see to_claude)
     queued: bool, // inside the `bash -c`/eval text or here-doc of an f8-heavy/f8-shot command
     heavy: Vec<(usize, String)>, // (class 0-4 = H1-H5, word) of the heavy commands not run through f8-heavy
-    extra: VecDeque<(Extra, bool, u32, bool, Rc<Snap>)>, // what extra_checks judges: (what, on_device, depth, queued, variables then)
+    // what extra_checks judges: (what, on_device, depth, queued, variables then, scoped, tainted names then)
+    extra: VecDeque<(Extra, bool, u32, bool, Rc<Snap>, bool, Rc<HashSet<Rc<str>>>)>,
     snap: Rc<Snap>,   // the variables as last copied or restored (snapshot)
     serial: u64,      // of the last snapshot
     vars_dirty: bool, // a variable was assigned since self.snap (see pristine)
@@ -2471,6 +2489,13 @@ struct Judge<'a> {
     counting: bool, // extra_checks is running: evaluate and expand count their characters in work
     work: usize,    // characters extra_checks read, and made for its queue (past WORK_MAX: big-var)
     spent: bool,    // work passed WORK_MAX: nothing more is read
+    esc: Option<(String, String)>, // nest_allows: (the text with nested quotes escaped, the nest view of the text as written)
+    hv: Option<(Option<u64>, i64, u64)>, // heavy_direct ran: (MemAvailable kB, now, ramp MB), read and logged once per command
+    alog: Vec<Rc<str>>,       // the names of the shell variables given a new value, in order
+    tainted: Rc<HashSet<Rc<str>>>, // names a subshell gave a value that is still there after it (evaluate, nested)
+    leak: bool,               // a tainted variable was read: the command is judged again scoped (extra_checks, scope)
+    scoped: bool,             // that second judgment is running: each subshell works on a copy of the variables
+    root: Option<String>,     // the command text, until it is queued for it
 }
 
 /// vars, procvars, tmpvars, allowvars, cfg_home as copied by Judge.snapshot (names and values shared), its serial
@@ -2506,8 +2531,12 @@ impl Judge<'_> {
         // the first of the neediest (max_by_key would give the last)
         let Some(top) = self.heavy.iter().map(|(c, _)| HEAVY_NEED_MB[*c]).max() else { return Ok(()) };
         let Some(word) = self.heavy.iter().find(|(c, _)| HEAVY_NEED_MB[*c] == top).map(|(_, w)| w.clone()) else { return Ok(()) };
-        let (mb, now) = (mem_kb().map(|kb| kb / 1024), heavy_now());
-        let ramp = heavy_ramp(now);
+        let first = self.hv.is_none();
+        let (kb, now, ramp) = *self.hv.get_or_insert_with(|| {
+            let now = heavy_now();
+            (mem_kb(), now, heavy_ramp(now))
+        });
+        let mb = kb.map(|kb| kb / 1024);
         let thr = HEAVY_FLOOR_MB + top + ramp;
         let mut res = Ok(());
         if let Some(mb) = mb.filter(|&mb| mb < thr) {
@@ -2530,45 +2559,87 @@ impl Judge<'_> {
                 )
             })
             .collect();
-        heavy_log(&rows);
+        if first {
+            heavy_log(&rows);
+        }
         res
     }
 
-    /// evaluate text that an f8-heavy/f8-shot command runs (queued) or that inherits the caller's state.
-    fn nested(&mut self, text: &str, on_device: bool, depth: u32, queued: bool) -> R {
+    /// evaluate text that an f8-heavy/f8-shot command runs (queued) or that inherits the caller's state. same: the
+    /// shell that runs it is the caller's (eval); any other text runs in a shell of its own (sub_end). As nested.
+    fn nested(&mut self, text: &str, on_device: bool, depth: u32, queued: bool, same: bool) -> R {
         let old = self.queued;
         self.queued |= queued;
+        let n = self.alog.len();
+        let saved = if self.scoped && !same {
+            self.spend(1 + self.vars.len())?;
+            Some(self.vars.clone())
+        } else {
+            None
+        };
         let r = self.evaluate(text, on_device, depth, false);
         self.queued = old;
-        r
+        r?;
+        if !same {
+            self.sub_end(n, saved);
+        }
+        Ok(())
+    }
+
+    /// A subshell ends: what it assigned (the names logged since n) does not reach the text after it. Read scoped,
+    /// the variables are again the copy made at its start (saved); otherwise those names are tainted. As sub_end.
+    fn sub_end(&mut self, n: usize, saved: Option<HashMap<Rc<str>, Rc<str>>>) {
+        if n != self.alog.len() {
+            if let Some(v) = saved {
+                (self.vars, self.vars_dirty) = (v, true);
+            } else if !self.scoped {
+                Rc::make_mut(&mut self.tainted).extend(self.alog[n..].iter().cloned());
+            }
+        }
+    }
+
+    /// Queue the second judgment (extra_checks, scope) once a tainted variable was read. As rescope.
+    fn rescope(&mut self) {
+        if self.leak {
+            if let Some(t) = self.root.take() {
+                let st = Rc::new(Snap { cost: 1, ..Snap::default() });
+                self.extra.push_back((Extra::Scope(t), false, 0, false, st, true, Rc::default()));
+            }
+        }
     }
 
     /// The checks added after 88c01f5, run only once its evaluation (evaluate without view, unchanged) has let the
     /// command through. That evaluation only queues what they read (self.extra); each judges more text nested, so it
-    /// can only add a deny, never take a line away from the first reading. As Judge.extra_checks.
+    /// can only add a deny, never take a line away from the first reading. Nest: a text with every `$(...)` that
+    /// is inside double quotes and holds quotes taken out of its string, read as the first reading reads any text
+    /// but with its here-docs cut by a scan that keeps the quotes open from line to line (its view likewise). As
+    /// Judge.extra_checks.
     fn extra_checks(&mut self) -> R {
         self.counting = true;
         self.spend(0)?; // what the queue holds may be past it already
+        self.rescope();
         // judging queues more: they are read too
-        while let Some((x, on_device, depth, queued, st)) = self.extra.pop_front() {
+        while let Some((x, on_device, depth, queued, st, scoped, tainted)) = self.extra.pop_front() {
             if self.spent {
                 break;
             }
             let stdin = matches!(x, Extra::Stdin(..));
-            let mut texts: Vec<(String, bool, bool)> = Vec::new(); // (text, queued, view)
+            let mut texts: Vec<(String, bool, bool, bool)> = Vec::new(); // (text, queued, view, carry)
             match x {
-                Extra::View(t) => {
+                Extra::Nest(t) => texts.push((t, queued, false, true)),
+                Extra::Scope(t) => texts.push((t, queued, false, false)),
+                Extra::View(t, carry) => {
                     let v = ansi_c(&t);
                     let c: Vec<char> = t.chars().collect();
                     if v != t.replace("\\\n", " ") || c.windows(3).any(|w| w[0] == '\\' && " \t;&|(".contains(w[1]) && w[2] == '#') {
-                        texts.push((v, queued, true));
+                        texts.push((v, queued, true, carry));
                     }
                 }
                 Extra::Stdin(w, rest, herestr, seg) => {
                     let k = script_of(&w, &rest, true).0;
                     if k.is_none_or(|k| matches!(rest[k].as_str(), "/dev/stdin" | "/dev/fd/0" | "/proc/self/fd/0")) {
                         let piped = seg.map_or(Vec::new(), |s| echo_out(&s));
-                        texts.extend(herestr.into_iter().chain(piped).map(|s| (s, queued, false)));
+                        texts.extend(herestr.into_iter().chain(piped).map(|s| (s, queued, false, false)));
                     }
                 }
                 Extra::Pipe(main, bodies) => {
@@ -2593,12 +2664,12 @@ impl Judge<'_> {
                         let ctoks = if j < lines.len() { lex(&strip_comments(lines[j])) } else { Vec::new() };
                         if pipe_shell(&ctoks) {
                             let all: Vec<String> = ptoks.iter().chain(&ctoks).cloned().collect();
-                            texts.push((bodies[b - 1].1.clone(), queued || heredoc_queued(&all), false));
+                            texts.push((bodies[b - 1].1.clone(), queued || heredoc_queued(&all), false, false));
                         }
                     }
                 }
             }
-            for (s, q, view) in texts {
+            for (s, q, view, carry) in texts {
                 if stdin && s.chars().count() > 65536 {
                     // printf's format reuse multiplies; too large to judge
                     self.deny("big-var", R_WORK)?;
@@ -2610,10 +2681,12 @@ impl Judge<'_> {
                 self.restore(&st)?;
                 let old = self.queued;
                 self.queued = q;
-                let r = self.evaluate(&s, on_device, depth, view);
-                self.queued = old;
+                (self.scoped, self.tainted) = (scoped, tainted.clone());
+                let r = self.evaluate_c(&s, on_device, depth, view, carry);
+                (self.queued, self.scoped) = (old, false);
                 r?;
             }
+            self.rescope();
         }
         self.spend(0)
     }
@@ -2683,15 +2756,20 @@ impl Judge<'_> {
     /// Queue what x makes for extra_checks with the variables now. made: the characters made for it (expanded words),
     /// counted as work so that the queue holds no more than WORK_MAX of them. As Judge.queue.
     fn queue(&mut self, x: impl FnOnce() -> Extra, on_device: bool, depth: u32, queued: bool, made: usize) -> R {
-        self.work += made;
+        self.work += made + self.tainted.len();
         if self.work <= WORK_MAX {
             let st = self.snapshot()?;
-            self.extra.push_back((x(), on_device, depth, queued, st));
+            self.extra.push_back((x(), on_device, depth, queued, st, self.scoped, self.tainted.clone()));
         }
         Ok(())
     }
 
     fn evaluate(&mut self, text: &str, on_device: bool, depth: u32, view: bool) -> R {
+        self.evaluate_c(text, on_device, depth, view, false)
+    }
+
+    /// Judge.evaluate; carry: see heredocs.
+    fn evaluate_c(&mut self, text: &str, on_device: bool, depth: u32, view: bool, carry: bool) -> R {
         if depth > 4 || py_strip(text).is_empty() {
             return Ok(());
         }
@@ -2704,22 +2782,30 @@ impl Judge<'_> {
                 return Ok(());
             }
             // a text that decodes alike is read alike as a view and not (mode 2, Python None)
-            let mode = if decodes(text) { view as u8 } else { 2 };
+            let mode = if decodes(text) { view as u8 } else { 2 } + 4 * carry as u8 + 8 * self.scoped as u8;
             if self.pristine() && !self.read.insert((text.to_string(), depth, on_device, self.snap.serial, mode)) {
                 return Ok(());
             }
         }
         let (hmain, main, bodies) = if view {
             // extra_checks: the text as bash reads it
-            let (hmain, bodies) = heredocs(text);
+            let (hmain, bodies) = heredocs(text, carry);
             let main = ansi_c(&hmain); // quotes read again without the here-doc bodies
             (hmain, main, bodies)
         } else {
             if decodes(text) {
-                self.queue(|| Extra::View(text.to_string()), on_device, depth, self.queued, 0)?;
+                self.queue(|| Extra::View(text.to_string(), carry), on_device, depth, self.queued, 0)?;
+            }
+            // nest_allows: the escaped text is no text of bash's; its view is the one of the text it was made from
+            let flat = match &self.esc {
+                Some((e, h)) if e == text => h.clone(),
+                _ => nest_view(text, true).0,
+            };
+            if flat != text {
+                self.queue(|| Extra::Nest(flat), on_device, depth, self.queued, 0)?;
             }
             let text = text.replace("\\\n", " ");
-            let (hmain, bodies) = heredocs(&text);
+            let (hmain, bodies) = heredocs(&text, carry);
             let main = strip_comments(&hmain);
             (hmain, main, bodies)
         };
@@ -2759,13 +2845,32 @@ impl Judge<'_> {
         // an unquoted $(…) or `…` in command position: (closer, open depth, names f8-allow); `args` then holds
         // true while the words after it (its arguments) are collected
         let (mut sub, mut args, mut ticks): (Option<(char, i64, bool)>, bool, usize) = (None, false, 0);
+        // per open `(` or backtick: self.alog.len() at it, the variables then when read scoped, which it is
+        let mut par: Vec<(usize, Option<HashMap<Rc<str>, Rc<str>>>, char)> = Vec::new();
         toks.push(";".into());
         for t in toks {
             if (!t.is_empty() && all_punct(&t) && !(t.contains('<') || t.contains('>'))) || t == "<(" || t == ">(" {
                 ctx.piped_in = piped;
                 self.seg_end = t.clone();
                 self.head = None;
-                self.command(&seg, &mut ctx, on_device, depth)?;
+                self.command(&seg, &mut ctx, on_device, depth, false)?;
+                // a subshell's variables are its own (nested)
+                for ch in t.chars().filter(|x| matches!(x, '(' | ')' | '`')) {
+                    if ch != '(' && par.last().is_some_and(|p| (p.2 == '`') == (ch == '`')) {
+                        // the innermost one ends here
+                        if let Some((n, saved, _)) = par.pop() {
+                            self.sub_end(n, saved);
+                        }
+                    } else if ch != ')' {
+                        let saved = if self.scoped {
+                            self.spend(1 + self.vars.len())?;
+                            Some(self.vars.clone())
+                        } else {
+                            None
+                        };
+                        par.push((self.alog.len(), saved, ch));
+                    }
+                }
                 // what an echo/printf writes into a pipe: script text when the next command is an interpreter
                 ctx.pipe_text = if seg.first().is_some_and(|x| x == "echo" || x == "printf") { Some(seg[1..].join(" ")) } else { None };
                 if args {
@@ -2825,7 +2930,7 @@ impl Judge<'_> {
                 self.deny("guard-pass", R_PASS)?;
             }
             if words.iter().any(|w| has(SHELLS, w) || *w == "su" || *w == "eval") {
-                self.nested(&body, on_device, depth + 1, heredoc_queued(&ptoks))?;
+                self.nested(&body, on_device, depth + 1, heredoc_queued(&ptoks), false)?;
             } else if (words.contains(&"adb") || words.contains(&"f8-adb")) && ptoks.iter().any(|t| t == "shell") {
                 self.evaluate(&body, true, depth + 1, false)?;
             }
@@ -2884,10 +2989,11 @@ impl Judge<'_> {
     /// re.sub(ref, ..., t)
     /// re.sub(ref, ..., t), or None once it passes `cap` chars. Python builds the whole string
     /// and then checks len(); stopping early gives the same verdict without the memory blow-up.
-    fn sub_refs(&self, c: &[char], last_close: Option<usize>, cap: usize) -> Option<String> {
+    fn sub_refs(&mut self, c: &[char], last_close: Option<usize>, cap: usize) -> Option<String> {
         let (mut out, mut n, mut i) = (String::new(), 0usize, 0);
         while i < c.len() {
             if let Some((end, name, dflt)) = ref_at(c, i, last_close) {
+                self.leak |= self.tainted.contains(name.as_str()); // Judge.var
                 match (self.vars.get(name.as_str()), dflt) {
                     (Some(v), _) => {
                         n += v.chars().count();
@@ -2913,6 +3019,15 @@ impl Judge<'_> {
             }
         }
         Some(out)
+    }
+
+    /// Set shell variable k, logging its name when the value is new (Judge.alog).
+    fn assign(&mut self, k: &str, v: &str) {
+        let k: Rc<str> = Rc::from(k);
+        if self.vars.get(&k).map(|x| &**x) != Some(v) {
+            self.alog.push(k.clone());
+        }
+        self.vars.insert(k, Rc::from(v));
     }
 
     fn expand(&mut self, toks: &[String]) -> Result<Vec<String>, Denial> {
@@ -2944,7 +3059,35 @@ impl Judge<'_> {
         Ok(out)
     }
 
-    fn command(&mut self, toks: &[String], ctx: &mut Ctx, on_device: bool, depth: u32) -> R {
+    /// The second reading of a command with a `time` that has options: what it denies, queues and counts stays; what
+    /// it assigns, exports, evals or cds to does not reach the first reading: ctx is a copy, the variables are put
+    /// back. As Judge.time_read.
+    fn time_read(&mut self, toks: &[String], ctx: &Ctx, on_device: bool, depth: u32) -> R {
+        let st = (
+            self.vars.clone(),
+            self.procvars.clone(),
+            self.tmpvars.clone(),
+            self.allowvars.clone(),
+            self.cfg_home,
+            self.tainted.clone(),
+            self.head.clone(),
+            self.word.clone(),
+        );
+        let (n, dirty, serial) = (self.alog.len(), self.vars_dirty, self.serial);
+        let r = self.command(toks, &mut ctx.clone(), on_device, depth, true);
+        let word = std::mem::take(&mut self.word); // a deny raised here logs the word of the command it denied
+        (self.vars, self.procvars, self.tmpvars, self.allowvars, self.cfg_home, self.tainted, self.head, self.word) = st;
+        if r.is_err() {
+            self.word = word;
+        }
+        self.alog.truncate(n);
+        self.vars_dirty = dirty || self.serial != serial; // a snapshot it took is not of these variables
+        r
+    }
+
+    /// topt: the second reading of a command with a `time` that has options (see there).
+    fn command(&mut self, toks: &[String], ctx: &mut Ctx, on_device: bool, depth: u32, topt: bool) -> R {
+        let (toks0, mut timed) = (toks, false);
         if toks.is_empty() {
             self.head = Some(String::new());
             return Ok(());
@@ -2956,17 +3099,20 @@ impl Judge<'_> {
             for inner in substs(t) {
                 // rule 17 skips them when f8-heavy may run them (`f8-heavy bash -c '… $(npm test)'`), and quoted
                 // backticks: here they look the same as Markdown in a message (`--body "\`npm test\` passes"`)
-                self.nested(&inner, on_device, depth + 1, wrapped || t.contains('`'))?;
+                self.nested(&inner, on_device, depth + 1, wrapped || t.contains('`'), false)?;
             }
         }
         self.head = None; // the command word once wrappers are stripped ("" when none): see evaluate
         let raw0 = toks[0].as_str();
         let frozen_ctx = ctx.pipe_frozen || ctx.blk_frozen > 0;
         let skip = has(SKIP_SEG, raw0);
-        if (has(BLOCK_OPEN, raw0) || skip) && (frozen_ctx || (skip && toks.iter().any(|t| fz(t)))) {
-            ctx.blk_frozen += 1;
-        }
-        if has(BLOCK_CLOSE, raw0) {
+        if topt {
+            // the first reading counted the block
+        } else if has(BLOCK_OPEN, raw0) || skip {
+            if frozen_ctx || (skip && toks.iter().any(|t| fz(t))) {
+                ctx.blk_frozen += 1;
+            }
+        } else if has(BLOCK_CLOSE, raw0) {
             ctx.blk_frozen = ctx.blk_frozen.saturating_sub(1);
         }
         let toks = self.expand(toks)?;
@@ -3024,6 +3170,20 @@ impl Judge<'_> {
         };
         while let Some(first) = a.first() {
             let b = basename(first);
+            if b == "time" && a.get(1).is_some_and(|x| x.starts_with('-')) {
+                // bash runs the word after time's options. 88c01f5 goes on with the option as the command word (below):
+                // the command is read a second time with the options skipped, on copies (time_read), so that
+                // reading only adds denies
+                if topt {
+                    a = &a[1..];
+                    a = &a[skip_opts(a, TIME_OPTS)..];
+                    continue;
+                }
+                if !timed {
+                    timed = true;
+                    self.time_read(toks0, ctx, on_device, depth)?;
+                }
+            }
             if has(KEYWORDS, first) {
                 a = &a[1..];
             } else if has(SKIP_SEG, first) {
@@ -3052,7 +3212,7 @@ impl Judge<'_> {
                     self.vars_dirty = true;
                     for (k, v) in &env {
                         if v != "$" && v != "`" && !self.allowvars.contains(k) {
-                            self.vars.insert(Rc::from(k.as_str()), Rc::from(v.as_str()));
+                            self.assign(k, v);
                         }
                     }
                     let vals: Vec<String> = env.values().cloned().collect();
@@ -3073,7 +3233,7 @@ impl Judge<'_> {
                     if let Some((k, v)) = assign_split(x) {
                         if !self.allowvars.contains(k) {
                             self.vars_dirty = true;
-                            self.vars.insert(Rc::from(k), Rc::from(v));
+                            self.assign(k, v);
                         }
                         self.var_check(&[v.to_string()])?;
                     }
@@ -3107,7 +3267,7 @@ impl Judge<'_> {
                             };
                             let mut parts: Vec<String> = if head.is_empty() { Vec::new() } else { vec![head] };
                             parts.extend(a[k + 1..].iter().cloned());
-                            return self.nested(&parts.join(" "), on_device, depth + 1, queued);
+                            return self.nested(&parts.join(" "), on_device, depth + 1, queued, false);
                         }
                         if ["-", "-i", "--ignore-environment", "-uHOME", "--unset=HOME"].contains(&o)
                             || ((o == "-u" || o == "--unset") && a.get(k + 1).is_some_and(|v| v == "HOME"))
@@ -3127,11 +3287,11 @@ impl Judge<'_> {
                 a = &a[1..];
                 a = &a[skip_opts(a, &["-n", "-I", "-P", "-L", "-d", "-s", "-a", "-E"])..];
             } else if b == "eval" {
-                return self.nested(&a[1..].join(" "), on_device, depth + 1, queued);
+                return self.nested(&a[1..].join(" "), on_device, depth + 1, queued, true);
             } else if has(SHELLS, b) || b == "su" {
                 for k in 1..a.len() {
                     if dash_letters(&a[k], 'c', false) && k + 1 < a.len() {
-                        return self.nested(&a[k + 1], on_device, depth + 1, queued);
+                        return self.nested(&a[k + 1], on_device, depth + 1, queued, false);
                     }
                 }
                 break;
@@ -3169,6 +3329,8 @@ impl Judge<'_> {
         let allv = |k: &str| env.get(k).cloned().or_else(|| self.vars.get(k).map(|v| v.to_string()));
         let all_display = allv("DISPLAY");
         let all_port = allv("ANDROID_ADB_SERVER_PORT");
+        // what the rules below read of it
+        self.leak |= self.tainted.contains("DISPLAY") || self.tainted.contains("ANDROID_ADB_SERVER_PORT");
         if has(PATCHERS, &w) {
             self.patch_check(&patch_paths(&rest.join("\n")), ctx)?;
         }
@@ -3306,7 +3468,7 @@ impl Judge<'_> {
         if !is_adb && runs_cmd {
             // wrappers that run their argument as a command
             if let Some(k) = rest.iter().position(|t| matches!(basename(t), "adb" | "scrcpy" | "f8-adb")) {
-                self.command(&rest[k..], &mut ctx.clone(), on_device, depth + 1)?;
+                self.command(&rest[k..], &mut ctx.clone(), on_device, depth + 1, false)?;
             }
         }
         let first_is = |x: &str| rest.first().is_some_and(|r| r == x);
@@ -3819,7 +3981,7 @@ fn sed_scripts(rest: &[String]) -> Vec<String> {
 
 /// The text without the bodies of here-docs fed to an interpreter, for pgrep-loop and regex-bomb (Judge.shell_text).
 fn shell_text(text: &str) -> String {
-    let (main, bodies) = heredocs(text);
+    let (main, bodies) = heredocs(text, false);
     let fed = |h: &str| lex(h).iter().any(|w| interp(basename(w)));
     if !bodies.iter().any(|(h, _)| fed(h)) {
         return text.to_string();
@@ -4207,6 +4369,431 @@ fn pipe_shell(toks: &[String]) -> bool {
 /// decodes.
 fn decodes(text: &str) -> bool {
     text.contains("$'") || text.contains("$\"") || text.contains("\\\n") || text.contains('#')
+}
+
+/// The options of a `time` that take a value (time(1)); the keyword's `-p` and `--` take none. The command word is
+/// the first word after its options. As time_opts.
+const TIME_OPTS: &[&str] = &["-o", "-f", "--output", "--format"];
+const NEST_DELIM: &str = " \t\n;&|()<>";
+const NEST_CMD: &[&str] = &["then", "do", "else", "elif", "if", "while", "until", "{", "!", "time"]; // a command word follows
+
+/// What nest_view is inside: 'C' a command text (the whole text, a `$(...)` body, or `$((...))` with arith), 'D' a
+/// "..." string, 'B' a `${...}`. dq: the first reading's lexer is inside double quotes here. As NestFrame.
+struct NestFrame {
+    kind: char,
+    dq: bool,
+    sp: bool,                      // holds a quote, backslash, parenthesis, backtick, comment or here-doc
+    q: bool,                       // C: a `$(...)` inside double quotes
+    arith: bool,                   // C: `$((...))`
+    par: usize,                    // C: open `(`
+    cs: Vec<char>,                 // C: `case` states: W before `in`, P in a pattern, B in a branch
+    cmd: bool,                     // C: a command word is next
+    ws: bool,                      // C: a word starts here
+    hd: VecDeque<(Vec<char>, bool)>, // C: here-docs not yet read: (end line, `<<-`)
+    o0: usize,                     // C: where its `$(` is in the output
+    b0: usize,                     // C: where its body starts in the text
+    adj: bool,                     // C: its `$(` comes right after the opening quote of the string
+    tr: bool,                      // D: its quotes are dropped (a "..." in a `${...}` in a "...")
+    oq: isize,                     // D: where its (last) opening quote is in the output (-1: none)
+    re: bool,                      // D: that quote was put there after a hoisted `$(...)`
+    tm: u8,                        // C: the last word was `time` (1) or `time -p` (2), with only blanks since
+}
+
+impl NestFrame {
+    fn new(kind: char, dq: bool) -> Self {
+        NestFrame {
+            kind,
+            dq,
+            sp: false,
+            q: false,
+            arith: false,
+            par: 0,
+            cs: Vec::new(),
+            cmd: true,
+            ws: true,
+            hd: VecDeque::new(),
+            o0: 0,
+            b0: 0,
+            adj: false,
+            tr: false,
+            oq: -1,
+            re: false,
+            tm: 0,
+        }
+    }
+}
+
+/// The text with the quotes inside a `$(...)` that is itself inside double quotes read as bash reads them: there `"`
+/// starts a string of its own, while the first reading's lexer ends the outer one at it. -> (view, ok).
+/// hoist: every such substitution that holds a quote, backslash, parenthesis, backtick, comment or here-doc is taken
+/// out of its string, at every depth, so the lexer reads the body flat. not hoist: the outermost ones stay, with
+/// each `"`, and each backslash before a `"` or a backslash, of the body escaped; ok is false when the text has
+/// anything not supported there. As nest_view (the rules are spelled out there).
+fn nest_view(text: &str, hoist: bool) -> (String, bool) {
+    if !text.contains('"') || !text.contains("$(") && !text.contains('`') {
+        return (text.to_string(), true);
+    }
+    let mut ok = hoist || !(text.contains("<<") || text.contains("\\\n") || text.contains('`') || text.contains("$'"));
+    let c: Vec<char> = text.chars().collect();
+    let n = c.len();
+    let s = |a: usize, b: usize| -> String { c[a.min(n)..b.min(n)].iter().collect() };
+    let find = |x: char, from: usize| -> Option<usize> { c[from.min(n)..].iter().position(|&y| y == x).map(|p| from + p) };
+    // the end of a backtick substitution or a $'...' whose text starts at j: after the next `close` not escaped
+    let skip = |mut j: usize, close: char| -> usize {
+        while j < n && c[j] != close {
+            j += if c[j] == '\\' { 2 } else { 1 };
+        }
+        (j + 1).min(n)
+    };
+    let (mut i, mut qn) = (0usize, 0usize);
+    let mut out: Vec<String> = Vec::new();
+    let mut lines: Option<[HashMap<&[char], Vec<usize>>; 2]> = None;
+    let mut stack = vec![NestFrame::new('C', false)];
+    // at `$(`
+    macro_rules! push_sub {
+        () => {{
+            let p = stack.len() - 1;
+            stack[p].sp = true;
+            let mut f = NestFrame::new('C', false);
+            if starts_at(&c, i, "$((") {
+                f.arith = true;
+                f.dq = stack[p].dq;
+                f.par = 1;
+                ok = ok && hoist;
+                out.push("$((".into());
+                i += 3;
+            } else {
+                f.q = stack[p].dq;
+                f.o0 = out.len();
+                f.b0 = i + 2;
+                f.adj = stack[p].kind == 'D' && !stack[p].tr && stack[p].oq == out.len() as isize - 1;
+                qn += f.q as usize;
+                out.push("$(".into());
+                i += 2;
+            }
+            stack.push(f);
+        }};
+    }
+    // '...'
+    macro_rules! skip_sq {
+        ($top:expr) => {{
+            let j = match find('\'', i + 1) {
+                Some(j) => j,
+                None => {
+                    ok = false;
+                    n - 1
+                }
+            };
+            out.push(s(i, j + 1));
+            i = j + 1;
+            stack[$top].sp = true;
+        }};
+    }
+    // a backtick substitution (close '`', from i + 1) or $'...' (close '\'', from i + 2)
+    macro_rules! skip_to {
+        ($top:expr, $from:expr, $close:expr) => {{
+            let j = skip($from, $close);
+            out.push(s(i, j));
+            i = j;
+            ok = false;
+            stack[$top].sp = true;
+        }};
+    }
+    while i < n {
+        let top = stack.len() - 1;
+        let ch = c[i];
+        let kind = stack[top].kind;
+        if ch == '\\' {
+            out.push(s(i, i + 2));
+            i += 2;
+            let f = &mut stack[top];
+            (f.sp, f.ws, f.cmd) = (true, false, false);
+        } else if ch == '`' {
+            skip_to!(top, i + 1, '`');
+            (stack[top].ws, stack[top].cmd) = (false, false);
+            let last = out.last_mut().unwrap();
+            if hoist && stack[top].dq && last.contains('"') && last.len() > 1 && last.ends_with('`') {
+                *last = format!("\"{last}\""); // as a `$(...)` that holds a quote
+            }
+        } else if kind == 'D' {
+            if ch == '"' {
+                let f = stack.pop().unwrap();
+                stack[top - 1].sp = true;
+                if f.re && f.oq == out.len() as isize - 1 {
+                    out[f.oq as usize] = String::new(); // nothing after a hoisted `$(...)`: no empty string is left
+                } else if !f.tr {
+                    out.push("\"".into());
+                }
+                i += 1;
+            } else if starts_at(&c, i, "$(") {
+                push_sub!();
+            } else if starts_at(&c, i, "${") {
+                out.push("${".into());
+                i += 2;
+                stack.push(NestFrame::new('B', true));
+            } else {
+                let mut e = i;
+                while e < n && !matches!(c[e], '\\' | '"' | '$' | '`') {
+                    e += 1;
+                }
+                let e = e.max(i + 1);
+                out.push(s(i, e));
+                i = e;
+            }
+        } else if kind == 'B' {
+            let dq = stack[top].dq;
+            if ch == '}' {
+                let f = stack.pop().unwrap();
+                stack[top - 1].sp |= f.sp;
+                out.push("}".into());
+                i += 1;
+            } else if ch == '"' {
+                stack[top].sp = true;
+                let mut d = NestFrame::new('D', true);
+                if dq {
+                    d.tr = true;
+                    ok = false;
+                } else {
+                    out.push("\"".into());
+                    d.oq = out.len() as isize - 1;
+                }
+                stack.push(d);
+                i += 1;
+            } else if ch == '\'' && !dq {
+                skip_sq!(top);
+            } else if starts_at(&c, i, "$(") {
+                push_sub!();
+            } else if starts_at(&c, i, "${") {
+                out.push("${".into());
+                i += 2;
+                stack.push(NestFrame::new('B', dq));
+            } else if starts_at(&c, i, "$'") && !dq {
+                skip_to!(top, i + 2, '\'');
+            } else {
+                let mut e = i;
+                while e < n && !matches!(c[e], '\\' | '"' | '\'' | '$' | '`' | '}') {
+                    e += 1;
+                }
+                let e = e.max(i + 1);
+                out.push(s(i, e));
+                i = e;
+            }
+        } else if ch == '\'' {
+            skip_sq!(top);
+            (stack[top].ws, stack[top].cmd) = (false, false);
+        } else if ch == '"' {
+            let f = &mut stack[top];
+            (f.sp, f.ws, f.cmd) = (true, false, false);
+            out.push("\"".into());
+            let mut d = NestFrame::new('D', true);
+            d.oq = out.len() as isize - 1;
+            stack.push(d);
+            i += 1;
+        } else if ch == '$' {
+            if starts_at(&c, i, "$(") {
+                push_sub!();
+            } else if starts_at(&c, i, "${") {
+                out.push("${".into());
+                i += 2;
+                let dq = stack[top].dq;
+                stack.push(NestFrame::new('B', dq));
+            } else if starts_at(&c, i, "$'") {
+                skip_to!(top, i + 2, '\'');
+            } else {
+                ok = ok && !starts_at(&c, i, "$\"");
+                out.push("$".into());
+                i += 1;
+            }
+            (stack[top].ws, stack[top].cmd) = (false, false);
+        } else if ch == '#' && stack[top].ws && !stack[top].arith {
+            // a comment
+            let e = find('\n', i).unwrap_or(n);
+            out.push(s(i, e));
+            i = e;
+            stack[top].sp = true;
+        } else if ch == '<' && starts_at(&c, i, "<<") && !stack[top].arith {
+            if starts_at(&c, i, "<<<") {
+                out.push("<<<".into());
+                i += 3;
+            } else {
+                // a here-doc: its body starts after the next newline of this command text
+                let mut k = i + 2;
+                let tabs = c.get(k) == Some(&'-');
+                k += tabs as usize;
+                while k < n && matches!(c[k], ' ' | '\t') {
+                    k += 1;
+                }
+                let (mut d, mut got): (Vec<char>, bool) = (Vec::new(), false);
+                while k < n && !NEST_DELIM.contains(c[k]) {
+                    let x = c[k];
+                    if x == '\\' {
+                        d.extend(c.get(k + 1));
+                        k += 2;
+                    } else if x == '\'' || x == '"' {
+                        let Some(e) = find(x, k + 1) else { break };
+                        d.extend(&c[k + 1..e]);
+                        k = e + 1;
+                    } else {
+                        d.push(x);
+                        k += 1;
+                    }
+                    got = true;
+                }
+                let k = k.min(n);
+                if got {
+                    stack[top].hd.push_back((d, tabs));
+                }
+                out.push(s(i, k));
+                i = k;
+                stack[top].sp = true;
+            }
+            (stack[top].ws, stack[top].tm) = (true, 0);
+        } else if ch == '\n' {
+            out.push("\n".into());
+            i += 1;
+            (stack[top].ws, stack[top].cmd, stack[top].tm) = (true, true, 0);
+            if !stack[top].hd.is_empty() && lines.is_none() {
+                // line -> where it starts, built once: an unterminated `<<X` per line is linear
+                let (mut m, mut k): ([HashMap<&[char], Vec<usize>>; 2], usize) = (Default::default(), 0);
+                for ln in c.split(|&x| x == '\n') {
+                    m[0].entry(ln).or_default().push(k);
+                    let t = ln.iter().position(|&x| x != '\t').unwrap_or(ln.len());
+                    m[1].entry(&ln[t..]).or_default().push(k);
+                    k += ln.len() + 1;
+                }
+                lines = Some(m);
+            }
+            while let Some((d, tabs)) = stack[top].hd.pop_front() {
+                let idx = lines.as_ref().and_then(|m| m[tabs as usize].get(d.as_slice()));
+                let k = idx.and_then(|v| v.get(v.partition_point(|&x| x < i)).copied());
+                let Some(k) = k else {
+                    stack[top].hd.clear(); // no end line: nothing is skipped
+                    break;
+                };
+                let e = find('\n', k).map_or(n, |e| e + 1);
+                out.push(s(i, e));
+                i = e;
+                stack[top].sp = true;
+            }
+        } else if NEST_DELIM.contains(ch) {
+            let st = stack[top].cs.last().copied().unwrap_or(' ');
+            let mut e = i + 1;
+            if ch == '(' {
+                stack[top].par += (st != 'P') as usize;
+                stack[top].sp = true;
+            } else if ch == ')' {
+                if st == 'P' {
+                    *stack[top].cs.last_mut().unwrap() = 'B';
+                    stack[top].sp = true;
+                } else if stack[top].par > 0 {
+                    stack[top].par -= 1;
+                    stack[top].sp = true;
+                } else if top == 0 {
+                    ok = false;
+                } else {
+                    // the end of this `$(...)`
+                    let f = stack.pop().unwrap();
+                    let p = top - 1;
+                    stack[p].sp = true;
+                    out.push(")".into());
+                    i += 1;
+                    if f.q {
+                        qn -= 1;
+                        if !f.sp {
+                        } else if hoist {
+                            let flat = stack[p].kind == 'D' && !stack[p].tr;
+                            if f.adj {
+                                out[stack[p].oq as usize] = String::new();
+                            } else {
+                                out[f.o0] = "\"$(".into();
+                            }
+                            out.push("\"".into());
+                            if flat {
+                                stack[p].oq = out.len() as isize - 1;
+                                stack[p].re = true;
+                            }
+                        } else if qn > 0 {
+                            ok = false;
+                        } else {
+                            let body = &c[f.b0..i - 1];
+                            let mut d = 1i64;
+                            for &x in body {
+                                // substs ends the body where its count of parentheses does
+                                d += (x == '(') as i64 - (x == ')') as i64;
+                                if d == 0 {
+                                    break;
+                                }
+                            }
+                            ok = ok && d == 1;
+                            out.truncate(f.o0 + 1);
+                            let mut esc = String::new();
+                            for (k, &x) in body.iter().enumerate() {
+                                if x == '"' || (x == '\\' && matches!(body.get(k + 1), Some('\\' | '"'))) {
+                                    esc.push('\\');
+                                }
+                                esc.push(x);
+                            }
+                            esc.push(')');
+                            out.push(esc);
+                        }
+                    }
+                    continue;
+                }
+            } else if ch == ';' && st == 'B' && matches!(c.get(i + 1), Some(';' | '&')) {
+                *stack[top].cs.last_mut().unwrap() = 'P';
+                e = i + 2;
+            }
+            out.push(s(i, e));
+            i = e;
+            let f = &mut stack[top];
+            f.ws = true;
+            f.cmd = f.cmd || !matches!(ch, ' ' | '\t' | '<' | '>');
+            if !matches!(ch, ' ' | '\t') {
+                f.tm = 0;
+            }
+        } else {
+            let mut e = i;
+            while e < n && !(NEST_DELIM.contains(c[e]) || matches!(c[e], '\'' | '"' | '\\' | '$' | '`')) {
+                e += 1;
+            }
+            let w = s(i, e);
+            let f = &mut stack[top];
+            if f.ws && !f.arith && (e == n || NEST_DELIM.contains(c[e])) {
+                // a whole plain word
+                let st = f.cs.last().copied().unwrap_or(' ');
+                if w == "case" {
+                    // wherever it is: bash reads it as the keyword after `coproc [NAME]`, `function NAME` too
+                    ok = ok && hoist;
+                }
+                if w == "case" && f.cmd {
+                    f.cs.push('W');
+                } else if w == "in" && st == 'W' {
+                    *f.cs.last_mut().unwrap() = 'P';
+                } else if w == "esac" && (st == 'P' || st == 'B' && f.cmd) {
+                    f.cs.pop();
+                }
+                // `time [-p] [--]`: bash reads these two as options of the keyword, and a command word follows them
+                let opt = f.cmd && (f.tm == 1 && w == "-p" || f.tm > 0 && w == "--");
+                f.tm = if opt && w == "-p" {
+                    2
+                } else if f.cmd && w == "time" {
+                    1
+                } else {
+                    0
+                };
+                f.cmd = opt || NEST_CMD.contains(&w.as_str());
+            } else {
+                (f.cmd, f.tm) = (false, 0);
+            }
+            out.push(w);
+            i = e;
+            f.ws = false;
+        }
+    }
+    if stack.len() > 1 || stack[0].par > 0 || !stack[0].cs.is_empty() {
+        ok = false;
+    }
+    (out.concat(), ok)
 }
 
 /// `re.match(r'\w+(\[[^]]*\])?\+?=', w)`: an assignment of another form (`a+=1`, `a[0]=1`)
@@ -5125,34 +5712,67 @@ fn decide(d: &[(String, J)], client: &str, ps: &mut Passes) -> Option<Denied> {
     let J::Dict(ti) = ti else { return None };
     let judged = judged_of(d);
     let cwd0 = cwd_of(d, tool, ti);
-    let mut j = Judge {
-        ps,
-        sha: cmd_sha(client, tool, &cwd0, &judged),
-        word: String::new(),
-        vars: HashMap::new(),
-        procvars: HashSet::new(),
-        tmpvars: HashSet::new(),
-        allowvars: HashSet::new(),
-        cfg_home: false,
-        head: None,
-        cwd0,
-        seg_end: String::new(),
-        client: client.to_string(),
-        queued: false,
-        heavy: Vec::new(),
-        extra: VecDeque::new(),
-        snap: Rc::new(Snap { cost: 1, ..Snap::default() }),
-        serial: 0,
-        vars_dirty: false,
-        read: HashSet::new(),
-        counting: false,
-        work: 0,
-        spent: false,
-    };
+    let sha = cmd_sha(client, tool, &cwd0, &judged);
+    let mut j = Judge::new(ps, sha, cwd0, client);
     match judge(&mut j, tool, ti, &judged) {
         Ok(()) => None,
         Err(e) => Some((e.rid.to_string(), e.msg, j.sha.clone(), j.word.clone(), e.zh, e.hint)),
     }
+}
+
+impl<'a> Judge<'a> {
+    fn new(ps: &'a mut Passes, sha: String, cwd0: String, client: &str) -> Self {
+        Judge {
+            ps,
+            sha,
+            word: String::new(),
+            vars: HashMap::new(),
+            procvars: HashSet::new(),
+            tmpvars: HashSet::new(),
+            allowvars: HashSet::new(),
+            cfg_home: false,
+            head: None,
+            cwd0,
+            seg_end: String::new(),
+            client: client.to_string(),
+            queued: false,
+            heavy: Vec::new(),
+            extra: VecDeque::new(),
+            snap: Rc::new(Snap { cost: 1, ..Snap::default() }),
+            serial: 0,
+            vars_dirty: false,
+            read: HashSet::new(),
+            counting: false,
+            work: 0,
+            spent: false,
+            esc: None,
+            hv: None,
+            alog: Vec::new(),
+            tainted: Rc::default(),
+            leak: false,
+            scoped: false,
+            root: None,
+        }
+    }
+}
+
+/// Every rule for a shell command text. As bash_rules.
+fn bash_rules(j: &mut Judge, judged: &str) -> R {
+    let shell = shell_text(judged); // a python/perl/node/ruby here-doc body is not a shell command
+    if pgrep_wait(&shell) {
+        j.deny("pgrep-loop", R_PGREP)?;
+    }
+    if regex_bomb(&shell) {
+        j.deny("regex-bomb", R_REGEX)?;
+    }
+    if shell.contains("${F8_SHIP_SCAN=") || shell.contains("${F8_SHIP_SCAN:=") {
+        // rule 18: an expansion that assigns it
+        j.deny("scan-off", R_SCAN_OFF)?;
+    }
+    j.root = Some(judged.to_string());
+    j.evaluate(judged, false, 0, false)?;
+    j.heavy_direct()?;
+    j.extra_checks()
 }
 
 fn judge(j: &mut Judge, tool: &str, ti: &[(String, J)], judged: &str) -> R {
@@ -5186,20 +5806,7 @@ fn judge(j: &mut Judge, tool: &str, ti: &[(String, J)], judged: &str) -> R {
             }
         }
         "Bash" | "Monitor" | "mcp__terminal__run_in_terminal" => {
-            let shell = shell_text(judged); // a python/perl/node/ruby here-doc body is not a shell command
-            if pgrep_wait(&shell) {
-                j.deny("pgrep-loop", R_PGREP)?;
-            }
-            if regex_bomb(&shell) {
-                j.deny("regex-bomb", R_REGEX)?;
-            }
-            if shell.contains("${F8_SHIP_SCAN=") || shell.contains("${F8_SHIP_SCAN:=") {
-                // rule 18: an expansion that assigns it
-                j.deny("scan-off", R_SCAN_OFF)?;
-            }
-            j.evaluate(judged, false, 0, false)?;
-            j.heavy_direct()?;
-            j.extra_checks()?;
+            bash_rules(j, judged)?;
         }
         "F8Code" => code_check(j, judged)?,
         _ => {}

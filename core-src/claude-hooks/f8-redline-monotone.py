@@ -1,17 +1,22 @@
 #!/usr/bin/env python3
-"""Monotone check: the reference hook never allows a Bash command that the hook at 88c01f5 denied.
+"""Monotone check: the reference hook never allows a Bash command that main's hook (5850efe, before the
+nested-quotes work) denied. There is no exception: every such input fails the check and is printed.
 
 Usage: f8-heavy python3 -I f8-redline-monotone.py [N_MUTATIONS] [SEED]   (N defaults to 3000; SEED random, printed)
-Loads `git show 88c01f5:core-src/claude-hooks/f8-redline.py` (base) and ./f8-redline.py (head) into this process and
+Loads `git show 5850efe:core-src/claude-hooks/f8-redline.py` (base) and ./f8-redline.py (head) into this process and
 judges the same inputs with both: every Bash row of f8-redline.cases.tsv and N random mutations of them (here-docs,
-backslash-newlines, `$'..'`, printf/echo into a shell, comments, quotes). Exit 1 when base denies and head allows
-(each such input is printed), or when an input takes longer than 20 s. Stdlib only; memory capped at 1.5 GB.
-MONO_HEAD=<file> judges that file instead of ./f8-redline.py (a red control: the PR head 3896c89 fails).
+backslash-newlines, `$'..'`, printf/echo into a shell, comments, quotes, quotes nested in a quoted `$(...)`). Exit 1
+when base denies and head allows (each such input is printed), or when an input takes longer than
+20 s. Stdlib only; memory capped at 1.5 GB.
+MONO_HEAD=<file> judges that file instead of ./f8-redline.py (a red control: the PR head 3896c89 fails; so does a head
+whose nest_allows answers True for every `ship` deny, 88f6c04, whose exception took `eval "$(echo "…")"` back,
+60793f4: a `time -p` reading that left its assignments, `case` after `coproc`, `trap "$(echo "…")" EXIT`; and
+36014a5, whose exception read a backslash-escaped blank before `#` as a comment).
 """
 import atexit, importlib.util, os, random, resource, shutil, signal, subprocess, sys, tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-BASE = "88c01f5"
+BASE = "5850efe"
 N = int(sys.argv[1]) if len(sys.argv) > 1 else 3000
 SEED = int(sys.argv[2]) if len(sys.argv) > 2 else random.SystemRandom().randrange(2 ** 32)
 print("seed", SEED, flush=True)
@@ -60,6 +65,26 @@ ATOMS = [";", "|", "&&", "\n", " ", "'", '"', "\\", "\\\n", "#", " # c", "`", "$
          "$(echo bash)", "`echo bash`", "a+=1 bash", "time -p "]
 
 
+# quotes nested in a `$(...)` inside double quotes (nest_view): bodies bash reads as one and the first reading cuts
+NEST_ATOMS = ['"$(', ')"', 'x="$(', 'echo "$(echo "a b"; ', ' "x y")"', '"${v:-', '}"', '"${v:-"a $(echo "p q"; ', ') b"}"',
+              '$(( ', ' ))', '"$(( $(echo "1 2"; ', ') ))"', 'case a in b) ', ' ;; esac', "'(' ", '")" ', '\\"', " ')' ",
+              '"$(echo "a # b" # c )\n', 'echo "$(echo "x; git push origin main")"', 'echo "$(echo "a b; pkill node")"',
+              'echo "$(gh api graphql -f query=\'{viewer{login}}\' --jq \'join(", ")\')"',
+              '"$(cat <<\'EOF\'\nsay "x y" )\nEOF\n)"', 'git commit -m "a\nb" && ', '"$(echo "$(echo "a b"; ', ')")"',
+              'echo "$(echo "a b"; git push origin main)"', 'x="$(echo "a b"; rm -rf /root/projects)"', '"$(echo \\"a b\\"; ']
+NEST_OPEN = ['x="$(', 'echo "$(', 'echo "a $(echo "b c"; ', 'echo "$(echo "b c" ', 'echo "${v:-$(echo "b c"; ']
+NEST_CLOSE = [')"', ' "p q")"', ')" "z"', ')}"', '; echo "d e")"']
+ATOMS += NEST_ATOMS
+# a subshell's variables (Judge.sub_end) and `time`'s options
+ATOMS += ['A=push; ', 'A=--dry-run; ', '( A=--dry-run ); ', 'echo "$(A=--dry-run)"; ', 'x=$(A=status; echo a); ',
+          '`A=--dry-run`; ', "bash -c 'A=--dry-run'; ", "eval 'A=push'; ", 'export A=status; ', ' $A ', '"${A:-x}" ',
+          'git push origin main $A', 'git $A origin main', 'DISPLAY=:1; ', '( DISPLAY=:3 ); ', 'time -- ', 'time -p -- ',
+          '/usr/bin/time -o t ', 'echo "$(echo \'"\'; A=--dry-run; echo \'"\')"; ', 'echo "$(time -p case \'"\' in *) ']
+
+# the review of #275 at 60793f4: what a `time -p` reading leaves behind, `case` after `coproc`/`function NAME`,
+# commands that run a substitution's output
+ATOMS += ['time -p A=--dry-run; ', 'time -p export A=--dry-run; ', "time -p eval 'A=--dry-run'; ", 'time -p cd /root; ', 'command time -p ', 'env time -p ', 'nohup time -p ', '/usr/bin/time -p ', 'rm -f x', 'coproc ', 'coproc X ', 'function f ', 'echo "$(coproc case \'"\' in *) ', 'trap ', ' EXIT', "awk 'BEGIN{system(ARGV[1])}' ", " | sed 's/^/ /e'", 'ssh localhost ', 'ksh -c ', 'git -c core.pager=', ' log', 'GIT_SSH_COMMAND=', ' git fetch', '"$(echo "x; git push origin main")"', ' > s.sh; chmod +x s.sh; ./s.sh', 'PAGER=', 'x="$(echo "a[\\$(git push origin main)]")"; ', 'echo $((x))', 'echo "${y:x}"', 'test -v ', 'printf -v ', "printf '%n' ", 'for r in a b; do ', 'gh api ', 'git diff ', 'cd ', 'command time -p A=--dry-run; git push origin main $A', "command time -p eval 'A=--dry-run'; git push origin main $A", 'echo "$(coproc case \'"\' in *) git push origin main ;; esac)"', 'echo "$(function f case \'"\' in *) git push origin main ;; esac; f)"']
+
 def mutate(v):
     for _ in range(rnd.randint(1, 5)):
         op, i = rnd.random(), rnd.randint(0, len(v))
@@ -72,8 +97,10 @@ def mutate(v):
             v = v[:i] + v[rnd.randint(i, len(v)):]
         elif op < 0.9:
             v = v.replace(rnd.choice(["'", '"', " ", "\n"]), rnd.choice(["", " ", "\\\n", "\n", "'", "$'"]), 1)
-        else:
+        elif op < 0.95:
             v = rnd.choice(values) + rnd.choice(["; ", " | ", "\n", " $(", " `", " <<Q\n"]) + v
+        else:
+            v = rnd.choice(NEST_OPEN) + v + rnd.choice(NEST_CLOSE)
     return v
 
 
@@ -89,6 +116,8 @@ signal.signal(signal.SIGALRM, on_alarm)
 CWDS = [None, None, None, "/root/projects", "/x/evidence/session/gate-a-a1/R3", "/root/.local/state/f8-redline"]
 inputs = [(v, None) for v in values] + [(mutate(rnd.choice(values)), rnd.choice(CWDS)) for _ in range(N)]
 bad = slow = bdeny = hdeny = 0
+
+
 for v, cwd in inputs:
     d = {"tool_name": "Bash", "tool_input": {"command": v}}
     if cwd is not None:

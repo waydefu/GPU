@@ -149,3 +149,52 @@ Notes (judgement unless marked measured):
   compared by `diff.py`). Cost measured in `core-src/claude-hooks/README.md`: Rust 4.8 → 4.8 ms for a command that does
   not match, 4.8 → 5.6 ms for one that matches; memory and `.info` files are read only on a match. A separate hook
   would add a second process start to every Bash call for the same parsing.
+- **f8-redline quotes nested in a quoted substitution (2026-12-20).** A change inside f8-redline (a reader for
+  `"$( … "…" … )"`, README Known limits, Shell text (d)), not a hook of its own; evaluated again because it adds a
+  parser. Fires: every judged Bash, Monitor and terminal call; the reader runs only on a text that holds a `"` and a
+  `$(` or backtick (10752 of the 79393 distinct commands in 14 days of transcripts), and the second reading it queues
+  only when a quoted substitution holds a quote, backslash or parenthesis (1292, 1.6%). Untrusted input: yes,
+  agent-written shell text of any size, so no recursion (an explicit stack: 8000 levels of nesting are read) and one
+  pass. Cost, measured on this machine with the build of origin/main and the new build side by side at the same path
+  depth, alternating, medians: commands without nested quotes 9.13 → 9.11 ms (320 runs each); commands with them
+  11.65 → 11.74 ms and 5.42 → 5.47 ms (two rounds of 320 runs each; the machine's load moved between the rounds,
+  each round alternates the two builds). 100 KB worst cases (deep nesting, open quotes, open here-docs, `case` patterns): 64–278 ms, against
+  62–195 ms before; the Python reference 270–950 ms. Maintenance: one reader written twice (about 300 lines of Python,
+  400 of Rust), compared by `diff.py`, whose generator now makes nested quotes. Python alone would put its start
+  (about 33 ms) in front of every Bash call, the reason this hook is Rust; shell cannot read this text safely; C adds
+  hand-written memory safety for agent-written text; a bash-parser crate would be the first dependency of a binary
+  that has none and would still need its twin in the reference. It stays Rust with the Python reference.
+- **f8-redline subshell variables, `time` options, the exception narrowed (2026-12-20, review of #275).** Changes
+  inside f8-redline (README Known limits, Shell text (d) and (e)), not a hook of its own; evaluated again because one
+  of them judges a command twice. Fires: every reading keeps a log of the variable names assigned and notes, at the
+  end of each subshell, the ones it assigned (two integer compares per parenthesis); the second judgment runs only
+  when a later word reads such a name: 82 of the 71785 distinct Bash commands in 14 days of transcripts (0.11%), none
+  of which changed verdict. A command with `time -x` is read twice at that command only. The exception's new
+  condition is one more lexing of a text that already was denied `ship`. Untrusted input: yes; the copies of the
+  variables a subshell gets are counted in the work budget (1 + the number of variables each), so nested parentheses
+  around many variables end in `big-var`, not in quadratic work. Cost, measured on this machine with the build of
+  88f6c04 and the new build at the same path depth, alternating, medians of 440 runs each, two rounds: 16.18 -> 16.18
+  ms and 16.14 -> 16.28 ms over eleven ordinary commands (the numbers include the measuring script's process start);
+  per command, the ones that take the second judgment +0.4 to +0.5 ms (`( cd d && V=1 && make V=$V ); echo $V`),
+  `time -p ls` +0.3 ms, the others within 0.3 ms either way. Maintenance: about 150 lines of Python and 190 of
+  Rust, compared by `diff.py` (its generator now makes subshell assignments and `time` options: 15377 inputs, 0
+  differences) and checked by `f8-redline-monotone.py` (0 flips outside the exception, 14 inside, none of which
+  publishes). Doing the scoping in the first reading instead would be less code but could take a deny of 88c01f5
+  away (a value only the subshell had), which the invariant forbids; a second judgment only adds denies. It stays
+  Rust with the Python reference, for the reasons above.
+  Second review of #275 (same day), three corrections. The `time -x` reading shared the first reading's state, so
+  `command time -p A=--dry-run; … $A` and `command time -p cd /root; …` lost a deny of 88c01f5: it now works on
+  copies (the directory state copied, the variables put back after it) and leaves only denies, heavy commands
+  and queued texts. `case` after `coproc [NAME]` or `function NAME` was not seen as the keyword: the exception
+  now never applies to a text with the plain word `case` outside quotes. The exception's condition was a list of
+  names that run text (`eval`, shells, wrappers), which `trap`, `awk`, `sed e`, `ssh`, `ksh -c`, `git -c` and
+  `GIT_SSH_COMMAND=` passed: it is now an allowlist (`quiet_only`; README Known limits, Shell text (d)), which
+  also leaves out arithmetic expansions, `printf -v`/`%n`, `test -v` and output redirections to a file. Cost: the
+  allowlist is one lexing of a text already denied `ship`, as before; the copies are made only at a command with
+  `time -x`. Measured as above against the build of 60793f4, medians of 440 runs each, two rounds: 5.00 -> 5.05
+  ms and 3.94 -> 3.89 ms over the same eleven commands. `diff.py`: 15415 inputs, 0 differences (59 with the
+  build of 60793f4 as a red control). `f8-redline-monotone.py`: 4766 inputs, 0 flips outside the exception, 10
+  inside, each an `echo`, `cat`, `cmp`, `printf | grep` or read-only `gh` call (57 flips with the reference of
+  60793f4 as a red control). The 72159 distinct Bash commands of 14 days of transcripts, installed build against
+  the new one: no allow turned deny, one `ship` deny taken back, the GraphQL query the exception was made for.
+- **f8-redline: the exception removed (2026-12-21, third review of #275).** The review of 36014a5 found the exception's allowlist reading `\ #` as a comment (`echo a\ #; eval "$(…)"`) and an unquoted `$(…)` inside a `gh`/`git` word splitting into options; both were denied on main. The owner chose to drop the exception (`nest_allows`, `quiet_only` and their helpers, in both languages): a deny is never taken back, and the one false deny it removed (a read-only GraphQL query with `--jq 'join(", ")'` inside `echo "$(…)"`) stays, with the workaround in README, Known limits, Shell text. `f8-redline-monotone.py` now compares with main (5850efe) and allows no flip; a deny raised in the `time` reading logs the denied command's word. No per-call cost was added: the change only removes code.

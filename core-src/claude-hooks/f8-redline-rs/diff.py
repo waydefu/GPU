@@ -164,6 +164,26 @@ HEAVY_ATOMS = ['npx ', 'npm ', 'pnpm ', 'yarn ', 'corepack ', 'corepack pnpm@9 '
                'f8-heavy eval ', ' && f8-heavy bash run.sh', ' && bash run.sh', 'cat > run.sh ', "<<'E'", '{ ', '; } ', ' # f8-heavy', "env -S 'npm test' ", '(', ')']
 ATOMS += HEAVY_ATOMS
 
+# quotes nested in a `$(...)` inside double quotes (nest_view): bodies bash reads as one and the first reading cuts
+NEST_ATOMS = ['"$(', ')"', 'x="$(', 'echo "$(echo "a b"; ', ' "x y")"', '"${v:-', '}"', '"${v:-"a $(echo "p q"; ', ') b"}"',
+              '$(( ', ' ))', '"$(( $(echo "1 2"; ', ') ))"', 'case a in b) ', ' ;; esac', "'(' ", '")" ', '\\"', " ')' ",
+              '"$(echo "a # b" # c )\n', 'echo "$(echo "x; git push origin main")"', 'echo "$(echo "a b; pkill node")"',
+              'echo "$(gh api graphql -f query=\'{viewer{login}}\' --jq \'join(", ")\')"',
+              '"$(cat <<\'EOF\'\nsay "x y" )\nEOF\n)"', 'git commit -m "a\nb" && ', '"$(echo "$(echo "a b"; ', ')")"',
+              'echo "$(echo "a b"; git push origin main)"', 'x="$(echo "a b"; rm -rf /root/projects)"', '"$(echo \\"a b\\"; ']
+NEST_OPEN = ['x="$(', 'echo "$(', 'echo "a $(echo "b c"; ', 'echo "$(echo "b c" ', 'echo "${v:-$(echo "b c"; ']
+NEST_CLOSE = [')"', ' "p q")"', ')" "z"', ')}"', '; echo "d e")"']
+ATOMS += NEST_ATOMS
+# a subshell's variables (Judge.sub_end) and `time`'s options
+ATOMS += ['A=push; ', 'A=--dry-run; ', '( A=--dry-run ); ', 'echo "$(A=--dry-run)"; ', 'x=$(A=status; echo a); ',
+          '`A=--dry-run`; ', "bash -c 'A=--dry-run'; ", "eval 'A=push'; ", 'export A=status; ', ' $A ', '"${A:-x}" ',
+          'git push origin main $A', 'git $A origin main', 'DISPLAY=:1; ', '( DISPLAY=:3 ); ', 'time -- ', 'time -p -- ',
+          '/usr/bin/time -o t ', 'echo "$(echo \'"\'; A=--dry-run; echo \'"\')"; ', 'echo "$(time -p case \'"\' in *) ']
+
+# the review of #275 at 60793f4: what a `time -p` reading leaves behind, `case` after `coproc`/`function NAME`,
+# commands that run a substitution's output
+ATOMS += ['time -p A=--dry-run; ', 'time -p export A=--dry-run; ', "time -p eval 'A=--dry-run'; ", 'time -p cd /root; ', 'command time -p ', 'env time -p ', 'nohup time -p ', '/usr/bin/time -p ', 'rm -f x', 'coproc ', 'coproc X ', 'function f ', 'echo "$(coproc case \'"\' in *) ', 'trap ', ' EXIT', "awk 'BEGIN{system(ARGV[1])}' ", " | sed 's/^/ /e'", 'ssh localhost ', 'ksh -c ', 'git -c core.pager=', ' log', 'GIT_SSH_COMMAND=', ' git fetch', '"$(echo "x; git push origin main")"', ' > s.sh; chmod +x s.sh; ./s.sh', 'PAGER=', 'x="$(echo "a[\\$(git push origin main)]")"; ', 'echo $((x))', 'echo "${y:x}"', 'test -v ', 'printf -v ', "printf '%n' ", 'for r in a b; do ', 'gh api ', 'git diff ', 'cd ', 'command time -p A=--dry-run; git push origin main $A', "command time -p eval 'A=--dry-run'; git push origin main $A", 'echo "$(coproc case \'"\' in *) git push origin main ;; esac)"', 'echo "$(function f case \'"\' in *) git push origin main ;; esac; f)"']
+
 def mutate(v, atoms=ATOMS):
     for _ in range(rnd.randint(1, 4)):
         op = rnd.random()
@@ -184,8 +204,10 @@ def mutate(v, atoms=ATOMS):
             v = ' '.join(w)
         elif op < 0.9:
             v = v.replace(rnd.choice(["'", '"', ' ', '/']), rnd.choice(['', ' ', '"', '\\ ', '\n']), 1)
-        else:
+        elif op < 0.95:
             v = rnd.choice(values) + rnd.choice([' ; ', ' | ', ' && ', '\n', ' $(', ' `']) + v
+        else:
+            v = rnd.choice(NEST_OPEN) + v + rnd.choice(NEST_CLOSE)
     return v
 
 CWDS = [None] * 6 + ['/x/evidence/session/gate-a-a1/R3', '/usr/local/bin', '/root/projects', '', 5, ['/gate-a-a1'], '/root',
