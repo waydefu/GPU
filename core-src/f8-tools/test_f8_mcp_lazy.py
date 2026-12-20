@@ -38,17 +38,18 @@ INITD = {"jsonrpc": "2.0", "method": "notifications/initialized"}
 LIST = {"jsonrpc": "2.0", "id": 2, "method": "tools/list"}
 CALL = {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "echo", "arguments": {"x": "中文 \"q\""}}}
 
-def session(key, msgs, env=None, settle=1.5):
+def session(key, msgs, env=None):
     log = os.path.join(W, f"server-{time.time_ns()}.log")
     p = subprocess.Popen([LAZY, "--key", key, "--", sys.executable, FAKE, log], stdin=subprocess.PIPE,
                          stdout=subprocess.PIPE, env={**os.environ, "HOME": W, **(env or {})})
-    for m in msgs:
-        p.stdin.write((json.dumps(m) + "\n").encode()); p.stdin.flush(); time.sleep(0.3)
-    time.sleep(settle)
+    out = []
+    for m in msgs:      # each answer is awaited, so there is nothing to sleep for: a server is started before its answer
+        p.stdin.write((json.dumps(m) + "\n").encode()); p.stdin.flush()
+        if "id" in m: out.append(p.stdout.readline())
     started = os.path.exists(log) and open(log).read().count("START")
-    p.stdin.close(); out = p.stdout.read().decode(); p.wait(10)
+    p.stdin.close(); out += p.stdout.readlines(); p.wait(10)      # what came unasked shows up as extra ids
     seen = [json.loads(l) for l in open(log).read().splitlines()[1:]] if started else []
-    return [json.loads(l) for l in out.splitlines() if l.strip()], started, seen
+    return [json.loads(l) for l in out if l.strip()], started, seen
 
 key = f"test-{time.time_ns()}"
 # 1 no cache: the server starts at once and answers; the cache gets written
@@ -116,36 +117,41 @@ class Live:
     def servers(self):
         kids = subprocess.run(["ps", "-o", "pid=", "--ppid", str(self.p.pid)], capture_output=True, text=True).stdout.split()
         return sum(alive(k) for k in kids)
+    def rested(self):
+        end = time.time() + 15
+        while self.servers() and time.time() < end: time.sleep(0.05)
+        return self.servers() == 0 and self.p.poll() is None
+    def stays(self):
+        time.sleep(1.2)      # three rest periods
+        return self.servers() == 1
     def close(self):
         self.p.stdin.close(); self.p.wait(10)
 
 # 11 without a cache the server runs only to learn the answers, then stops while the client stays connected
 s = Live(key + "-rest"); s.ask(INIT); s.ask(INITD); s.ask(LIST)
-check("T11a.learning_server_runs", s.servers() == 1, s.servers())
-time.sleep(1.5)
-check("T11b.server_rests_after_learning", s.servers() == 0 and s.p.poll() is None, (s.servers(), s.p.poll()))
+check("T11a.learning_server_runs", s.starts() == 1, s.starts())
+check("T11b.server_rests_after_learning", s.rested(), (s.servers(), s.p.poll()))
 check("T11c.lists_answered_while_resting", s.ask({**LIST, "id": 20})["result"]["tools"][0]["name"] == "echo" and s.starts() == 1, s.starts())
 s.ask({"jsonrpc": "2.0", "id": "srv-1", "result": {}})      # an answer to a server request: nobody is waiting for it
-time.sleep(0.3)
+s.ask({"jsonrpc": "2.0", "id": 23, "method": "ping"})       # handled in order, so the line before it is done
 check("T11d.stray_answer_wakes_nobody", s.starts() == 1, s.starts())
 check("T11d2.second_initialize_while_resting", s.ask({**INIT, "id": 22}).get("id") == 22 and s.starts() == 1, s.starts())
 r = s.ask({**CALL, "id": 21})
 check("T11e.call_wakes_it_again", s.starts() == 2 and r["id"] == 21 and r["result"]["content"][0]["text"].startswith("echo:"), (s.starts(), r))
-time.sleep(1.5)
-check("R11f.used_server_stays", s.servers() == 1, s.servers())
+check("R11f.used_server_stays", s.stays(), s.servers())
 s.close()
 # 12 controls: a tool call during the learning run, a list without an answer yet, and eager mode keep the server
-s = Live(key + "-used"); s.ask(INIT); s.ask(INITD); s.ask(LIST); s.ask(CALL); time.sleep(1.5)
-check("R12a.call_before_rest_keeps_server", s.servers() == 1 and s.starts() == 1, (s.servers(), s.starts())); s.close()
-s = Live(key + "-nolist"); s.ask(INIT); s.ask(INITD); time.sleep(1.5)
-check("R12b.nothing_learned_keeps_server", s.servers() == 1, s.servers()); s.close()
-s = Live(key + "-eager", {"F8_MCP_EAGER": "1"}); s.ask(INIT); s.ask(INITD); s.ask(LIST); time.sleep(1.5)
-check("R12c.eager_mode_never_rests", s.servers() == 1, s.servers()); s.close()
-s = Live(key + "-asked"); s.ask(INIT); s.ask(INITD); s.ask(LIST); s.ask({"jsonrpc": "2.0", "id": "srv-2", "result": {}}); time.sleep(1.5)
-check("T12d.answering_the_server_is_not_use", s.servers() == 0 and s.p.poll() is None, s.servers()); s.close()
+s = Live(key + "-used"); s.ask(INIT); s.ask(INITD); s.ask(LIST); s.ask(CALL)
+check("R12a.call_before_rest_keeps_server", s.stays() and s.starts() == 1, (s.servers(), s.starts())); s.close()
+s = Live(key + "-nolist"); s.ask(INIT); s.ask(INITD)
+check("R12b.nothing_learned_keeps_server", s.stays(), s.servers()); s.close()
+s = Live(key + "-eager", {"F8_MCP_EAGER": "1"}); s.ask(INIT); s.ask(INITD); s.ask(LIST)
+check("R12c.eager_mode_never_rests", s.stays(), s.servers()); s.close()
+s = Live(key + "-asked"); s.ask(INIT); s.ask(INITD); s.ask(LIST); s.ask({"jsonrpc": "2.0", "id": "srv-2", "result": {}})
+check("T12d.answering_the_server_is_not_use", s.rested(), s.servers()); s.close()
 # 13 another protocol version: the old answers must not count as learned
-s = Live(key + "-rest"); s.ask(init2); s.ask(INITD); time.sleep(1.5)
-check("R13.old_protocol_lists_do_not_count", s.servers() == 1, s.servers()); s.close()
+s = Live(key + "-rest"); s.ask(init2); s.ask(INITD)
+check("R13.old_protocol_lists_do_not_count", s.stays(), s.servers()); s.close()
 
 # 14 the cache key of f8-serena-mcp: one key per answer, not per folder or per config timestamp
 STUB = os.path.join(W, "stub"); open(STUB, "w").write('#!/bin/sh\nprintf "%s" "$2"\n'); os.chmod(STUB, 0o755)
@@ -167,7 +173,7 @@ config([P1, P2]); base, none, pinned = k(C), k(A), k(P1)
 check("T14.wrapper_hands_over_a_key", all(x.startswith("serena|claude-code|") for x in (base, none, pinned)), (base, none, pinned))
 check("T14a.folders_share_a_key", k(D) == base and k(B) == none and k(P2) == pinned, (base, k(D)))
 check("R14b.kinds_differ", len({base, none, pinned}) == 3, (base, none, pinned))
-time.sleep(1.1); config([P1, P2, A + "-new"])
+config([P1, P2, A + "-new"]); os.utime(CFG, (time.time() + 60,) * 2)      # a newer file, as a registration leaves it
 check("T14c.registering_a_project_keeps_the_key", (k(C), k(A), k(P1)) == (base, none, pinned), k(C))
 project("p1", project_name="p1", language_servers=["python"], excluded_tools=[], read_only=False, encoding="utf-8")
 check("T14d.generated_project_file_keeps_the_key", k(P1) == pinned, k(P1))
