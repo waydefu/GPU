@@ -34,10 +34,11 @@ while [ $# -gt 0 ]; do
     esac
 done
 
-# Two lines: the project to pin (may be empty), and what decides Serena's `initialize` and `*/list` answers, for the
-# cache of f8-mcp-lazy. That is the kind of project (a session without one gets two more tools) and the settings
-# themselves, not their timestamps or the folder: Serena registers every new folder in serena_config.yml, and each
-# registration used to throw away the cache of all projects (2026-12-20: 5 of 6 sessions ran a Serena nobody called).
+# Three lines: the project to pin (may be empty); "1" if Serena still has to set the project up; and what decides its
+# `initialize` and `*/list` answers, for the cache of f8-mcp-lazy. The last is the kind of project (a session without
+# one gets two more tools) and the settings themselves, not their timestamps or the folder: Serena registers every new
+# folder in serena_config.yml, and each registration used to throw away the cache of all projects (2026-12-20: 5 of 6
+# sessions ran a Serena nobody called).
 probe() {
     python3 - "$CFG" "$PWD" <<'PY'
 import hashlib, json, os, sys, yaml
@@ -66,28 +67,34 @@ if best and repo_root and len(repo_root) > len(best):
 # out, so the file Serena generates on the first visit counts the same as no file.
 FIELDS = ("excluded_tools", "included_optional_tools", "fixed_tools", "read_only", "default_modes", "added_modes",
           "base_modes", "language_backend", "initial_prompt")
-root, own = best or repo_root, {}
+root, own, new = best or repo_root, {}, False
 if root:
     folder = conf.get("project_serena_folder_location") or "$projectDir/.serena"
     folder = folder.replace("$projectDir", root).replace("$projectFolderName", os.path.basename(root))
     if not os.path.isdir(folder):
         folder = os.path.join(root, ".serena")
+    new = not os.path.exists(os.path.join(folder, "project.yml"))
     for name in ("project.yml", "project.local.yml"):
         try:
-            data = yaml.safe_load(open(os.path.join(folder, name), encoding="utf-8")) or {}
-        except FileNotFoundError:
-            data = {}
-        own.update({f: data[f] for f in FIELDS if f in data})      # the local file overrides, with empty values too
+            text = open(os.path.join(folder, name), encoding="utf-8", errors="replace").read()
+        except OSError:
+            continue
+        try:
+            data = yaml.safe_load(text) or {}
+            own.update({f: data[f] for f in FIELDS if f in data})  # the local file overrides, with empty values too
+        except (yaml.YAMLError, TypeError):
+            own[name] = text                                       # for Serena to judge; the project choice stands
 own = {f: v for f, v in own.items() if v}
 digest = hashlib.sha256(json.dumps([conf, own], sort_keys=True, default=str).encode()).hexdigest()[:16]
 print(best or "")
+print("1" if new else "")
 print(("pinned" if best else "found" if root else "none") + "|" + digest)
 PY
 }
 
-proj="" SETTINGS=""
+proj="" new="" SETTINGS=""
 if out=$(probe 2>/dev/null); then
-    proj=${out%%$'\n'*} SETTINGS=${out#*$'\n'}
+    { IFS= read -r proj; IFS= read -r new; IFS= read -r SETTINGS; } <<<"$out"
 else   # unreadable settings: start without a pinned project, and share no cache with a readable state
     SETTINGS="unread|$PWD|$(stat -c %Y "$CFG" 2>/dev/null || true)"
 fi
@@ -104,6 +111,9 @@ LAZY="${F8_MCP_LAZY_BIN:-/root/.local/bin/f8-mcp-lazy}"
 if [ -x "$LAZY" ] && [ -z "${F8_MCP_EAGER:-}" ]; then
     ver=$(cd /root/.local/share/uv/tools/serena-agent/lib/python3*/site-packages 2>/dev/null && ls -d serena_agent-*.dist-info 2>/dev/null || true)
     KEY="serena|$CONTEXT|$SETTINGS|$ver|$SERENA|${EXTRA_ARGS[*]}"
+    # On a first visit Serena saves the project with no languages and finds them in the background (seconds to over a
+    # minute). Stopped before that, it would never look again, so this session keeps the server it starts.
+    [ -z "$new" ] || export F8_MCP_STAY=1
     exec "$LAZY" --key "$KEY" -- "${CMD[@]}"
 fi
 exec "${CMD[@]}"

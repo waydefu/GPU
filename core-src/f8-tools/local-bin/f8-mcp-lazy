@@ -9,6 +9,7 @@ the `*/list` queries and `ping` itself and spawns the server on the first other 
 once, forwards everything unchanged, and records the answers for next time; when the client has asked for
 nothing but those answers, the server is stopped again F8_MCP_REST_S seconds (2) after the last one, and
 the session goes on from the cache (2026-12-20: before that, one miss kept the server for the whole session).
+F8_MCP_STAY=1 keeps a started server: for a caller who knows it has work to finish in the background.
 Messages are newline-delimited JSON-RPC (MCP stdio); forwarded lines are passed through byte for byte.
 F8_MCP_EAGER=1 disables the lazy path.
 """
@@ -44,7 +45,8 @@ def main() -> int:
 
     # seeded from the cache, so a lazy session that has to spawn adds what it learns instead of replacing it
     st = {"proc": None, "init_params": None, "record": {}, "lists": dict(cache["lists"]) if cache else {},
-          "init_result": cache["initialize"] if cache else None, "lazy": cache is not None, "used": False, "timer": None,
+          "init_result": cache["initialize"] if cache else None, "lazy": cache is not None,
+          "used": bool(os.environ.get("F8_MCP_STAY")), "timer": None, "resting": None,
           "protocol": cache.get("protocolVersion") if cache else None}
     init_done = threading.Event()
     pending = set()             # ids sent to the server and not answered yet
@@ -86,7 +88,7 @@ def main() -> int:
             emit(raw)
             if isinstance(msg, dict) and "method" not in msg and mid in pending:
                 pending.discard(mid); rest_later()
-        if st["proc"] is p:
+        if st["resting"] is not p:
             os._exit(0)                              # server gone: the client must see the disconnect
 
     def rest_later() -> None:
@@ -103,8 +105,9 @@ def main() -> int:
             if (p is None or st["used"] or pending or os.environ.get("F8_MCP_EAGER")
                     or st["init_result"] is None or "tools/list" not in st["lists"]):
                 return
-            st["proc"], st["lazy"] = None, True
+            st["resting"] = p                        # "proc" stays until it is gone, so that stop() can still end it
             end(p)
+            st["proc"], st["lazy"] = None, True
 
     def end(p) -> None:
         if p.poll() is None:
@@ -137,8 +140,9 @@ def main() -> int:
             os._exit(0)
 
     def stop(*_):
-        if st["proc"]:
-            end(st["proc"])
+        p = st["proc"]
+        if p:
+            end(p)
         os._exit(0)
     signal.signal(signal.SIGTERM, stop)
 

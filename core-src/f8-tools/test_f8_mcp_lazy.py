@@ -149,12 +149,29 @@ s = Live(key + "-eager", {"F8_MCP_EAGER": "1"}); s.ask(INIT); s.ask(INITD); s.as
 check("R12c.eager_mode_never_rests", s.stays(), s.servers()); s.close()
 s = Live(key + "-asked"); s.ask(INIT); s.ask(INITD); s.ask(LIST); s.ask({"jsonrpc": "2.0", "id": "srv-2", "result": {}})
 check("T12d.answering_the_server_is_not_use", s.rested(), s.servers()); s.close()
+s = Live(key + "-stay", {"F8_MCP_STAY": "1"}); s.ask(INIT); s.ask(INITD); s.ask(LIST)
+check("T12e.stay_keeps_the_learning_server", s.stays(), s.servers()); s.close()
+# the client leaves while a server that ignores SIGTERM is being stopped: the proxy still has to end it
+DEAF = os.path.join(W, "deaf.py")
+open(DEAF, "w").write("import signal, time; signal.signal(signal.SIGTERM, signal.SIG_IGN)\n" + open(FAKE).read() + "\ntime.sleep(60)\n")
+deaf = {}
+for how in ("eof", "sigterm"):
+    p = subprocess.Popen([LAZY, "--key", key + "-deaf-" + how, "--", sys.executable, DEAF, os.path.join(W, how)], stdin=subprocess.PIPE,
+                         stdout=subprocess.PIPE, env={**os.environ, "HOME": W, "F8_MCP_REST_S": "0.2"})
+    for m in (INIT, LIST): p.stdin.write((json.dumps(m) + "\n").encode()); p.stdin.flush(); p.stdout.readline()
+    kids = subprocess.run(["ps", "-o", "pid=", "--ppid", str(p.pid)], capture_output=True, text=True).stdout.split()
+    deaf[how] = p, kids
+time.sleep(1.5)                                         # now inside the 5 s a server gets to stop
+deaf["eof"][0].stdin.close(); deaf["sigterm"][0].terminate()
+for how, (p, kids) in deaf.items():
+    p.wait(20)
+    check(f"T12f.deaf_server_is_ended_on_{how}", len(kids) == 1 and not alive(kids[0]), kids)
 # 13 another protocol version: the old answers must not count as learned
 s = Live(key + "-rest"); s.ask(init2); s.ask(INITD)
 check("R13.old_protocol_lists_do_not_count", s.stays(), s.servers()); s.close()
 
 # 14 the cache key of f8-serena-mcp: one key per answer, not per folder or per config timestamp
-STUB = os.path.join(W, "stub"); open(STUB, "w").write('#!/bin/sh\nprintf "%s" "$2"\n'); os.chmod(STUB, 0o755)
+STUB = os.path.join(W, "stub"); open(STUB, "w").write('#!/bin/sh\nprintf "%s\\n" "$2" "${F8_MCP_STAY:-}" "$*"\n'); os.chmod(STUB, 0o755)
 CFG = os.path.join(W, "serena_config.yml"); CENTRAL = os.path.join(W, "central")
 def folder(name, git=False):
     d = os.path.join(W, "work", name); os.makedirs(os.path.join(d, ".git") if git else d, exist_ok=True); return d
@@ -164,23 +181,31 @@ def config(projects, **more):
 def project(name, **conf):
     os.makedirs(os.path.join(CENTRAL, name), exist_ok=True)
     with open(os.path.join(CENTRAL, name, "project.yml"), "w") as f: json.dump(conf, f)
-def k(cwd, *args):
+def run(cwd, *args):      # what the wrapper hands to the proxy: key, stay flag, whole command line
     env = {**os.environ, "SERENA_CONFIG": CFG, "SERENA_BIN": "/nonexistent/serena", "F8_MCP_LAZY_BIN": STUB, "HOME": W}
-    env.pop("F8_MCP_EAGER", None); env.pop("SERENA_CONTEXT", None)
+    for name in ("F8_MCP_EAGER", "F8_MCP_STAY", "SERENA_CONTEXT"): env.pop(name, None)
     r = subprocess.run(["bash", WRAPPER, *args], cwd=cwd, env=env, capture_output=True, text=True)
-    return r.stdout or f"rc={r.returncode} {r.stderr[-300:]} {time.time_ns()}"
+    return r.stdout.splitlines() if r.stdout else [f"rc={r.returncode} {r.stderr[-300:]} {time.time_ns()}", "", ""]
+def k(cwd, *args): return run(cwd, *args)[0]
+def command(cwd): return run(cwd)[2].split(" --enable-web")[0].split("claude-code ")[-1]
 config([P1, P2]); base, none, pinned = k(C), k(A), k(P1)
 check("T14.wrapper_hands_over_a_key", all(x.startswith("serena|claude-code|") for x in (base, none, pinned)), (base, none, pinned))
 check("T14a.folders_share_a_key", k(D) == base and k(B) == none and k(P2) == pinned, (base, k(D)))
 check("R14b.kinds_differ", len({base, none, pinned}) == 3, (base, none, pinned))
+check("T14i.project_choice", [command(x) for x in (P1, C, A)] == [f"--project {P1}", "--project-from-cwd", "--project-from-cwd"], [command(x) for x in (P1, C, A)])
+check("T14j.unregistered_project_stays", [run(x)[1] for x in (P1, C, A)] == ["1", "1", ""], [run(x)[1] for x in (P1, C, A)])
 config([P1, P2, A + "-new"]); os.utime(CFG, (time.time() + 60,) * 2)      # a newer file, as a registration leaves it
 check("T14c.registering_a_project_keeps_the_key", (k(C), k(A), k(P1)) == (base, none, pinned), k(C))
 project("p1", project_name="p1", language_servers=["python"], excluded_tools=[], read_only=False, encoding="utf-8")
 check("T14d.generated_project_file_keeps_the_key", k(P1) == pinned, k(P1))
+check("R14j2.known_project_may_rest", run(P1)[1] == "", run(P1))
 project("p1", project_name="p1", excluded_tools=["find_symbol"])
 check("R14e.project_tools_change_the_key", k(P1) != pinned and k(P2) == pinned, k(P1))
 with open(os.path.join(CENTRAL, "p1", "project.local.yml"), "w") as f: json.dump({"excluded_tools": []}, f)
 check("T14e2.local_file_overrides_with_an_empty_value", k(P1) == pinned, k(P1))
+os.remove(os.path.join(CENTRAL, "p1", "project.local.yml"))
+open(os.path.join(CENTRAL, "p1", "project.yml"), "w").write("excluded_tools: [unclosed")
+check("T14k.broken_project_file_keeps_the_project", command(P1) == f"--project {P1}" and k(P1) != pinned, (command(P1), k(P1)))
 config([P1, P2], base_modes=["planning"])
 check("R14f.config_content_changes_the_key", k(C) != base and k(P2) != pinned, k(C))
 config([P1, P2])
