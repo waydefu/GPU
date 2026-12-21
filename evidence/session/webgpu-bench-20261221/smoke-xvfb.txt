@@ -1,0 +1,19 @@
+# Xvfb :93 smoke of wb-cell.sh, variant w-full, 2026-12-21 17:2x (no X3 running; outside the :3 chain). Not judge data.
+rc=124
+PRE_EXISTING_APP_PIDS  
+X3_PID none
+VARIANT w-full.free wrapper=21224 pre=/usr/local/bin/f8-gpu env VK_ICD_FILENAMES=/root/build/electron-probe/webgpu-shim/icd-shim.json LD_PRELOAD=/root/build/electron-probe/nopci/libnopci.so:/root/build/electron-probe/webgpu-shim/probe/libvaslog.so VAS_MODE=low8 flags=--enable-unsafe-webgpu --ignore-gpu-blocklist --disable-gpu-watchdog --use-gl=angle --use-angle=vulkan --enable-features=Vulkan,DefaultANGLEVulkan --disable-gpu-vsync --disable-frame-rate-limit
+MAIN w-full.free pid=21309
+INFO w-full.free {"glRenderer":"ANGLE (Qualcomm, Vulkan 1.4.335 (Adreno (TM) 840 (0x44050A31)), turnip Mesa driver-538.0.6)","glImplementationParts":"(gl=egl-angle,angle=vulkan)","gpu_compositing":"enabled","webgl2":null,"rasterization":"enabled","canvas2d":"enabled"}
+GPU_PROC w-full.free pid=21567
+WORK w-full.free webgl cpu={"wall_s":17.38,"cores_all":0.920,"cores_x3":0.000} window={"rect": [0, 0, 1200, 900], "dominant": 1.0, "colors": 1, "black": 0.0, "depth": 24} content={"rect": [0, 100, 1200, 800], "dominant": 1.0, "colors": 1, "black": 0.0, "depth": 24} result={"error":"cdp_timeout_25s","cmd":"res"}
+WORK w-full.free webgpu cpu={"wall_s":17.17,"cores_all":0.958,"cores_x3":0.000} window={"rect": [0, 0, 1200, 900], "dominant": 1.0, "colors": 1, "black": 0.0, "depth": 24} content={"rect": [0, 100, 1200, 800], "dominant": 1.0, "colors": 1, "black": 0.0, "depth": 24} result={"error":"cdp_timeout_25s","cmd":"res"}
+END w-full.free survivors_killed=0 remaining_app_pids= none
+VARIANT w-full.cap wrapper=1097 pre=/usr/local/bin/f8-gpu env VK_ICD_FILENAMES=/root/build/electron-probe/webgpu-shim/icd-shim.json LD_PRELOAD=/root/build/electron-probe/nopci/libnopci.so:/root/build/electron-probe/webgpu-shim/probe/libvaslog.so VAS_MODE=low8 flags=--enable-unsafe-webgpu --ignore-gpu-blocklist --disable-gpu-watchdog --use-gl=angle --use-angle=vulkan --enable-features=Vulkan,DefaultANGLEVulkan 
+MAIN w-full.cap pid=1295
+INFO w-full.cap {"glRenderer":"ANGLE (Qualcomm, Vulkan 1.4.335 (Adreno (TM) 840 (0x44050A31)), turnip Mesa driver-538.0.6)","glImplementationParts":"(gl=egl-angle,angle=vulkan)","gpu_compositing":"enabled","webgl2":null,"rasterization":"enabled","canvas2d":"enabled"}
+GPU_PROC w-full.cap pid=2028
+WORK w-full.cap webgl cpu={"wall_s":17.09,"cores_all":0.988,"cores_x3":0.000} window={"rect": [0, 0, 1200, 900], "dominant": 1.0, "colors": 1, "black": 0.0, "depth": 24} content={"rect": [0, 100, 1200, 800], "dominant": 1.0, "colors": 1, "black": 0.0, "depth": 24} result={"error":"cdp_timeout_25s","cmd":"res"}
+
+[exited with code 0]
+# post-check: no process left with electron-probe/wb or Xvfb :93.

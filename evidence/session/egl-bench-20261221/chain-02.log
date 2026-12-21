@@ -1,0 +1,3 @@
+CELL_START c-swiftshader 17:00:08 avail=5621 waited=20s
+CELL_END c-swiftshader rc=0 17:05:28 CMD_CAPTURED mode=C evidence=/root/projects/GPU加速/evidence/session/egl-bench-20261221/run-02/c-swiftshader GPU_PROC c-swiftshader.free pid=15567
+CHAIN_DONE

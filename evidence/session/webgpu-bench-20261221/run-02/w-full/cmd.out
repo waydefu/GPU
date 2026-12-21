@@ -1,0 +1,31 @@
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/webgpu-bench-20261221/wb-cell.sh: 列 46: /proc/2854/cmdline: 沒有此一檔案或目錄
+PRE_EXISTING_APP_PIDS  
+X3_PID 2179
+VARIANT w-full.free wrapper=4150 pre=/usr/local/bin/f8-gpu env VK_ICD_FILENAMES=/root/build/electron-probe/webgpu-shim/icd-shim.json LD_PRELOAD=/root/build/electron-probe/nopci/libnopci.so:/root/build/electron-probe/webgpu-shim/probe/libvaslog.so VAS_MODE=low8 flags=--enable-unsafe-webgpu --ignore-gpu-blocklist --disable-gpu-watchdog --use-gl=angle --use-angle=vulkan --enable-features=Vulkan,DefaultANGLEVulkan --disable-gpu-vsync --disable-frame-rate-limit
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/webgpu-bench-20261221/wb-cell.sh: 列 46: /proc/4051/cmdline: 沒有此一檔案或目錄
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/webgpu-bench-20261221/wb-cell.sh: 列 46: /proc/4147/cmdline: 沒有此一檔案或目錄
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/webgpu-bench-20261221/wb-cell.sh: 列 46: /proc/6099/cmdline: 沒有此一檔案或目錄
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/webgpu-bench-20261221/wb-cell.sh: 列 46: /proc/6289/cmdline: 沒有此一檔案或目錄
+MAIN w-full.free pid=4398
+INFO w-full.free {"glRenderer":"ANGLE (Qualcomm, Vulkan 1.4.335 (Adreno (TM) 840 (0x44050A31)), turnip Mesa driver-538.0.6)","glImplementationParts":"(gl=egl-angle,angle=vulkan)","gpu_compositing":"enabled","webgl2":null,"rasterization":"enabled","canvas2d":"enabled"}
+GPU_PROC w-full.free pid=5005
+WORK w-full.free webgl nav={"nav":"file:///root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/webgpu-bench-20261221/bench.html?w=webgl","load":true} cpu={"wall_s":17.80,"cores_all":-0.393,"cores_x3":-0.070} window=null content=null result={"error":"TypeError: fetch failed"}
+WORK w-full.free webgpu skipped=no_browser
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/webgpu-bench-20261221/wb-cell.sh: 列 120: /proc/4150/cmdline: 沒有此一檔案或目錄
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/webgpu-bench-20261221/wb-cell.sh: 列 120: /proc/4398/cmdline: 沒有此一檔案或目錄
+END w-full.free survivors_killed=0 remaining_app_pids= none
+VARIANT w-full.cap wrapper=13625 pre=/usr/local/bin/f8-gpu env VK_ICD_FILENAMES=/root/build/electron-probe/webgpu-shim/icd-shim.json LD_PRELOAD=/root/build/electron-probe/nopci/libnopci.so:/root/build/electron-probe/webgpu-shim/probe/libvaslog.so VAS_MODE=low8 flags=--enable-unsafe-webgpu --ignore-gpu-blocklist --disable-gpu-watchdog --use-gl=angle --use-angle=vulkan --enable-features=Vulkan,DefaultANGLEVulkan 
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/webgpu-bench-20261221/wb-cell.sh: 列 46: /proc/4333/cmdline: 沒有此一檔案或目錄
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/webgpu-bench-20261221/wb-cell.sh: 列 46: /proc/15186/cmdline: 沒有此一檔案或目錄
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/webgpu-bench-20261221/wb-cell.sh: 列 46: /proc/15187/cmdline: 沒有此一檔案或目錄
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/webgpu-bench-20261221/wb-cell.sh: 列 46: /proc/15188/cmdline: 沒有此一檔案或目錄
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/webgpu-bench-20261221/wb-cell.sh: 列 46: /proc/15191/cmdline: 沒有此一檔案或目錄
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/webgpu-bench-20261221/wb-cell.sh: 列 46: /proc/15192/cmdline: 沒有此一檔案或目錄
+MAIN w-full.cap pid=none
+INFO w-full.cap {"error":"TypeError: fetch failed"}
+GPU_PROC w-full.cap pid=none
+WORK w-full.cap webgl skipped=no_browser
+WORK w-full.cap webgpu skipped=no_browser
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/webgpu-bench-20261221/wb-cell.sh: 列 120: /proc/13625/cmdline: 沒有此一檔案或目錄
+END w-full.cap survivors_killed=0 remaining_app_pids= none
+WB_CELL_DONE w-full

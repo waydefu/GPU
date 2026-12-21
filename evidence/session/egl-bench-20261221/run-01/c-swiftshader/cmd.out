@@ -1,0 +1,102 @@
+PRE_EXISTING_APP_PIDS  
+X3_PID 11036
+VARIANT c-swiftshader.free wrapper=12791 pre=env LD_PRELOAD=/root/build/electron-probe/webgpu-shim/probe/libnomemfd.so flags=--use-gl=angle --use-angle=swiftshader --enable-unsafe-swiftshader --disable-gpu-vsync --disable-frame-rate-limit
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-bench-20261221/eb-cell.sh: 列 41: /proc/13932/cmdline: 沒有此一檔案或目錄
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-bench-20261221/eb-cell.sh: 列 41: /proc/15667/cmdline: 沒有此一檔案或目錄
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-bench-20261221/eb-cell.sh: 列 41: /proc/16302/cmdline: 沒有此一檔案或目錄
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-bench-20261221/eb-cell.sh: 列 41: /proc/18013/cmdline: 沒有此一檔案或目錄
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-bench-20261221/eb-cell.sh: 列 41: /proc/18572/cmdline: 沒有此一檔案或目錄
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-bench-20261221/eb-cell.sh: 列 41: /proc/19324/cmdline: 沒有此一檔案或目錄
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-bench-20261221/eb-cell.sh: 列 41: /proc/19935/cmdline: 沒有此一檔案或目錄
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-bench-20261221/eb-cell.sh: 列 41: /proc/20409/cmdline: 沒有此一檔案或目錄
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-bench-20261221/eb-cell.sh: 列 41: /proc/20410/cmdline: 沒有此一檔案或目錄
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-bench-20261221/eb-cell.sh: 列 41: /proc/20911/cmdline: 沒有此一檔案或目錄
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-bench-20261221/eb-cell.sh: 列 41: /proc/21462/cmdline: 沒有此一檔案或目錄
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-bench-20261221/eb-cell.sh: 列 41: /proc/22479/cmdline: 沒有此一檔案或目錄
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-bench-20261221/eb-cell.sh: 列 41: /proc/23035/cmdline: 沒有此一檔案或目錄
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-bench-20261221/eb-cell.sh: 列 41: /proc/23591/cmdline: 沒有此一檔案或目錄
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-bench-20261221/eb-cell.sh: 列 41: /proc/24631/cmdline: 沒有此一檔案或目錄
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-bench-20261221/eb-cell.sh: 列 41: /proc/25289/cmdline: 沒有此一檔案或目錄
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-bench-20261221/eb-cell.sh: 列 41: /proc/25975/cmdline: 沒有此一檔案或目錄
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-bench-20261221/eb-cell.sh: 列 41: /proc/26597/cmdline: 沒有此一檔案或目錄
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-bench-20261221/eb-cell.sh: 列 41: /proc/27175/cmdline: 沒有此一檔案或目錄
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-bench-20261221/eb-cell.sh: 列 41: /proc/27881/cmdline: 沒有此一檔案或目錄
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-bench-20261221/eb-cell.sh: 列 41: /proc/28489/cmdline: 沒有此一檔案或目錄
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-bench-20261221/eb-cell.sh: 列 41: /proc/29082/cmdline: 沒有此一檔案或目錄
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-bench-20261221/eb-cell.sh: 列 41: /proc/29083/cmdline: 沒有此一檔案或目錄
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-bench-20261221/eb-cell.sh: 列 41: /proc/29850/cmdline: 沒有此一檔案或目錄
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-bench-20261221/eb-cell.sh: 列 41: /proc/30372/cmdline: 沒有此一檔案或目錄
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-bench-20261221/eb-cell.sh: 列 41: /proc/30943/cmdline: 沒有此一檔案或目錄
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-bench-20261221/eb-cell.sh: 列 41: /proc/31745/cmdline: 沒有此一檔案或目錄
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-bench-20261221/eb-cell.sh: 列 41: /proc/32658/cmdline: 沒有此一檔案或目錄
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-bench-20261221/eb-cell.sh: 列 41: /proc/931/cmdline: 沒有此一檔案或目錄
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-bench-20261221/eb-cell.sh: 列 41: /proc/2551/cmdline: 沒有此一檔案或目錄
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-bench-20261221/eb-cell.sh: 列 41: /proc/2552/cmdline: 沒有此一檔案或目錄
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-bench-20261221/eb-cell.sh: 列 41: /proc/3075/cmdline: 沒有此一檔案或目錄
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-bench-20261221/eb-cell.sh: 列 41: /proc/4012/cmdline: 沒有此一檔案或目錄
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-bench-20261221/eb-cell.sh: 列 41: /proc/5564/cmdline: 沒有此一檔案或目錄
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-bench-20261221/eb-cell.sh: 列 41: /proc/6573/cmdline: 沒有此一檔案或目錄
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-bench-20261221/eb-cell.sh: 列 41: /proc/8553/cmdline: 沒有此一檔案或目錄
+MAIN c-swiftshader.free pid=none
+INFO c-swiftshader.free {"error":"TypeError: fetch failed"}
+GPU_PROC c-swiftshader.free pid=none
+WORK c-swiftshader.free webgl skipped=no_browser
+WORK c-swiftshader.free canvas skipped=no_browser
+WORK c-swiftshader.free scroll skipped=no_browser
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-bench-20261221/eb-cell.sh: 列 112: /proc/12791/cmdline: 沒有此一檔案或目錄
+END c-swiftshader.free survivors_killed=0 remaining_app_pids= none
+VARIANT c-swiftshader.cap wrapper=11837 pre=env LD_PRELOAD=/root/build/electron-probe/webgpu-shim/probe/libnomemfd.so flags=--use-gl=angle --use-angle=swiftshader --enable-unsafe-swiftshader 
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-bench-20261221/eb-cell.sh: 列 41: /proc/13655/cmdline: 沒有此一檔案或目錄
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-bench-20261221/eb-cell.sh: 列 41: /proc/14574/cmdline: 沒有此一檔案或目錄
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-bench-20261221/eb-cell.sh: 列 41: /proc/14577/cmdline: 沒有此一檔案或目錄
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-bench-20261221/eb-cell.sh: 列 41: /proc/14578/cmdline: 沒有此一檔案或目錄
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-bench-20261221/eb-cell.sh: 列 41: /proc/14579/cmdline: 沒有此一檔案或目錄
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-bench-20261221/eb-cell.sh: 列 41: /proc/14582/cmdline: 沒有此一檔案或目錄
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-bench-20261221/eb-cell.sh: 列 41: /proc/14583/cmdline: 沒有此一檔案或目錄
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-bench-20261221/eb-cell.sh: 列 41: /proc/16455/cmdline: 沒有此一檔案或目錄
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-bench-20261221/eb-cell.sh: 列 41: /proc/16947/cmdline: 沒有此一檔案或目錄
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-bench-20261221/eb-cell.sh: 列 41: /proc/17585/cmdline: 沒有此一檔案或目錄
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-bench-20261221/eb-cell.sh: 列 41: /proc/18994/cmdline: 沒有此一檔案或目錄
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-bench-20261221/eb-cell.sh: 列 41: /proc/19596/cmdline: 沒有此一檔案或目錄
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-bench-20261221/eb-cell.sh: 列 41: /proc/20239/cmdline: 沒有此一檔案或目錄
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-bench-20261221/eb-cell.sh: 列 41: /proc/20720/cmdline: 沒有此一檔案或目錄
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-bench-20261221/eb-cell.sh: 列 41: /proc/21343/cmdline: 沒有此一檔案或目錄
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-bench-20261221/eb-cell.sh: 列 41: /proc/21996/cmdline: 沒有此一檔案或目錄
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-bench-20261221/eb-cell.sh: 列 41: /proc/22473/cmdline: 沒有此一檔案或目錄
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-bench-20261221/eb-cell.sh: 列 41: /proc/23046/cmdline: 沒有此一檔案或目錄
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-bench-20261221/eb-cell.sh: 列 41: /proc/23618/cmdline: 沒有此一檔案或目錄
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-bench-20261221/eb-cell.sh: 列 41: /proc/24209/cmdline: 沒有此一檔案或目錄
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-bench-20261221/eb-cell.sh: 列 41: /proc/24798/cmdline: 沒有此一檔案或目錄
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-bench-20261221/eb-cell.sh: 列 41: /proc/25528/cmdline: 沒有此一檔案或目錄
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-bench-20261221/eb-cell.sh: 列 41: /proc/26347/cmdline: 沒有此一檔案或目錄
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-bench-20261221/eb-cell.sh: 列 41: /proc/27523/cmdline: 沒有此一檔案或目錄
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-bench-20261221/eb-cell.sh: 列 41: /proc/28246/cmdline: 沒有此一檔案或目錄
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-bench-20261221/eb-cell.sh: 列 41: /proc/29017/cmdline: 沒有此一檔案或目錄
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-bench-20261221/eb-cell.sh: 列 41: /proc/29817/cmdline: 沒有此一檔案或目錄
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-bench-20261221/eb-cell.sh: 列 41: /proc/30367/cmdline: 沒有此一檔案或目錄
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-bench-20261221/eb-cell.sh: 列 41: /proc/30942/cmdline: 沒有此一檔案或目錄
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-bench-20261221/eb-cell.sh: 列 41: /proc/31733/cmdline: 沒有此一檔案或目錄
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-bench-20261221/eb-cell.sh: 列 41: /proc/31905/cmdline: 沒有此一檔案或目錄
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-bench-20261221/eb-cell.sh: 列 41: /proc/402/cmdline: 沒有此一檔案或目錄
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-bench-20261221/eb-cell.sh: 列 41: /proc/2341/cmdline: 沒有此一檔案或目錄
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-bench-20261221/eb-cell.sh: 列 41: /proc/2353/cmdline: 沒有此一檔案或目錄
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-bench-20261221/eb-cell.sh: 列 41: /proc/2354/cmdline: 沒有此一檔案或目錄
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-bench-20261221/eb-cell.sh: 列 41: /proc/2359/cmdline: 沒有此一檔案或目錄
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-bench-20261221/eb-cell.sh: 列 41: /proc/2363/cmdline: 沒有此一檔案或目錄
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-bench-20261221/eb-cell.sh: 列 41: /proc/2468/cmdline: 沒有此一檔案或目錄
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-bench-20261221/eb-cell.sh: 列 41: /proc/2469/cmdline: 沒有此一檔案或目錄
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-bench-20261221/eb-cell.sh: 列 41: /proc/2753/cmdline: 沒有此一檔案或目錄
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-bench-20261221/eb-cell.sh: 列 41: /proc/3392/cmdline: 沒有此一檔案或目錄
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-bench-20261221/eb-cell.sh: 列 41: /proc/4909/cmdline: 沒有此一檔案或目錄
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-bench-20261221/eb-cell.sh: 列 41: /proc/6164/cmdline: 沒有此一檔案或目錄
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-bench-20261221/eb-cell.sh: 列 41: /proc/7562/cmdline: 沒有此一檔案或目錄
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-bench-20261221/eb-cell.sh: 列 41: /proc/9716/cmdline: 沒有此一檔案或目錄
+MAIN c-swiftshader.cap pid=none
+INFO c-swiftshader.cap {"error":"TypeError: fetch failed"}
+GPU_PROC c-swiftshader.cap pid=none
+WORK c-swiftshader.cap webgl skipped=no_browser
+WORK c-swiftshader.cap canvas skipped=no_browser
+WORK c-swiftshader.cap scroll skipped=no_browser
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-bench-20261221/eb-cell.sh: 列 112: /proc/11837/cmdline: 沒有此一檔案或目錄
+END c-swiftshader.cap survivors_killed=0 remaining_app_pids= none
+EB_CELL_DONE c-swiftshader

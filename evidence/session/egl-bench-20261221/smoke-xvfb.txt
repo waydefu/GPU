@@ -1,0 +1,35 @@
+PRE_EXISTING_APP_PIDS  
+X3_PID none
+VARIANT c-cpu.free wrapper=23228 pre=env flags=--disable-gpu --disable-gpu-vsync --disable-frame-rate-limit
+./eb-cell.sh: 列 41: /proc/22948/cmdline: 沒有此一檔案或目錄
+./eb-cell.sh: 列 41: /proc/22969/cmdline: 沒有此一檔案或目錄
+./eb-cell.sh: 列 41: /proc/22971/cmdline: 沒有此一檔案或目錄
+./eb-cell.sh: 列 41: /proc/22973/cmdline: 沒有此一檔案或目錄
+./eb-cell.sh: 列 41: /proc/22974/cmdline: 沒有此一檔案或目錄
+./eb-cell.sh: 列 41: /proc/22992/cmdline: 沒有此一檔案或目錄
+./eb-cell.sh: 列 41: /proc/23008/cmdline: 沒有此一檔案或目錄
+./eb-cell.sh: 列 41: /proc/23022/cmdline: 沒有此一檔案或目錄
+./eb-cell.sh: 列 41: /proc/23025/cmdline: 沒有此一檔案或目錄
+./eb-cell.sh: 列 41: /proc/24008/cmdline: 沒有此一檔案或目錄
+./eb-cell.sh: 列 41: /proc/24009/cmdline: 沒有此一檔案或目錄
+./eb-cell.sh: 列 41: /proc/24010/cmdline: 沒有此一檔案或目錄
+./eb-cell.sh: 列 41: /proc/24011/cmdline: 沒有此一檔案或目錄
+./eb-cell.sh: 列 41: /proc/24012/cmdline: 沒有此一檔案或目錄
+./eb-cell.sh: 列 41: /proc/24014/cmdline: 沒有此一檔案或目錄
+MAIN c-cpu.free pid=23333
+INFO c-cpu.free {"glRenderer":"Disabled","glImplementationParts":"(gl=disabled,angle=none)","gpu_compositing":"disabled_software","webgl2":null,"rasterization":"disabled_software","canvas2d":"disabled_software"}
+GPU_PROC c-cpu.free pid=23643
+WORK c-cpu.free webgl nav={"nav":"file:///root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-bench-20261221/bench.html?w=webgl","load":true} cpu={"wall_s":17.03,"cores_all":0.024,"cores_x3":0.000} window={"rect": [0, 0, 1200, 900], "dominant": 0.8997, "colors": 1708, "black": 0.0, "depth": 24} result={"w":"webgl","ok":false,"frames":0,"ms":0,"fps":null,"note":"NO_WEBGL2","done":true}
+WORK c-cpu.free canvas nav={"nav":"file:///root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-bench-20261221/bench.html?w=canvas","load":true} cpu={"wall_s":17.59,"cores_all":0.945,"cores_x3":0.000} window={"rect": [0, 0, 1200, 900], "dominant": 0.0438, "colors": 738949, "black": 0.0, "depth": 24} result={"w":"canvas","ok":true,"frames":429,"ms":15011.4,"fps":28.57828050681482,"note":"","done":true}
+WORK c-cpu.free scroll nav={"nav":"file:///root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-bench-20261221/bench.html?w=scroll","load":true} cpu={"wall_s":16.70,"cores_all":0.827,"cores_x3":0.000} window={"rect": [0, 0, 1200, 900], "dominant": 0.0367, "colors": 25206, "black": 0.0, "depth": 24} result={"w":"scroll","ok":true,"frames":5587,"ms":15015.5,"fps":372.0821817455296,"note":"","done":true}
+END c-cpu.free survivors_killed=0 remaining_app_pids= none
+VARIANT c-cpu.cap wrapper=30295 pre=env flags=--disable-gpu 
+./eb-cell.sh: 列 41: /proc/23303/cmdline: 沒有此一檔案或目錄
+MAIN c-cpu.cap pid=30372
+INFO c-cpu.cap {"glRenderer":"Disabled","glImplementationParts":"(gl=disabled,angle=none)","gpu_compositing":"disabled_software","webgl2":null,"rasterization":"disabled_software","canvas2d":"disabled_software"}
+GPU_PROC c-cpu.cap pid=30614
+WORK c-cpu.cap webgl nav={"nav":"file:///root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-bench-20261221/bench.html?w=webgl","load":true} cpu={"wall_s":17.57,"cores_all":0.022,"cores_x3":0.000} window={"rect": [0, 0, 1200, 900], "dominant": 0.8997, "colors": 1708, "black": 0.0, "depth": 24} result={"w":"webgl","ok":false,"frames":0,"ms":0,"fps":null,"note":"NO_WEBGL2","done":true}
+WORK c-cpu.cap canvas nav={"nav":"file:///root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-bench-20261221/bench.html?w=canvas","load":true} cpu={"wall_s":17.65,"cores_all":0.863,"cores_x3":0.000} window={"rect": [0, 0, 1200, 900], "dominant": 0.0391, "colors": 732243, "black": 0.0, "depth": 24} result={"w":"canvas","ok":true,"frames":443,"ms":15016.099999999999,"fps":29.501668209455186,"note":"","done":true}
+WORK c-cpu.cap scroll nav={"nav":"file:///root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-bench-20261221/bench.html?w=scroll","load":true} cpu={"wall_s":16.72,"cores_all":0.636,"cores_x3":0.000} window={"rect": [0, 0, 1200, 900], "dominant": 0.0367, "colors": 26221, "black": 0.0, "depth": 24} result={"w":"scroll","ok":true,"frames":901,"ms":15016,"fps":60.002663825253066,"note":"","done":true}
+END c-cpu.cap survivors_killed=0 remaining_app_pids= none
+EB_CELL_DONE c-cpu

@@ -1,0 +1,17 @@
+./wb-chain.sh: 列 13: /proc/18442/cmdline: 沒有此一檔案或目錄
+./wb-chain.sh: 列 13: /proc/18444/cmdline: 沒有此一檔案或目錄
+./wb-chain.sh: 列 13: /proc/18449/cmdline: 沒有此一檔案或目錄
+./wb-chain.sh: 列 13: /proc/18453/cmdline: 沒有此一檔案或目錄
+CELL_START w-full 17:24:12 avail=4993 waited=20s
+CELL_END w-full rc=5 17:27:13 OPSTREAM_ABORTED_MEM_GUARD evidence=/root/projects/GPU加速/evidence/session/webgpu-bench-20261221/run-01/w-full MEM_GUARD_TRIPPED reason=mem_available_mb=2990
+./wb-chain.sh: 列 13: /proc/30747/cmdline: 沒有此一檔案或目錄
+CELL_START w-noshim 17:27:37 avail=6088 waited=20s
+CELL_END w-noshim rc=0 17:30:45 CMD_CAPTURED mode=C evidence=/root/projects/GPU加速/evidence/session/webgpu-bench-20261221/run-01/w-noshim WB_CELL_DONE w-noshim
+./wb-chain.sh: 列 13: /proc/842/cmdline: 沒有此一檔案或目錄
+./wb-chain.sh: 列 13: /proc/851/cmdline: 沒有此一檔案或目錄
+./wb-chain.sh: 列 13: /proc/852/cmdline: 沒有此一檔案或目錄
+./wb-chain.sh: 列 13: /proc/857/cmdline: 沒有此一檔案或目錄
+./wb-chain.sh: 列 13: /proc/863/cmdline: 沒有此一檔案或目錄
+CELL_START w-egl 17:31:09 avail=5479 waited=20s
+CELL_END w-egl rc=0 17:34:12 CMD_CAPTURED mode=C evidence=/root/projects/GPU加速/evidence/session/webgpu-bench-20261221/run-01/w-egl WB_CELL_DONE w-egl
+CHAIN_DONE

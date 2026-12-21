@@ -1,0 +1,1 @@
+WORK c-cpu.free canvas nav={} cpu={"wall_s":17.0,"cores_all":1.000,"cores_x3":0.100} window={"rect": [0, 0, 1200, 900], "dominant": 0.05, "colors": 700000, "black": 0.0, "depth": 24} result={"w":"canvas","ok":true,"fps":30.0}

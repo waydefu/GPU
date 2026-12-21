@@ -1,0 +1,9 @@
+SAFE_RUN_CHECK_OK mem_available_mb=5933 floor_mb=4500 disk_free_gb=44
+/root/projects/GPU加速/evidence/session/gate-a-a1/p2-r3-terminal-runtime/harness-lib.sh: 列 33: /proc/16797/cmdline: 沒有此一檔案或目錄
+/root/projects/GPU加速/evidence/session/gate-a-a1/p2-r3-terminal-runtime/harness-lib.sh: 列 33: /proc/16940/cmdline: 沒有此一檔案或目錄
+/root/projects/GPU加速/evidence/session/gate-a-a1/p2-r3-terminal-runtime/harness-lib.sh: 列 33: /proc/16952/cmdline: 沒有此一檔案或目錄
+/root/projects/GPU加速/evidence/session/gate-a-a1/p2-r3-terminal-runtime/harness-lib.sh: 列 33: /proc/16955/cmdline: 沒有此一檔案或目錄
+/root/projects/GPU加速/evidence/session/gate-a-a1/p2-r3-terminal-runtime/harness-lib.sh: 列 33: /proc/17131/cmdline: 沒有此一檔案或目錄
+gl/run-gl-bench.sh: 列 107: /proc/18322/cmdline: 沒有此一檔案或目錄
+STOP logcat pid 18156 still alive after TERM
+CMD_CAPTURED mode=C evidence=/root/projects/GPU加速/evidence/session/webgpu-bench-20261221/run-02/w-noshim WB_CELL_DONE w-noshim

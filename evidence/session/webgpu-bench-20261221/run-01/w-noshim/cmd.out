@@ -1,0 +1,33 @@
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/webgpu-bench-20261221/wb-cell.sh: 列 46: /proc/2723/cmdline: 沒有此一檔案或目錄
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/webgpu-bench-20261221/wb-cell.sh: 列 46: /proc/2724/cmdline: 沒有此一檔案或目錄
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/webgpu-bench-20261221/wb-cell.sh: 列 46: /proc/2725/cmdline: 沒有此一檔案或目錄
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/webgpu-bench-20261221/wb-cell.sh: 列 46: /proc/2729/cmdline: 沒有此一檔案或目錄
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/webgpu-bench-20261221/wb-cell.sh: 列 46: /proc/2732/cmdline: 沒有此一檔案或目錄
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/webgpu-bench-20261221/wb-cell.sh: 列 46: /proc/2735/cmdline: 沒有此一檔案或目錄
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/webgpu-bench-20261221/wb-cell.sh: 列 46: /proc/3046/cmdline: 沒有此一檔案或目錄
+PRE_EXISTING_APP_PIDS  
+X3_PID 1809
+VARIANT w-noshim.free wrapper=4380 pre=/usr/local/bin/f8-gpu env LD_PRELOAD=/root/build/electron-probe/nopci/libnopci.so:/root/build/electron-probe/webgpu-shim/probe/libvaslog.so VAS_MODE=low8 flags=--enable-unsafe-webgpu --ignore-gpu-blocklist --disable-gpu-watchdog --use-gl=angle --use-angle=vulkan --enable-features=Vulkan,DefaultANGLEVulkan --disable-gpu-vsync --disable-frame-rate-limit
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/webgpu-bench-20261221/wb-cell.sh: 列 46: /proc/4246/cmdline: 沒有此一檔案或目錄
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/webgpu-bench-20261221/wb-cell.sh: 列 46: /proc/6376/cmdline: 沒有此一檔案或目錄
+MAIN w-noshim.free pid=4647
+INFO w-noshim.free {"glRenderer":"ANGLE (Qualcomm, Vulkan 1.4.335 (Adreno (TM) 840 (0x44050A31)), turnip Mesa driver-538.0.6)","glImplementationParts":"(gl=egl-angle,angle=vulkan)","gpu_compositing":"enabled","webgl2":null,"rasterization":"enabled","canvas2d":"enabled"}
+GPU_PROC w-noshim.free pid=5288
+WORK w-noshim.free webgl nav={"nav":"file:///root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/webgpu-bench-20261221/bench.html?w=webgl","load":true} cpu={"wall_s":18.08,"cores_all":1.704,"cores_x3":0.014} window={"rect": [0, 0, 1200, 900], "dominant": 0.6737, "colors": 36359, "black": 0.0, "depth": 24} content={"rect": [0, 100, 1200, 800], "dominant": 0.7482, "colors": 34800, "black": 0.0, "depth": 24} result={"w":"webgl","ok":true,"frames":6986,"ms":15010.6,"fps":465.40444752374987,"note":"","renderer":"WebKit WebGL","done":true}
+WORK w-noshim.free webgpu nav={"nav":"file:///root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/webgpu-bench-20261221/bench.html?w=webgpu","load":true} cpu={"wall_s":17.97,"cores_all":0.082,"cores_x3":0.013} window={"rect": [0, 0, 1200, 900], "dominant": 0.9389, "colors": 1258, "black": 0.0, "depth": 24} content={"rect": [0, 100, 1200, 800], "dominant": 1.0, "colors": 1, "black": 0.0, "depth": 24} result={"w":"webgpu","ok":false,"frames":0,"ms":0,"fps":null,"note":"DEVICE_LOST unknown A valid external Instance reference no longer exists.","adapter":{"vendor":"google","architecture":"swiftshader","device":"","description":"","fallback":true},"done":true}
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/webgpu-bench-20261221/wb-cell.sh: 列 46: /proc/18611/cmdline: 沒有此一檔案或目錄
+END w-noshim.free survivors_killed=0 remaining_app_pids= none
+VARIANT w-noshim.cap wrapper=19473 pre=/usr/local/bin/f8-gpu env LD_PRELOAD=/root/build/electron-probe/nopci/libnopci.so:/root/build/electron-probe/webgpu-shim/probe/libvaslog.so VAS_MODE=low8 flags=--enable-unsafe-webgpu --ignore-gpu-blocklist --disable-gpu-watchdog --use-gl=angle --use-angle=vulkan --enable-features=Vulkan,DefaultANGLEVulkan 
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/webgpu-bench-20261221/wb-cell.sh: 列 46: /proc/19467/cmdline: 沒有此一檔案或目錄
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/webgpu-bench-20261221/wb-cell.sh: 列 46: /proc/4561/cmdline: 沒有此一檔案或目錄
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/webgpu-bench-20261221/wb-cell.sh: 列 46: /proc/20490/cmdline: 沒有此一檔案或目錄
+MAIN w-noshim.cap pid=19570
+INFO w-noshim.cap {"glRenderer":"ANGLE (Qualcomm, Vulkan 1.4.335 (Adreno (TM) 840 (0x44050A31)), turnip Mesa driver-538.0.6)","glImplementationParts":"(gl=egl-angle,angle=vulkan)","gpu_compositing":"enabled","webgl2":null,"rasterization":"enabled","canvas2d":"enabled"}
+GPU_PROC w-noshim.cap pid=19892
+WORK w-noshim.cap webgl nav={"nav":"file:///root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/webgpu-bench-20261221/bench.html?w=webgl","load":true} cpu={"wall_s":18.50,"cores_all":0.414,"cores_x3":0.061} window={"rect": [0, 0, 1200, 900], "dominant": 0.4597, "colors": 57110, "black": 0.0, "depth": 24} content={"rect": [0, 100, 1200, 800], "dominant": 0.5133, "colors": 55400, "black": 0.0, "depth": 24} result={"w":"webgl","ok":true,"frames":892,"ms":15003,"fps":59.45477571152436,"note":"","renderer":"WebKit WebGL","done":true}
+WORK w-noshim.cap webgpu nav={"nav":"file:///root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/webgpu-bench-20261221/bench.html?w=webgpu","load":true} cpu={"wall_s":18.08,"cores_all":0.067,"cores_x3":0.012} window={"rect": [0, 0, 1200, 900], "dominant": 0.9389, "colors": 1258, "black": 0.0, "depth": 24} content={"rect": [0, 100, 1200, 800], "dominant": 1.0, "colors": 1, "black": 0.0, "depth": 24} result={"w":"webgpu","ok":false,"frames":0,"ms":0,"fps":null,"note":"DEVICE_LOST unknown A valid external Instance reference no longer exists.","adapter":{"vendor":"google","architecture":"swiftshader","device":"","description":"","fallback":true},"done":true}
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/webgpu-bench-20261221/wb-cell.sh: 列 46: /proc/29099/cmdline: 沒有此一檔案或目錄
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/webgpu-bench-20261221/wb-cell.sh: 列 46: /proc/29113/cmdline: 沒有此一檔案或目錄
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/webgpu-bench-20261221/wb-cell.sh: 列 46: /proc/29114/cmdline: 沒有此一檔案或目錄
+END w-noshim.cap survivors_killed=0 remaining_app_pids= none
+WB_CELL_DONE w-noshim

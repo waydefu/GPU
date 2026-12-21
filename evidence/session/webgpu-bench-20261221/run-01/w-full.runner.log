@@ -1,0 +1,5 @@
+SAFE_RUN_CHECK_OK mem_available_mb=4944 floor_mb=4500 disk_free_gb=44
+STOP logcat pid 20262 still alive after TERM
+/root/projects/GPU加速/evidence/session/gate-a-a1/p2-r3-terminal-runtime/harness-lib.sh: 列 33: /proc/29607/cmdline: 沒有此一檔案或目錄
+/root/projects/GPU加速/evidence/session/gate-a-a1/p2-r3-terminal-runtime/harness-lib.sh: 列 33: /proc/29854/cmdline: 沒有此一檔案或目錄
+OPSTREAM_ABORTED_MEM_GUARD evidence=/root/projects/GPU加速/evidence/session/webgpu-bench-20261221/run-01/w-full MEM_GUARD_TRIPPED reason=mem_available_mb=2990<3000 at=1797845100.194761499
