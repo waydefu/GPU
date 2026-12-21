@@ -1,0 +1,26 @@
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-kopper-03-20261221/k3-cell.sh: 列 36: /proc/24604/cmdline: 沒有此一檔案或目錄
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-kopper-03-20261221/k3-cell.sh: 列 36: /proc/24636/cmdline: 沒有此一檔案或目錄
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-kopper-03-20261221/k3-cell.sh: 列 36: /proc/24637/cmdline: 沒有此一檔案或目錄
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-kopper-03-20261221/k3-cell.sh: 列 36: /proc/24638/cmdline: 沒有此一檔案或目錄
+PRE_EXISTING_APP_PIDS  
+VARIANT v1k-egl-kopper wrapper=25246 pre=/usr/local/bin/f8-gpu env LD_PRELOAD=/root/build/electron-probe/nopci/libnopci.so LIBGL_KOPPER_DRI2=1 flags=--ignore-gpu-blocklist --use-gl=angle --use-angle=gl-egl
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-kopper-03-20261221/k3-cell.sh: 列 36: /proc/25030/cmdline: 沒有此一檔案或目錄
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-kopper-03-20261221/k3-cell.sh: 列 36: /proc/25371/cmdline: 沒有此一檔案或目錄
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-kopper-03-20261221/k3-cell.sh: 列 36: /proc/26441/cmdline: 沒有此一檔案或目錄
+MAIN v1k-egl-kopper pid=25388
+INFO v1k-egl-kopper {"browser":"Chrome/152.0.7977.167","glRenderer":"ANGLE (Mesa, zink Vulkan 1.4(Adreno (TM) 840 (MESA_TURNIP)), OpenGL ES 3.2 Mesa 26.0.6)","glImplementationParts":"(gl=egl-angle,angle=opengl)","displayType":"ANGLE_OPENGL_EGL","gpu_compositing":"enabled"}
+GPU_PROC v1k-egl-kopper pid=25935
+WINDOW v1k-egl-kopper wid=2097155 stats={"rect": [0, 669, 1200, 900], "dominant": 0.4089, "colors": 8364, "black": 0.0, "depth": 24}
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-kopper-03-20261221/k3-cell.sh: 列 36: /proc/28729/cmdline: 沒有此一檔案或目錄
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-kopper-03-20261221/k3-cell.sh: 列 36: /proc/28731/cmdline: 沒有此一檔案或目錄
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-kopper-03-20261221/k3-cell.sh: 列 36: /proc/28732/cmdline: 沒有此一檔案或目錄
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-kopper-03-20261221/k3-cell.sh: 列 36: /proc/28739/cmdline: 沒有此一檔案或目錄
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-kopper-03-20261221/k3-cell.sh: 列 36: /proc/28756/cmdline: 沒有此一檔案或目錄
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-kopper-03-20261221/k3-cell.sh: 列 36: /proc/28768/cmdline: 沒有此一檔案或目錄
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-kopper-03-20261221/k3-cell.sh: 列 36: /proc/28769/cmdline: 沒有此一檔案或目錄
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-kopper-03-20261221/k3-cell.sh: 列 36: /proc/28771/cmdline: 沒有此一檔案或目錄
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-kopper-03-20261221/k3-cell.sh: 列 36: /proc/29585/cmdline: 沒有此一檔案或目錄
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-kopper-03-20261221/k3-cell.sh: 列 36: /proc/29623/cmdline: 沒有此一檔案或目錄
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-kopper-03-20261221/k3-cell.sh: 列 36: /proc/29642/cmdline: 沒有此一檔案或目錄
+END v1k-egl-kopper survivors_killed=0 remaining_app_pids= none
+K3_CELL_DONE v1k-egl-kopper

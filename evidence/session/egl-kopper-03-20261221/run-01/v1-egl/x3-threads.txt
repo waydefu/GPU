@@ -1,0 +1,13 @@
+15958 main
+16118 Jit thread pool
+16119 Signal Catcher
+16120 perfetto_hprof_
+16121 HeapTaskDaemon
+16122 ReferenceQueueD
+16123 FinalizerDaemon
+16124 FinalizerWatchd
+16136 binder:15958_1
+16137 binder:15958_2
+16210 main
+16220 Thread-1
+16221 binder:15958_3

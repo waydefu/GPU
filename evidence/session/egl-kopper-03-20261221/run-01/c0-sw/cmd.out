@@ -1,0 +1,21 @@
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-kopper-03-20261221/k3-cell.sh: 列 36: /proc/3185/cmdline: 沒有此一檔案或目錄
+PRE_EXISTING_APP_PIDS  
+VARIANT c0-sw wrapper=4561 pre=env flags=--disable-gpu
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-kopper-03-20261221/k3-cell.sh: 列 36: /proc/3149/cmdline: 沒有此一檔案或目錄
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-kopper-03-20261221/k3-cell.sh: 列 36: /proc/4170/cmdline: 沒有此一檔案或目錄
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-kopper-03-20261221/k3-cell.sh: 列 36: /proc/5048/cmdline: 沒有此一檔案或目錄
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-kopper-03-20261221/k3-cell.sh: 列 36: /proc/6279/cmdline: 沒有此一檔案或目錄
+MAIN c0-sw pid=4792
+INFO c0-sw {"browser":"Chrome/152.0.7977.167","glRenderer":"Disabled","glImplementationParts":"(gl=disabled,angle=none)","displayType":null,"gpu_compositing":"disabled_software"}
+GPU_PROC c0-sw pid=5577
+WINDOW c0-sw wid=2097155 stats={"rect": [0, 669, 1200, 900], "dominant": 0.4656, "colors": 1310, "black": 0.0, "depth": 24}
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-kopper-03-20261221/k3-cell.sh: 列 36: /proc/9962/cmdline: 沒有此一檔案或目錄
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-kopper-03-20261221/k3-cell.sh: 列 36: /proc/9971/cmdline: 沒有此一檔案或目錄
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-kopper-03-20261221/k3-cell.sh: 列 36: /proc/9972/cmdline: 沒有此一檔案或目錄
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-kopper-03-20261221/k3-cell.sh: 列 36: /proc/9976/cmdline: 沒有此一檔案或目錄
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-kopper-03-20261221/k3-cell.sh: 列 36: /proc/9977/cmdline: 沒有此一檔案或目錄
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-kopper-03-20261221/k3-cell.sh: 列 36: /proc/9978/cmdline: 沒有此一檔案或目錄
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-kopper-03-20261221/k3-cell.sh: 列 36: /proc/9980/cmdline: 沒有此一檔案或目錄
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-kopper-03-20261221/k3-cell.sh: 列 36: /proc/9982/cmdline: 沒有此一檔案或目錄
+END c0-sw survivors_killed=0 remaining_app_pids= none
+K3_CELL_DONE c0-sw

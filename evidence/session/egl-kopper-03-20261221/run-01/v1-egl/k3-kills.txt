@@ -1,0 +1,12 @@
+end v1-egl wrapper=17134 main=17232
+  target pid=17134 /bin/bash /usr/local/bin/f8-shard --auto=electron /opt/antigravity-hub/antigravity-app --no-sandbox --disable-gpu-sandbox --disable-dev-shm-usage --ozone-platfo
+  target pid=17232 /opt/antigravity-hub/antigravity-app --no-sandbox --disable-gpu-sandbox --disable-dev-shm-usage --ozone-platform=x11 --disable-updates --skip-welcome --disable-
+  target pid=17273 /opt/antigravity-hub/antigravity-app --type=zygote --no-zygote-sandbox --no-sandbox --enable-logging=stderr 
+  target pid=17276 /opt/antigravity-hub/antigravity-app --type=zygote --no-sandbox --enable-logging=stderr 
+  target pid=17659 /opt/antigravity-hub/antigravity-app --type=gpu-process --disable-gpu-sandbox --no-sandbox --disable-dev-shm-usage --ozone-platform=x11 --use-angle=gl-egl --ena
+  target pid=17663 /opt/antigravity-hub/antigravity-app --type=utility --utility-sub-type=network.mojom.NetworkService --lang=zh-TW --service-sandbox-type=none --no-sandbox --disa
+  target pid=17749 /opt/antigravity-hub/resources/bin/language_server --standalone --override_ide_name antigravity --subclient_type hub --override_ide_version 2.42.0 --override_us
+  target pid=17693 /opt/antigravity-hub/antigravity-app --type=renderer --enable-crash-reporter=4604788e-6cf6-4799-843f-9d7b50bcc2c6,no_channel --user-data-dir=/root/build/electro
+  target pid=17939 /opt/antigravity-hub/antigravity-app --type=renderer --enable-crash-reporter=4604788e-6cf6-4799-843f-9d7b50bcc2c6,no_channel --user-data-dir=/root/build/electro
+  target pid=18014 /opt/antigravity-hub/antigravity-app --type=renderer --enable-crash-reporter=4604788e-6cf6-4799-843f-9d7b50bcc2c6,no_channel --user-data-dir=/root/build/electro
+  target pid=18336 /opt/antigravity-hub/antigravity-app --import=file:///root/build/electron-probe/k3/v1-egl/home/.gemini/antigravity/lib/node_modules/sidecar_sdk/register_loader.

@@ -1,0 +1,14 @@
+1837 main
+1928 Jit thread pool
+1931 Signal Catcher
+1933 perfetto_hprof_
+1939 HeapTaskDaemon
+1940 ReferenceQueueD
+1941 FinalizerDaemon
+1942 FinalizerWatchd
+2008 binder:1837_1
+2009 binder:1837_2
+2017 main
+2018 Thread-1
+2019 binder:1837_3
+2029 binder:1837_4

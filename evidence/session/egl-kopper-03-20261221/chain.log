@@ -1,0 +1,13 @@
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-kopper-03-20261221/k3-chain.sh: 列 13: /proc/32194/cmdline: 沒有此一檔案或目錄
+CELL_START c0-sw 15:50:04 avail=5093 waited=20s
+CELL_END c0-sw rc=0 15:51:10 CMD_CAPTURED mode=C evidence=/root/projects/GPU加速/evidence/session/egl-kopper-03-20261221/run-01/c0-sw K3_CELL_DONE c0-sw
+CELL_START v1-egl 15:51:34 avail=4712 waited=20s
+CELL_END v1-egl rc=0 15:52:40 CMD_CAPTURED mode=C evidence=/root/projects/GPU加速/evidence/session/egl-kopper-03-20261221/run-01/v1-egl K3_CELL_DONE v1-egl
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-kopper-03-20261221/k3-chain.sh: 列 13: /proc/22230/cmdline: 沒有此一檔案或目錄
+CELL_START v1k-egl-kopper 15:53:03 avail=5369 waited=20s
+CELL_END v1k-egl-kopper rc=0 15:54:09 CMD_CAPTURED mode=C evidence=/root/projects/GPU加速/evidence/session/egl-kopper-03-20261221/run-01/v1k-egl-kopper K3_CELL_DONE v1k-egl-kopper
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-kopper-03-20261221/k3-chain.sh: 列 13: /proc/31668/cmdline: 沒有此一檔案或目錄
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-kopper-03-20261221/k3-chain.sh: 列 13: /proc/31731/cmdline: 沒有此一檔案或目錄
+CELL_START c2-vk 15:54:32 avail=5232 waited=20s
+CELL_END c2-vk rc=0 15:55:34 CMD_CAPTURED mode=C evidence=/root/projects/GPU加速/evidence/session/egl-kopper-03-20261221/run-01/c2-vk K3_CELL_DONE c2-vk
+CHAIN_DONE

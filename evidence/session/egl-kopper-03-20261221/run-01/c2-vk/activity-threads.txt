@@ -1,0 +1,31 @@
+16290 .waydefu.x11gpu
+1964 Signal Catcher
+1965 perfetto_hprof_
+1966 ADB-JDWP Connec
+1967 Jit thread pool
+1968 HeapTaskDaemon
+1969 ReferenceQueueD
+1970 FinalizerDaemon
+1971 FinalizerWatchd
+1972 binder:16290_1
+1973 binder:16290_2
+1974 dex_preload_t
+1979 binder:16290_3
+1980 ActivityHelper
+1981 16290-ScoutStat
+1983 Profile Saver
+1984 MiuiMonitorThre
+1985 AppCustomScenar
+1991 RenderThread
+1993 TracingMuxer
+2002 SharedPreferenc
+2004 RenderThread
+2006 Thread-4
+2010 VsyncReceiver
+2011 ImageReader-1x1
+2013 ProtoLogBackgro
+2014 hwuiTask0
+2015 hwuiTask1
+2021 AsyncTask #2
+2023 SurfaceSyncGrou
+2025 binder:16290_3

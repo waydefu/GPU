@@ -1,0 +1,10 @@
+c0-sw           captured=True mem_guard=False gpu_pid=5577 dominant=0.4656 colors=1310 black=0.0 picture=True renderer='Disabled'
+v1-egl          captured=True mem_guard=False gpu_pid=17659 dominant=1.0 colors=1 black=0.0 picture=False renderer='ANGLE (Mesa, zink Vulkan 1.4(Adreno (TM) 840 (MESA_TURNIP)), OpenGL ES 3.2 Mesa 26.0.6)'
+v1k-egl-kopper  captured=True mem_guard=False gpu_pid=25935 dominant=0.4089 colors=8364 black=0.0 picture=True renderer='ANGLE (Mesa, zink Vulkan 1.4(Adreno (TM) 840 (MESA_TURNIP)), OpenGL ES 3.2 Mesa 26.0.6)'
+c2-vk           captured=True mem_guard=False gpu_pid=4165 dominant=0.4092 colors=8562 black=0.0 picture=True renderer='ANGLE (Qualcomm, Vulkan 1.4.335 (Adreno (TM) 840 (0x44050A31)), turnip Mesa driver-26.0.6)'
+
+V0 VALID
+PATH v1-egl=OK v1k-egl-kopper=OK
+R -> REAL_APP_BLACK_REPRODUCED
+FIX -> REAL_APP_KOPPER_FIX_WORKS
+GPU control (info) c2-vk: captured=True vulkan_renderer=True picture=True

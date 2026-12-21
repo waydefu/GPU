@@ -1,0 +1,23 @@
+VARIANT c0-sw pgid=12952 gpu=0 kopper=0 flags=--disable-gpu
+INFO c0-sw {"browser":"Chrome/152.0.7977.167","glRenderer":"Disabled","glImplementationParts":"(gl=disabled,angle=none)","displayType":null,"gpu_compositing":"disabled_software"}
+GPU_PROC c0-sw pid=none
+WINDOW c0-sw wid=none stats=null
+END c0-sw survivors_killed=0
+VARIANT c2-vk pgid=15095 gpu=1 kopper=0 flags=--ignore-gpu-blocklist --use-gl=angle --use-angle=vulkan --enable-features=Vulkan,VulkanFromANGLE,DefaultANGLEVulkan
+INFO c2-vk {"browser":"Chrome/152.0.7977.167","glRenderer":"ANGLE (Qualcomm, Vulkan 1.4.335 (Adreno (TM) 840 (0x44050A31)), turnip Mesa driver-26.0.6)","glImplementationParts":"(gl=egl-angle,angle=vulkan)","displayType":"ANGLE_VULKAN","gpu_compositing":"enabled"}
+GPU_PROC c2-vk pid=none
+WINDOW c2-vk wid=none stats=null
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-kopper-02-20261221/egl-kopper-02-cell.sh: 列 90: /proc/17104/cmdline: 沒有此一檔案或目錄
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-kopper-02-20261221/egl-kopper-02-cell.sh: 列 90: /proc/17183/cmdline: 沒有此一檔案或目錄
+END c2-vk survivors_killed=0
+VARIANT v1-egl pgid=17759 gpu=1 kopper=0 flags=--ignore-gpu-blocklist --use-gl=angle --use-angle=gl-egl
+INFO v1-egl {"error":"TypeError: fetch failed"}
+GPU_PROC v1-egl pid=none
+WINDOW v1-egl wid=none stats=null
+END v1-egl survivors_killed=0
+VARIANT v1k-egl-kopper pgid=19888 gpu=1 kopper=1 flags=--ignore-gpu-blocklist --use-gl=angle --use-angle=gl-egl
+INFO v1k-egl-kopper {"error":"TypeError: fetch failed"}
+GPU_PROC v1k-egl-kopper pid=none
+WINDOW v1k-egl-kopper wid=none stats=null
+END v1k-egl-kopper survivors_killed=0
+EGL_KOPPER_02_CELL_DONE

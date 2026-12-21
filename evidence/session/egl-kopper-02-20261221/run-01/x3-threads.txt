@@ -1,0 +1,13 @@
+12115 main
+12343 Jit thread pool
+12344 Signal Catcher
+12346 perfetto_hprof_
+12347 HeapTaskDaemon
+12348 ReferenceQueueD
+12349 FinalizerDaemon
+12350 FinalizerWatchd
+12366 binder:12115_1
+12367 binder:12115_2
+12396 main
+12397 Thread-1
+12436 binder:12115_3
