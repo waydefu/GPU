@@ -30,7 +30,7 @@ run-02 的經過：
 GPU 程序的轉接層紀錄在 `run-02/w-full/w-full.free.shimlog/shim-5005.log`，最後一行是：
 `create_fake=4154 getfd_fake=4154 import_fake=4153 submit=4224 submit_with_fake=4202 waitidle=4201`
 
-- 意思是：每送一張畫面，就新建一個假的 semaphore。轉接層用 eventfd 代替 KGSL 沒有的 OPAQUE_FD。新建的數量一路線性增加。
+- 意思是：每次 queue submit 都新建一個假的 semaphore（計數是 submit 次數，不一定等於畫面張數）。轉接層用 eventfd 代替 KGSL 沒有的 OPAQUE_FD。新建的數量一路線性增加。
 - 推論（未驗證）：送畫面的路徑上有資源沒有釋放，或是累積得比釋放快。這和記憶體暴增有關，但這次沒有量 GPU 程序自己的記憶體，所以無法確定是哪個程序在漲。
 
 ## 其他兩組
@@ -40,14 +40,14 @@ GPU 程序的轉接層紀錄在 `run-02/w-full/w-full.free.shimlog/shim-5005.log
 | webgl | cap | 59.9 fps／0.51 核 | 60.0 fps／0.32 核 |
 | webgpu | free／cap | adapter 是 `google/swiftshader`（fallback），之後 `DEVICE_LOST`（A valid external Instance reference no longer exists），畫面空白 | 同左 |
 
-‡ 人工看圖：
+‡ 人工看圖（看到資料之後才加的，凍結檔沒有預告；不改判讀）：
 - 截到的是方塊陣列轉到側面的那一瞬間，畫面只剩一條細帶，所以內容區的主色比例是 0.9613，判讀程式判成沒有畫面。
 - 實際上有畫出東西。依紀律不改判讀結果。
 - run-01 同一組同一段有效，812.8 fps，但 run-01 因為重疊不採用。
 
 人工看圖的範圍：run-02 兩組的四段 webgl 都有方塊，四段 webgpu 都是空白頁。截圖只留在手機本機。
 
-`w-noshim` 的 WebGL 走 ANGLE→Vulkan 有畫出方塊；EGL-BENCH-01 的 `g-vk` 是空白。兩者的差別之一是 `g-vk` 開了 `VulkanFromANGLE`，這裡沒開。這部分只是推論，見 EGL-BENCH-01-RESULT。
+`w-noshim` 的 WebGL 走 ANGLE→Vulkan 有畫出方塊；EGL-BENCH-01 的 `g-vk` 是空白。兩者的差別之一是 `g-vk` 開了 `VulkanFromANGLE`，這裡沒開。之前研究的歸因是 `--disable-vulkan-surface` 與 `VulkanFromANGLE` 一起，所以這只是可能的線索，屬推論，見 EGL-BENCH-01-RESULT。
 
 ## 白話結論
 - WebGPU 現在還不能在桌面上用 GPU 跑。
@@ -70,3 +70,6 @@ GPU 程序的轉接層紀錄在 `run-02/w-full/w-full.free.shimlog/shim-5005.log
 - 位址空間保留紀錄 `vas-*.log`
 
 `sha256sums.txt` 仍是完整的本地清單。
+
+## 勘誤與補註（PR #290 審查後，2026-12-21）
+- 對照組 [`judge-control.txt`](judge-control.txt) 在凍結提交 `fe5076e` 裡，早於任何 `:3` 執行。它的假輸入原本沒有保留，依當時的內容重建在 [`judge-control-input/`](judge-control-input/)，可以重跑：`python3 -I wb-judge.py judge-control-input`。
