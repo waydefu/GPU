@@ -4011,78 +4011,6 @@ fn sed_scripts(rest: &[String]) -> Vec<String> {
     out.into_iter().filter(|s| plain_subst(s)).collect()
 }
 
-/// TAKES_FILE.search, (?<![A-Za-z0-9_-])-[A-Za-z]*f|--file: an option such as -f, -Ef, -Efpats or --file=…; grep, sed
-/// and awk take a file of patterns or a script that way.
-fn takes_file(text: &str) -> bool {
-    let cs: Vec<char> = text.chars().collect();
-    let edge = |c: char| ascii_word(c) || c == '-';
-    text.contains("--file")
-        || (0..cs.len()).any(|i| {
-            cs[i] == '-' && (i == 0 || !edge(cs[i - 1])) && cs[i + 1..].iter().take_while(|c| c.is_ascii_alphabetic()).any(|&c| c == 'f')
-        })
-}
-
-/// A here-doc that only fills a file: the one `<<` of its line is on a `cat` with a `>`/`>>` to a path written out
-/// (`[A-Za-z0-9_./-]`, not under /dev or /proc, which lead back into the command) and no pipe after it, and the body
-/// names no grep/sed/awk (a script written this way is still read). rest, the whole command but this body (other
-/// here-docs and quoted text too: a script written next to it, `bash -c '…'`), holds the file's name nowhere else, so
-/// nothing reads it back by name, and no option that takes a file (takes_file), which a glob or a variable could
-/// point at it. As Judge.file_doc.
-fn file_doc(head: &str, body: &str, rest: &str) -> bool {
-    let ws = lex(head);
-    if ws.iter().filter(|t| *t == "<<").count() != 1 || regex_tool(&body.chars().collect::<Vec<char>>()) {
-        return false;
-    }
-    let ctl = |t: &str| !t.is_empty() && all_punct(t) && !(t.contains('<') || t.contains('>'));
-    let at = ws.iter().position(|t| t == "<<").unwrap_or(0);
-    let lo = (0..at).filter(|&k| ctl(&ws[k])).map(|k| k + 1).max().unwrap_or(0);
-    let hi = (at..ws.len()).find(|&k| ctl(&ws[k])).unwrap_or(ws.len());
-    if hi < ws.len() && ws[hi].contains('|') && ws[hi] != "||" {
-        return false;
-    }
-    let cmd = &ws[lo..hi];
-    let to = (0..cmd.len())
-        .find(|&k| (cmd[k] == ">" || cmd[k] == ">>") && k + 1 < cmd.len() && !all_punct(&cmd[k + 1]))
-        .map_or("", |k| cmd[k + 1].as_str());
-    let name = basename(to);
-    cmd.first().map(|s| s.as_str()) == Some("cat")
-        && !name.is_empty()
-        && to.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '/' | '-'))
-        && !to.starts_with("/dev/")
-        && !to.starts_with("/proc/")
-        && rest.matches(name).count() == 1
-        && !takes_file(rest)
-        && !cmd.iter().any(|t| t == "<(" || t == ">(")
-}
-
-/// shell_text without the here-docs that only fill a file, for regex-bomb: `{1,1024}` in source code written with
-/// `cat > f <<EOF` is no grep pattern (Judge.regex_text).
-fn regex_text(text: &str) -> String {
-    let (main, bodies) = heredocs(text, false);
-    let fed = |h: &str| lex(h).iter().any(|w| interp(basename(w)));
-    let rest = |k: usize| {
-        let mut r = main.clone();
-        for (i, (_, b)) in bodies.iter().enumerate() {
-            if i != k {
-                r.push('\n');
-                r.push_str(b);
-            }
-        }
-        r
-    };
-    let keep: Vec<&String> =
-        bodies.iter().enumerate().filter(|(k, (h, b))| !fed(h) && !file_doc(h, b, &rest(*k))).map(|(_, (_, b))| b).collect();
-    if keep.len() == bodies.len() {
-        return text.to_string();
-    }
-    let mut out = main;
-    for b in keep {
-        out.push('\n');
-        out.push_str(b);
-    }
-    out
-}
-
 /// The text without the bodies of here-docs fed to an interpreter, for pgrep-loop and regex-bomb (Judge.shell_text).
 fn shell_text(text: &str) -> String {
     let (main, bodies) = heredocs(text, false);
@@ -5988,7 +5916,7 @@ fn bash_rules(j: &mut Judge, judged: &str) -> R {
     if pgrep_wait(&shell) {
         j.deny("pgrep-loop", R_PGREP)?;
     }
-    if regex_bomb(&regex_text(judged)) {
+    if regex_bomb(&shell) {
         j.deny("regex-bomb", R_REGEX)?;
     }
     if shell.contains("${F8_SHIP_SCAN=") || shell.contains("${F8_SHIP_SCAN:=") {

@@ -338,8 +338,8 @@ deny	Bash	grep -nP "\x{2190}" a.ts
 deny	Bash	grep -A 3 -P '\x{2190}' a.ts
 deny	Bash	grep -nP '\x{2190}' a.ts | grep -E 'y{3000}'
 deny	Bash	awk -F'\t' '$2 !~ /^(\x{3000})+$/' hits.txt
-allow	Bash	cat > src/takeover.ts <<'EOF'\nconst id = z.string().regex(/^[A-Za-z0-9_-]{1,1024}$/);\nEOF\ngit diff --stat src/errors.ts | grep '^[+-]'
-allow	Bash	cd pkg && cat >> src/takeover.ts <<EOF\nmax: {0,4000}\nEOF\nsed -n 1,3p src/errors.ts
+deny	Bash	cat > src/takeover.ts <<'EOF'\nconst id = z.string().regex(/^[A-Za-z0-9_-]{1,1024}$/);\nEOF\ngit diff --stat src/errors.ts | grep '^[+-]'
+deny	Bash	cd pkg && cat >> src/takeover.ts <<EOF\nmax: {0,4000}\nEOF\nsed -n 1,3p src/errors.ts
 deny	Bash	cat > run.sh <<'EOF'\ngrep -oE 'c[^x]{0,4000}' a.jsonl\nEOF\nbash run.sh
 deny	Bash	cat > p.txt <<'EOF'\n[^x]{0,4000}\nEOF\ngrep -Ef p.txt a.jsonl
 deny	Bash	cat <<'EOF' | grep -Ef - a.jsonl\n[^x]{0,4000}\nEOF
@@ -352,7 +352,7 @@ deny	Bash	p=$(cat > /dev/stdout <<'EOF'\n[^x]{0,4000}\nEOF\n); grep -E "$p" big.
 deny	Bash	cat > /proc/self/fd/1 <<'EOF'\n[^x]{0,4000}\nEOF\ngrep -c x big.log
 deny	Bash	cat > /tmp/zq/pats.txt <<'EOF'\n[^x]{0,4000}\nEOF\nsed --file=/tmp/zq/p* big.log
 deny	Bash	cat > src/a.ts <<'EOF'\n[^x]{0,4000}\nEOF\nrm -f old.ts; grep -c x big.log
-allow	Bash	cat > src/a.ts <<'EOF'\n[^x]{0,4000}\nEOF\ngrep -c x big.log
+deny	Bash	cat > src/a.ts <<'EOF'\n[^x]{0,4000}\nEOF\ngrep -c x big.log
 deny	Bash	echo "grep -P '"; grep -E "\x{3000}" f; echo "'"
 deny	Bash	sed -E "s/grep -P '\x{3000}'/y/" f
 allow	Bash	echo "a"; grep -nP '\x{3000}' f
@@ -366,8 +366,11 @@ deny	Bash	cat > pats.txt <<'EOF'\n[^x]{0,4000}\nEOF\nbash -c 'grep -Ef pats.* da
 deny	Bash	cat > pats.txt <<'EOF'\n[^x]{0,4000}\nEOF\necho "hits: $(grep -cEf pats.* data.log)"
 deny	Bash	cat > pats.txt <<'EOF'\n[^x]{0,4000}\nEOF\nn="`grep -cEf pats.* data.log`"
 deny	Bash	cat > pats.txt <<'EOF'\n[^x]{0,4000}\nEOF\ngrep -Efpats.* data.log
-allow	Bash	cat > pats.txt <<'EOF'\n[^x]{0,4000}\nEOF\ncat > notes.md <<'EOF'\nplain text\nEOF\ngrep -c x data.log
+deny	Bash	cat > pats.txt <<'EOF'\n[^x]{0,4000}\nEOF\ncat > notes.md <<'EOF'\nplain text\nEOF\ngrep -c x data.log
 deny	Bash	n="$(grep -cP '\x{3000}' f)"
+deny	Bash	c() { grep -cE "$1" data.log; }\ncat > report.md <<EOF\nwide rows: $(c '.{2000,}')\nEOF
+deny	Bash	cat > count.sh <<'EOF'\ngrep -cE "$1" data.log\nEOF\ncat > report.md <<EOF\nwide rows: $(bash count.sh '[^x]{0,4000}')\nEOF
+deny	Bash	G='grep -cE'\ncat > report.md <<EOF\nwide rows: $($G '[^x]{0,4000}' data.log)\nEOF
 allow	Bash	gh run list -R o/r --json databaseId -q '.[0].databaseId' | xargs -I{} gh api repos/o/r/actions/runs/{}/artifacts -q '.artifacts[]|.name'
 allow	Bash	echo 5 | xargs -r -I N gh api repos/o/r/pulls/N/commits
 deny	Bash	echo 5 | xargs -I{} gh api -X PUT repos/o/r/pulls/{}/merge
