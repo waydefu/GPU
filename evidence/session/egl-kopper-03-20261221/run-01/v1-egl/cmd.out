@@ -1,0 +1,13 @@
+PRE_EXISTING_APP_PIDS  
+VARIANT v1-egl wrapper=17134 pre=/usr/local/bin/f8-gpu env LD_PRELOAD=/root/build/electron-probe/nopci/libnopci.so flags=--ignore-gpu-blocklist --use-gl=angle --use-angle=gl-egl
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-kopper-03-20261221/k3-cell.sh: 列 36: /proc/16552/cmdline: 沒有此一檔案或目錄
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-kopper-03-20261221/k3-cell.sh: 列 36: /proc/17024/cmdline: 沒有此一檔案或目錄
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-kopper-03-20261221/k3-cell.sh: 列 36: /proc/17245/cmdline: 沒有此一檔案或目錄
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-kopper-03-20261221/k3-cell.sh: 列 36: /proc/18052/cmdline: 沒有此一檔案或目錄
+MAIN v1-egl pid=17232
+INFO v1-egl {"browser":"Chrome/152.0.7977.167","glRenderer":"ANGLE (Mesa, zink Vulkan 1.4(Adreno (TM) 840 (MESA_TURNIP)), OpenGL ES 3.2 Mesa 26.0.6)","glImplementationParts":"(gl=egl-angle,angle=opengl)","displayType":"ANGLE_OPENGL_EGL","gpu_compositing":"enabled"}
+GPU_PROC v1-egl pid=17659
+WINDOW v1-egl wid=2097155 stats={"rect": [0, 669, 1200, 900], "dominant": 1.0, "colors": 1, "black": 0.0, "depth": 24}
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-kopper-03-20261221/k3-cell.sh: 列 36: /proc/20871/cmdline: 沒有此一檔案或目錄
+END v1-egl survivors_killed=0 remaining_app_pids= none
+K3_CELL_DONE v1-egl

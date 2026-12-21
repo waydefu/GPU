@@ -1,0 +1,32 @@
+24239 Signal Catcher
+24240 perfetto_hprof_
+24241 ADB-JDWP Connec
+24242 Jit thread pool
+24244 HeapTaskDaemon
+24245 ReferenceQueueD
+24246 FinalizerDaemon
+24247 FinalizerWatchd
+24248 binder:2900_1
+24249 binder:2900_2
+24250 dex_preload_t
+24253 binder:2900_3
+24254 ActivityHelper
+24256 2900-ScoutState
+24257 Profile Saver
+24258 MiuiMonitorThre
+24260 AppCustomScenar
+24265 RenderThread
+24266 TracingMuxer
+24271 SharedPreferenc
+24272 RenderThread
+24273 Thread-4
+24274 VsyncReceiver
+24275 ImageReader-1x1
+24278 ProtoLogBackgro
+24279 hwuiTask0
+24280 hwuiTask1
+24283 binder:2900_4
+24284 AsyncTask #1
+24286 SurfaceSyncGrou
+24288 binder:2900_1
+2900 .waydefu.x11gpu

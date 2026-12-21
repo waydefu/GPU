@@ -1,0 +1,4 @@
+SAFE_RUN_CHECK_OK mem_available_mb=5196 floor_mb=4500 disk_free_gb=46
+gl/run-gl-bench.sh: 列 107: /proc/1652/cmdline: 沒有此一檔案或目錄
+STOP logcat pid 1712 still alive after TERM
+CMD_CAPTURED mode=C evidence=/root/projects/GPU加速/evidence/session/egl-kopper-03-20261221/run-01/c2-vk K3_CELL_DONE c2-vk

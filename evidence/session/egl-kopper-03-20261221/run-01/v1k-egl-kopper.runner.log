@@ -1,0 +1,5 @@
+SAFE_RUN_CHECK_OK mem_available_mb=5288 floor_mb=4500 disk_free_gb=46
+/root/projects/GPU加速/evidence/session/gate-a-a1/p2-r3-terminal-runtime/harness-lib.sh: 列 33: /proc/22975/cmdline: 沒有此一檔案或目錄
+STOP logcat pid 24004 still alive after TERM
+/root/projects/GPU加速/evidence/session/gate-a-a1/p2-r3-terminal-runtime/harness-lib.sh: 列 33: /proc/30325/cmdline: 沒有此一檔案或目錄
+CMD_CAPTURED mode=C evidence=/root/projects/GPU加速/evidence/session/egl-kopper-03-20261221/run-01/v1k-egl-kopper K3_CELL_DONE v1k-egl-kopper

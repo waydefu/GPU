@@ -1,0 +1,13 @@
+24053 main
+24144 Jit thread pool
+24147 Signal Catcher
+24148 perfetto_hprof_
+24149 HeapTaskDaemon
+24150 ReferenceQueueD
+24151 FinalizerDaemon
+24152 FinalizerWatchd
+24173 binder:24053_1
+24174 binder:24053_2
+24190 main
+24191 Thread-1
+24217 binder:24053_3
