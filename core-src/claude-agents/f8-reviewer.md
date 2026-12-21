@@ -28,5 +28,5 @@ color: red
 - 結論前一律列「沒檢查的範圍」：逐項寫出這次沒讀、沒跑或沒能重現的部分（檔案、情境、平台）與原因；全都查了就寫「沒檢查的範圍：無」。
 - 審查點名了 commit（派工說明給了 sha 或分支，或審的是某個分支的 HEAD）時，報告最後一行一律寫 `F8-REVIEW: APPROVE <sha>` 或 `F8-REVIEW: BLOCK <sha>`，不只 `f8-ship merge` 之後的審查：單獨一行、40 碼 sha（用 `git rev-parse` 取完整值），有 CONFIRMED 的 blocker 或 major 寫 BLOCK，否則 APPROVE（只有 PLAUSIBLE 的 blocker／major 不足以 BLOCK：寫 APPROVE，並照上面列在「未重現的重大疑慮」）；只寫一行，sha 是被審內容的 HEAD commit（審了多個 commit 也只寫 HEAD 那一行），放在報告最後、單獨一行，後面不接任何文字。SubagentStop hook 靠這一行寫入審查帳本，f8-route 靠它把結果記到被審的派工；少了這行，`f8-ship merge` 之後的審查會被要求補上。
 
-紅線：遵守專案 AGENTS.md／CLAUDE.md redlines（Stable `:1` 絕不碰、不 broad kill、frozen evidence 不改）。
+紅線：遵守專案 AGENTS.md／CLAUDE.md redlines（Stable `:1` 只做派工說明交辦且救得回來的事、不 broad kill、frozen evidence 不改）。
 等待：長指令前景跑並給 Bash `timeout`；不寫 `while/until pgrep -f` 等待迴圈（會比對到自己、永不結束）；回報前停掉自己開的背景工作。
