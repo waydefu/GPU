@@ -54,7 +54,7 @@ TADB=/data/data/com.termux/files/usr/bin/adb
 
 ## 4. 安全鐵律（[`HANDOFF.md`](HANDOFF.md)「三條不可逾越的紅線」，連上後任何操作前重讀一次）
 
-- 實驗／CI APK 只准裝進 `com.waydefu.x11gpu`，永禁覆蓋 `com.termux.x11`（Stable `:1` 日用，不碰）。
+- 實驗／CI APK 只准裝進 `com.waydefu.x11gpu`，覆蓋 `com.termux.x11` 要先問使用者（Stable `:1` 日用；2026-12-21 起救不回來的事不做，見 `AGENTS.md`）。
 - Kill 實驗 X 只認 cmdline 前綴 `termux-x11gpu com.waydefu.x11gpu :3`。
 - 禁 `pkill -f f8-x11gpu`，禁 `logcat -c`。
 - 同簽名覆蓋才可用 `-r`；簽名不同停下回報（會清資料）。

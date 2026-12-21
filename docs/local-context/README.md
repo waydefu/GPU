@@ -2,9 +2,9 @@
 
 雲端會話讀不到手機上的 `/root/.serena/memories/`、`~/.claude/`、Claude 記憶目錄，所以 `AGENTS.md` 與 `HANDOFF.md` 指到的本機檔對它們是空的。這個資料夾是那些檔案的**唯讀副本**。
 
-- **快照日期：2026-12-03（`subagent/` 2026-12-15；`machine/f8-workstation.md` 2026-12-14）。** 本機檔才是正本；兩邊不一致以本機為準，雲端代理遇到衝突要停下來回報，不要自行採信副本。
+- **快照日期：2026-12-03（`subagent/` 2026-12-15，其中 `global-CLAUDE.md` 的「高自主」、人工關卡第 1 類與「機器事實」第一點，以及 `agent-f8-implementer.md`、`agent-f8-reviewer.md` 的紅線句 2026-12-21；`machine/f8-workstation.md` 2026-12-14，其中第 4 行 2026-12-21）。** 本機檔才是正本；兩邊不一致以本機為準，雲端代理遇到衝突要停下來回報，不要自行採信副本。
 - 帶日期的量測值（記憶體、延遲、版本）會過時；要精確數字只能在手機上現場量。
-- 副本不授權任何裝置動作。`AGENTS.md` 的 redlines（Stable `:1` 不做 GPU／顯示實驗、不重開已關閉 gate、不重跑 frozen cell）在雲端同樣適用。
+- 副本不授權任何裝置動作。`AGENTS.md` 的 redlines（Stable `:1` 上救不回來的事不做、不重開已關閉 gate、不重跑 frozen cell）在雲端同樣適用。
 
 | 資料夾／檔案 | 內容 | 本機來源 |
 |---|---|---|
