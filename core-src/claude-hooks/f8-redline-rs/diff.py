@@ -192,6 +192,7 @@ ATOMS += ['{a,b}', '{-XPUT,-fa=b}', ' {pr,merge} ', 'git {pu,}sh x', 'x{1..3}', 
           '{-X,PUT}{,}', "gh api repos/o/r/pulls/1/merge --jq '{a,b}'", "x=' api'; gh$x ", 'xargs -I{} env -S',
           "env -S'gh api repos/o/r/pulls/1/merge {}'", '{' * 40 + 'a,b' + '}' * 40, '$(' * 12 + 'echo {a,b}' + ')' * 12]
 ATOMS += ['((x=1<<2))\n', '$[1<<2]', 'for ((i=0;i<<1;i++)); do :; done\n', '$((', '$(( ', ') )', '))', '((', '$((1)+(2))', 'xargs -d " " env -S', "xargs -E '' ", "-d '#' ", '{0000000000..99999}']
+ATOMS += ['(( 1 # ))\n', ' # ))\n', 'cat <<\\\nX\n', '\nX\n', "$(cat <<'E'\n) <<Y\nE\n)\n", '<(true)#x; ', '>(true)#x ', ' &>/dev/null ', 'of={/dev/null,/x}', "x=' /usr/bin/git'; w$x ", '{1..60000}{1..60000}{1..60000}', '$(( 16#ff ))']
 
 def mutate(v, atoms=ATOMS):
     for _ in range(rnd.randint(1, 4)):

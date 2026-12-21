@@ -3140,7 +3140,7 @@ impl Judge<'_> {
         }
         self.spread = Vec::new();
         let toks = self.expand(toks)?;
-        let mut spread = std::mem::take(&mut self.spread);
+        let spread = std::mem::take(&mut self.spread);
         // redirections
         let (mut args, mut writes, mut herestr): (Vec<String>, Vec<String>, Vec<String>) = (Vec::new(), Vec::new(), Vec::new());
         let mut stdin_in = ctx.piped_in; // input from a pipe, file or here-doc: not an interactive shell
@@ -3186,7 +3186,7 @@ impl Judge<'_> {
         let mut xrepl = String::new(); // the replace string of a plain `xargs -I`
         let mut queued = false;
         let mut home_off = false; // env -u HOME / -i: git reads no ~/.gitconfig
-        let mut rem = args.len(); // the words the loop has not read yet: args[args.len() - rem..]
+        let mut a: &[String] = &args;
         let skip_opts = |mut a: &[String], two: &[&str]| -> usize {
             let len0 = a.len();
             while a.first().is_some_and(|x| x.starts_with('-')) {
@@ -3194,20 +3194,18 @@ impl Judge<'_> {
             }
             len0 - a.len()
         };
-        loop {
-            let off = args.len() - rem;
-            if let Some(x) = args.get(off) {
-                let parts = py_split(x);
-                if parts.len() > 1 && spread.contains(x) {
-                    // `gh$x`, x=' api': bash runs the words it splits into
-                    let k = spread.iter().position(|v| v == x).unwrap_or(0);
-                    spread.remove(k);
-                    rem += parts.len() - 1;
-                    args.splice(off..off + 1, parts);
+        while let Some(first) = a.first() {
+            if spread.contains(first) {
+                let parts = py_split(first);
+                if parts.len() > 1 {
+                    // `gh$x`, x=' api': bash runs the words it splits into. Read a second time with them, on copies
+                    // (time_read), so that reading only adds denies: this one goes on with the word whole (88c01f5)
+                    let mut t2: Vec<String> = args[..args.len() - a.len()].to_vec();
+                    t2.extend(parts);
+                    t2.extend(a[1..].iter().cloned());
+                    self.time_read(&t2, ctx, on_device, depth)?;
                 }
             }
-            let mut a: &[String] = &args[args.len() - rem..];
-            let Some(first) = a.first() else { break };
             let b = basename(first);
             if b == "time" && a.get(1).is_some_and(|x| x.starts_with('-')) {
                 // bash runs the word after time's options. 88c01f5 goes on with the option as the command word (below):
@@ -3216,7 +3214,6 @@ impl Judge<'_> {
                 if topt {
                     a = &a[1..];
                     a = &a[skip_opts(a, TIME_OPTS)..];
-                    rem = a.len();
                     continue;
                 }
                 if !timed {
@@ -3357,15 +3354,11 @@ impl Judge<'_> {
                         return self.nested(&a[k + 1], on_device, depth + 1, queued, false);
                     }
                 }
-                rem = a.len();
                 break;
             } else {
-                rem = a.len();
                 break;
             }
-            rem = a.len();
         }
-        let a: &[String] = &args[args.len() - rem..];
         if a.is_empty() {
             self.head = Some(String::new());
             return Ok(());
@@ -4936,21 +4929,30 @@ fn sh_part_end(t: &[char], i: usize, d: u32) -> Option<usize> {
         return Some((j + 1).min(n));
     }
     if "$<>".contains(c) && nx == Some('(') {
-        return Some(sh_close(t, i + 2, '(', ')', d + 1));
+        if c == '$' && t.get(i + 2) == Some(&'(') {
+            // $((..)): arithmetic when the inner ( closes right before a )
+            let e = sh_close(t, i + 3, '(', ')', d + 1, false);
+            if t.get(e) == Some(&')') {
+                return Some(e + 1);
+            }
+        }
+        return Some(sh_close(t, i + 2, '(', ')', d + 1, true));
     }
     if c == '$' && nx == Some('{') {
-        return Some(sh_close(t, i + 2, '{', '}', d + 1));
+        return Some(sh_close(t, i + 2, '{', '}', d + 1, true));
     }
     if c == '$' && nx == Some('[') {
         // $[..], old arithmetic: a `<<` in it is a shift
-        return Some(sh_close(t, i + 2, '[', ']', d + 1));
+        return Some(sh_close(t, i + 2, '[', ']', d + 1, false));
     }
     None
 }
 
 /// Python sh_close: the index after the `close` that ends the body starting at j, len(t) when none does.
-fn sh_close(t: &[char], mut j: usize, opn: char, close: char, d: u32) -> usize {
+/// cmt false: an arithmetic body, where a `#` or `<<` is no comment or here-doc.
+fn sh_close(t: &[char], mut j: usize, opn: char, close: char, d: u32, cmt: bool) -> usize {
     let (n, mut depth, mut ws) = (t.len(), 1, true);
+    let mut hd: Vec<(Vec<char>, bool)> = Vec::new();
     if d > SH_DEPTH {
         return n;
     }
@@ -4965,8 +4967,17 @@ fn sh_close(t: &[char], mut j: usize, opn: char, close: char, d: u32) -> usize {
         } else if c == opn {
             depth += 1;
             j += 1;
-        } else if c == '#' && ws && close == ')' {
+        } else if c == '#' && ws && close == ')' && cmt {
             j = find_char(t, '\n', j).unwrap_or(n);
+        } else if c == '<' && close == ')' && cmt && starts_at(t, j, "<<") && !starts_at(t, j, "<<<") {
+            let (end, tabs, e) = heredoc_word(t, j, d + 1);
+            if !end.is_empty() {
+                hd.push((end, tabs));
+            }
+            j = e;
+        } else if c == '\n' && !hd.is_empty() {
+            j = heredoc_skip(t, j + 1, &hd);
+            hd.clear();
         } else {
             let e = if "\\'\"`$<>".contains(c) { sh_part_end(t, j, d + 1) } else { None };
             j = e.unwrap_or(j + 1);
@@ -4974,6 +4985,57 @@ fn sh_close(t: &[char], mut j: usize, opn: char, close: char, d: u32) -> usize {
         ws = BRACE_DELIM.contains(c);
     }
     n
+}
+
+/// Python heredoc_word: t[i..] starts `<<` or `<<-` (not `<<<`): (end line, tabs stripped, index after the word).
+fn heredoc_word(t: &[char], i: usize, d: u32) -> (Vec<char>, bool, usize) {
+    let (n, tabs) = (t.len(), starts_at(t, i, "<<-"));
+    let mut k = i + if tabs { 3 } else { 2 };
+    while k < n && (t[k] == ' ' || t[k] == '\t') {
+        k += 1;
+    }
+    let mut j = k;
+    while j < n && !BRACE_DELIM.contains(t[j]) {
+        let p = if "\\'\"`$".contains(t[j]) { sh_part_end(t, j, d) } else { None };
+        j = p.unwrap_or(j + 1);
+    }
+    let (mut dl, mut q) = (Vec::new(), k);
+    while q < j {
+        if t[q] == '\\' && q + 1 < j {
+            if t[q + 1] != '\n' {
+                // a backslash-newline is a line continuation
+                dl.push(t[q + 1]);
+            }
+            q += 2;
+        } else {
+            if t[q] != '\'' && t[q] != '"' {
+                dl.push(t[q]);
+            }
+            q += 1;
+        }
+    }
+    (dl, tabs, j)
+}
+
+/// Python heredoc_skip: t[i] starts the line after one with the here-docs hd: the index after their bodies.
+fn heredoc_skip(t: &[char], mut i: usize, hd: &[(Vec<char>, bool)]) -> usize {
+    let n = t.len();
+    for (dl, tabs) in hd {
+        while i < n {
+            let e = find_char(t, '\n', i).unwrap_or(n);
+            let mut ln = &t[i..e];
+            i = e + 1;
+            if *tabs {
+                while ln.first() == Some(&'\t') {
+                    ln = &ln[1..];
+                }
+            }
+            if ln == dl.as_slice() {
+                break;
+            }
+        }
+    }
+    i.min(n)
 }
 
 /// Python brace_gobble (bash brace_gobbler): -> (index, found).
@@ -5009,7 +5071,7 @@ fn brace_gobble(t: &[char], mut i: usize, satisfy: char) -> (usize, bool) {
             }
             if quoted == '"' && c == '$' && nx == Some('(') {
                 // a substitution inside double quotes
-                i = sh_close(t, i + 2, '(', ')', 0);
+                i = sh_close(t, i + 2, '(', ')', 0, true);
                 continue;
             }
             i += 1;
@@ -5022,7 +5084,7 @@ fn brace_gobble(t: &[char], mut i: usize, satisfy: char) -> (usize, bool) {
         }
         if "$<>".contains(c) && nx == Some('(') {
             // command and process substitutions pass through unchanged
-            i = sh_close(t, i + 2, '(', ')', 0);
+            i = sh_close(t, i + 2, '(', ')', 0, true);
             continue;
         }
         if c == satisfy && level == 0 && commas > 0 {
@@ -5218,6 +5280,9 @@ fn brace_expand(t: &[char], cap: usize, d: u32) -> Result<Vec<String>, BraceBig>
     if !found {
         return Ok(whole());
     }
+    // the postamble first: bash's order of the words is kept below, and a level holds no amble words while the
+    // levels under it expand
+    let post = if i + 1 < n { Some(brace_expand(&t[i + 1..], cap, d + 1)?) } else { None };
     let amble = &t[start..i];
     let mut j = 0;
     while j < amble.len() && amble[j] != ',' {
@@ -5250,8 +5315,8 @@ fn brace_expand(t: &[char], cap: usize, d: u32) -> Result<Vec<String>, BraceBig>
         tack
     };
     let mut res = brace_cat(vec![pre], tack, cap)?;
-    if i + 1 < n {
-        res = brace_cat(res, brace_expand(&t[i + 1..], cap, d + 1)?, cap)?;
+    if let Some(post) = post {
+        res = brace_cat(res, post, cap)?;
     }
     Ok(res)
 }
@@ -5291,9 +5356,9 @@ fn brace_subst(w: &[char], cap: usize, d: u32) -> Result<String, BraceBig> {
             dq = !dq;
             out.push(c);
             i += 1;
-        } else if at(i, "$((") && w.get(sh_close(w, i + 3, '(', ')', 0)) == Some(&')') {
+        } else if at(i, "$((") && w.get(sh_close(w, i + 3, '(', ')', 0, false)) == Some(&')') {
             // arithmetic: the ( after $( closes right before a ) (`$((cmd) )` is a substitution)
-            let e = sh_close(w, i + 3, '(', ')', 0);
+            let e = sh_close(w, i + 3, '(', ')', 0, false);
             out.push_str("$((");
             out.push_str(&brace_subst(&w[i + 3..e - 1], cap, d + 1)?);
             out.push_str("))");
@@ -5340,28 +5405,12 @@ fn brace_view_in(t: &[char], cap: usize, d: u32) -> Result<String, BraceBig> {
         let c = t[i];
         if c == '\n' && !hd.is_empty() {
             // the here-doc bodies start on the next line
-            out.push(c);
-            i += 1;
-            for (dl, tabs) in &hd {
-                while i < n {
-                    let e = find_char(t, '\n', i).unwrap_or(n);
-                    let mut ln = &t[i..e];
-                    out.extend(&t[i..(e + 1).min(n)]);
-                    i = e + 1;
-                    if *tabs {
-                        while ln.first() == Some(&'\t') {
-                            ln = &ln[1..];
-                        }
-                    }
-                    if ln == dl.as_slice() {
-                        break;
-                    }
-                }
-            }
-            (hd, ws, cmd) = (Vec::new(), true, true);
+            let e = heredoc_skip(t, i + 1, &hd);
+            out.extend(&t[i..e]);
+            (i, hd, ws, cmd) = (e, Vec::new(), true, true);
             continue;
         }
-        if (c == '<' || c == '>') && t.get(i + 1) != Some(&'(') {
+        if (c == '<' || c == '>') && t.get(i + 1) != Some(&'(') || c == '&' && t.get(i + 1) == Some(&'>') {
             // a redirection operator
             let mut e = i + 1;
             while e < n && "<>&|-".contains(t[e]) && e - i < 3 {
@@ -5370,28 +5419,7 @@ fn brace_view_in(t: &[char], cap: usize, d: u32) -> Result<String, BraceBig> {
             let op = &t[i..e];
             if starts_at(op, 0, "<<") && !starts_at(op, 0, "<<<") {
                 // a here-doc: its word names the end line
-                let tabs = starts_at(op, 0, "<<-");
-                let mut k = i + if tabs { 3 } else { 2 };
-                while k < n && (t[k] == ' ' || t[k] == '\t') {
-                    k += 1;
-                }
-                let mut j = k;
-                while j < n && !BRACE_DELIM.contains(t[j]) {
-                    let p = if "\\'\"`$".contains(t[j]) { sh_part_end(t, j, 0) } else { None };
-                    j = p.unwrap_or(j + 1);
-                }
-                let (mut dl, mut q) = (Vec::new(), k);
-                while q < j {
-                    if t[q] == '\\' && q + 1 < j {
-                        dl.push(t[q + 1]);
-                        q += 2;
-                    } else {
-                        if t[q] != '\'' && t[q] != '"' {
-                            dl.push(t[q]);
-                        }
-                        q += 1;
-                    }
-                }
+                let (dl, tabs, j) = heredoc_word(t, i, 0);
                 if !dl.is_empty() {
                     hd.push((dl, tabs));
                 }
@@ -5405,7 +5433,7 @@ fn brace_view_in(t: &[char], cap: usize, d: u32) -> Result<String, BraceBig> {
         }
         if ws && starts_at(t, i, "((") {
             // `((x=1<<2))`, `for ((..))`: arithmetic when the inner ( closes right before a )
-            let e = sh_close(t, i + 2, '(', ')', 0);
+            let e = sh_close(t, i + 2, '(', ')', 0, false);
             if t.get(e) == Some(&')') {
                 let mut w = String::from("((");
                 w.push_str(&brace_subst(&t[i + 2..e - 1], cap, d + 1)?);
@@ -5419,7 +5447,8 @@ fn brace_view_in(t: &[char], cap: usize, d: u32) -> Result<String, BraceBig> {
                 continue;
             }
         }
-        if BRACE_DELIM.contains(c) {
+        if BRACE_DELIM.contains(c) && !((c == '<' || c == '>') && t.get(i + 1) == Some(&'(')) {
+            // `<(..)` starts a word
             out.push(c);
             (i, ws) = (i + 1, true);
             if c != ' ' && c != '\t' {

@@ -1551,19 +1551,24 @@ def sh_part_end(t, i, d=0):
             j += 2 if t[j] == '\\' else 1
         return min(j + 1, n)
     if c in '$<>' and t[i + 1:i + 2] == '(':
+        if c == '$' and t[i + 2:i + 3] == '(':  # $((..)): arithmetic when the inner ( closes right before a )
+            e = sh_close(t, i + 3, '(', ')', d + 1, False)
+            if t[e:e + 1] == ')':
+                return e + 1
         return sh_close(t, i + 2, '(', ')', d + 1)
     if c == '$' and t[i + 1:i + 2] == '{':
         return sh_close(t, i + 2, '{', '}', d + 1)
     if c == '$' and t[i + 1:i + 2] == '[':  # $[..], old arithmetic: a `<<` in it is a shift
-        return sh_close(t, i + 2, '[', ']', d + 1)
+        return sh_close(t, i + 2, '[', ']', d + 1, False)
     return None
 
 
-def sh_close(t, j, opn, close, d=0):
+def sh_close(t, j, opn, close, d=0, cmt=True):
     """The index after the `close` that ends the body starting at j (open parentheses or braces pair up; quotes,
-    substitutions and, in a command body, comments are skipped), len(t) when none does. A `case` pattern's `)` ends
-    it early."""
-    n, depth, ws = len(t), 1, True
+    substitutions and, in a command body, comments and here-docs with their bodies are skipped), len(t) when none
+    does. A `case` pattern's `)` ends it early. cmt=False: an arithmetic body (`((..))`, `$((..))`, `$[..]`): a `#`
+    or `<<` there is no comment or here-doc."""
+    n, depth, ws, hd = len(t), 1, True, []
     if d > SH_DEPTH:
         return n
     while j < n:
@@ -1576,14 +1581,50 @@ def sh_close(t, j, opn, close, d=0):
         elif c == opn:
             depth += 1
             j += 1
-        elif c == '#' and ws and close == ')':
+        elif c == '#' and ws and close == ')' and cmt:
             e = t.find('\n', j)
             j = n if e < 0 else e
+        elif c == '<' and close == ')' and cmt and t.startswith('<<', j) and not t.startswith('<<<', j):
+            end, tabs, j = heredoc_word(t, j, d + 1)
+            if end:
+                hd.append((end, tabs))
+        elif c == '\n' and hd:
+            j, hd = heredoc_skip(t, j + 1, hd), []
         else:
             e = sh_part_end(t, j, d + 1) if c in '\\\'"`$<>' else None
             j = j + 1 if e is None else e
         ws = c in BRACE_DELIM
     return n
+
+
+def heredoc_word(t, i, d=0):
+    """t[i:] starts `<<` or `<<-` (not `<<<`): (the end line of the here-doc, its leading tabs stripped, the index
+    after the word). Quotes go; a backslash-newline is a line continuation and goes, as bash reads it."""
+    n, tabs = len(t), t.startswith('<<-', i)
+    k = i + (3 if tabs else 2)
+    while k < n and t[k] in ' \t':
+        k += 1
+    j = k
+    while j < n and t[j] not in BRACE_DELIM:
+        p = sh_part_end(t, j, d) if t[j] in '\\\'"`$' else None
+        j = j + 1 if p is None else p
+    end = re.sub(r'\\(.)|[\'"]', lambda m: '' if m.group(1) == '\n' else m.group(1) or '', t[k:j], flags=re.S)
+    return end, tabs, j
+
+
+def heredoc_skip(t, i, hd):
+    """t[i] starts the line after one with the here-docs hd [(end line, tabs stripped)]: the index after their
+    bodies."""
+    n = len(t)
+    for end, tabs in hd:
+        while i < n:
+            e = t.find('\n', i)
+            e = n if e < 0 else e
+            ln = t[i:e]
+            i = e + 1
+            if (ln.lstrip('\t') if tabs else ln) == end:
+                break
+    return min(i, n)
 
 
 def brace_gobble(t, i, satisfy):
@@ -1757,6 +1798,9 @@ def brace_expand(t, cap, d=0):
     i, found = brace_gobble(t, start, '}')
     if not found:
         return [t]
+    # the postamble first: bash's order of the words is kept below, and a level holds no amble words while the
+    # levels under it expand
+    post = brace_expand(t[i + 1:], cap, d + 1) if i + 1 < n else None
     amble, j = t[start:i], 0
     while j < len(amble) and amble[j] != ',':
         j += 2 if amble[j] == '\\' else 1
@@ -1779,8 +1823,8 @@ def brace_expand(t, cap, d=0):
             k += 1
             s = k
     res = brace_cat([pre], tack, cap)
-    if i + 1 < n:
-        res = brace_cat(res, brace_expand(t[i + 1:], cap, d + 1), cap)
+    if post is not None:
+        res = brace_cat(res, post, cap)
     return res
 
 
@@ -1813,8 +1857,8 @@ def brace_subst(w, cap, d):
             dq = not dq
             out.append(c)
             i += 1
-        elif w.startswith('$((', i) and w[sh_close(w, i + 3, '(', ')'):][:1] == ')':  # arithmetic
-            e = sh_close(w, i + 3, '(', ')')
+        elif w.startswith('$((', i) and w[sh_close(w, i + 3, '(', ')', 0, False):][:1] == ')':  # arithmetic
+            e = sh_close(w, i + 3, '(', ')', 0, False)
             out.append('$((' + brace_subst(w[i + 3:e - 1], cap, d + 1) + '))')
             i = e + 1
         elif not dq and (c == "'" or w.startswith("$'", i)) or w.startswith('${', i):
@@ -1854,35 +1898,19 @@ def brace_view(text, cap, d=0):
         while i < n:
             c = text[i]
             if c == '\n' and hd:  # the here-doc bodies start on the next line
-                out.append(c)
-                i += 1
-                for end, tabs in hd:
-                    while i < n:
-                        e = text.find('\n', i)
-                        e = n if e < 0 else e
-                        ln = text[i:e]
-                        out.append(text[i:e + 1])
-                        i = e + 1
-                        if (ln.lstrip('\t') if tabs else ln) == end:
-                            break
-                hd, ws, cmd = [], True, True
+                e = heredoc_skip(text, i + 1, hd)
+                out.append(text[i:e])
+                i, hd, ws, cmd = e, [], True, True
                 continue
-            if c in '<>' and text[i + 1:i + 2] != '(':  # a redirection operator
+            if c in '<>' and text[i + 1:i + 2] != '(' or c == '&' and text[i + 1:i + 2] == '>':  # a redirection
                 e = i + 1
                 while e < n and text[e] in '<>&|-' and e - i < 3:
                     e += 1
                 op = text[i:e]
                 if op.startswith('<<') and not op.startswith('<<<'):  # a here-doc: its word names the end line
-                    k = i + (3 if op.startswith('<<-') else 2)
-                    while k < n and text[k] in ' \t':
-                        k += 1
-                    j = k
-                    while j < n and text[j] not in BRACE_DELIM:
-                        p = sh_part_end(text, j) if text[j] in '\\\'"`$' else None
-                        j = j + 1 if p is None else p
-                    end = re.sub(r'\\(.)|[\'"]', lambda m: m.group(1) or '', text[k:j], flags=re.S)
+                    end, tabs, j = heredoc_word(text, i)
                     if end:
-                        hd.append((end, op.startswith('<<-')))
+                        hd.append((end, tabs))
                     out.append(text[i:j])
                     i, ws = j, False
                     continue
@@ -1890,7 +1918,7 @@ def brace_view(text, cap, d=0):
                 i, ws, opword = e, True, True
                 continue
             if ws and text.startswith('((', i):  # `((x=1<<2))`, `for ((..))`: arithmetic when the inner ( closes before a )
-                e = sh_close(text, i + 2, '(', ')')
+                e = sh_close(text, i + 2, '(', ')', 0, False)
                 if text[e:e + 1] == ')':
                     w = '((' + brace_subst(text[i + 2:e - 1], cap, d + 1) + '))'
                     out.append(w)
@@ -1899,7 +1927,7 @@ def brace_view(text, cap, d=0):
                         raise BraceBig
                     i, ws, cmd, opword = e + 1, False, False, False
                     continue
-            if c in BRACE_DELIM:
+            if c in BRACE_DELIM and not (c in '<>' and text[i + 1:i + 2] == '('):  # `<(..)` starts a word
                 out.append(c)
                 i, ws = i + 1, True
                 if c not in ' \t':
@@ -2784,7 +2812,8 @@ class Judge:
         return out
 
     def time_read(self, toks, ctx, on_device, depth):
-        """The second reading of a command with a `time` that has options: what it denies, queues and counts stays;
+        """The second reading of a command with a `time` that has options, or with a command word a variable splits
+        (`gh$x`, read with the words it splits into): what it denies, queues and counts stays;
         what it assigns, exports, evals or cds to does not reach the first reading (88c01f5 reads none of it, and a
         later command it denies must stay denied): ctx is a copy, the variables are put back."""
         st = (self.vars.copy(), set(self.procvars), set(self.tmpvars), set(self.allowvars), self.cfg_home,
@@ -2861,11 +2890,12 @@ class Judge:
                 self.deny("guard-pass", R_PASS)
         # keywords, assignments, wrappers
         env, in_xargs, queued, home_off, xrepl, xopts = {}, False, False, False, "", []
+        args0 = args
         while args:
-            if args[0] in spread and len(args[0].split()) > 1:  # `gh$x`, x=' api': bash runs the words it splits into
-                spread = list(spread)
-                spread.remove(args[0])
-                args = args[0].split() + args[1:]
+            if args[0] in spread and len(args[0].split()) > 1:
+                # `gh$x`, x=' api': bash runs the words it splits into. Read a second time with them, on copies
+                # (time_read), so that reading only adds denies: this one goes on with the word whole (88c01f5)
+                self.time_read(args0[:len(args0) - len(args)] + args[0].split() + args[1:], ctx, on_device, depth)
             a, b = args[0], os.path.basename(args[0])
             if b == "time" and args[1:2] and args[1].startswith('-'):
                 # bash runs the word after time's options. 88c01f5 goes on with the option as the command word (below):

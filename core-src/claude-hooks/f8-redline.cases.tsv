@@ -1978,3 +1978,23 @@ allow	Bash	((x=1<<2)); echo {a,b}
 allow	Bash	echo $((1<<2)) {a,b}
 allow	Bash	cat <<EOF\n{a,b}\nEOF
 allow	Bash	echo $[1+2] x{1..3}
+deny	Bash	x=' /usr/bin/git'; w$x push origin main
+deny	Bash	w(){ "$@"; }; x=' /usr/bin/gh'; w$x pr merge 1
+deny	Bash	x=' /usr/bin/gh'; w$x api -X DELETE repos/o/r
+deny	Bash	x=' /usr/bin/gh'; strace$x pr merge 1
+deny	Bash	x=' ./gh'; watch$x pr merge 1
+deny	Bash	(( 1 # ))\ngit {pu,}sh origin main\n))
+deny	Bash	echo $(( 1 # ))\ngit {pu,}sh origin main\n))
+deny	Bash	if (( x # )); then :; fi\ngit {pu,}sh origin main\n))
+deny	Bash	cat <<\\nX\nhi\nX\ngit {pu,}sh origin main
+deny	Bash	cat <<E\\nOF\nhi\nEOF\ngit {pu,}sh origin main
+deny	Bash	echo $(cat <<'EOF'\n) <<Y\nEOF\n)\ngit {pu,}sh origin main\nY
+deny	Bash	cat <(true)#x; git {pu,}sh origin main
+deny	Bash	echo >(true)#x; gh {api,} -X DELETE repos/o/r
+deny	Bash	dd if=/dev/zero &>/dev/null of={/dev/null,/usr/local/bin/f8-shard}
+deny	Bash	echo {1..60000}{1..60000}{1..60000}{1..60000}{1..60000}{1..60000}{1..60000}{1..60000}
+allow	Bash	x=' api'; gh$x repos/o/r/pulls --jq .title
+allow	Bash	echo $(( 16#ff )) {a,b}
+allow	Bash	x=$(cat <<'EOF'\n)\nEOF\n); echo {a,b}
+allow	Bash	diff <(ls {a,b}) <(ls c)
+allow	Bash	ls {a,b} &>/dev/null
