@@ -1953,3 +1953,28 @@ allow	Bash	echo 1 | xargs -I{} env -S'gh pr view {}'
 allow	Bash	echo 1 | xargs -I{} gh api repos/o/r/actions/runs/{}/artifacts
 allow	Bash	cat <<EOF\na\nEOF\necho "$(echo {a,b})"
 deny	Bash	cat <<EOF\na\nEOF\nx="$(gh api repos/o/r/pulls/1/merge {-XPUT,-fa=b})"
+deny	Bash	echo x | xargs -d ' ' env -S'git push origin main'
+deny	Bash	echo x | xargs -d '#' env -S'git push origin main'
+deny	Bash	echo x | xargs -E '' env -S'git push origin main'
+deny	Bash	echo x | xargs -E "'" env -S'git push origin main'
+deny	Bash	echo x | xargs -d '"' env -S'git push origin main'
+deny	Bash	echo x | xargs -d '\' env -S'git push origin main'
+deny	Bash	echo x | xargs -d ' ' env -S'gh pr merge 5'
+deny	Bash	echo x | xargs -d ' ' env -S'gh repo delete o/r --yes'
+deny	Bash	echo x | xargs -d ' ' env -S'pkill -f foo'
+deny	Bash	((x=1<<2))\ngit {pu,}sh origin x
+deny	Bash	((x=1<<2))\ngh api repos/o/r/pulls/1/merge {-XPUT,-fa=b}
+deny	Bash	echo $[1<<2]\ngh {pr,merge} 5
+deny	Bash	x=$[1<<2]\ngh {pr,merge} 5
+deny	Bash	for ((i=0;i<<1;i++)); do :; done\ngh {pr,merge} 5
+deny	Bash	let 'y=1'; ((y<<=1))\ngit {pu,}sh origin x
+deny	Bash	echo $((gh {pr,merge} 5) )
+deny	Bash	echo $((git {pu,}sh origin x) )
+deny	Bash	echo $(( $(gh {pr,merge} 5) + 1 ))
+deny	Bash	(( $(gh {pr,merge} 5) ))
+deny	Bash	echo {0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000..99999}
+allow	Bash	echo x | xargs -d ' ' env -S'gh pr view 5'
+allow	Bash	((x=1<<2)); echo {a,b}
+allow	Bash	echo $((1<<2)) {a,b}
+allow	Bash	cat <<EOF\n{a,b}\nEOF
+allow	Bash	echo $[1+2] x{1..3}

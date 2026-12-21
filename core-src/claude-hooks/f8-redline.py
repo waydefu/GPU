@@ -1520,7 +1520,7 @@ SH_DEPTH = 64  # nesting of quotes and substitutions sh_part_end follows; deeper
 
 def sh_part_end(t, i, d=0):
     """t[i] opens a part of a word that a delimiter does not end (a backslash pair, '..', "..", `..`, $'..', $(..),
-    $((..)), <(..), >(..), ${..}): the index after it as bash's parser finds it, len(t) when it is not closed or is
+    $((..)), $[..], <(..), >(..), ${..}): the index after it as bash's parser finds it, len(t) when it is not closed or is
     nested deeper than SH_DEPTH. None: t[i] opens none."""
     n, c = len(t), t[i]
     if d > SH_DEPTH:
@@ -1554,6 +1554,8 @@ def sh_part_end(t, i, d=0):
         return sh_close(t, i + 2, '(', ')', d + 1)
     if c == '$' and t[i + 1:i + 2] == '{':
         return sh_close(t, i + 2, '{', '}', d + 1)
+    if c == '$' and t[i + 1:i + 2] == '[':  # $[..], old arithmetic: a `<<` in it is a shift
+        return sh_close(t, i + 2, '[', ']', d + 1)
     return None
 
 
@@ -1705,7 +1707,7 @@ def brace_seq(amble, cap):
         incr = -incr
     if not INTMIN + 3 <= stop - start <= INTMAX - 2:
         return None
-    if abs(stop - start) // abs(incr) + 1 > cap:
+    if (abs(stop - start) // abs(incr) + 1) * max(width, 1) > cap:  # each word is at least width characters
         raise BraceBig
     out, x = [], start
     while True:
@@ -1793,10 +1795,14 @@ def brace_word(w):
 
 
 def brace_subst(w, cap, d):
-    """The word with the body of each command and process substitution in it (`$(..)`, `<(..)`, `>(..)`, `..`; not
-    `$((..))`) read by brace_view: the first reading's lexer reads an unquoted one as words of the text."""
+    """The word with the body of each command and process substitution in it (`$(..)`, `<(..)`, `>(..)`, `..`) read by
+    brace_view: the first reading's lexer reads an unquoted one as words of the text. `$((..))` is arithmetic, as bash
+    reads it, only when the `(` after `$(` closes right before a `)` (`$((cmd) )` is a substitution); the
+    substitutions inside it are read the same way."""
     if '(' not in w and '`' not in w:
         return w
+    if d > 8:
+        raise BraceBig
     n, i, out, dq = len(w), 0, [], False
     while i < n:
         c = w[i]
@@ -1807,7 +1813,11 @@ def brace_subst(w, cap, d):
             dq = not dq
             out.append(c)
             i += 1
-        elif not dq and (c == "'" or w.startswith("$'", i)) or w.startswith('$((', i) or w.startswith('${', i):
+        elif w.startswith('$((', i) and w[sh_close(w, i + 3, '(', ')'):][:1] == ')':  # arithmetic
+            e = sh_close(w, i + 3, '(', ')')
+            out.append('$((' + brace_subst(w[i + 3:e - 1], cap, d + 1) + '))')
+            i = e + 1
+        elif not dq and (c == "'" or w.startswith("$'", i)) or w.startswith('${', i):
             e = sh_part_end(w, i)
             out.append(w[i:e])
             i = e
@@ -1879,6 +1889,16 @@ def brace_view(text, cap, d=0):
                 out.append(op)
                 i, ws, opword = e, True, True
                 continue
+            if ws and text.startswith('((', i):  # `((x=1<<2))`, `for ((..))`: arithmetic when the inner ( closes before a )
+                e = sh_close(text, i + 2, '(', ')')
+                if text[e:e + 1] == ')':
+                    w = '((' + brace_subst(text[i + 2:e - 1], cap, d + 1) + '))'
+                    out.append(w)
+                    size += len(w) - (e + 1 - i)
+                    if size > cap:
+                        raise BraceBig
+                    i, ws, cmd, opword = e + 1, False, False, False
+                    continue
             if c in BRACE_DELIM:
                 out.append(c)
                 i, ws = i + 1, True
@@ -2915,8 +2935,9 @@ class Judge:
                     if b == "env" and (o in ("-S", "--split-string") or o.startswith(("--split-string=", "-S"))):
                         head = o.split('=', 1)[1] if o.startswith("--split-string=") else o[2:] if o.startswith("-S") else ""
                         # after xargs, env splits what xargs put into the string (`-I{} env -S'gh api x {}'`) into words
-                        # of their own, and appends its words: read as xargs adding words (no -I)
-                        lead = ["xargs"] + [x for g in xopts if not g[0].startswith("-I") for x in g] if in_xargs else []
+                        # of their own, and appends its words: read as xargs adding words. Its options are left out: none
+                        # changes what runs, and joined back into text a value (`-d ' '`, `-E ''`) would eat a word
+                        lead = ["xargs"] if in_xargs else []
                         return self.nested(' '.join(lead + ([head] if head else []) + args[1:]), on_device, depth + 1, queued)
                     if b == "env" and (o in ("-", "-i", "--ignore-environment", "-uHOME", "--unset=HOME") or
                                        o in ("-u", "--unset") and args[1:2] == ["HOME"]):

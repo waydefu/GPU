@@ -3184,7 +3184,6 @@ impl Judge<'_> {
         let mut env: HashMap<String, String> = HashMap::new();
         let mut in_xargs = false;
         let mut xrepl = String::new(); // the replace string of a plain `xargs -I`
-        let mut xlead: Vec<String> = Vec::new(); // `xargs` and its options but -I, when env -S follows (below)
         let mut queued = false;
         let mut home_off = false; // env -u HOME / -i: git reads no ~/.gitconfig
         let mut rem = args.len(); // the words the loop has not read yet: args[args.len() - rem..]
@@ -3307,8 +3306,10 @@ impl Judge<'_> {
                                 String::new()
                             };
                             // after xargs, env splits what xargs put into the string (`-I{} env -S'gh api x {}'`)
-                            // into words of their own, and appends its words: read as xargs adding words (no -I)
-                            let mut parts: Vec<String> = if in_xargs { xlead.clone() } else { Vec::new() };
+                            // into words of their own, and appends its words: read as xargs adding words. Its options
+                            // are left out: none changes what runs, and joined back into text a value (`-d ' '`,
+                            // `-E ''`) would eat a word
+                            let mut parts: Vec<String> = if in_xargs { vec!["xargs".to_string()] } else { Vec::new() };
                             if !head.is_empty() {
                                 parts.push(head);
                             }
@@ -3334,13 +3335,9 @@ impl Judge<'_> {
                 // `xargs -I{} gh api repos/o/r/actions/runs/{}/artifacts`: each input line replaces {} inside a word and
                 // adds none. Only -I (once) with -r, -0 or -t: -n and -L after it turn it off
                 let (mut k, mut ri, mut plain): (usize, Vec<&str>, bool) = (0, Vec::new(), true);
-                xlead = vec!["xargs".to_string()];
                 while k < a.len() && a[k].starts_with('-') {
                     let o = a[k].as_str();
                     let n = if ["-n", "-I", "-P", "-L", "-d", "-s", "-a", "-E"].contains(&o) { 2 } else { 1 };
-                    if !o.starts_with("-I") {
-                        xlead.extend(a[k..(k + n).min(a.len())].iter().cloned());
-                    }
                     if o.starts_with("-I") {
                         ri.push(if n == 2 { a.get(k + 1).map_or("", |s| s.as_str()) } else { &o[2..] });
                     } else if !matches!(o, "-r" | "-0" | "-t") {
@@ -4944,6 +4941,10 @@ fn sh_part_end(t: &[char], i: usize, d: u32) -> Option<usize> {
     if c == '$' && nx == Some('{') {
         return Some(sh_close(t, i + 2, '{', '}', d + 1));
     }
+    if c == '$' && nx == Some('[') {
+        // $[..], old arithmetic: a `<<` in it is a shift
+        return Some(sh_close(t, i + 2, '[', ']', d + 1));
+    }
     None
 }
 
@@ -5142,7 +5143,8 @@ fn brace_seq(amble: &[char], cap: usize) -> Result<Option<Vec<String>>, BraceBig
     if !(INTMIN + 3..=INTMAX - 2).contains(&(stop - start)) {
         return Ok(None);
     }
-    if (stop - start).abs() / incr.abs() + 1 > cap as i128 {
+    if ((stop - start).abs() / incr.abs() + 1) * (width.max(1) as i128) > cap as i128 {
+        // each word is at least width characters
         return Err(BraceBig);
     }
     let (mut out, mut x) = (Vec::new(), start);
@@ -5274,6 +5276,9 @@ fn brace_subst(w: &[char], cap: usize, d: u32) -> Result<String, BraceBig> {
     if !w.iter().any(|&c| c == '(' || c == '`') {
         return Ok(w.iter().collect());
     }
+    if d > 8 {
+        return Err(BraceBig);
+    }
     let (n, mut i, mut out, mut dq) = (w.len(), 0usize, String::new(), false);
     let at = |i: usize, s: &str| starts_at(w, i, s);
     while i < n {
@@ -5286,7 +5291,14 @@ fn brace_subst(w: &[char], cap: usize, d: u32) -> Result<String, BraceBig> {
             dq = !dq;
             out.push(c);
             i += 1;
-        } else if !dq && (c == '\'' || at(i, "$'")) || at(i, "$((") || at(i, "${") {
+        } else if at(i, "$((") && w.get(sh_close(w, i + 3, '(', ')', 0)) == Some(&')') {
+            // arithmetic: the ( after $( closes right before a ) (`$((cmd) )` is a substitution)
+            let e = sh_close(w, i + 3, '(', ')', 0);
+            out.push_str("$((");
+            out.push_str(&brace_subst(&w[i + 3..e - 1], cap, d + 1)?);
+            out.push_str("))");
+            i = e + 1;
+        } else if !dq && (c == '\'' || at(i, "$'")) || at(i, "${") {
             let e = sh_part_end(w, i, 0).unwrap_or(i + 1);
             out.extend(&w[i..e]);
             i = e;
@@ -5390,6 +5402,22 @@ fn brace_view_in(t: &[char], cap: usize, d: u32) -> Result<String, BraceBig> {
             out.extend(op);
             (i, ws, opword) = (e, true, true);
             continue;
+        }
+        if ws && starts_at(t, i, "((") {
+            // `((x=1<<2))`, `for ((..))`: arithmetic when the inner ( closes right before a )
+            let e = sh_close(t, i + 2, '(', ')', 0);
+            if t.get(e) == Some(&')') {
+                let mut w = String::from("((");
+                w.push_str(&brace_subst(&t[i + 2..e - 1], cap, d + 1)?);
+                w.push_str("))");
+                size += w.chars().count() as i128 - (e + 1 - i) as i128;
+                out.push_str(&w);
+                if size > cap as i128 {
+                    return Err(BraceBig);
+                }
+                (i, ws, cmd, opword) = (e + 1, false, false, false);
+                continue;
+            }
         }
         if BRACE_DELIM.contains(c) {
             out.push(c);
