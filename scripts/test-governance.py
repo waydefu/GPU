@@ -112,6 +112,7 @@ class FrozenTest(unittest.TestCase):
         return self.git("rev-parse", "HEAD")
 
     def guard(self, base, head, event, pr_head=None):
+        self.git("update-ref", "refs/remotes/origin/main", "main")  # what actions/checkout fetches (fetch-depth: 0)
         if pr_head is None and event == "pull_request":  # what GitHub sends: the head merged into the base
             parents = self.git("rev-list", "--parents", "-n", "1", head).split()
             pr_head = parents[2] if len(parents) == 3 else head
@@ -119,7 +120,7 @@ class FrozenTest(unittest.TestCase):
             [sys.executable, str(ROOT / "scripts/check-governance.py"), "freeze"],
             cwd=self.root,
             env={**os.environ, "COMPARE_BASE": base, "GITHUB_SHA": head, "GITHUB_EVENT_NAME": event,
-                 "PR_HEAD": pr_head or ""},
+                 "PR_HEAD": pr_head or "", "GITHUB_BASE_REF": "main"},
             capture_output=True, text=True, check=False,
         )
 
@@ -190,6 +191,23 @@ class FrozenTest(unittest.TestCase):
         self.assertEqual(failure.returncode, 1, failure.stderr)
         self.assertIn("gl/mine.txt", failure.stderr)
         self.assertNotIn("main-only.txt", failure.stderr)
+
+    def test_pr_merge_made_against_another_base_is_refused(self):
+        """A stacked PR (B on A) moved to main while GitHub's merge is still B into A: the first parent is A's tip, not
+        on main. Comparing from it would hide what A changes (review of #293 at cc96aa2); it fails, as before #293."""
+        self.git("switch", "-qc", "a")
+        self.closed.write_text("rewritten on A")
+        self.commit("A rewrites closed evidence")
+        self.git("switch", "-qc", "b")
+        self.write("other.txt", "B")
+        pr_head = self.commit("B")
+        self.git("switch", "-q", "a")
+        self.git("merge", "--no-ff", "-qm", "B merged into A", "b")
+        stale = self.git("rev-parse", "HEAD")
+        self.git("checkout", "-q", stale)
+        failure = self.guard(self.base, stale, "pull_request", pr_head)
+        self.assertEqual(failure.returncode, 2, failure.stderr)
+        self.assertIn("does not match the pull request base", failure.stderr)
 
     def test_pr_checkout_must_be_the_merge_of_the_event_head(self):
         declared, merge, pr_head = self.pr_merge({"other.txt": "x"}, advance={"more.txt": "y"})

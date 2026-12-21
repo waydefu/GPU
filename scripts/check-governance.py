@@ -82,10 +82,12 @@ def name_status(base, head, *paths):
     return list(zip(fields[::2], fields[1::2]))
 
 
-def check_range(base, head, event, pr_head=""):
+def check_range(base, head, event, pr_head="", base_ref=""):
     """The commit to compare `head` against. For a pull request that is the first parent of GitHub's merge commit: the
     base branch as GitHub merged it. The event's base SHA (`base`) can lag behind it when the base branch moved shortly
-    before the event, so it only has to be an ancestor of that parent; the second parent has to be the event's head."""
+    before the event, so it only has to be an ancestor of that parent; the second parent has to be the event's head,
+    and the first has to be on the base branch as fetched (`base_ref`): a merge GitHub made before the pull request
+    was moved to another base is refused, not compared from the old one."""
     if not SHA.fullmatch(base) or not SHA.fullmatch(head) or git("rev-parse", "HEAD").decode().strip() != head:
         raise ValueError("missing or mismatched comparison SHA")
     if event not in ("pull_request", "push"):
@@ -96,7 +98,9 @@ def check_range(base, head, event, pr_head=""):
         parents = git("rev-list", "--parents", "-n", "1", head).decode().split()[1:]
         if len(parents) != 2 or parents[1] != pr_head:
             raise ValueError("checkout is not the merge of the pull request head")
-        if subprocess.run(["git", "merge-base", "--is-ancestor", base, parents[0]]).returncode:
+        tip = f"refs/remotes/origin/{base_ref}"
+        if not base_ref or subprocess.run(["git", "merge-base", "--is-ancestor", base, parents[0]]).returncode \
+                or subprocess.run(["git", "merge-base", "--is-ancestor", parents[0], tip]).returncode:
             raise ValueError("checkout does not match the pull request base")
         base = parents[0]
     subprocess.run(["git", "merge-base", "--is-ancestor", base, head], check=True)
@@ -285,7 +289,7 @@ def main():
         if command == ["freeze"]:
             head = os.environ["GITHUB_SHA"]
             base = check_range(os.environ["COMPARE_BASE"], head, os.environ["GITHUB_EVENT_NAME"],
-                               os.environ.get("PR_HEAD", ""))
+                               os.environ.get("PR_HEAD", ""), os.environ.get("GITHUB_BASE_REF", ""))
             frozen = guard_frozen(base, head)
             for status, path in frozen:
                 print(f"Frozen evidence change: {status} {path!r}", file=sys.stderr)
