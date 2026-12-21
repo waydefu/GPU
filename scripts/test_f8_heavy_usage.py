@@ -63,6 +63,12 @@ class Numbers(unittest.TestCase):
         rows = [{"end": 100, "secs": 50}, {"end": 120, "secs": 30}, {"end": 300, "secs": 10}, {"end": 310, "secs": 10}]
         self.assertEqual(u.overlapped(rows), 2)      # 50-100 and 90-120 overlap; 290-300 and 300-310 only touch
 
+    def test_overlapped_sees_a_long_job_over_many_short_ones(self):
+        # one hour-long job and twelve 10 s jobs inside it: every one of the thirteen ran while another ran
+        rows = [{"end": 3600, "secs": 3600}] + [{"end": 100 * k + 10, "secs": 10} for k in range(1, 13)]
+        self.assertEqual(u.overlapped(rows), 13)
+        self.assertEqual(u.overlapped(rows + [{"end": 9000, "secs": 10}]), 13)
+
 
 class Report(unittest.TestCase):
     def setUp(self):

@@ -148,6 +148,43 @@ class Run(Base):
         self.tool("run", "--count", "2", F8_MEMWATCH_MAX_MB="1")
         self.assertIn("no unclean end", self.tool("report").stdout)
 
+    def test_run_starts_on_its_own_line_after_half_a_line(self):
+        # a file size limit stands in for a full disk: the line that does not fit is cut, and no `# stop` fits either
+        import resource
+        with open(self.mem, "w") as f:
+            f.write(meminfo(4500))
+        p = subprocess.Popen([sys.executable, TOOL, "run", "--count", "400"], env=dict(self.env, F8_MEMWATCH_MAX_MB="1"),
+                             stderr=subprocess.DEVNULL,
+                             preexec_fn=lambda: resource.setrlimit(resource.RLIMIT_FSIZE, (2000, 2000)))
+        self.assertEqual(p.wait(timeout=60), 1)
+        self.assertEqual(os.path.getsize(os.path.join(self.dir, "samples.tsv")), 2000)
+        self.assertFalse([x for x in self.lines() if x.startswith("# stop")])
+        with open(self.mem, "w") as f:
+            f.write(meminfo(2400))
+        self.assertEqual(self.tool("run", "--count", "3", F8_MEMWATCH_MAX_MB="1").returncode, 0)
+        self.assertEqual(sum(1 for x in self.lines() if x.startswith("# start")), 2)
+        out = self.tool("rules").stdout
+        self.assertIn(" 1 unclean ends", out)            # the run that could not write its stop reads as one
+        row = [x.split() for x in out.split("\n") if x.startswith("fall>=2000/60s")][0]
+        self.assertEqual(row[3], "0")                    # and 4500 -> 2400 across the two runs is not a fall
+
+    def test_half_a_line_does_not_swallow_the_next_start(self):
+        self.write_log("# start 10 pid 1 interval 1\n" + sample(10, 4500) + "17978")
+        self.assertEqual(self.tool("run", "--count", "2").returncode, 0)
+        got = self.lines()
+        self.assertEqual(got[2], "17978")
+        self.assertRegex(got[3], r"^# start \d+ pid \d+ interval 0\.02$")
+        self.assertIn(" 1 unclean ends", self.tool("rules").stdout)
+
+    def test_process_sum_is_not_rounded_per_process(self):
+        for pid in (21, 22, 23, 24):                     # four processes of 1.5 MB: 6 MB, not 4
+            d = os.path.join(self.proc, str(pid))
+            os.mkdir(d)
+            with open(os.path.join(d, "statm"), "w") as f:
+                f.write(f"9 {3 * 1024 * 1024 // 2 // PAGE} 1 1 0 1 0\n")
+        self.tool("run", "--count", "1", F8_MEMWATCH_TOP_EVERY="1")
+        self.assertEqual(self.lines()[1].split("\t")[7], "6")
+
     def test_no_readable_process_is_dash_not_zero(self):
         os.mkdir(os.path.join(self.proc, "42"))   # pids without a readable statm
         os.mkdir(os.path.join(self.proc, "43"))
@@ -307,6 +344,11 @@ class Reports(Base):
                        + sample(141, 2400) + sample(142, 2400) + "# stop 143\n")
         row = [x.split() for x in self.tool("rules").stdout.split("\n") if x.startswith("fall>=2000/60s")][0]
         self.assertEqual(row[1:], ["0/0", "-", "0"])
+        # nor is a clock that was set back by more than the gap inside one run
+        self.write_log("# start 100 pid 1 interval 1\n" + "".join(sample(t, 4500) for t in range(100, 106))
+                       + "".join(sample(t, 2400) for t in range(60, 66)) + "# stop 66\n")
+        row = [x.split() for x in self.tool("rules").stdout.split("\n") if x.startswith("fall>=2000/60s")][0]
+        self.assertEqual(row[1:], ["0/0", "-", "0"])
         # a rotation is not a restart: the same fall across a `# cont` is one run and counts
         self.write_log("# start 100 pid 1 interval 1\n" + sample(100, 4500) + sample(101, 4500),
                        name="samples.1.tsv")
@@ -334,6 +376,17 @@ class Reports(Base):
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("MemAvailable MB: first 3000, lowest 3000, last 3000", r.stdout)
         self.assertEqual(self.tool("rules").returncode, 0)
+        self.write_log("# start 10 pid 1 interval 1\n" + sample(10, "9" * 20) + sample(11, 3000) + "# stop 12\n")
+        for cmd in ("report", "rules"):                  # too long for an integer column
+            self.assertEqual(self.tool(cmd).returncode, 0, cmd)
+
+    def test_report_leaves_out_the_run_before(self):
+        self.write_log("# start 10 pid 1 interval 1\n" + sample(10, 6000) + sample(11, 6000) + "# stop 12\n"
+                       "# start 100 pid 2 interval 1\n" + "".join(sample(t, 1500) for t in range(100, 111))
+                       + "# start 200 pid 3 interval 1\n" + sample(200, 4000))
+        r = self.tool("report")
+        self.assertIn("11 samples in 120 s", r.stdout)
+        self.assertIn("MemAvailable MB: first 1500, lowest 1500, last 1500", r.stdout)
 
     def test_old_file_is_read_before_the_current_one(self):
         self.write_log("# start 500 pid 9 interval 1\n" + sample(500, 3900) + sample(501, 3800), name="samples.1.tsv")

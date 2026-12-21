@@ -10,7 +10,8 @@
 #
 #   f8-memwatch run [--count N]      record until stopped (N samples: for tests)
 #   f8-memwatch report [--before 'YYYY-MM-DD HH:MM:SS'] [--secs 120]
-#                                    the samples before each unclean end, or before the given time
+#                                    the samples before each unclean end, or before the given time (only those
+#                                    of the run that the last of them belongs to)
 #   f8-memwatch rules                how often each candidate trip rule fired before an unclean end, and otherwise
 #
 # run: one line per F8_MEMWATCH_INTERVAL seconds (default 1), tab-separated, appended to <dir>/samples.tsv:
@@ -22,8 +23,10 @@
 # Each line is one write() to a file opened with O_APPEND: it is in the page cache when write returns, so a SIGKILL
 # of this process (which is what lmkd's kill of com.termux is, for the whole tree) loses nothing already written.
 # `# start` opens a run and `# stop` closes one that ended by INT, TERM or HUP (`# stop <epoch> error <name>` when the
-# recorder itself failed, a full disk for example, so that this is not mistaken for a kill). Samples followed by
-# `# start` with no `# stop` between them are an unclean end: the recorder was killed (lmkd, a reboot).
+# recorder itself failed, so that this is not mistaken for a kill; when it failed because nothing more can be
+# written, a full disk for example, that line cannot be written either). Samples followed by `# start` with no
+# `# stop` between them are an unclean end: the recorder was killed (lmkd, a reboot). A run starts on a line of
+# its own even when the file ends in half a line.
 # One recorder at a time: an flock on <dir>/lock; a second `run` prints one line and exits 0, so a login script may
 # start it without checking.
 # samples.tsv is renamed to samples.1.tsv (replacing it) once it passes F8_MEMWATCH_MAX_MB (default 8, about a day
@@ -79,6 +82,12 @@ def env_num(name, default, low):
     return v
 
 
+def put(fd, data):
+    """All of data, or an OSError: a short write (full disk, file size limit) must not pass for a written line."""
+    while data:
+        data = data[os.write(fd, data):]
+
+
 def state_dir():
     return os.environ.get("F8_MEMWATCH_DIR") or os.path.expanduser("~/.local/state/f8-memwatch")
 
@@ -117,21 +126,21 @@ def scan_procs(proc):
             continue
         try:
             with open(f"{proc}/{d}/statm") as f:
-                rss.append((int(f.read().split()[1]) * page >> 20, d))
+                rss.append((int(f.read().split()[1]) * page, d))
         except (OSError, ValueError, IndexError):
             continue  # gone meanwhile, or not ours to read
     if not rss:
         return None  # a sum over nothing is not a measured 0
     rss.sort(reverse=True)
     top = []
-    for mb, d in rss[:3]:
+    for size, d in rss[:3]:
         try:
             with open(f"{proc}/{d}/comm") as f:
                 comm = f.read().strip().replace("\t", " ").replace(":", "_") or "?"
         except OSError:
             comm = "?"
-        top.append(f"{comm}:{d}:{mb}")
-    return [sum(m for m, _ in rss)] + top + ["-"] * (3 - len(top))
+        top.append(f"{comm}:{d}:{size >> 20}")
+    return [sum(b for b, _ in rss) >> 20] + top + ["-"] * (3 - len(top))  # the sum in bytes, then MB
 
 
 def run(count):
@@ -157,7 +166,14 @@ def run(count):
     for s in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
         signal.signal(s, lambda *_: stop.append(1))
     fd = open_log()
-    os.write(fd, f"# start {int(time.time())} pid {os.getpid()} interval {interval:g}\n".encode())
+    try:
+        with open(path, "rb") as f:
+            f.seek(-1, os.SEEK_END)
+            if f.read(1) != b"\n":  # half a line left by a recorder that could not finish writing it
+                put(fd, b"\n")
+    except OSError:
+        pass  # empty
+    put(fd, f"# start {int(time.time())} pid {os.getpid()} interval {interval:g}\n".encode())
     size = os.fstat(fd).st_size
     due = time.monotonic()
     n = 0
@@ -169,7 +185,7 @@ def run(count):
             if top_every and n % top_every == 0:
                 row += scan_procs(proc) or ["-"] * 4
             line = ("\t".join("-" if v is None else str(v) for v in row) + "\n").encode()
-            os.write(fd, line)
+            put(fd, line)
             size += len(line)
             n += 1
             if size > max_bytes:
@@ -177,7 +193,7 @@ def run(count):
                 os.close(fd)
                 fd = open_log()
                 head = f"# cont {int(time.time())} pid {os.getpid()}\n".encode()
-                os.write(fd, head)
+                put(fd, head)
                 size = len(head)
             due += interval
             now = time.monotonic()
@@ -190,14 +206,14 @@ def run(count):
         raise
     finally:
         try:
-            os.write(fd, f"# stop {int(time.time())}{err}\n".encode())
+            put(fd, f"# stop {int(time.time())}{err}\n".encode())
         except OSError:
             pass  # nothing more can be recorded; the run then reads as an unclean end
     return 0
 
 
 def num(x):
-    return int(x) if x.isascii() and x.isdigit() else NA
+    return int(x) if x.isascii() and x.isdigit() and len(x) < 16 else NA  # longer is not one of ours
 
 
 def load():
@@ -263,6 +279,7 @@ def report(before, secs):
         return 0
     for end in ends:
         win = [i for i in range(len(t)) if end - secs <= t[i] <= end]
+        win = [i for i in win if cols["run"][i] == cols["run"][win[-1]]]  # not the tail of the run before it
         print(f"== before {time.strftime('%F %T', time.localtime(end))}: {len(win)} samples in {secs} s")
         if not win:
             continue
@@ -289,7 +306,7 @@ def fired(rule, cols):
     on = False
     j = 0
     for i in range(len(t)):
-        if i and (run[i] != run[i - 1] or t[i] - t[i - 1] > GAP):  # another run, or a suspend: nobody watched
+        if i and (run[i] != run[i - 1] or not 0 <= t[i] - t[i - 1] <= GAP):  # another run, a suspend, a clock set back
             j = i
             on = False
         while t[j] < t[i] - win:

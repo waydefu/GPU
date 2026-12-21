@@ -145,7 +145,7 @@
 
 ### 2.8 預留量與實際下降量
 
-`python3 scripts/f8_heavy_usage.py`，資料 12-20 01:40 到 12-21 16:58（1.6 天，615 筆；24% 執行期間與另一筆重疊）。「獨占」指放行時另一個名額沒有工作。單位 MB。
+`python3 scripts/f8_heavy_usage.py`，資料 12-20 01:40 到 12-21 16:58（1.6 天，615 筆；165 筆、26% 執行期間與另一筆重疊）。「獨占」指放行時另一個名額沒有工作。單位 MB。
 
 | 種類 | 筆數 | 現在的預留 | 獨占筆數 | 中位數 | 九成 | 九成五 | 最高 | 建議預留 |
 |---|---|---|---|---|---|---|---|---|
@@ -163,7 +163,7 @@
 
 ## 3. 推論
 
-1. 事故的共同型態是「某個程序在幾十秒內多吃 2 GB 以上」，不是「東西開太多慢慢滿」。有紀錄的 3 次都在 12–27 秒內掉 1.9–2.7 GB。已知的肇事者：ffmpeg（兩次）、一次放行多個原生測試、無頭瀏覽器整套回歸；更早還有 Python 把 2.2 GB 檔案整份讀進來（2026-09-23，`mem:lmk-kills-termux-stable`）。`PITFALLS-LOG.md` R4 的守門測資指數展開（12-01 晚）是同一型的暴衝，但 exit-info 裡沒有對應的 `LOW_MEMORY`，它有沒有殺到整個 Termux 是未知。
+1. 事故的共同型態是「某個程序在幾十秒內多吃約 2 GB 以上」，不是「東西開太多慢慢滿」。有紀錄的 3 次都在 12–27 秒內掉 1.9–2.7 GB。已知的肇事者：ffmpeg（兩次）、一次放行多個原生測試、無頭瀏覽器整套回歸；更早還有 Python 把 2.2 GB 檔案整份讀進來（2026-09-23，`mem:lmk-kills-termux-stable`）。`PITFALLS-LOG.md` R4 的守門測資指數展開（12-01 晚）是同一型的暴衝，但 exit-info 裡沒有對應的 `LOW_MEMORY`，它有沒有殺到整個 Termux 是未知。
 2. 放行時只看水位擋不住這種事：兩次都有 1.6 GB 與 0.3 GB 的餘裕，死因是放行**之後**的成長沒有上限。
 3. 水位門檻也擋錯人：被擋的等待時間有 58%（筆數 45%）換成實測預留量後當下就能放行。
 4. 被殺前 47 秒以上，裡面看得到異常（下降速度）。如果那時停掉成長最快的工作，記憶體會立刻還回去（事故後 2–4 分鐘水位都回到 5.5 GB 以上），來得及。這一點沒有實測過。
@@ -252,8 +252,8 @@ adb -P 5038 shell 'logcat -b events -d -v threadtime' | grep -E 'killinfo|am_kil
 
 ## 6. 這個 PR 的內容
 
-- `core-src/f8-tools/local-bin/f8-memwatch`、`core-src/f8-tools/test_f8_memwatch.py`（24 個測試；把程式改壞 19 處，每處都有測試變紅）。沒有加進 `release.json`，`f8-deploy` 不會安裝它。
-- `scripts/f8_heavy_usage.py`、`scripts/test_f8_heavy_usage.py`（8 個測試）：2.8 節的表。
+- `core-src/f8-tools/local-bin/f8-memwatch`、`core-src/f8-tools/test_f8_memwatch.py`（28 個測試；把程式改壞 24 處，每處都有測試變紅）。沒有加進 `release.json`，`f8-deploy` 不會安裝它。
+- `scripts/f8_heavy_usage.py`、`scripts/test_f8_heavy_usage.py`（9 個測試）：2.8 節的表。
 - 本檔，以及 `WORKSTATION-PLAN-20261219.md`、`core-src/f8-tools/README.md`、`PITFALLS-LOG.md` 的對應段落；CI 多跑兩個測試檔。
 
 沒有做：乙、丙、丁的程式（都要改現役的 `f8-heavy` 或新增常駐程序，等使用者決定）；`NOT_RUN`：記錄器的長時間常駐、每秒取樣下的規則統計、「停掉肇事工作來不來得及」的實測。

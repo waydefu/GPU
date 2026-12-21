@@ -77,11 +77,15 @@ def pct(values, p):
 def overlapped(rows):
     """How many jobs ran while another recorded job ran (from end epoch and seconds)."""
     spans = sorted((r["end"] - r["secs"], r["end"]) for r in rows)
-    n = 0
+    hit = [False] * len(spans)
     for i, (s, e) in enumerate(spans):
-        if any(s2 < e and s < e2 for j, (s2, e2) in enumerate(spans[max(0, i - 8):i + 9], max(0, i - 8)) if j != i):
-            n += 1
-    return n
+        for j in range(i + 1, len(spans)):  # sorted by start: the first one that starts at or after e ends the scan
+            s2, e2 = spans[j]
+            if s2 >= e:
+                break
+            if s < e2:
+                hit[i] = hit[j] = True
+    return sum(hit)
 
 
 def suggest(solo_drops, min_n):
