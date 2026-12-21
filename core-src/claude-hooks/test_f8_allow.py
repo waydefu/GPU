@@ -109,11 +109,22 @@ class F8Allow(unittest.TestCase):
     def test_bad_input_exits_2(self):
         for args in (["xyz"], ["ab12cd34ef5"], ["ab12cd34ef56", "--for", "25h"], ["ab12cd34ef56", "--for", "10"],
                      ["--rule", "kill", "--for", "2d"], ["--rule", "kill", "--for", "0m"], ["--rule", "nope", "--for", "1h"],
-                     ["--rule", "stable", "--for", "1h"], ["--rule", "frozen", "--for", "1h"],
-                     ["--rule", "guard-pass", "--for", "1h"], ["--rule", "gpu-client", "--for", "1h"],
-                     ["--rule", "display", "--for", "1h"], ["--rule", "internal-error"], ["--bogus"], []):
+                     ["--rule", "frozen", "--for", "1h"], ["--rule", "guard-pass", "--for", "1h"],
+                     ["--rule", "unknown-client", "--for", "1h"], ["--rule", "internal-error"], ["--bogus"], []):
             self.assertEqual(self.run_allow(*args).returncode, 2, args)
         self.assertEqual(self.files(), [])
+
+    def test_stable_ids_take_a_pass(self):  # the user's decision of 2026-12-21: Stable :1 is liftable by a pass
+        for rid in ("stable", "display", "gpu-client"):
+            r = self.run_allow("--rule", rid, "--for", "1h")
+            self.assertEqual(r.returncode, 0, (rid, r.stderr))
+        names = self.files()
+        self.assertEqual(sorted(self.load(n)["id"] for n in names), ["display", "gpu-client", "stable"])
+        for n in names:
+            self.assertAlmostEqual(self.load(n)["until"], time.time() + 3600, delta=5)
+        self.logged("ab12cd34ef56", "stable")
+        self.assertEqual(self.run_allow("ab12cd34ef56").returncode, 0)
+        self.assertIn("sha-ab12cd34ef56-stable.json", self.files())
 
     def test_rule_pass(self):
         r = self.run_allow("--rule", "kill", "--for", "2h")
@@ -131,8 +142,8 @@ class F8Allow(unittest.TestCase):
         self.assertRegex(r.stdout, r'^已放行「刪掉整個資料夾」這一類操作，到 (明天 )?[0-9]{2}:[0-9]{2} 為止。\n$')
         (name,) = self.files()
         self.assertAlmostEqual(self.load(name)["until"], time.time() + 3 * 3600, delta=5)
-        r = self.run_allow("--rule", "stable")
-        self.assertEqual((r.returncode, r.stderr), (2, "「動到日常使用的桌面（Stable :1）」這一類不能放行。\n"))
+        r = self.run_allow("--rule", "frozen")
+        self.assertEqual((r.returncode, r.stderr), (2, "「改動已凍結的證據」這一類不能放行。\n"))
         self.assertEqual(self.run_allow("--rule", "kill", "--for", "25h").stderr, "放行最長 24 小時。\n")
         self.assertEqual(self.run_allow("--rule", "nope").stderr, "沒有這條規則：nope。\n")
 
