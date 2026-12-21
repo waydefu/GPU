@@ -15,6 +15,9 @@ function session(url) {
   return {open, send, ev, close: () => ws.close()};
 }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// Amendment 2: a hard 25 s limit, so a browser that stops answering ends this helper with an error line instead of
+// hanging the whole cell (EGL-BENCH-01 run-02 hung here until the runner's 300 s limit).
+setTimeout(() => { console.log(JSON.stringify({error: 'cdp_timeout_25s', cmd})); process.exit(0); }, 25000).unref();
 (async () => {
   const s = session(await target(cmd === 'info' ? 'browser' : 'page')); await s.open;
   if (cmd === 'nav') {

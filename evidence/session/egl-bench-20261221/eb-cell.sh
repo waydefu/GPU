@@ -80,13 +80,13 @@ for _ in $(seq 1 40); do
 done
 echo "MAIN $V.$M pid=${MAIN:-none}"
 sleep 12
-echo "INFO $V.$M $(node "$CDP" "$PORT" info "$OUT/$V.$M.gpuinfo.json")"
+echo "INFO $V.$M $(timeout 40 node "$CDP" "$PORT" info "$OUT/$V.$M.gpuinfo.json")"
 GP=""; [ -n "$MAIN" ] && for p in $(tree "$MAIN"); do
   tr '\0' ' ' < "/proc/$p/cmdline" 2>/dev/null | grep -q -- '--type=gpu-process' && { GP=$p; break; }; done
 echo "GPU_PROC $V.$M pid=${GP:-none}"
 for W in webgl canvas scroll; do
   [ -n "$MAIN" ] && [ -d "/proc/$MAIN" ] || { echo "WORK $V.$M $W skipped=no_browser"; continue; }
-  NAV=$(node "$CDP" "$PORT" nav "file://$PAGE?w=$W")
+  NAV=$(timeout 40 node "$CDP" "$PORT" nav "file://$PAGE?w=$W")
   sleep 5
   T=$(tree "$MAIN"); a0=$(ticks $T $X3); b0=$(ticks $X3); s0=$(date +%s.%N)
   sleep 7
@@ -101,7 +101,7 @@ for W in webgl canvas scroll; do
   fi
   s1=$(date +%s.%N); sleep "$(awk -v a="$s0" -v b="$s1" 'BEGIN{d=15.5-(b-a); print (d>0?d:0)}')"
   T=$(tree "$MAIN"); a1=$(ticks $T $X3); b1=$(ticks $X3); s2=$(date +%s.%N)
-  RES=$(node "$CDP" "$PORT" res)
+  RES=$(timeout 40 node "$CDP" "$PORT" res)
   CPU=$(awk -v a="$a0" -v b="$a1" -v x="$b0" -v y="$b1" -v s="$s0" -v e="$s2" -v k="$TCK" \
     'BEGIN{d=e-s; printf "{\"wall_s\":%.2f,\"cores_all\":%.3f,\"cores_x3\":%.3f}", d, (b-a)/k/d, (y-x)/k/d}')
   echo "WORK $V.$M $W nav=$NAV cpu=$CPU window=$ST result=$RES"
