@@ -410,6 +410,13 @@ check allow "$(run "ls $t/allow")" "agent lists the pass directory"
 check deny "$(run 'f8-allow abc')" "agent runs f8-allow"
 check allow "$(run 'f8-allow --list')" "f8-allow --list"
 rm -f "$t/allow/"*
+# a big-var pass lifts the brace reading's deny only: the other readings still run (2026-12-22, review of #294)
+bv='Y=push; ( export Y=status ); git $Y origin main; echo {1..60000}{1..60000}; '
+check big-var "$(run_id "$bv")" "brace reading too large, no pass"
+echo "{\"id\": \"big-var\", \"until\": $((now+3600))}" >"$t/allow/bv.json"
+check ship "$(run_id "$bv")" "big-var pass, the push is still read"
+check allow "$(run 'echo {1..60000}{1..60000}')" "big-var pass, nothing else to deny"
+rm -f "$t/allow/"*
 echo "{\"id\": \"live-direct\", \"until\": $((now+3600))}" >"$t/allow/l.json"
 check allow "$(run 'cp new /usr/local/bin/f8-shard')" "id pass for live-direct"
 echo "{\"id\": \"mem-external\", \"until\": $((now+3600))}" >"$t/allow/m.json"

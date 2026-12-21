@@ -7336,14 +7336,21 @@ fn main() {
     let argv: Vec<std::ffi::OsString> = std::env::args_os().collect();
     if argv.get(1).is_some_and(|a| a == "--brace-view") {
         // brace_diff.py: for each NUL-ended text on stdin, its brace_view (\x02 for None) and the budget left,
-        // \x01-separated and NUL-ended; each text gets a fresh budget, as decide gives it
+        // \x01-separated and NUL-ended. A text gets a fresh budget, as decide gives one to each command, unless it
+        // starts with \x03: then it goes on with the budget the text before it left, as the texts of one command do
         let mut s = String::new();
         if std::io::stdin().read_to_string(&mut s).is_err() {
             std::process::exit(2);
         }
         let mut out = String::new();
         for t in s.split_terminator('\0') {
-            BRACE_LEFT.with(|c| c.set((BRACE_STEPS, BRACE_MADE)));
+            let t = match t.strip_prefix('\x03') {
+                Some(rest) => rest,
+                None => {
+                    BRACE_LEFT.with(|c| c.set((BRACE_STEPS, BRACE_MADE)));
+                    t
+                }
+            };
             let v = brace_view(t, WORK_MAX, 0, 0).unwrap_or_else(|| "\x02".to_string());
             let (st, md) = BRACE_LEFT.with(|c| c.get());
             out.push_str(&format!("{v}\x01{st}\x01{md}\0"));

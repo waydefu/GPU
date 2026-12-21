@@ -6,7 +6,8 @@ diff.py compares whole verdicts, where a slip in brace_view shows only when the 
 found `]]` misspelt in the Rust port after 15000 such inputs had passed). This compares what brace_view writes, and
 the budget it leaves (brace_left), on N command lines made from every construct it reads (brace forms, quotes,
 substitutions, arithmetic, here-docs ending at `E)`, `[[ ]]`, assignments, comments, each redirection operator) in
-every place it reads them, plus texts near the budgets. Exit 1 on any difference. RS_HOOK overrides the binary (a
+every place it reads them, plus texts near the budgets, and runs of texts that share one budget as the texts of one
+command do (a text starting with \x03 goes on with the budget the one before it left). Exit 1 on any difference. RS_HOOK overrides the binary (a
 build with a known slip is the red control).
 """
 import importlib.util, os, random, resource, subprocess, sys
@@ -96,6 +97,11 @@ texts = [line() for _ in range(N)]
 texts += ['echo ' + '{' * k + '}' for k in range(2820, 2840)]
 texts += ['echo ' + '{a,' * k + 'b' + '}{1..300}' * k for k in range(1, 12)]
 texts += ['echo {a,b} ' + '$((' * k for k in range(8, 14)]
+# one budget for the texts of a command: three texts each under it, together over it, stepped across the edge
+for k in range(1300, 1460, 8):
+    texts += ['echo ' + '{' * k + '}', '\x03bash -c "echo ' + '{' * k + '}"', '\x03eval "echo ' + '{' * k + '}"']
+for _ in range(N // 10):
+    texts += [line()] + ['\x03' + line() for _ in range(rnd.randint(1, 4))]
 
 resource.setrlimit(resource.RLIMIT_AS, (1500 * 2 ** 20, 1500 * 2 ** 20))
 env = dict(os.environ, F8_REDLINE_PY=os.path.join(HERE, '..', 'f8-redline.py'))
@@ -105,7 +111,10 @@ if p.returncode:
 rs = p.stdout.split('\0')[:-1]
 bad = 0
 for t, r in zip(texts, rs):
-    R.brace_left[:] = [R.BRACE_STEPS, R.BRACE_MADE]
+    if t.startswith('\x03'):
+        t = t[1:]
+    else:
+        R.brace_left[:] = [R.BRACE_STEPS, R.BRACE_MADE]
     v = R.brace_view(t, R.WORK_MAX)
     py = '%s\x01%d\x01%d' % ('\x02' if v is None else v, R.brace_left[0], R.brace_left[1])
     if py != r:
