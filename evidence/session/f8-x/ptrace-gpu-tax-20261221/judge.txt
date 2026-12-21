@@ -17,11 +17,11 @@ C5 rc=0 tracer=21975 therm_max=54300 VALID ctl_open_close=37.1 submit_empty=200.
 valid A/B rounds: [1, 2, 3, 4, 5]
 J0 ctl_open_close B/A per round: ['53.20', '20.50', '12.18', '8.31', '15.80'] median 15.80
 J0 TOOL_VALID
-ctl_open_close  A=     2.08 B=    37.66 C=    38.07 us  tax(B-A)=   +35.57 us  B/A=18.08  C/A=18.28  spread A=5.11 B=1.84  NOISY:A,B
-submit_empty    A=   229.53 B=   190.78 C=   212.13 us  tax(B-A)=   -38.75 us  B/A= 0.83  C/A= 0.92  spread A=1.67 B=2.35  NOISY:A,B
-submit_fill     A=  1767.45 B=  1343.18 C=  1501.77 us  tax(B-A)=  -424.27 us  B/A= 0.76  C/A= 0.85  spread A=2.25 B=2.34  NOISY:A,B
-alloc_free      A=    43.91 B=    75.00 C=    60.52 us  tax(B-A)=   +31.09 us  B/A= 1.71  C/A= 1.38  spread A=2.43 B=2.28  NOISY:A,B
-pipelined       A=    84.76 B=    85.34 C=    87.45 us  tax(B-A)=    +0.58 us  B/A= 1.01  C/A= 1.03  spread A=1.40 B=1.54  NOISY:B
+ctl_open_close  A=     2.08 B=    37.66 C=    38.07 us  tax(B-A)=   +35.57 us  B/A=18.08  C/A=18.28  spread A=5.11 B=1.84 C=2.73  NOISY:A,B,C
+submit_empty    A=   229.53 B=   190.78 C=   212.13 us  tax(B-A)=   -38.75 us  B/A= 0.83  C/A= 0.92  spread A=1.67 B=2.35 C=1.84  NOISY:A,B,C
+submit_fill     A=  1767.45 B=  1343.18 C=  1501.77 us  tax(B-A)=  -424.27 us  B/A= 0.76  C/A= 0.85  spread A=2.25 B=2.34 C=1.74  NOISY:A,B,C
+alloc_free      A=    43.91 B=    75.00 C=    60.52 us  tax(B-A)=   +31.09 us  B/A= 1.71  C/A= 1.38  spread A=2.43 B=2.28 C=3.17  NOISY:A,B,C
+pipelined       A=    84.76 B=    85.34 C=    87.45 us  tax(B-A)=    +0.58 us  B/A= 1.01  C/A= 1.03  spread A=1.40 B=1.54 C=1.44  NOISY:B
 
 J1 pipelined tax=+0.58 us = +0.007% of 8333 us -> PTRACE_GPU_TAX_NEGLIGIBLE
 J2 pipelined B/A=1.007 -> SPROUT_CLAIM_NOT_REPRODUCED_ON_SUBMIT_PATH

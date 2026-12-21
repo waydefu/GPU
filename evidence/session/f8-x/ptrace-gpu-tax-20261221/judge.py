@@ -31,7 +31,17 @@ for c in "ABC":
         print(f"{L} rc={rc} tracer={tp} therm_max={therm} {'VALID' if not why else 'INVALID ' + ','.join(why)} " +
               " ".join(f"{k}={v:.1f}" for k, v in d.items()))
 
-rounds = [r for r in range(1, 6) if not valid[f"A{r}"] and not valid[f"B{r}"]]
+# Freeze validity 4: in every valid round ctl_open_close B/A must be >= 2.0, else that round is INVALID.
+# (v1 of this judge checked only the median; fixed after review of PR #281, v1 output kept in judge-v1.txt.)
+rounds = []
+for r in range(1, 6):
+    if valid[f"A{r}"] or valid[f"B{r}"]:
+        continue
+    ratio = res[f"B{r}"]["ctl_open_close"] / res[f"A{r}"]["ctl_open_close"]
+    if ratio < 2.0:
+        print(f"round {r} INVALID: ctl_open_close B/A={ratio:.2f} < 2.0")
+        continue
+    rounds.append(r)
 print(f"\nvalid A/B rounds: {rounds}")
 if len(rounds) < 3:
     print("VERDICT PTRACE_GPU_TAX_INVALID (fewer than 3 valid rounds)"); sys.exit(0)
@@ -47,10 +57,12 @@ for t in ["ctl_open_close", "submit_empty", "submit_fill", "alloc_free", "pipeli
     a, b = med("A", t, rounds), med("B", t, rounds)
     cs = [r for r in rounds if not valid[f"C{r}"]]
     c = med("C", t, cs) if cs else float("nan")
-    spread = {k: max(res[f"{k}{r}"][t] for r in rounds) / min(res[f"{k}{r}"][t] for r in rounds) for k in "AB"}
+    spread = {k: max(res[f"{k}{r}"][t] for r in rs) / min(res[f"{k}{r}"][t] for r in rs)
+              for k, rs in (("A", rounds), ("B", rounds), ("C", cs)) if rs}
     noisy = [k for k, s in spread.items() if s > 1.5]
     print(f"{t:15s} A={a:9.2f} B={b:9.2f} C={c:9.2f} us  tax(B-A)={b-a:+9.2f} us  B/A={b/a:5.2f}  C/A={c/a:5.2f}"
-          f"  spread A={spread['A']:.2f} B={spread['B']:.2f}{'  NOISY:' + ','.join(noisy) if noisy else ''}")
+          f"  spread " + " ".join(f"{k}={s:.2f}" for k, s in spread.items()) +
+          (f"  NOISY:{','.join(noisy)}" if noisy else ""))
 
 a, b = med("A", "pipelined", rounds), med("B", "pipelined", rounds)
 tax = b - a
