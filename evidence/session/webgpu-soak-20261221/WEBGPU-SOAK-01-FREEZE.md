@@ -112,3 +112,12 @@ WEBGPU-DIAG-01（`evidence/session/webgpu-diag-20261221/`，waydefu/GPU#292）�
    - 試跑資料**不判讀**：180 秒全在暖機區段（t < 300），`s-judge.py` 只讀 `run-01`。
    - 試跑要是一樣卡在「準備中」，就不跑 45 分鐘，直接照判讀規則記 `WEBGPU_NOT_ON_ADRENO`／`INVALID_NO_LOAD` 的原因並結案。
 3. `s-chain.sh` 改一處：把 `GAME_S` 傳給 cell（預設仍是 2700），其餘不動。判讀規則、門檻、取樣器都沒改。
+
+## 補充 2（2026-12-21 20:46，`:3` 管線試跑之後、正式執行之前）
+
+- `trial-01`（`GAME_S=180`）`CMD_CAPTURED`，遊戲在 `:3` 上離開「準備中」：
+  - `ADAPTER` 是 `qualcomm/adreno-8xx`，fallback false；+120 與 +180 秒的內容區截圖 colors 都超過 10 萬，畫面是遊戲的電車車廂標題畫面（截圖只留在手機本機）。
+  - 頁面自己的 `#fps` 讀到 48、46（每 60 秒一次）；submit 計數持續增加。
+  - Stable `:1` 的 `stable-before.json` 與 `stable-after.json` 相同（pid 31125、版本 15）；結束後沒有殘留的瀏覽器程序。
+- 記憶體數字沒有拿來判讀（180 秒全在暖機區段）。正式執行用 `EB_RUN=run-01`，`GAME_S` 用預設 2700。規則、門檻、腳本都沒再改。
+- 觀察：遊戲在這個設定下自報約 46–48 fps，不是 60；判讀的 fps 門檻是 ≥ 30，不受影響。
