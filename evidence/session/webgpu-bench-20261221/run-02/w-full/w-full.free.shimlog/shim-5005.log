@@ -1,0 +1,72 @@
+loaded mode=on
+first: OPAQUE_FD semaphore properties asked; driver said features=0x0, answering 0x3
+first: exportable OPAQUE_FD semaphore created (fake)
+first: OPAQUE_FD exported from a fake semaphore (an eventfd stands in)
+first: vkQueueSubmit touching a fake semaphore (signal=1)
+first: OPAQUE_FD imported into a semaphore (now fake)
+tick props=1 create_fake=42 getfd_fake=42 import_fake=41 submit=64 submit_with_fake=42 submit_with_timeline_info=0 timeline_info_not_first=0 submit2=0 submit2_with_fake=0 waitidle=41
+tick props=1 create_fake=90 getfd_fake=90 import_fake=89 submit=128 submit_with_fake=106 submit_with_timeline_info=0 timeline_info_not_first=0 submit2=0 submit2_with_fake=0 waitidle=105
+tick props=1 create_fake=154 getfd_fake=154 import_fake=153 submit=192 submit_with_fake=170 submit_with_timeline_info=0 timeline_info_not_first=0 submit2=0 submit2_with_fake=0 waitidle=169
+tick props=1 create_fake=218 getfd_fake=218 import_fake=217 submit=256 submit_with_fake=234 submit_with_timeline_info=0 timeline_info_not_first=0 submit2=0 submit2_with_fake=0 waitidle=233
+tick props=1 create_fake=282 getfd_fake=282 import_fake=281 submit=320 submit_with_fake=298 submit_with_timeline_info=0 timeline_info_not_first=0 submit2=0 submit2_with_fake=0 waitidle=297
+tick props=1 create_fake=346 getfd_fake=346 import_fake=345 submit=384 submit_with_fake=362 submit_with_timeline_info=0 timeline_info_not_first=0 submit2=0 submit2_with_fake=0 waitidle=361
+tick props=1 create_fake=410 getfd_fake=410 import_fake=409 submit=448 submit_with_fake=426 submit_with_timeline_info=0 timeline_info_not_first=0 submit2=0 submit2_with_fake=0 waitidle=425
+tick props=1 create_fake=474 getfd_fake=474 import_fake=473 submit=512 submit_with_fake=490 submit_with_timeline_info=0 timeline_info_not_first=0 submit2=0 submit2_with_fake=0 waitidle=489
+tick props=1 create_fake=538 getfd_fake=538 import_fake=537 submit=576 submit_with_fake=554 submit_with_timeline_info=0 timeline_info_not_first=0 submit2=0 submit2_with_fake=0 waitidle=553
+tick props=1 create_fake=602 getfd_fake=602 import_fake=600 submit=640 submit_with_fake=618 submit_with_timeline_info=0 timeline_info_not_first=0 submit2=0 submit2_with_fake=0 waitidle=617
+tick props=1 create_fake=666 getfd_fake=666 import_fake=665 submit=704 submit_with_fake=682 submit_with_timeline_info=0 timeline_info_not_first=0 submit2=0 submit2_with_fake=0 waitidle=681
+tick props=1 create_fake=730 getfd_fake=730 import_fake=729 submit=768 submit_with_fake=746 submit_with_timeline_info=0 timeline_info_not_first=0 submit2=0 submit2_with_fake=0 waitidle=745
+tick props=1 create_fake=778 getfd_fake=778 import_fake=776 submit=832 submit_with_fake=810 submit_with_timeline_info=0 timeline_info_not_first=0 submit2=0 submit2_with_fake=0 waitidle=809
+tick props=1 create_fake=842 getfd_fake=842 import_fake=840 submit=896 submit_with_fake=874 submit_with_timeline_info=0 timeline_info_not_first=0 submit2=0 submit2_with_fake=0 waitidle=873
+tick props=1 create_fake=906 getfd_fake=906 import_fake=904 submit=960 submit_with_fake=938 submit_with_timeline_info=0 timeline_info_not_first=0 submit2=0 submit2_with_fake=0 waitidle=937
+tick props=1 create_fake=970 getfd_fake=970 import_fake=967 submit=1024 submit_with_fake=1002 submit_with_timeline_info=0 timeline_info_not_first=0 submit2=0 submit2_with_fake=0 waitidle=1001
+tick props=1 create_fake=1034 getfd_fake=1034 import_fake=1032 submit=1088 submit_with_fake=1066 submit_with_timeline_info=0 timeline_info_not_first=0 submit2=0 submit2_with_fake=0 waitidle=1065
+tick props=1 create_fake=1098 getfd_fake=1098 import_fake=1096 submit=1152 submit_with_fake=1130 submit_with_timeline_info=0 timeline_info_not_first=0 submit2=0 submit2_with_fake=0 waitidle=1129
+tick props=1 create_fake=1162 getfd_fake=1162 import_fake=1160 submit=1216 submit_with_fake=1194 submit_with_timeline_info=0 timeline_info_not_first=0 submit2=0 submit2_with_fake=0 waitidle=1193
+tick props=1 create_fake=1226 getfd_fake=1226 import_fake=1224 submit=1280 submit_with_fake=1258 submit_with_timeline_info=0 timeline_info_not_first=0 submit2=0 submit2_with_fake=0 waitidle=1257
+tick props=1 create_fake=1290 getfd_fake=1290 import_fake=1288 submit=1344 submit_with_fake=1322 submit_with_timeline_info=0 timeline_info_not_first=0 submit2=0 submit2_with_fake=0 waitidle=1321
+tick props=1 create_fake=1354 getfd_fake=1354 import_fake=1352 submit=1408 submit_with_fake=1386 submit_with_timeline_info=0 timeline_info_not_first=0 submit2=0 submit2_with_fake=0 waitidle=1385
+tick props=1 create_fake=1418 getfd_fake=1418 import_fake=1416 submit=1472 submit_with_fake=1450 submit_with_timeline_info=0 timeline_info_not_first=0 submit2=0 submit2_with_fake=0 waitidle=1449
+tick props=1 create_fake=1482 getfd_fake=1482 import_fake=1480 submit=1536 submit_with_fake=1514 submit_with_timeline_info=0 timeline_info_not_first=0 submit2=0 submit2_with_fake=0 waitidle=1513
+tick props=1 create_fake=1530 getfd_fake=1530 import_fake=1529 submit=1600 submit_with_fake=1578 submit_with_timeline_info=0 timeline_info_not_first=0 submit2=0 submit2_with_fake=0 waitidle=1577
+tick props=1 create_fake=1594 getfd_fake=1594 import_fake=1592 submit=1664 submit_with_fake=1642 submit_with_timeline_info=0 timeline_info_not_first=0 submit2=0 submit2_with_fake=0 waitidle=1641
+tick props=1 create_fake=1658 getfd_fake=1658 import_fake=1657 submit=1728 submit_with_fake=1706 submit_with_timeline_info=0 timeline_info_not_first=0 submit2=0 submit2_with_fake=0 waitidle=1705
+tick props=1 create_fake=1722 getfd_fake=1722 import_fake=1721 submit=1792 submit_with_fake=1770 submit_with_timeline_info=0 timeline_info_not_first=0 submit2=0 submit2_with_fake=0 waitidle=1769
+tick props=1 create_fake=1786 getfd_fake=1786 import_fake=1785 submit=1856 submit_with_fake=1834 submit_with_timeline_info=0 timeline_info_not_first=0 submit2=0 submit2_with_fake=0 waitidle=1833
+tick props=1 create_fake=1850 getfd_fake=1850 import_fake=1849 submit=1920 submit_with_fake=1898 submit_with_timeline_info=0 timeline_info_not_first=0 submit2=0 submit2_with_fake=0 waitidle=1897
+tick props=1 create_fake=1914 getfd_fake=1914 import_fake=1913 submit=1984 submit_with_fake=1962 submit_with_timeline_info=0 timeline_info_not_first=0 submit2=0 submit2_with_fake=0 waitidle=1961
+tick props=1 create_fake=1978 getfd_fake=1978 import_fake=1977 submit=2048 submit_with_fake=2026 submit_with_timeline_info=0 timeline_info_not_first=0 submit2=0 submit2_with_fake=0 waitidle=2025
+tick props=1 create_fake=2042 getfd_fake=2042 import_fake=2041 submit=2112 submit_with_fake=2090 submit_with_timeline_info=0 timeline_info_not_first=0 submit2=0 submit2_with_fake=0 waitidle=2089
+tick props=1 create_fake=2106 getfd_fake=2106 import_fake=2105 submit=2176 submit_with_fake=2154 submit_with_timeline_info=0 timeline_info_not_first=0 submit2=0 submit2_with_fake=0 waitidle=2153
+tick props=1 create_fake=2170 getfd_fake=2170 import_fake=2169 submit=2240 submit_with_fake=2218 submit_with_timeline_info=0 timeline_info_not_first=0 submit2=0 submit2_with_fake=0 waitidle=2217
+tick props=1 create_fake=2234 getfd_fake=2234 import_fake=2233 submit=2304 submit_with_fake=2282 submit_with_timeline_info=0 timeline_info_not_first=0 submit2=0 submit2_with_fake=0 waitidle=2281
+tick props=1 create_fake=2298 getfd_fake=2298 import_fake=2297 submit=2368 submit_with_fake=2346 submit_with_timeline_info=0 timeline_info_not_first=0 submit2=0 submit2_with_fake=0 waitidle=2345
+tick props=1 create_fake=2362 getfd_fake=2362 import_fake=2361 submit=2432 submit_with_fake=2410 submit_with_timeline_info=0 timeline_info_not_first=0 submit2=0 submit2_with_fake=0 waitidle=2409
+tick props=1 create_fake=2426 getfd_fake=2426 import_fake=2425 submit=2496 submit_with_fake=2474 submit_with_timeline_info=0 timeline_info_not_first=0 submit2=0 submit2_with_fake=0 waitidle=2473
+tick props=1 create_fake=2490 getfd_fake=2490 import_fake=2489 submit=2560 submit_with_fake=2538 submit_with_timeline_info=0 timeline_info_not_first=0 submit2=0 submit2_with_fake=0 waitidle=2537
+tick props=1 create_fake=2554 getfd_fake=2554 import_fake=2553 submit=2624 submit_with_fake=2602 submit_with_timeline_info=0 timeline_info_not_first=0 submit2=0 submit2_with_fake=0 waitidle=2601
+tick props=1 create_fake=2618 getfd_fake=2618 import_fake=2617 submit=2688 submit_with_fake=2666 submit_with_timeline_info=0 timeline_info_not_first=0 submit2=0 submit2_with_fake=0 waitidle=2665
+tick props=1 create_fake=2682 getfd_fake=2682 import_fake=2681 submit=2752 submit_with_fake=2730 submit_with_timeline_info=0 timeline_info_not_first=0 submit2=0 submit2_with_fake=0 waitidle=2729
+tick props=1 create_fake=2746 getfd_fake=2746 import_fake=2745 submit=2816 submit_with_fake=2794 submit_with_timeline_info=0 timeline_info_not_first=0 submit2=0 submit2_with_fake=0 waitidle=2793
+tick props=1 create_fake=2810 getfd_fake=2810 import_fake=2809 submit=2880 submit_with_fake=2858 submit_with_timeline_info=0 timeline_info_not_first=0 submit2=0 submit2_with_fake=0 waitidle=2857
+tick props=1 create_fake=2874 getfd_fake=2874 import_fake=2873 submit=2944 submit_with_fake=2922 submit_with_timeline_info=0 timeline_info_not_first=0 submit2=0 submit2_with_fake=0 waitidle=2921
+tick props=1 create_fake=2938 getfd_fake=2938 import_fake=2937 submit=3008 submit_with_fake=2986 submit_with_timeline_info=0 timeline_info_not_first=0 submit2=0 submit2_with_fake=0 waitidle=2985
+tick props=1 create_fake=3002 getfd_fake=3002 import_fake=3001 submit=3072 submit_with_fake=3050 submit_with_timeline_info=0 timeline_info_not_first=0 submit2=0 submit2_with_fake=0 waitidle=3049
+tick props=1 create_fake=3066 getfd_fake=3066 import_fake=3065 submit=3136 submit_with_fake=3114 submit_with_timeline_info=0 timeline_info_not_first=0 submit2=0 submit2_with_fake=0 waitidle=3113
+tick props=1 create_fake=3130 getfd_fake=3130 import_fake=3128 submit=3200 submit_with_fake=3178 submit_with_timeline_info=0 timeline_info_not_first=0 submit2=0 submit2_with_fake=0 waitidle=3177
+tick props=1 create_fake=3194 getfd_fake=3194 import_fake=3193 submit=3264 submit_with_fake=3242 submit_with_timeline_info=0 timeline_info_not_first=0 submit2=0 submit2_with_fake=0 waitidle=3241
+tick props=1 create_fake=3258 getfd_fake=3258 import_fake=3256 submit=3328 submit_with_fake=3306 submit_with_timeline_info=0 timeline_info_not_first=0 submit2=0 submit2_with_fake=0 waitidle=3305
+tick props=1 create_fake=3322 getfd_fake=3322 import_fake=3321 submit=3392 submit_with_fake=3370 submit_with_timeline_info=0 timeline_info_not_first=0 submit2=0 submit2_with_fake=0 waitidle=3369
+tick props=1 create_fake=3386 getfd_fake=3386 import_fake=3385 submit=3456 submit_with_fake=3434 submit_with_timeline_info=0 timeline_info_not_first=0 submit2=0 submit2_with_fake=0 waitidle=3433
+tick props=1 create_fake=3450 getfd_fake=3450 import_fake=3449 submit=3520 submit_with_fake=3498 submit_with_timeline_info=0 timeline_info_not_first=0 submit2=0 submit2_with_fake=0 waitidle=3497
+tick props=1 create_fake=3514 getfd_fake=3514 import_fake=3513 submit=3584 submit_with_fake=3562 submit_with_timeline_info=0 timeline_info_not_first=0 submit2=0 submit2_with_fake=0 waitidle=3561
+tick props=1 create_fake=3578 getfd_fake=3578 import_fake=3577 submit=3648 submit_with_fake=3626 submit_with_timeline_info=0 timeline_info_not_first=0 submit2=0 submit2_with_fake=0 waitidle=3625
+tick props=1 create_fake=3642 getfd_fake=3642 import_fake=3641 submit=3712 submit_with_fake=3690 submit_with_timeline_info=0 timeline_info_not_first=0 submit2=0 submit2_with_fake=0 waitidle=3689
+tick props=1 create_fake=3706 getfd_fake=3706 import_fake=3705 submit=3776 submit_with_fake=3754 submit_with_timeline_info=0 timeline_info_not_first=0 submit2=0 submit2_with_fake=0 waitidle=3753
+tick props=1 create_fake=3770 getfd_fake=3770 import_fake=3769 submit=3840 submit_with_fake=3818 submit_with_timeline_info=0 timeline_info_not_first=0 submit2=0 submit2_with_fake=0 waitidle=3817
+tick props=1 create_fake=3834 getfd_fake=3834 import_fake=3833 submit=3904 submit_with_fake=3882 submit_with_timeline_info=0 timeline_info_not_first=0 submit2=0 submit2_with_fake=0 waitidle=3881
+tick props=1 create_fake=3898 getfd_fake=3898 import_fake=3896 submit=3968 submit_with_fake=3946 submit_with_timeline_info=0 timeline_info_not_first=0 submit2=0 submit2_with_fake=0 waitidle=3945
+tick props=1 create_fake=3962 getfd_fake=3962 import_fake=3961 submit=4032 submit_with_fake=4010 submit_with_timeline_info=0 timeline_info_not_first=0 submit2=0 submit2_with_fake=0 waitidle=4009
+tick props=1 create_fake=4026 getfd_fake=4026 import_fake=4024 submit=4096 submit_with_fake=4074 submit_with_timeline_info=0 timeline_info_not_first=0 submit2=0 submit2_with_fake=0 waitidle=4073
+tick props=1 create_fake=4090 getfd_fake=4090 import_fake=4089 submit=4160 submit_with_fake=4138 submit_with_timeline_info=0 timeline_info_not_first=0 submit2=0 submit2_with_fake=0 waitidle=4137
+tick props=1 create_fake=4154 getfd_fake=4154 import_fake=4153 submit=4224 submit_with_fake=4202 submit_with_timeline_info=0 timeline_info_not_first=0 submit2=0 submit2_with_fake=0 waitidle=4201

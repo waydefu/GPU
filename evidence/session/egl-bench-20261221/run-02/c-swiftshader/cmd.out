@@ -1,0 +1,7 @@
+PRE_EXISTING_APP_PIDS  
+X3_PID 12971
+VARIANT c-swiftshader.free wrapper=15139 pre=env LD_PRELOAD=/root/build/electron-probe/nopci/libnopci.so:/root/build/electron-probe/webgpu-shim/probe/libnomemfd.so flags=--use-gl=angle --use-angle=swiftshader --enable-unsafe-swiftshader --disable-gpu-vsync --disable-frame-rate-limit
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-bench-20261221/eb-cell.sh: 列 41: /proc/15943/cmdline: 沒有此一檔案或目錄
+MAIN c-swiftshader.free pid=15253
+INFO c-swiftshader.free {"glRenderer":"ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (LLVM 10.0.0) (0x0000C0DE)), SwiftShader driver-5.0.0)","glImplementationParts":"(gl=egl-angle,angle=swiftshader)","gpu_compositing":"enabled","webgl2":null,"rasterization":"enabled","canvas2d":"enabled"}
+GPU_PROC c-swiftshader.free pid=15567

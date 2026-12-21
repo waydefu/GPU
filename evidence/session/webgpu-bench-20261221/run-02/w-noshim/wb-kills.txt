@@ -1,0 +1,22 @@
+end w-noshim.free wrapper=20217 main=20297
+  target pid=20217 /bin/bash /usr/local/bin/f8-shard --auto=electron /root/.cache/ms-playwright/chromium-1228/chrome-linux/chrome --no-sandbox --test-type --disable-dev-shm-usage 
+  target pid=20297 /root/.cache/ms-playwright/chromium-1228/chrome-linux/chrome --no-sandbox --test-type --disable-dev-shm-usage --no-first-run --disable-default-apps --disable-fe
+  target pid=20342 /root/.cache/ms-playwright/chromium-1228/chrome-linux/chrome --type=zygote --no-zygote-sandbox --no-sandbox --crashpad-handler-pid=0 --enable-crash-reporter=, -
+  target pid=20344 /root/.cache/ms-playwright/chromium-1228/chrome-linux/chrome --type=zygote --no-sandbox --crashpad-handler-pid=0 --enable-crash-reporter=, --user-data-dir=/root
+  target pid=20603 /root/.cache/ms-playwright/chromium-1228/chrome-linux/chrome --type=utility --utility-sub-type=network.mojom.NetworkService --lang=zh-TW --service-sandbox-type=
+  target pid=26492 /root/.cache/ms-playwright/chromium-1228/chrome-linux/chrome --type=gpu-process --no-sandbox --disable-dev-shm-usage --ozone-platform=x11 --disable-gpu-vsync --
+  target pid=20638 /root/.cache/ms-playwright/chromium-1228/chrome-linux/chrome --type=utility --utility-sub-type=storage.mojom.StorageService --lang=zh-TW --service-sandbox-type=
+  target pid=20702 /root/.cache/ms-playwright/chromium-1228/chrome-linux/chrome --type=renderer --crashpad-handler-pid=0 --enable-crash-reporter=, --user-data-dir=/root/build/elec
+  target pid=20715 /root/.cache/ms-playwright/chromium-1228/chrome-linux/chrome --type=renderer --crashpad-handler-pid=0 --enable-crash-reporter=, --user-data-dir=/root/build/elec
+  target pid=21477 /root/.cache/ms-playwright/chromium-1228/chrome-linux/chrome --type=renderer --crashpad-handler-pid=0 --enable-crash-reporter=, --user-data-dir=/root/build/elec
+end w-noshim.cap wrapper=30904 main=31065
+  target pid=30904 /bin/bash /usr/local/bin/f8-shard --auto=electron /root/.cache/ms-playwright/chromium-1228/chrome-linux/chrome --no-sandbox --test-type --disable-dev-shm-usage 
+  target pid=31065 /root/.cache/ms-playwright/chromium-1228/chrome-linux/chrome --no-sandbox --test-type --disable-dev-shm-usage --no-first-run --disable-default-apps --disable-fe
+  target pid=31145 /root/.cache/ms-playwright/chromium-1228/chrome-linux/chrome --type=zygote --no-zygote-sandbox --no-sandbox --crashpad-handler-pid=0 --enable-crash-reporter=, -
+  target pid=31152 /root/.cache/ms-playwright/chromium-1228/chrome-linux/chrome --type=zygote --no-sandbox --crashpad-handler-pid=0 --enable-crash-reporter=, --user-data-dir=/root
+  target pid=31531 /root/.cache/ms-playwright/chromium-1228/chrome-linux/chrome --type=utility --utility-sub-type=network.mojom.NetworkService --lang=zh-TW --service-sandbox-type=
+  target pid=6079 /root/.cache/ms-playwright/chromium-1228/chrome-linux/chrome --type=gpu-process --no-sandbox --disable-dev-shm-usage --ozone-platform=x11 --use-angle=vulkan --c
+  target pid=31630 /root/.cache/ms-playwright/chromium-1228/chrome-linux/chrome --type=utility --utility-sub-type=storage.mojom.StorageService --lang=zh-TW --service-sandbox-type=
+  target pid=31978 /root/.cache/ms-playwright/chromium-1228/chrome-linux/chrome --type=renderer --crashpad-handler-pid=0 --enable-crash-reporter=, --user-data-dir=/root/build/elec
+  target pid=31995 /root/.cache/ms-playwright/chromium-1228/chrome-linux/chrome --type=renderer --crashpad-handler-pid=0 --enable-crash-reporter=, --user-data-dir=/root/build/elec
+  target pid=399 /root/.cache/ms-playwright/chromium-1228/chrome-linux/chrome --type=renderer --crashpad-handler-pid=0 --enable-crash-reporter=, --user-data-dir=/root/build/elec

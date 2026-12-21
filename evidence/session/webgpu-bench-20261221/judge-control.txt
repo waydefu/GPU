@@ -1,0 +1,27 @@
+# Should-be-red control (synthetic cmd.out, made before any :3 run): w-full webgpu has an Adreno adapter and fps but a blank content area -> must be invalid and WEBGPU_NOT_ON_ADRENO; w-noshim webgpu draws but on a fallback (SwiftShader) adapter -> valid row, WEBGPU_NOT_ON_ADRENO.
+VARIANT w-full CMD_CAPTURED from wbctl
+VARIANT w-noshim CMD_CAPTURED from wbctl
+VARIANT w-egl NOT_RUN
+
+mode   workload variant   valid   fps     cores_all dominant colors adapter                     note
+free   webgl    w-full    True    300.0   1.000     0.4000   5000   -                           
+free   webgl    w-noshim  NOT_RUN
+free   webgl    w-egl     NOT_RUN
+free   webgpu   w-full    False   null    1.000     1.0000   1      qualcomm/adreno-8xx/fb=False NO_PICTURE
+free   webgpu   w-noshim  True    50.0    1.000     0.4000   5000   google/swiftshader/fb=True  
+free   webgpu   w-egl     NOT_RUN
+cap    webgl    w-full    NOT_RUN
+cap    webgl    w-noshim  NOT_RUN
+cap    webgl    w-egl     NOT_RUN
+cap    webgpu   w-full    NOT_RUN
+cap    webgpu   w-noshim  False   null    1.000     0.4000   5000   -                           NO_ADAPTER
+cap    webgpu   w-egl     NOT_RUN
+
+VERDICT w-full WEBGPU_NOT_ON_ADRENO
+VERDICT w-noshim WEBGPU_NOT_ON_ADRENO
+VERDICT w-egl NOT_RUN
+
+RATIO free-mode webgpu fps / webgl fps, same variant (same 4096-cube scene)
+RATIO w-full    null
+RATIO w-noshim  null
+RATIO w-egl     null

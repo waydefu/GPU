@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>egl-bench</title>
+<style>
+html,body{margin:0;background:#101418;color:#dde;font:16px/1.5 sans-serif}
+canvas{display:block;width:100vw;height:100vh}
+.card{margin:12px;padding:12px;border-radius:10px;background:linear-gradient(135deg,#243,#335);box-shadow:0 4px 12px #0008}
+.card h2{margin:0 0 6px;color:#fc6}
+</style></head><body>
+<script>
+// WEBGPU-BENCH-01 workload page (see WEBGPU-BENCH-01-FREEZE.md; built from EGL-BENCH-01's). ?w=webgl|webgpu|canvas|scroll
+// Fixed timeline from load: 5 s warm-up, then 15 s measured. Result in window.__result.
+const W = new URLSearchParams(location.search).get('w');
+const WARM = 5000, MEAS = 15000;
+const R = window.__result = {w: W, ok: false, frames: 0, ms: 0, fps: null, note: ''};
+let t0 = null, n = 0, tStart = performance.now();
+function tick(draw) {
+  const loop = (t) => {
+    draw(t);
+    const el = t - tStart;
+    if (el >= WARM) {
+      if (t0 === null) t0 = t; else n++;
+      if (t - t0 >= MEAS) { R.frames = n; R.ms = t - t0; R.fps = n * 1000 / (t - t0); R.ok = true; R.done = true; }
+    }
+    if (!R.done) requestAnimationFrame(loop);
+  };
+  requestAnimationFrame(loop);
+}
+function fail(msg) { R.note = msg; R.done = true; document.body.innerHTML = '<h1 style="color:#f44">' + msg + '</h1>'; }
+
+if (W === 'webgl') {
+  // 3D: 4096 instanced lit cubes, rotating, full window.
+  const c = document.createElement('canvas'); document.body.appendChild(c);
+  c.width = innerWidth; c.height = innerHeight;
+  const gl = c.getContext('webgl2', {antialias: true});
+  if (!gl) fail('NO_WEBGL2'); else {
+    R.renderer = gl.getParameter(gl.RENDERER);
+    const vs = `#version 300 es
+      in vec3 p; in vec3 nrm; uniform float t; uniform float asp; out vec3 vn; out vec3 col;
+      mat3 ry(float a){float c=cos(a),s=sin(a);return mat3(c,0,-s,0,1,0,s,0,c);}
+      mat3 rx(float a){float c=cos(a),s=sin(a);return mat3(1,0,0,0,c,s,0,-s,c);}
+      void main(){ int i=gl_InstanceID; float x=float(i%64)-31.5, y=float(i/64)-31.5;
+        float a=t*0.001+float(i)*0.37; mat3 m=ry(a)*rx(a*0.7);
+        vec3 w=m*(p*0.38)+vec3(x,y,0.0)*1.0; w=rx(0.5)*ry(t*0.0002)*w;
+        vec3 v=w+vec3(0,0,-60.0); float f=1.0/0.6;
+        gl_Position=vec4(v.x*f/asp, v.y*f, (-v.z)*0.01-0.5, -v.z);
+        vn=m*nrm; col=0.5+0.5*cos(vec3(0,2,4)+float(i)*0.05); }`;
+    const fs = `#version 300 es
+      precision highp float; in vec3 vn; in vec3 col; out vec4 o;
+      void main(){ vec3 l=normalize(vec3(0.4,0.8,0.6)); float d=max(dot(normalize(vn),l),0.0);
+        float s=0.0; for(int k=0;k<16;k++){ s+=sin(gl_FragCoord.x*0.01*float(k+1))*0.002; }
+        o=vec4(col*(0.25+0.75*d)+s,1.0); }`;
+    const sh = (ty, src) => { const s = gl.createShader(ty); gl.shaderSource(s, src); gl.compileShader(s);
+      if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s)); return s; };
+    const pr = gl.createProgram(); gl.attachShader(pr, sh(gl.VERTEX_SHADER, vs)); gl.attachShader(pr, sh(gl.FRAGMENT_SHADER, fs));
+    gl.linkProgram(pr); gl.useProgram(pr);
+    const P = [], N = [];
+    const face = (n, u, v) => { const q = [[-1,-1],[1,-1],[1,1],[-1,-1],[1,1],[-1,1]];
+      for (const [a, b] of q) { P.push(n[0]+u[0]*a+v[0]*b, n[1]+u[1]*a+v[1]*b, n[2]+u[2]*a+v[2]*b); N.push(...n); } };
+    face([0,0,1],[1,0,0],[0,1,0]); face([0,0,-1],[-1,0,0],[0,1,0]); face([1,0,0],[0,0,-1],[0,1,0]);
+    face([-1,0,0],[0,0,1],[0,1,0]); face([0,1,0],[1,0,0],[0,0,-1]); face([0,-1,0],[1,0,0],[0,0,1]);
+    const buf = (arr, name) => { const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b);
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(arr), gl.STATIC_DRAW);
+      const l = gl.getAttribLocation(pr, name); gl.enableVertexAttribArray(l); gl.vertexAttribPointer(l, 3, gl.FLOAT, false, 0, 0); };
+    buf(P, 'p'); buf(N, 'nrm');
+    gl.enable(gl.DEPTH_TEST); gl.viewport(0, 0, c.width, c.height);
+    const ut = gl.getUniformLocation(pr, 't'), ua = gl.getUniformLocation(pr, 'asp');
+    tick((t) => { gl.clearColor(0.05, 0.06, 0.09, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+      gl.uniform1f(ut, t); gl.uniform1f(ua, c.width / c.height); gl.drawArraysInstanced(gl.TRIANGLES, 0, 36, 4096); });
+  }
+} else if (W === 'webgpu') {
+  // The same scene as `webgl` (4096 instanced lit cubes, same shading), drawn with WebGPU.
+  (async () => {
+    if (!navigator.gpu) return fail('NO_WEBGPU');
+    const ad = await navigator.gpu.requestAdapter({powerPreference: 'high-performance'});
+    if (!ad) return fail('NO_ADAPTER');
+    const inf = ad.info || {};
+    R.adapter = {vendor: inf.vendor, architecture: inf.architecture, device: inf.device, description: inf.description,
+      fallback: !!(inf.isFallbackAdapter || ad.isFallbackAdapter)};
+    const dev = await ad.requestDevice();
+    dev.lost.then((l) => { R.note = 'DEVICE_LOST ' + l.reason + ' ' + l.message; R.done = true; });
+    dev.onuncapturederror = (e) => { R.gpuerror = (R.gpuerror || '') + e.error.message.slice(0, 200) + ' | '; };
+    const c = document.createElement('canvas'); document.body.appendChild(c);
+    c.width = innerWidth; c.height = innerHeight;
+    const ctx = c.getContext('webgpu'); const fmt = navigator.gpu.getPreferredCanvasFormat();
+    ctx.configure({device: dev, format: fmt, alphaMode: 'opaque'});
+    const code = `
+      struct U { t: f32, asp: f32, pad0: f32, pad1: f32 };
+      @group(0) @binding(0) var<uniform> u: U;
+      struct VO { @builtin(position) pos: vec4f, @location(0) n: vec3f, @location(1) col: vec3f };
+      fn ry(a: f32) -> mat3x3f { let c = cos(a); let s = sin(a); return mat3x3f(c,0,-s, 0,1,0, s,0,c); }
+      fn rx(a: f32) -> mat3x3f { let c = cos(a); let s = sin(a); return mat3x3f(1,0,0, 0,c,s, 0,-s,c); }
+      @vertex fn vs(@location(0) p: vec3f, @location(1) nrm: vec3f, @builtin(instance_index) ii: u32) -> VO {
+        let i = i32(ii); let x = f32(i % 64) - 31.5; let y = f32(i / 64) - 31.5;
+        let a = u.t * 0.001 + f32(i) * 0.37; let m = ry(a) * rx(a * 0.7);
+        var w = m * (p * 0.38) + vec3f(x, y, 0.0); w = rx(0.5) * ry(u.t * 0.0002) * w;
+        let v = w + vec3f(0, 0, -60.0); let f = 1.0 / 0.6;
+        var o: VO; o.pos = vec4f(v.x * f / u.asp, v.y * f, (-v.z) * 0.01 - 0.5, -v.z);
+        o.n = m * nrm; o.col = 0.5 + 0.5 * cos(vec3f(0, 2, 4) + f32(i) * 0.05); return o; }
+      @fragment fn fs(i: VO) -> @location(0) vec4f {
+        let l = normalize(vec3f(0.4, 0.8, 0.6)); let d = max(dot(normalize(i.n), l), 0.0);
+        var s = 0.0; for (var k = 0; k < 16; k++) { s += sin(i.pos.x * 0.01 * f32(k + 1)) * 0.002; }
+        return vec4f(i.col * (0.25 + 0.75 * d) + s, 1.0); }`;
+    const mod = dev.createShaderModule({code});
+    const P = [], N = [];
+    const face = (n, uu, vv) => { const q = [[-1,-1],[1,-1],[1,1],[-1,-1],[1,1],[-1,1]];
+      for (const [a, b] of q) { P.push(n[0]+uu[0]*a+vv[0]*b, n[1]+uu[1]*a+vv[1]*b, n[2]+uu[2]*a+vv[2]*b); N.push(...n); } };
+    face([0,0,1],[1,0,0],[0,1,0]); face([0,0,-1],[-1,0,0],[0,1,0]); face([1,0,0],[0,0,-1],[0,1,0]);
+    face([-1,0,0],[0,0,1],[0,1,0]); face([0,1,0],[1,0,0],[0,0,-1]); face([0,-1,0],[1,0,0],[0,0,1]);
+    const vb = (arr) => { const b = dev.createBuffer({size: arr.length * 4, usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST});
+      dev.queue.writeBuffer(b, 0, new Float32Array(arr)); return b; };
+    const bp = vb(P), bn = vb(N);
+    const ub = dev.createBuffer({size: 16, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST});
+    const pipe = dev.createRenderPipeline({layout: 'auto',
+      vertex: {module: mod, entryPoint: 'vs', buffers: [
+        {arrayStride: 12, attributes: [{shaderLocation: 0, offset: 0, format: 'float32x3'}]},
+        {arrayStride: 12, attributes: [{shaderLocation: 1, offset: 0, format: 'float32x3'}]}]},
+      fragment: {module: mod, entryPoint: 'fs', targets: [{format: fmt}]},
+      primitive: {topology: 'triangle-list'}, depthStencil: {format: 'depth24plus', depthWriteEnabled: true, depthCompare: 'less'}});
+    const bg = dev.createBindGroup({layout: pipe.getBindGroupLayout(0), entries: [{binding: 0, resource: {buffer: ub}}]});
+    const depth = dev.createTexture({size: [c.width, c.height], format: 'depth24plus', usage: GPUTextureUsage.RENDER_ATTACHMENT});
+    const uv = new Float32Array(4);
+    tick((t) => {
+      uv[0] = t; uv[1] = c.width / c.height; dev.queue.writeBuffer(ub, 0, uv);
+      const enc = dev.createCommandEncoder();
+      const pass = enc.beginRenderPass({colorAttachments: [{view: ctx.getCurrentTexture().createView(),
+          clearValue: {r: 0.05, g: 0.06, b: 0.09, a: 1}, loadOp: 'clear', storeOp: 'store'}],
+        depthStencilAttachment: {view: depth.createView(), depthClearValue: 1, depthLoadOp: 'clear', depthStoreOp: 'store'}});
+      pass.setPipeline(pipe); pass.setBindGroup(0, bg); pass.setVertexBuffer(0, bp); pass.setVertexBuffer(1, bn);
+      pass.draw(36, 4096); pass.end(); dev.queue.submit([enc.finish()]);
+    });
+  })().catch((e) => fail('WEBGPU_ERROR ' + String(e).slice(0, 200)));
+} else if (W === 'canvas') {
+  // 2D canvas: 3000 moving circles with radial gradients and alpha, full window.
+  const c = document.createElement('canvas'); document.body.appendChild(c);
+  c.width = innerWidth; c.height = innerHeight;
+  const g = c.getContext('2d');
+  const B = Array.from({length: 3000}, (_, i) => ({x: Math.random() * c.width, y: Math.random() * c.height,
+    vx: Math.random() * 4 - 2, vy: Math.random() * 4 - 2, r: 6 + Math.random() * 22, h: i % 360}));
+  tick(() => { g.fillStyle = '#101418'; g.fillRect(0, 0, c.width, c.height);
+    for (const b of B) { b.x = (b.x + b.vx + c.width) % c.width; b.y = (b.y + b.vy + c.height) % c.height;
+      const gr = g.createRadialGradient(b.x, b.y, 0, b.x, b.y, b.r);
+      gr.addColorStop(0, `hsla(${b.h},90%,65%,0.9)`); gr.addColorStop(1, `hsla(${b.h},90%,40%,0)`);
+      g.fillStyle = gr; g.beginPath(); g.arc(b.x, b.y, b.r, 0, 6.283); g.fill(); } });
+} else if (W === 'scroll') {
+  // Ordinary page: 400 styled text cards, scrolled continuously (2400 px/s), wrapping at the end.
+  const words = 'GPU 加速 測試 文字 段落 捲動 版面 字型 圖層 合成 the quick brown fox jumps over lazy dog'.split(' ');
+  let h = '';
+  for (let i = 0; i < 400; i++) { let p = ''; for (let k = 0; k < 60; k++) p += words[(i * 7 + k * 13) % words.length] + ' ';
+    h += `<div class="card"><h2>#${i} 卡片標題</h2><p>${p}</p></div>`; }
+  document.body.insertAdjacentHTML('beforeend', h);
+  let last = null;
+  tick((t) => { if (last !== null) { const max = document.documentElement.scrollHeight - innerHeight;
+      let y = scrollY + (t - last) * 2.4; if (y > max) y = 0; scrollTo(0, y); } last = t; });
+} else fail('BAD_W');
+</script></body></html>

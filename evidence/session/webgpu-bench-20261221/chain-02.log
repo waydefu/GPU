@@ -1,0 +1,9 @@
+./wb-chain.sh: 列 13: /proc/30594/cmdline: 沒有此一檔案或目錄
+./wb-chain.sh: 列 13: /proc/31657/cmdline: 沒有此一檔案或目錄
+CELL_START w-full 17:35:13 avail=5078 waited=20s
+CELL_END w-full rc=5 17:38:24 OPSTREAM_ABORTED_MEM_GUARD evidence=/root/projects/GPU加速/evidence/session/webgpu-bench-20261221/run-02/w-full MEM_GUARD_TRIPPED reason=swap_growth_mb=1631>1
+CELL_START w-noshim 17:38:47 avail=5963 waited=20s
+CELL_END w-noshim rc=0 17:41:53 CMD_CAPTURED mode=C evidence=/root/projects/GPU加速/evidence/session/webgpu-bench-20261221/run-02/w-noshim WB_CELL_DONE w-noshim
+CELL_START w-egl 17:42:17 avail=5450 waited=20s
+CELL_END w-egl rc=0 17:45:16 CMD_CAPTURED mode=C evidence=/root/projects/GPU加速/evidence/session/webgpu-bench-20261221/run-02/w-egl WB_CELL_DONE w-egl
+CHAIN_DONE

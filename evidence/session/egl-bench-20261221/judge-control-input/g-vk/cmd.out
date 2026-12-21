@@ -1,0 +1,2 @@
+WORK g-vk.free canvas nav={} cpu={"wall_s":17.0,"cores_all":1.000,"cores_x3":0.100} window={"rect": [0, 0, 1200, 900], "dominant": 1.0, "colors": 1, "black": 0.0, "depth": 24} result={"w":"canvas","ok":true,"fps":90.0}
+WORK g-vk.free scroll nav={} cpu={"wall_s":17.0,"cores_all":1.000,"cores_x3":0.100} window={"rect": [0, 0, 1200, 900], "dominant": 0.5, "colors": 9000, "black": 0.0, "depth": 24} result={"w":"scroll","ok":false,"fps":null,"note":"X"}

@@ -1,0 +1,3 @@
+SAFE_RUN_CHECK_OK mem_available_mb=5270 floor_mb=4500 disk_free_gb=45
+STOP logcat pid 12772 still alive after TERM
+CMD_CAPTURED mode=C evidence=/root/projects/GPU加速/evidence/session/egl-bench-20261221/run-01/g-vk EB_CELL_DONE g-vk

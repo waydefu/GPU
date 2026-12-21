@@ -1,0 +1,23 @@
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-bench-20261221/eb-cell.sh: 列 41: /proc/14613/cmdline: 沒有此一檔案或目錄
+PRE_EXISTING_APP_PIDS  
+X3_PID 12857
+VARIANT g-vk.free wrapper=15316 pre=/usr/local/bin/f8-gpu env LD_PRELOAD=/root/build/electron-probe/nopci/libnopci.so flags=--ignore-gpu-blocklist --use-gl=angle --use-angle=vulkan --enable-features=Vulkan,VulkanFromANGLE,DefaultANGLEVulkan --disable-gpu-vsync --disable-frame-rate-limit
+MAIN g-vk.free pid=15421
+INFO g-vk.free {"glRenderer":"ANGLE (Qualcomm, Vulkan 1.4.335 (Adreno (TM) 840 (0x44050A31)), turnip Mesa driver-538.0.6)","glImplementationParts":"(gl=egl-angle,angle=vulkan)","gpu_compositing":"enabled","webgl2":null,"rasterization":"enabled","canvas2d":"enabled"}
+GPU_PROC g-vk.free pid=15797
+WORK g-vk.free webgl nav={"nav":"file:///root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-bench-20261221/bench.html?w=webgl","load":true} cpu={"wall_s":17.54,"cores_all":1.537,"cores_x3":0.015} window={"rect": [0, 0, 1200, 900], "dominant": 0.9022, "colors": 1260, "black": 0.0, "depth": 24} result={"w":"webgl","ok":true,"frames":4739,"ms":15002.9,"fps":315.8722646954922,"note":"","renderer":"WebKit WebGL","done":true}
+WORK g-vk.free canvas nav={"nav":"file:///root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-bench-20261221/bench.html?w=canvas","load":true} cpu={"wall_s":17.63,"cores_all":1.852,"cores_x3":0.016} window={"rect": [0, 0, 1200, 900], "dominant": 0.0498, "colors": 732699, "black": 0.0, "depth": 24} result={"w":"canvas","ok":true,"frames":676,"ms":15017.000000000002,"fps":45.01564893121129,"note":"","done":true}
+WORK g-vk.free scroll nav={"nav":"file:///root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-bench-20261221/bench.html?w=scroll","load":true} cpu={"wall_s":17.59,"cores_all":0.949,"cores_x3":0.066} window={"rect": [0, 0, 1200, 900], "dominant": 0.0367, "colors": 30019, "black": 0.0, "depth": 24} result={"w":"scroll","ok":true,"frames":8194,"ms":15000.699999999999,"fps":546.2411754118142,"note":"","done":true}
+END g-vk.free survivors_killed=0 remaining_app_pids= none
+VARIANT g-vk.cap wrapper=23827 pre=/usr/local/bin/f8-gpu env LD_PRELOAD=/root/build/electron-probe/nopci/libnopci.so flags=--ignore-gpu-blocklist --use-gl=angle --use-angle=vulkan --enable-features=Vulkan,VulkanFromANGLE,DefaultANGLEVulkan 
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-bench-20261221/eb-cell.sh: 列 41: /proc/15387/cmdline: 沒有此一檔案或目錄
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-bench-20261221/eb-cell.sh: 列 41: /proc/23819/cmdline: 沒有此一檔案或目錄
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-bench-20261221/eb-cell.sh: 列 41: /proc/24559/cmdline: 沒有此一檔案或目錄
+MAIN g-vk.cap pid=23933
+INFO g-vk.cap {"glRenderer":"ANGLE (Qualcomm, Vulkan 1.4.335 (Adreno (TM) 840 (0x44050A31)), turnip Mesa driver-538.0.6)","glImplementationParts":"(gl=egl-angle,angle=vulkan)","gpu_compositing":"enabled","webgl2":null,"rasterization":"enabled","canvas2d":"enabled"}
+GPU_PROC g-vk.cap pid=24200
+WORK g-vk.cap webgl nav={"nav":"file:///root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-bench-20261221/bench.html?w=webgl","load":true} cpu={"wall_s":17.85,"cores_all":0.303,"cores_x3":0.077} window={"rect": [0, 0, 1200, 900], "dominant": 0.9022, "colors": 1406, "black": 0.0, "depth": 24} result={"w":"webgl","ok":true,"frames":900,"ms":15002.999999999998,"fps":59.988002399520106,"note":"","renderer":"WebKit WebGL","done":true}
+WORK g-vk.cap canvas nav={"nav":"file:///root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-bench-20261221/bench.html?w=canvas","load":true} cpu={"wall_s":17.55,"cores_all":0.762,"cores_x3":0.027} window={"rect": [0, 0, 1200, 900], "dominant": 0.0417, "colors": 741994, "black": 0.0, "depth": 24} result={"w":"canvas","ok":true,"frames":224,"ms":15036.4,"fps":14.897182836317205,"note":"","done":true}
+WORK g-vk.cap scroll nav={"nav":"file:///root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-bench-20261221/bench.html?w=scroll","load":true} cpu={"wall_s":17.41,"cores_all":0.432,"cores_x3":0.076} window={"rect": [0, 0, 1200, 900], "dominant": 0.0367, "colors": 29768, "black": 0.0, "depth": 24} result={"w":"scroll","ok":true,"frames":900,"ms":15002.999999999998,"fps":59.988002399520106,"note":"","done":true}
+END g-vk.cap survivors_killed=0 remaining_app_pids= none
+EB_CELL_DONE g-vk

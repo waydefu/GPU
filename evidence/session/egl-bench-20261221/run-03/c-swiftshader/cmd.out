@@ -1,0 +1,26 @@
+PRE_EXISTING_APP_PIDS  
+X3_PID 12642
+VARIANT c-swiftshader.free wrapper=14498 pre=env LD_PRELOAD=/root/build/electron-probe/nopci/libnopci.so:/root/build/electron-probe/webgpu-shim/probe/libnomemfd.so flags=--use-gl=angle --use-angle=swiftshader --enable-unsafe-swiftshader --disable-gpu-vsync --disable-frame-rate-limit
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-bench-20261221/eb-cell.sh: 列 41: /proc/14284/cmdline: 沒有此一檔案或目錄
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-bench-20261221/eb-cell.sh: 列 41: /proc/15374/cmdline: 沒有此一檔案或目錄
+MAIN c-swiftshader.free pid=14665
+INFO c-swiftshader.free {"glRenderer":"ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (LLVM 10.0.0) (0x0000C0DE)), SwiftShader driver-5.0.0)","glImplementationParts":"(gl=egl-angle,angle=swiftshader)","gpu_compositing":"enabled","webgl2":null,"rasterization":"enabled","canvas2d":"enabled"}
+GPU_PROC c-swiftshader.free pid=15037
+WORK c-swiftshader.free webgl nav={"nav":"file:///root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-bench-20261221/bench.html?w=webgl","load":true} cpu={"wall_s":17.50,"cores_all":5.944,"cores_x3":0.009} window={"rect": [0, 0, 1200, 900], "dominant": 0.4592, "colors": 89740, "black": 0.0, "depth": 24} result={"error":"cdp_timeout_25s","cmd":"res"}
+WORK c-swiftshader.free canvas nav={"error":"cdp_timeout_25s","cmd":"nav"} cpu={"wall_s":18.24,"cores_all":5.727,"cores_x3":0.010} window={"rect": [0, 0, 1200, 900], "dominant": 0.4594, "colors": 89402, "black": 0.0, "depth": 24} result={"error":"cdp_timeout_25s","cmd":"res"}
+WORK c-swiftshader.free scroll nav={"nav":"file:///root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-bench-20261221/bench.html?w=scroll","load":true} cpu={"wall_s":17.53,"cores_all":2.421,"cores_x3":0.066} window={"rect": [0, 0, 1200, 900], "dominant": 0.0367, "colors": 29892, "black": 0.0, "depth": 24} result={"w":"scroll","ok":true,"frames":7607,"ms":15003.3,"fps":507.0217885398546,"note":"","done":true}
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-bench-20261221/eb-cell.sh: 列 41: /proc/26187/cmdline: 沒有此一檔案或目錄
+END c-swiftshader.free survivors_killed=0 remaining_app_pids= none
+VARIANT c-swiftshader.cap wrapper=26813 pre=env LD_PRELOAD=/root/build/electron-probe/nopci/libnopci.so:/root/build/electron-probe/webgpu-shim/probe/libnomemfd.so flags=--use-gl=angle --use-angle=swiftshader --enable-unsafe-swiftshader 
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-bench-20261221/eb-cell.sh: 列 41: /proc/14632/cmdline: 沒有此一檔案或目錄
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-bench-20261221/eb-cell.sh: 列 41: /proc/26808/cmdline: 沒有此一檔案或目錄
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-bench-20261221/eb-cell.sh: 列 41: /proc/27727/cmdline: 沒有此一檔案或目錄
+MAIN c-swiftshader.cap pid=26906
+INFO c-swiftshader.cap {"glRenderer":"ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (LLVM 10.0.0) (0x0000C0DE)), SwiftShader driver-5.0.0)","glImplementationParts":"(gl=egl-angle,angle=swiftshader)","gpu_compositing":"enabled","webgl2":null,"rasterization":"enabled","canvas2d":"enabled"}
+GPU_PROC c-swiftshader.cap pid=27222
+WORK c-swiftshader.cap webgl nav={"nav":"file:///root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-bench-20261221/bench.html?w=webgl","load":true} cpu={"wall_s":17.93,"cores_all":2.720,"cores_x3":0.023} window={"rect": [0, 0, 1200, 900], "dominant": 0.46, "colors": 65707, "black": 0.0, "depth": 24} result={"w":"webgl","ok":true,"frames":101,"ms":15099.4,"fps":6.689007510232194,"note":"","renderer":"WebKit WebGL","done":true}
+WORK c-swiftshader.cap canvas nav={"nav":"file:///root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-bench-20261221/bench.html?w=canvas","load":true} cpu={"wall_s":17.50,"cores_all":3.986,"cores_x3":0.015} window={"rect": [0, 0, 1200, 900], "dominant": 0.0451, "colors": 730552, "black": 0.0, "depth": 24} result={"w":"canvas","ok":true,"frames":28,"ms":15349.3,"fps":1.824187422227724,"note":"","done":true}
+WORK c-swiftshader.cap scroll nav={"nav":"file:///root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-bench-20261221/bench.html?w=scroll","load":true} cpu={"wall_s":17.32,"cores_all":1.974,"cores_x3":0.081} window={"rect": [0, 0, 1200, 900], "dominant": 0.0367, "colors": 31931, "black": 0.0, "depth": 24} result={"w":"scroll","ok":true,"frames":727,"ms":15016.1,"fps":48.41470155366573,"note":"","done":true}
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-bench-20261221/eb-cell.sh: 列 41: /proc/5537/cmdline: 沒有此一檔案或目錄
+END c-swiftshader.cap survivors_killed=0 remaining_app_pids= none
+EB_CELL_DONE c-swiftshader

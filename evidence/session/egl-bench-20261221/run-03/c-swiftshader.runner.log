@@ -1,0 +1,4 @@
+SAFE_RUN_CHECK_OK mem_available_mb=5627 floor_mb=4500 disk_free_gb=45
+gl/run-gl-bench.sh: 列 107: /proc/12641/cmdline: 沒有此一檔案或目錄
+STOP logcat pid 12600 still alive after TERM
+CMD_CAPTURED mode=C evidence=/root/projects/GPU加速/evidence/session/egl-bench-20261221/run-03/c-swiftshader EB_CELL_DONE c-swiftshader
