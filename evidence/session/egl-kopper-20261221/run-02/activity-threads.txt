@@ -1,0 +1,31 @@
+18270 .waydefu.x11gpu
+32338 Signal Catcher
+32347 perfetto_hprof_
+32348 ADB-JDWP Connec
+32350 Jit thread pool
+32351 HeapTaskDaemon
+32352 ReferenceQueueD
+32357 FinalizerDaemon
+32365 FinalizerWatchd
+32370 binder:18270_1
+32371 binder:18270_2
+32373 dex_preload_t
+32385 binder:18270_3
+32387 18270-ScoutStat
+32397 ActivityHelper
+32404 Profile Saver
+32405 MiuiMonitorThre
+32406 AppCustomScenar
+32409 RenderThread
+32410 TracingMuxer
+32422 SharedPreferenc
+32427 Thread-4
+32428 RenderThread
+32436 ProtoLogBackgro
+32443 hwuiTask0
+32444 hwuiTask1
+32445 VsyncReceiver
+32446 ImageReader-1x1
+32456 AsyncTask #2
+32458 SurfaceSyncGrou
+32463 binder:18270_2
