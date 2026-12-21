@@ -50,12 +50,13 @@
 | `local-bin/f8-mcp-lazy`、`test_f8_mcp_lazy.py` | 延遲啟動的 stdio MCP 代理（Claude Code、Codex 用）：有快取就自己回答開場與清單，第一次真的用工具才啟動本體。沒有快取時先啟動本體抄下答案，沒人用就在 2 秒後關掉（`F8_MCP_REST_S`）；`F8_MCP_STAY=1` 不關（`f8-serena-mcp` 在專案第一次使用時設定，因為 Serena 要在背景偵測語言）；`F8_MCP_EAGER=1` 關閉延遲 |
 | `local-bin/f8-serena-mcp` | Serena MCP 啟動器（Claude Code、Codex、Antigravity、Cursor）。快取看的是設定內容，不看檔案時間與資料夾，所以新增專案不會讓快取作廢 |
 | `local-bin/f8-claude-flags` | 把 F8 啟動旗標補回 Claude Desktop 的 `.desktop` 檔 |
-| `local-bin/f8-web-open` | 用桌面 Chromium（`chromium-f8`）開網址或本機 HTML |
+| `local-bin/f8-web-open` | 用桌面瀏覽器開網址或本機 HTML：2026-12-21 起是 Google Chrome（`chrome-f8`），沒有它時退回 Chromium（`chromium-f8`），都起不來時交給 Android Chrome。XFCE 的預設瀏覽器指向它 |
 | `install-f8-route.sh` | 把 `scripts/` 的 f8-route CLI（`f8_route.py`、`f8_dispatch.py`、參數檔）裝進 `~/.local/share/f8-route/releases/<commit>/`，用一次 rename 切換 `current`，連結 `~/.local/bin/f8-route`（部署現役工具需使用者同意；測試只對暫時 HOME 跑）。設計：`docs/F8-ROUTE-DESIGN-20261210.md` |
 | `f8-deploy`、`release.json` | 讓本機裝的工具跟上 `waydefu/GPU` 已合併的某個 commit。`status`（唯讀）回報部署了什麼、欠部署、本機改過、變體過期、更新中斷；無法比較已部署的 commit 與 `origin/main` 時 exit 2、`behind` 為 `null`（不會顯示成沒有落後）；`apply <commit>` 先做完所有檢查並備份，再依序呼叫各自的安裝腳本、逐步驗證並寫日誌，中斷後重跑同一條即可接續；`rollback` 換回上一組（設定檔只還原自己動過的鍵）。`release.json` 列出每一項的來源與方向，`direction: local` 的項目只回報、不寫入。方向是倉庫到機器（這兩個檔案的正本在這裡，不是安裝位置）。`apply` 是部署現役工具，需使用者同意；本身第一次用手複製到 `~/.local/bin`。`status` 的退出碼：0 一致、1 需要處理、4 有 `apply`／`rollback` 正在跑（`in_progress: true`，這時什麼都不判斷，不是漂移，稍後再問）。測試：`test_f8_deploy.py`（暫時根目錄；`F8_DEPLOY_KILL_STRIDE=N` 讓中斷測試每 N 點測一次，CI 用 1）。設計：`docs/F8-ROUTE-DESIGN-20261210.md` 第 14 節（與原設計不同之處在 14.7） |
 | `local-bin/f8-r8-fixture` | 重建 Gate A P2 R8 lifecycle fixture |
 | `local-bin/f8-adb` | 一個指令讓 ADB 可用（只走 lane 5038）：`f8-adb <adb 參數>` 自動啟 server、連線手機端點（`127.0.0.1:<探到的埠>`，不退回其他裝置）、補 `-P 5038 -s <serial>`；server 與裝置由工具決定（拒收 `-H -P -L -s -t -d -e -a --one-device`，清掉 `ANDROID_ADB_SERVER_*`／`ADB_SERVER_SOCKET`／`ANDROID_SERIAL`）；`--status`（直接問 5038，不啟 server）、`--done`（本機 kill-server，會切斷所有正在用 adb 的會話，平常不用）。多個會話可以同時執行：一個連線、其他等它；指令最長 600 秒（`F8_ADB_TIMEOUT`），超過 exit 124。守門 hook 把 `f8-adb` 當 `adb -P 5038` 判。測試 `python3 -B core-src/f8-tools/test_f8_adb.py` |
 | `local-bin/chromium-f8` | 個人用 Chromium（與 Hermes profile、CDP 分開） |
+| `local-bin/chrome-f8` | 個人用 Google Chrome（官方 `google-chrome-stable` arm64，經 Google 的 apt 來源更新），2026-12-21 起是預設瀏覽器。可以登入 Google 帳號同步（Playwright 的 Chromium 不行：Google 2021-03 起只讓 Chrome 用同步服務）。用 CPU 畫（`--disable-gpu`），設定檔在 `~/.config/google-chrome`；書籤與瀏覽紀錄當天從 `chromium-f8` 的設定檔複製過去 |
 | `local-bin/chatgpt-f8`、`chatgpt-hud` | ChatGPT（Codex）桌面版；後者加用量 HUD |
 | `local-bin/antigravity-hub-zh` | Antigravity 繁中介面＋用量 HUD |
 | `local-bin/cursor-gpu` | Cursor GPU 版（Turnip／Zink） |

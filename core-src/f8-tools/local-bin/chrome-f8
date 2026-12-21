@@ -1,0 +1,42 @@
+#!/bin/bash
+# chrome-f8 — the personal Google Chrome launcher (official google-chrome-stable, arm64), the default web browser
+# since 2026-12-21. Same shape as chromium-f8: its own profile, f8-shard when available, CPU drawing (--disable-gpu,
+# Stable :1 takes no GPU experiments). Unlike the Playwright Chromium it can sign in to a Google account and sync.
+# Bookmarks and history came from ~/.config/chromium-user (chromium-f8) on 2026-12-21.
+set -u
+
+if [ -z "${F8_SHARDED:-}" ] && [ -z "${F8_NO_SHARD:-}" ] && [ -x /usr/local/bin/f8-shard ]; then
+    export F8_SHARDED=1
+    /usr/local/bin/f8-shard "$0" "$@"
+    rc=$?
+    [ "$rc" -ne 3 ] && exit "$rc"
+    unset F8_SHARDED
+fi
+
+CHROME=/opt/google/chrome/chrome
+PROFILE="$HOME/.config/google-chrome"
+if [ ! -x "$CHROME" ]; then
+    echo "chrome-f8:找不到 $CHROME" >&2
+    exit 1
+fi
+
+export DISPLAY="${DISPLAY:-:1}"
+export LANGUAGE="${LANGUAGE:-zh_TW}"
+export PULSE_SERVER="${PULSE_SERVER:-127.0.0.1}"
+export XMODIFIERS="@im=fcitx"
+export GTK_IM_MODULE="fcitx"
+export QT_IM_MODULE="fcitx"
+
+mkdir -p "$PROFILE"
+
+exec "$CHROME" \
+    --no-sandbox \
+    --test-type \
+    --disable-dev-shm-usage \
+    --disable-gpu \
+    --password-store=gnome-libsecret \
+    --user-data-dir="$PROFILE" \
+    --lang=zh-TW \
+    --no-first-run \
+    --no-default-browser-check \
+    "$@"

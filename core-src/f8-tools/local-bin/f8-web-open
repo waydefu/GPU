@@ -1,14 +1,18 @@
 #!/bin/bash
-# Opens a web URL or a local HTML file in the desktop Chromium (chromium-f8); when that browser does not come up,
-# falls back to Android Chrome. Set up 2026-12-08; settings backup in ~/.config/f8-web-open-backup-20261208/.
-# f8-shard reports success even when the program dies at once, so success means a Chromium main process with the
-# chromium-f8 profile is running a few seconds later, not an exit code.
+# Opens a web URL or a local HTML file in the desktop browser (Google Chrome via chrome-f8 since 2026-12-21; before
+# that Chromium via chromium-f8); when that browser does not come up, falls back to Android Chrome.
+# Set up 2026-12-08; settings backup in ~/.config/f8-web-open-backup-20261208/.
+# f8-shard reports success even when the program dies at once, so success means a browser main process with the
+# launcher's profile is running a few seconds later, not an exit code. Both Chrome and Chromium run as `chrome`.
 # F8_WEB_DRYRUN=1 prints the Android fallback instead of opening it; F8_WEB_LAUNCHER overrides the launcher (tests).
 set -u
 target="${1:-}"
 [ -n "$target" ] || { echo "usage: f8-web-open <url-or-file>" >&2; exit 2; }
-launcher="${F8_WEB_LAUNCHER:-$HOME/.local/bin/chromium-f8}"
-profile="${F8_WEB_PROFILE:-$HOME/.config/chromium-user}"
+launcher="${F8_WEB_LAUNCHER:-$HOME/.local/bin/chrome-f8}"
+profile="${F8_WEB_PROFILE:-$HOME/.config/google-chrome}"
+if [ -z "${F8_WEB_LAUNCHER:-}" ] && [ ! -x "$launcher" ]; then
+  launcher="$HOME/.local/bin/chromium-f8"; profile="${F8_WEB_PROFILE:-$HOME/.config/chromium-user}"
+fi
 termux=/data/data/com.termux/files/usr/bin
 log="$HOME/.local/state/f8-web-open.log"
 mkdir -p "${log%/*}"
