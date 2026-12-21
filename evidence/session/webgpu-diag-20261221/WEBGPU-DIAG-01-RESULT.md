@@ -4,9 +4,9 @@
 
 ## 結論
 
-1. **正常限速（每秒 60 張）時，沒有大量增長。** 4 組都判 `NO_GROWTH`，門檻是任一種類增長 ≥ 300 MB，或整機少 ≥ 500 MB：`d-noshim`、`d-shim`、`d-noshim-webgpu`、`d-shim-webgpu`。
+1. **正常限速（每秒 60 張）時，沒有大量增長。** 4 組都判 `NO_GROWTH`，門檻是任一種類增長 ≥ 300 MB，或 MemAvailable 少 ≥ 500 MB，或 swap 增加 ≥ 500 MB：`d-noshim`、`d-shim`、`d-noshim-webgpu`、`d-shim-webgpu`。
    - 有一個小的例外：`d-shim-webgpu` 也判出 `SUBMIT_LINKED`（r=0.994，n=57）。負載階段 gpu 程序隨 submit 增加了 3.3 MB，約每次 submit 1 KB；submit 停止後就不再增長。
-   - 這次只量了約 15 秒，長時間跑會不會持平是未知數，見下面的「判讀與推論」。
+   - 有 submit 的負載只跑了約 20 秒（頁面先暖機 5 秒，再量測 15 秒），長時間跑會不會持平是未知數，見下面的「判讀與推論」。
 2. **不限速（`--disable-gpu-vsync --disable-frame-rate-limit`）時，記憶體在程序樹之外增長**，兩組都判 `GROWTH_OUTSIDE_TREE`，也都觸發自停。有轉接層時，增長速度約快 5 倍（觀察：兩組各跑一次，用事後算的速度比較，見下表）。
 3. **正常限速下，WebGPU 真的跑在 Adreno 上並畫出畫面**：`d-shim-webgpu` 判 `WEBGPU_ON_ADRENO`，adapter 是 `qualcomm/adreno-8xx`、不是 fallback，60.0 fps，內容區 dominant 0.7669、colors 11084。不用轉接層的 `d-noshim-webgpu` 掉到 swiftshader fallback，接著 `DEVICE_LOST`，內容區全空白。WEBGPU-BENCH-01 一直沒量到這一格，因為 `w-full` 每次都在 `free` 段就被中止。
 
@@ -55,9 +55,9 @@ MemAvailable 與 swap 的單位是 MB，是整個工作階段的頭尾差，含 
   - 轉接層用 eventfd 假裝 semaphore，可能讓等待提早放行，少了原本的回壓，所以排得更快。gpu 程序的 fd 在 8 秒內從 69 增加到 1190，和這個推論相符，但沒有證明。
 - **已知（量到的）**：正常限速的 WebGPU 加轉接層時，gpu 程序有小量、跟著 submit 走的增長。
   - 負載階段從 119.7 MB 增加到 123.0 MB，同時 submit 從 64 增加到 3584，約每次 1 KB。
-  - submit 停止（量測 15 秒結束）後，增長也停止，停在約 123 MB。
+  - submit 停止後（約 20 秒的負載結束：暖機 5 秒加量測 15 秒），增長也停止，停在約 123 MB。
   - 用同一個轉接層跑 webgl 的 `d-shim` 持平：101.1 → 100.6 MB，r=−0.471。
-  - **推論**：照這個比例，60 fps 持續跑一分鐘約多十幾 MB。會不會持平，要更長的量測才知道，這次沒量。
+  - **推論**：照這個比例，60 fps 持續跑一分鐘約多 10 MB（負載期間 19.6 秒多了 3.1 MB）。會不會持平，要更長的量測才知道，這次沒量。
 - **對使用的意義（推論）**：
   - 一般網頁和瀏覽器預設都有垂直同步限速，走的是正常限速這條路。這次量到沒有大量增長，只有上面那個小量的 WebGPU 增長。
   - 只有明確關掉 vsync 的跑分或測試才會走到不限速，而這種情況幾秒內就能吃掉 1–2 GB。
