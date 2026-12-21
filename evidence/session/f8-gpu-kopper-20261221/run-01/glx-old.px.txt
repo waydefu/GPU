@@ -1,0 +1,4 @@
+PX t=0 0xffff8000
+PX t=156 0xff0080ff
+PX t=306 0xff0080ff
+PX t=458 0xffff8000
