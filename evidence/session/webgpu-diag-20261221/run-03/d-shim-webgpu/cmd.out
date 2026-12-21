@@ -1,0 +1,22 @@
+/tmp/claude-0/s/805839711708/scratchpad/wtdiag/evidence/session/webgpu-diag-20261221/d-cell.sh: 列 42: /proc/2889/cmdline: 沒有此一檔案或目錄
+X3_PID 1264
+VARIANT d-shim-webgpu wrapper=4137 pre=/usr/local/bin/f8-gpu env VK_ICD_FILENAMES=/root/build/electron-probe/webgpu-shim/icd-shim.json LD_PRELOAD=/root/build/electron-probe/nopci/libnopci.so:/root/build/electron-probe/webgpu-shim/probe/libvaslog.so VAS_MODE=low8 flags=--enable-unsafe-webgpu --ignore-gpu-blocklist --disable-gpu-watchdog --use-gl=angle --use-angle=vulkan --enable-features=Vulkan,DefaultANGLEVulkan 
+/tmp/claude-0/s/805839711708/scratchpad/wtdiag/evidence/session/webgpu-diag-20261221/d-cell.sh: 列 42: /proc/3641/cmdline: 沒有此一檔案或目錄
+/tmp/claude-0/s/805839711708/scratchpad/wtdiag/evidence/session/webgpu-diag-20261221/d-cell.sh: 列 42: /proc/3643/cmdline: 沒有此一檔案或目錄
+/tmp/claude-0/s/805839711708/scratchpad/wtdiag/evidence/session/webgpu-diag-20261221/d-cell.sh: 列 42: /proc/3644/cmdline: 沒有此一檔案或目錄
+/tmp/claude-0/s/805839711708/scratchpad/wtdiag/evidence/session/webgpu-diag-20261221/d-cell.sh: 列 42: /proc/3645/cmdline: 沒有此一檔案或目錄
+/tmp/claude-0/s/805839711708/scratchpad/wtdiag/evidence/session/webgpu-diag-20261221/d-cell.sh: 列 42: /proc/3829/cmdline: 沒有此一檔案或目錄
+/tmp/claude-0/s/805839711708/scratchpad/wtdiag/evidence/session/webgpu-diag-20261221/d-cell.sh: 列 42: /proc/6073/cmdline: 沒有此一檔案或目錄
+MAIN d-shim-webgpu pid=4352
+BASE swap_used_mb=6815 mem_available_mb=4893
+INFO d-shim-webgpu {"glRenderer":"ANGLE (Qualcomm, Vulkan 1.4.335 (Adreno (TM) 840 (0x44050A31)), turnip Mesa driver-538.0.6)","glImplementationParts":"(gl=egl-angle,angle=vulkan)","gpu_compositing":"enabled","webgl2":null,"rasterization":"enabled","canvas2d":"enabled"}
+PHASE blank done s=20
+NAV d-shim-webgpu {"nav":"file:///tmp/claude-0/s/805839711708/scratchpad/wtdiag/evidence/session/webgpu-diag-20261221/bench.html?w=webgpu","load":true}
+PHASE webgpu done s=12
+CONTENT d-shim-webgpu {"rect": [0, 100, 1200, 800], "dominant": 0.7669, "colors": 11084, "black": 0.0, "depth": 24}
+PHASE webgpu2 done s=18
+RES d-shim-webgpu {"w":"webgpu","ok":true,"frames":900,"ms":15002.999999999998,"fps":59.988002399520106,"note":"","adapter":{"vendor":"qualcomm","architecture":"adreno-8xx","device":"","description":"","fallback":false},"done":true}
+SAMPLES d-shim-webgpu 94
+/tmp/claude-0/s/805839711708/scratchpad/wtdiag/evidence/session/webgpu-diag-20261221/d-cell.sh: 列 42: /proc/12208/cmdline: 沒有此一檔案或目錄
+END d-shim-webgpu survivors_killed=0 remaining_app_pids= none swap_used_mb=6850 mem_available_mb=5104
+WD_CELL_DONE d-shim-webgpu

@@ -1,0 +1,5 @@
+SAFE_RUN_CHECK_OK mem_available_mb=5100 floor_mb=4500 disk_free_gb=43
+gl/run-gl-bench.sh: 列 107: /proc/31078/cmdline: 沒有此一檔案或目錄
+gl/run-gl-bench.sh: 列 107: /proc/31079/cmdline: 沒有此一檔案或目錄
+STOP logcat pid 1105 still alive after TERM
+CMD_CAPTURED mode=C evidence=/root/projects/GPU加速/evidence/session/webgpu-diag-20261221/run-03/d-shim-webgpu WD_CELL_DONE d-shim-webgpu

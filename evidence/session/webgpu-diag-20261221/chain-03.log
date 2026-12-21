@@ -1,0 +1,7 @@
+CELL_START d-noshim-webgpu 18:13:32 avail=5483 waited=20s
+CELL_END d-noshim-webgpu rc=0 18:14:58 CMD_CAPTURED mode=C evidence=/root/projects/GPU加速/evidence/session/webgpu-diag-20261221/run-03/d-noshim-webgpu WD_CELL_DONE d-noshim-webgpu
+./d-chain.sh: 列 13: /proc/30308/cmdline: 沒有此一檔案或目錄
+./d-chain.sh: 列 13: /proc/30373/cmdline: 沒有此一檔案或目錄
+CELL_START d-shim-webgpu 18:15:20 avail=5154 waited=20s
+CELL_END d-shim-webgpu rc=0 18:16:47 CMD_CAPTURED mode=C evidence=/root/projects/GPU加速/evidence/session/webgpu-diag-20261221/run-03/d-shim-webgpu WD_CELL_DONE d-shim-webgpu
+CHAIN_DONE
