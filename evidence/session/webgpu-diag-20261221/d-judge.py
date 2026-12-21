@@ -10,7 +10,7 @@ Per sample, per process kind (browser, gpu, renderer, utility, zygote, other, x3
                   SUBMIT_LINKED when r >= 0.9, NOT_SUBMIT_LINKED when r < 0.9, null with fewer samples or no shim."""
 import os, re, sys
 runs = sys.argv[1:]
-VARIANTS = ["d-noshim", "d-shim", "d-noshim-free", "d-shim-free"]   # *-free: amendment 1
+VARIANTS = ["d-noshim", "d-shim", "d-noshim-free", "d-shim-free", "d-noshim-webgpu", "d-shim-webgpu"]   # *-free: amendment 1; *-webgpu: amendment 2
 KINDS = ["browser", "gpu", "renderer", "utility", "zygote", "other", "x3"]
 def pearson(a, b):
     n = len(a); ma, mb = sum(a) / n, sum(b) / n
@@ -26,6 +26,20 @@ for v in VARIANTS:
     stop = re.search(r"SELF_STOP .*", C); gone = re.search(r"PHASE \S+ browser_gone.*", C)
     print(f"VARIANT {v} {state} from {os.path.basename(os.path.normpath(run))}"
           + (f" | {stop.group(0)}" if stop else "") + (f" | {gone.group(0)}" if gone else ""))
+    if v.endswith("-webgpu"):   # amendment 2: the WEBGPU-BENCH-01 rule for the webgpu workload
+        import json
+        rm = re.search(r"^RES \S+ (.*)$", C, re.M); cm = re.search(r"^CONTENT \S+ (.*)$", C, re.M)
+        try: res = json.loads(rm.group(1)) if rm else {}
+        except ValueError: res = {}
+        try: ct = json.loads(cm.group(1)) if cm and cm.group(1) != "null" else None
+        except ValueError: ct = None
+        res = res or {}; ad = res.get("adapter") or {}
+        pic = bool(ct) and ct.get("dominant") is not None and ct["dominant"] < 0.95 and (ct.get("colors") or 0) >= 16
+        valid = bool(res.get("ok")) and res.get("fps") is not None and pic
+        on = valid and "qualcomm" in str(ad.get("vendor", "")).lower() and not ad.get("fallback")
+        print(f"WEBGPU {v} {'WEBGPU_ON_ADRENO' if on else 'WEBGPU_NOT_ON_ADRENO'} valid={valid} fps={res.get('fps')} "
+              f"adapter={ad.get('vendor')}/{ad.get('architecture')}/fb={ad.get('fallback')} content={ct and (ct.get('dominant'), ct.get('colors'))} "
+              f"note={(res.get('note') or res.get('error') or '')[:90]}")
     if not os.path.exists(tsv): print(f"VERDICT {v} null (no samples)\n"); continue
     rows = []
     for line in open(tsv, encoding="utf-8", errors="replace"):

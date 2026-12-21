@@ -12,7 +12,7 @@
 # growth / 3000 MB floor): swap growth >= 900 MB or MemAvailable < 3400 MB ends the browser and records SELF_STOP.
 set -uo pipefail
 OUT=${1:?evidence dir}
-V=${EB_VARIANT:?d-shim|d-noshim|d-shim-free|d-noshim-free}
+V=${EB_VARIANT:?d-shim|d-noshim|d-shim-free|d-noshim-free|d-shim-webgpu|d-noshim-webgpu}
 HERE=$(cd "$(dirname "$0")" && pwd)
 CDP=$HERE/eb-cdp.js
 PAGE=$HERE/bench.html
@@ -29,13 +29,15 @@ COMMON=(--no-sandbox --test-type --disable-dev-shm-usage --no-first-run --disabl
   --disable-features=OptimizationGuideOnDeviceModel --ozone-platform=x11 --window-size=1200,900 --window-position=0,0)
 WG=(--enable-unsafe-webgpu --ignore-gpu-blocklist --disable-gpu-watchdog --use-gl=angle)
 RATE=(); case "$V" in *-free) RATE=(--disable-gpu-vsync --disable-frame-rate-limit);; esac   # amendment 1
-case "${V%-free}" in
+W=webgl; case "$V" in *-webgpu) W=webgpu;; esac   # amendment 2: the second phase loads bench.html?w=webgpu
+BASEV=${V%-free}; BASEV=${BASEV%-webgpu}
+case "$BASEV" in
   d-shim) PRE=("$GPU" env "VK_ICD_FILENAMES=$SHIMICD" "LD_PRELOAD=$NOPCI:$VASLOG" VAS_MODE=low8);;
   d-noshim) PRE=("$GPU" env "LD_PRELOAD=$NOPCI:$VASLOG" VAS_MODE=low8);;
   *) echo "bad EB_VARIANT $V"; exit 2;;
 esac
 FLAGS=("${WG[@]}" --use-angle=vulkan --enable-features=Vulkan,DefaultANGLEVulkan)
-sha256sum "$BIN" "$GPU" "$NOPCI" "$VASLOG" "$SHIM" "$SHIMICD" "$CDP" "$PAGE" "$HERE/d-sample.py" "$0" > "$OUT/wd-tools.sha256"
+sha256sum "$BIN" "$GPU" "$NOPCI" "$VASLOG" "$SHIM" "$SHIMICD" "$CDP" "$PAGE" "$HERE/d-sample.py" "$HERE/xwd_window_stats.py" "$0" /usr/bin/xwd /usr/bin/xdotool /usr/bin/xwininfo > "$OUT/wd-tools.sha256"
 
 app_pids() { local p a; for p in /proc/[0-9]*; do a=$(tr '\0' '\n' < "$p/cmdline" 2>/dev/null | head -1)
     case "$a" in "$CDIR"/*) echo "${p##*/}";; esac; done; }
@@ -80,8 +82,20 @@ run_phase() {   # $1 = name, $2 = seconds; the sampler (d-sample.py) writes the 
 if [ -n "$MAIN" ]; then
   echo "INFO $V $(timeout 40 node "$CDP" "$PORT" info "$OUT/$V.gpuinfo.json")"
   if run_phase blank 20; then
-    echo "NAV $V $(timeout 40 node "$CDP" "$PORT" nav "file://$PAGE?w=webgl")"
-    run_phase webgl 30 && echo "RES $V $(timeout 40 node "$CDP" "$PORT" res)"
+    echo "NAV $V $(timeout 40 node "$CDP" "$PORT" nav "file://$PAGE?w=$W")"
+    if [ "$W" = webgpu ]; then   # amendment 2: content-area picture at +12 s, as in WEBGPU-BENCH-01
+      run_phase webgpu 12 && { CT=null; WID=$(best=0; id=""; for w in $(xdotool search --onlyvisible --pid "$MAIN" 2>/dev/null); do
+          a=$(xwininfo -id "$w" 2>/dev/null | awk '/^ *Width:/{w=$NF} /^ *Height:/{h=$NF} END{print w*h+0}')
+          [ "$a" -gt "$best" ] && { best=$a; id=$w; }; done; echo "$id")   # largest visible window, as wb-cell.sh win()
+        if [ -n "$WID" ]; then xwininfo -id "$WID" > "$OUT/$V.xwininfo.txt" 2>&1
+          g() { awk -v k="$1" 'index($0,k){print $NF}' "$OUT/$V.xwininfo.txt" | head -1; }
+          xwd -root -silent > "$OUT/$V.root.xwd" 2>/dev/null
+          CT=$(python3 -I "$HERE/xwd_window_stats.py" "$OUT/$V.root.xwd" "$(g 'Absolute upper-left X')" "$(( $(g 'Absolute upper-left Y') + 100 ))" "$(g 'Width:')" "$(( $(g 'Height:') - 100 ))" "$OUT/$V.content.png" 2>&1 | tail -1)
+          rm -f "$OUT/$V.root.xwd"; fi
+        echo "CONTENT $V $CT"; run_phase webgpu2 18 && echo "RES $V $(timeout 40 node "$CDP" "$PORT" res)"; }
+    else
+      run_phase webgl 30 && echo "RES $V $(timeout 40 node "$CDP" "$PORT" res)"
+    fi
   fi
 fi
 echo end > "$PHF"; [ -n "$SAMPLER" ] && { touch "$STOPF.end"; kill -TERM "$SAMPLER" 2>/dev/null; wait "$SAMPLER" 2>/dev/null; }

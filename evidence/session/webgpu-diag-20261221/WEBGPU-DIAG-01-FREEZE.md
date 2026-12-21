@@ -75,3 +75,25 @@
    - 判讀規則、自停門檻、取樣器都沒改。
    - 用新清單重跑 [`judge-control.txt`](judge-control.txt) 的輸入，只會多出兩行 `NOT_RUN`。
 4. 判讀用 `d-judge.py run-01 run-02`。每組讀最後一個有它的目錄：前兩組來自 run-01，新兩組來自 run-02。
+
+## 補充 2（2026-12-21 18:12，run-02 之後、run-03 之前）
+
+1. **run-02 的結果**：兩組都提早自停，也都判成 `GROWTH_OUTSIDE_TREE`。輸出存在 [`judge-run-02.txt`](judge-run-02.txt)。
+   - `d-shim-free`：webgl 開始後 10 秒，MemAvailable 少了 1921 MB，swap 只多 176 MB。gpu 程序的 RSS 只多 10 MB，fd 從 69 增加到 1190。`submit_link=SUBMIT_LINKED`（r=0.913，n=16）。
+   - `d-noshim-free`：webgl 開始後 29 秒，MemAvailable 少了 1168 MB，swap 多 980 MB。
+   - 兩組關掉瀏覽器後，MemAvailable 都回到 5.7 GB 以上，見 `END` 行。
+   - 增長不在任何程序的 RSS 或 swap 裡，而且不限速時連沒有轉接層的組也會長。轉接層讓速度快了好幾倍。
+2. 還沒回答的實用問題：WEBGPU-BENCH-01 的 `w-full` 從來沒跑到正常限速的 WebGPU，因為兩次都在 `free` 段就被中止了。所以「正常限速下，WebGPU 能不能真的在 Adreno 上出畫面」到現在都沒量過。這一題是看到 run-01、run-02 之後才加的，照實標明。
+3. 再加兩組，都用正常限速：
+   - `d-shim-webgpu`：`d-shim` 的設定，第二階段改成載入 `bench.html?w=webgpu`。
+   - `d-noshim-webgpu`：`d-noshim` 的設定，第二階段做同樣的改動。
+   - 第二階段的流程：載入後跑 12 秒，對最大的那個可見視窗拍內容區截圖（扣掉上方 100 px），再跑 18 秒，然後讀結果。做法和 WEBGPU-BENCH-01 相同，截圖統計工具 [`xwd_window_stats.py`](xwd_window_stats.py) 原樣複製過來。
+4. **新判讀**（`d-judge.py` 的 `WEBGPU` 行）沿用 WEBGPU-BENCH-01 的規則，不另訂門檻：
+   - `valid` 的條件：頁面回報 ok 且有 fps，而且內容區的 dominant < 0.95、colors ≥ 16。
+   - `WEBGPU_ON_ADRENO` 的條件：`valid` 成立，adapter 的 vendor 含 qualcomm，而且不是 fallback。不符合就判 `WEBGPU_NOT_ON_ADRENO`。
+   - 記憶體判讀沿用原規則。
+5. 對照組 4–6 是在跑 run-03 之前加進 [`judge-control.txt`](judge-control.txt) 的，輸入放在 `judge-control-input/` 與 `judge-control-input-2/`：
+   - 有畫面、adapter 是 qualcomm → `WEBGPU_ON_ADRENO`。
+   - adapter 是 swiftshader fallback → `WEBGPU_NOT_ON_ADRENO`。
+   - adapter 是 qualcomm，但內容區是空白 → `WEBGPU_NOT_ON_ADRENO`。
+6. 執行：`EB_RUN=run-03 EB_ONLY="d-noshim-webgpu d-shim-webgpu"`。判讀用 `d-judge.py run-01 run-02 run-03`。
