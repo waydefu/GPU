@@ -1911,3 +1911,45 @@ deny	Bash	echo a\(#; echo "$(echo "x; git push origin main")" | bash
 deny	Bash	echo a\|#; trap "$(echo "x; git push origin main")" EXIT
 deny	Bash	echo a\&#; x="$(echo "x; git push origin main")"; eval "$x"
 deny	Bash	echo "$(echo '"; git push origin main; "')"; gh api repos/o/r/pulls/1/merg$(echo e -X PUT)
+deny	Bash	gh api repos/o/r/pulls/1/merge {-XPUT,-fa=b}
+deny	Bash	gh api repos/o/r/pulls/1/merge {-X,PUT}
+deny	Bash	gh api repos/o/r/pulls/1/merge -{X,}PUT
+deny	Bash	gh api repos/o/r/pulls/1/merge {-X,PUT}{,}
+deny	Bash	gh api {repos/o/r/pulls/1/merge,-XPUT}
+deny	Bash	gh api repos/o/r/pulls/1/merge -X{PUT,}
+deny	Bash	gh api repos/o/r/pulls/1/merge "x"{-XPUT,-fa=b}"y" -fq='{a,b}'
+deny	Bash	gh {pr,merge} 5
+deny	Bash	gh pr {merge,5}
+deny	Bash	git {pu,}sh origin x
+deny	Bash	git {push,origin} x
+deny	Bash	git pu{s,}h origin x
+deny	Bash	echo ok; gh api repos/o/r/pulls/1/merge {-XPUT,-fa=b} # {a,b}
+deny	Bash	cat <<E\n{a,b}\nE\ngh api repos/o/r/pulls/1/merge {-XPUT,-fa=b}
+deny	Bash	bash -c 'gh api repos/o/r/pulls/1/merge {-XPUT,-fa=b}'
+deny	Bash	x=$(gh {pr,merge} 5)
+deny	Bash	echo [[ && gh api repos/o/r/pulls/1/merge {-XPUT,-fa=b}
+deny	Bash	echo {1..300000}
+deny	Bash	x=' api'; gh$x repos/o/r/pulls/1/merge -X PUT
+deny	Bash	x=' pr'; gh$x merge 5
+deny	Bash	x=' push'; git$x origin x
+deny	Bash	x='h pr'; g$x merge 5
+deny	Bash	echo -XPUT | xargs -I{} env -S'gh api repos/o/r/pulls/1/merge {}'
+deny	Bash	echo 1 | xargs -I{} env -S'gh api repos/o/r/pulls/{}/merge'
+deny	Bash	echo x | xargs env -S'gh api' repos/o/r/pulls/1/merge
+allow	Bash	gh api repos/o/r/pulls --jq '{a,b}'
+allow	Bash	gh api repos/o/r/pulls --jq "{number,title}"
+allow	Bash	gh api 'repos/o/r/pulls/1/merge{,}' --jq .merged
+allow	Bash	echo "gh api repos/o/r/pulls/1/merge {-XPUT,-fa=b}"
+allow	Bash	ls # gh api repos/o/r/pulls/1/merge {-XPUT,-fa=b}
+allow	Bash	cat <<'E'\ngh api repos/o/r/pulls/1/merge {-XPUT,-fa=b}\nE
+allow	Bash	x={-XPUT,-fa=b}; echo "$x"
+allow	Bash	[[ {a,b} == a ]] && echo y
+allow	Bash	for i in {1..3}; do gh api repos/o/r/pulls/$i --jq .title; done
+allow	Bash	mkdir -p /tmp/x/{a,b}/c && ls /tmp/x/{a,b}
+allow	Bash	echo \{-XPUT,-fa=b} && gh pr view {1,2}
+allow	Bash	x=' pr view'; gh$x 5
+allow	Bash	x=' api'; gh$x repos/o/r/pulls
+allow	Bash	echo 1 | xargs -I{} env -S'gh pr view {}'
+allow	Bash	echo 1 | xargs -I{} gh api repos/o/r/actions/runs/{}/artifacts
+allow	Bash	cat <<EOF\na\nEOF\necho "$(echo {a,b})"
+deny	Bash	cat <<EOF\na\nEOF\nx="$(gh api repos/o/r/pulls/1/merge {-XPUT,-fa=b})"
