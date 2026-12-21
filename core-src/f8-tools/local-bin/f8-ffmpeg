@@ -7,10 +7,16 @@
 # allocate memory" on stderr), so this wrapper watches for that and fails.
 # What it does, for every call with an `-i` argument:
 #  1. one at a time: an exclusive flock, waited for; skipped when this ffmpeg is one end of a pipe another ffmpeg may be on
-#     (stdin a FIFO with an input `-`/`pipe:`/`pipe:0`; stdout a FIFO with an output `-`/`pipe:`/`pipe:1` not after `-f null`)
-#  2. a memory cap: RLIMIT_DATA (soft and hard) = min(MAX, MemAvailable - RESERVE), waiting while that is below MIN
-#  3. runs the real ffmpeg as a child (PDEATHSIG KILL), forwards INT/TERM/HUP to it, copies its stderr unchanged, samples
-#     its VmData/VmHWM every 0.2 s, and logs one line per run.
+#     (stdin a pipe or socket with an input `-`/`pipe:`/`pipe:0`/`/dev/stdin`; stdout a pipe or socket with an output
+#     `-`/`pipe:`/`pipe:1`/`/dev/stdout` that is not after `-f null`; the value of `-progress` is not an output)
+#  2. a memory cap: RLIMIT_DATA (soft and hard) = min(MAX, MemAvailable - RESERVE), waiting while that is below MIN;
+#     a lower limit the caller already set is kept
+#  3. runs the real ffmpeg as a child (PDEATHSIG KILL), copies its stderr unchanged, samples its VmData/VmHWM every 0.2 s,
+#     and logs one line per run.
+# Signals: INT, TERM and HUP sent to the wrapper are passed on to ffmpeg, except one the kernel sent (Ctrl-C, a terminal
+# hanging up), which the whole foreground process group, ffmpeg included, already received. One the caller ignores (nohup)
+# stays ignored. When ffmpeg is killed by a signal the wrapper ends by the same signal, so the caller sees the same status.
+# Not covered: an ffmpeg called by its full path (/usr/bin/ffmpeg, the Termux-native one outside PRoot), and ffprobe.
 # Calls without `-i` (-version, -h, -encoders, ...) exec the real binary unchanged: no cap, no lock, no log.
 # Environment:
 #   F8_FFMPEG_REAL      real binary (default /usr/bin/ffmpeg)
@@ -26,10 +32,11 @@
 #   F8_FFMPEG_USAGE     usage log (default ~/.local/state/f8-ffmpeg/usage.tsv), tab-separated: epoch at end, exit code,
 #                       seconds run, cap MB, MemAvailable MB, VmData peak MB, VmHWM peak MB, seconds waited, reached 0/1,
 #                       lock|nolock, command (80 chars). `-` where a value was not measured.
-# Exit codes of its own (otherwise ffmpeg's own, 128+N when it was killed by signal N):
-#   2   bad setup: F8_FFMPEG_REAL missing or pointing at this wrapper, a variable that is not a whole number,
-#       lock file or real binary that cannot be opened or started
-#   70  ffmpeg exited 0 but reached the memory cap: the output is incomplete
+# Exit codes of its own (otherwise ffmpeg's own):
+#   2   bad setup: F8_FFMPEG_REAL missing or pointing at this wrapper, a variable that is not a whole number or is too
+#       low, lock file or real binary that cannot be opened or started
+#   70  ffmpeg exited 0 but reached the memory cap: the output is incomplete. Reached means "Cannot allocate memory" on
+#       its stderr, or a VmData peak within 64 MB of the cap (one large frame; the only sign left under `-v quiet`)
 #   75  waited F8_FFMPEG_WAIT seconds for the lock or for memory; ffmpeg never ran
 import ctypes
 import fcntl
@@ -43,8 +50,11 @@ import sys
 import time
 
 MiB = 1024 * 1024
-PIPES_IN = ("-", "pipe:", "pipe:0")
-PIPES_OUT = ("-", "pipe:", "pipe:1")
+PIPES_IN = ("-", "pipe:", "pipe:0", "/dev/stdin", "/dev/fd/0", "/proc/self/fd/0")
+PIPES_OUT = ("-", "pipe:", "pipe:1", "/dev/stdout", "/dev/fd/1", "/proc/self/fd/1")
+SIGS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
+SI_KERNEL = 0x80  # si_code of a signal the kernel itself sent, such as the terminal's on Ctrl-C
+NEAR_MB = 64  # a VmData peak this close to the cap counts as reaching it: one float RGB 2K frame is 44 MB
 
 
 def say(text):
@@ -54,27 +64,33 @@ def say(text):
         pass
 
 
-def env_int(name, default):
+def env_int(name, default, least):
     v = os.environ.get(name, "")
     if v == "":
         return default
     try:
-        return int(v)
+        n = int(v)
     except ValueError:
         say(f"{name} is not a whole number: {v!r}")
         sys.exit(2)
+    if n < least:
+        say(f"{name} must be at least {least}: {v!r}")
+        sys.exit(2)
+    return n
 
 
-def is_fifo(fd):
+def is_pipe(fd):
+    """A FIFO, or a socket: Node hands its children socket pairs where a shell would make pipes."""
     try:
-        return stat.S_ISFIFO(os.fstat(fd).st_mode)
+        mode = os.fstat(fd).st_mode
     except OSError:
         return False
+    return stat.S_ISFIFO(mode) or stat.S_ISSOCK(mode)
 
 
 def pipe_end(args):
     """True when this ffmpeg reads or writes a pipe another ffmpeg may be on (taking the lock could deadlock)."""
-    fifo_in, fifo_out = is_fifo(0), is_fifo(1)
+    fifo_in, fifo_out = is_pipe(0), is_pipe(1)
     fmt, i = None, 0
     while i < len(args):
         a = args[i]
@@ -85,6 +101,9 @@ def pipe_end(args):
             continue
         if a == "-f" and i + 1 < len(args):
             fmt = args[i + 1]
+            i += 2
+            continue
+        if a == "-progress" and i + 1 < len(args):  # its value is where progress lines go, not an output
             i += 2
             continue
         if fifo_out and a in PIPES_OUT and fmt != "null":
@@ -142,7 +161,29 @@ def log_usage(path, fields):
         pass
 
 
+def die_by(sig):
+    """End by the signal that ended ffmpeg, so that the caller sees the wait status it would see without the wrapper."""
+    try:
+        resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+    except (OSError, ValueError):
+        pass
+    try:
+        signal.signal(sig, signal.SIG_DFL)
+    except (OSError, ValueError, RuntimeError):
+        pass  # KILL and STOP cannot be set, and need not be
+    try:
+        signal.pthread_sigmask(signal.SIG_UNBLOCK, {sig})
+        os.kill(os.getpid(), sig)
+    except (OSError, ValueError):
+        pass
+
+
+class Quit(Exception):
+    """A signal arrived while still waiting for the lock or for memory."""
+
+
 def main():
+    """Returns the exit code, or -N when ffmpeg (or the wait for it) was ended by signal N."""
     args = sys.argv[1:]
     real = os.environ.get("F8_FFMPEG_REAL") or "/usr/bin/ffmpeg"
     if os.path.realpath(real) == os.path.realpath(__file__):
@@ -158,11 +199,11 @@ def main():
             say(f"cannot run {real}: {e}")
             return 2
 
-    wait = env_int("F8_FFMPEG_WAIT", 900)
-    fixed = env_int("F8_FFMPEG_CAP_MB", None)
-    max_mb = env_int("F8_FFMPEG_MAX_MB", 6000)
-    reserve = env_int("F8_FFMPEG_RESERVE_MB", 2000)
-    min_mb = env_int("F8_FFMPEG_MIN_MB", 1000)
+    wait = env_int("F8_FFMPEG_WAIT", 900, 0)
+    fixed = env_int("F8_FFMPEG_CAP_MB", None, 1)
+    max_mb = env_int("F8_FFMPEG_MAX_MB", 6000, 1)
+    reserve = env_int("F8_FFMPEG_RESERVE_MB", 2000, 0)
+    min_mb = env_int("F8_FFMPEG_MIN_MB", 1000, 1)
     lock_path = os.environ.get("F8_FFMPEG_LOCK") or "/tmp/f8-ffmpeg.lock"
     usage = os.environ.get("F8_FFMPEG_USAGE") or os.path.expanduser("~/.local/state/f8-ffmpeg/usage.tsv")
     meminfo = os.environ.get("F8_FFMPEG_MEMINFO") or "/proc/meminfo"
@@ -170,24 +211,22 @@ def main():
     info_path = lock_path + ".info"
     use_lock = os.environ.get("F8_FFMPEG_NOLOCK") != "1" and not pipe_end(args)
 
-    state = {"child": None}
+    # A signal the caller ignores (nohup, a shell's background job) stays ignored here and, inherited, in ffmpeg. The
+    # others are blocked and read with sigtimedwait, which unlike a handler says who sent them.
+    watched = {s for s in SIGS if signal.getsignal(s) is not signal.SIG_IGN}
+    old_mask = signal.pthread_sigmask(signal.SIG_BLOCK, watched)
 
-    def on_signal(sig, _frame):
-        child = state["child"]
-        if child is None:
-            raise SystemExit(128 + sig)  # still waiting: leave through the finally below
-        try:
-            child.send_signal(sig)
-        except OSError:
-            pass
-
-    for s in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
-        signal.signal(s, on_signal)
+    def pause(seconds):
+        """Sleep while nothing runs yet; a watched signal ends the wait and the wrapper."""
+        info = signal.sigtimedwait(watched, max(0.0, seconds))
+        if info is not None:
+            raise Quit(info.si_signo)
 
     t0 = time.monotonic()
     deadline = t0 + wait
     lock_fd = None
     locked = False
+    child = None
     avail = cap = None
     try:
         if use_lock:
@@ -212,7 +251,7 @@ def main():
                 if not told:
                     say(f"waiting for {read_info(info_path)}")
                     told = True
-                time.sleep(min(1.0, max(0.0, deadline - time.monotonic())))
+                pause(min(1.0, deadline - time.monotonic()))
             write_info(info_path, f"{os.getpid()} {command}")
 
         avail = mem_available_mb(meminfo)
@@ -234,18 +273,18 @@ def main():
                 if not told:
                     say(f"waiting for memory: MemAvailable {avail} MB, need {reserve + min_mb} MB")
                     told = True
-                time.sleep(min(1.0 if wait < 5 else 3.0, max(0.0, deadline - time.monotonic())))
+                pause(min(1.0 if wait < 5 else 3.0, deadline - time.monotonic()))
                 avail = mem_available_mb(meminfo)
                 if avail is None:
                     cap = max_mb
                     break
         waited = round(time.monotonic() - t0, 1)
 
-        # An unprivileged process cannot raise its hard limit: a lower one already in force is the cap.
-        hard = resource.getrlimit(resource.RLIMIT_DATA)[1]
-        if hard != resource.RLIM_INFINITY and hard < cap * MiB:
-            cap = hard // MiB
-        limit = max(cap, 0) * MiB
+        # A limit already in force that is lower is the cap: the hard one cannot be raised, the soft one is the caller's.
+        for inherited in resource.getrlimit(resource.RLIMIT_DATA):
+            if inherited != resource.RLIM_INFINITY and inherited < cap * MiB:
+                cap = inherited // MiB
+        limit = cap * MiB
         try:
             libc = ctypes.CDLL(None, use_errno=True)
             prctl = libc.prctl
@@ -254,19 +293,33 @@ def main():
         parent = os.getpid()
 
         def in_child():
+            signal.pthread_sigmask(signal.SIG_SETMASK, old_mask)
             resource.setrlimit(resource.RLIMIT_DATA, (limit, limit))
             if prctl is not None:
                 prctl(1, signal.SIGKILL)  # PR_SET_PDEATHSIG; a failure is ignored
             if os.getppid() != parent:  # the wrapper died before prctl took effect
                 os._exit(128 + signal.SIGKILL)
 
+        pause(0)  # a signal from before ffmpeg exists cannot be passed on to it
         started = time.monotonic()
         try:
             child = subprocess.Popen([real] + args, stderr=subprocess.PIPE, preexec_fn=in_child)
         except (OSError, subprocess.SubprocessError) as e:
             say(f"cannot start {real}: {e}")
             return 2
-        state["child"] = child
+
+        def pass_on(seconds=0.0):
+            """Hand watched signals to ffmpeg, waiting up to `seconds` for the first."""
+            info = signal.sigtimedwait(watched, seconds)
+            while info is not None:
+                # One the kernel sent went to the whole foreground process group, so ffmpeg has it already: sending
+                # it again would turn two Ctrl-C into the four at which ffmpeg stops without finishing the file.
+                if info.si_code != SI_KERNEL:
+                    try:
+                        child.send_signal(info.si_signo)
+                    except OSError:
+                        pass
+                info = signal.sigtimedwait(watched, 0)
 
         peaks = {"VmData": None, "VmHWM": None}
         tail = bytearray()
@@ -275,6 +328,7 @@ def main():
         eof = False
         next_sample = 0.0
         while True:
+            pass_on()
             now = time.monotonic()
             if now >= next_sample:
                 sample(child.pid, peaks)
@@ -283,7 +337,7 @@ def main():
             if eof:
                 if done:
                     break
-                time.sleep(0.2)
+                pass_on(0.2)
                 continue
             ready = select.select([err], [], [], 0.2)[0]
             if not ready:
@@ -306,7 +360,7 @@ def main():
         ran = round(time.monotonic() - started, 1)
         child.stderr.close()
 
-        reached = b"Cannot allocate memory" in tail or (peaks["VmData"] is not None and peaks["VmData"] >= cap - 16)
+        reached = b"Cannot allocate memory" in tail or (peaks["VmData"] is not None and peaks["VmData"] >= cap - NEAR_MB)
         code = 128 - rc if rc < 0 else rc
         if code == 0 and reached:
             code = 70
@@ -316,8 +370,13 @@ def main():
                 "graph) or set F8_FFMPEG_CAP_MB.")
         log_usage(usage, [int(time.time()), code, ran, cap, avail, peaks["VmData"], peaks["VmHWM"], waited,
                           int(reached), "lock" if use_lock else "nolock", command])
-        return code
+        return rc if rc < 0 else code
+    except Quit as q:
+        return -q.args[0]
     finally:
+        if child is not None and child.poll() is None:  # an error of the wrapper's own: ffmpeg does not outlive it
+            child.kill()
+            child.wait()
         if locked:
             write_info(info_path, "")  # only the holder empties it
         if lock_fd is not None:
@@ -325,4 +384,8 @@ def main():
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    result = main()
+    if result < 0:
+        die_by(-result)
+        result = 128 - result
+    sys.exit(result)

@@ -7,6 +7,7 @@ import json
 import os
 import resource
 import signal
+import socket
 import subprocess
 import sys
 import tempfile
@@ -18,10 +19,15 @@ MiB = 1024 * 1024
 OOM_LINE = b"[vist#0:0/h264] Error retrieving a packet from demuxer: Cannot allocate memory\n"
 
 # Behaviour by environment: STUB_SLEEP s, STUB_EXIT code, STUB_STDOUT/STUB_STDERR hex bytes, STUB_STDIN=1 records stdin,
-# STUB_ALLOC_MB allocates and records MemoryError. Every run leaves STUB_OUT/<pid>.json (at start, rewritten at the end).
+# STUB_ALLOC_MB allocates and records MemoryError, STUB_COUNT=1 records INT/TERM/HUP instead of dying of them.
+# Every run leaves STUB_OUT/<pid>.json (at start, rewritten at the end).
 STUB = r'''#!%s
-import json, os, resource, sys, time
-rec = {"pid": os.getpid(), "args": sys.argv[1:], "rlimit": list(resource.getrlimit(resource.RLIMIT_DATA)), "start": time.time()}
+import json, os, resource, signal, sys, time
+rec = {"pid": os.getpid(), "args": sys.argv[1:], "rlimit": list(resource.getrlimit(resource.RLIMIT_DATA)), "start": time.time(),
+       "hup_ignored": signal.getsignal(signal.SIGHUP) is signal.SIG_IGN, "signals": []}
+if os.environ.get("STUB_COUNT"):
+    for s in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+        signal.signal(s, lambda n, f: rec["signals"].append(n))
 path = os.path.join(os.environ["STUB_OUT"], "%%d.json" %% os.getpid())
 def save():
     with open(path + ".tmp", "w") as f:
@@ -82,9 +88,10 @@ class F8Ffmpeg(unittest.TestCase):
         e.update({k: str(v) for k, v in kw.items()})
         return e
 
-    def start(self, args, stdin=subprocess.DEVNULL, **kw):
+    def start(self, args, stdin=subprocess.DEVNULL, preexec_fn=None, start_new_session=False, **kw):
         return subprocess.Popen([sys.executable, "-B", TOOL] + args, env=self.env(**kw), stdin=stdin,
-                                stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+                                stdout=subprocess.PIPE, stderr=subprocess.PIPE, preexec_fn=preexec_fn,
+                                start_new_session=start_new_session)
 
     def run_tool(self, args, input=None, **kw):
         p = self.start(args, stdin=subprocess.PIPE if input is not None else subprocess.DEVNULL, **kw)
@@ -97,6 +104,10 @@ class F8Ffmpeg(unittest.TestCase):
             with open(path) as f:
                 recs.append(json.load(f))
         return sorted(recs, key=lambda r: r["start"])
+
+    def clear_runs(self):
+        for path in glob.glob(os.path.join(self.out, "*.json")):
+            os.remove(path)
 
     def one_run(self):
         recs = self.runs()
@@ -181,6 +192,40 @@ class F8Ffmpeg(unittest.TestCase):
         self.assertEqual(r["rlimit"], [300 * MiB, 300 * MiB])
         self.assertTrue(r["memerror"], "a 1200 MB allocation succeeded under a 300 MB RLIMIT_DATA")
 
+    def test_lower_limit_of_the_caller_is_kept(self):
+        for name, pair in (("soft", (400 * MiB, resource.RLIM_INFINITY)), ("hard", (500 * MiB, 500 * MiB))):
+            with self.subTest(name):
+                self.clear_runs()
+                p = self.start(["-i", "in.mp4", "out.mp4"],
+                               preexec_fn=lambda: resource.setrlimit(resource.RLIMIT_DATA, pair))
+                _, err = p.communicate(timeout=30)
+                self.assertEqual(p.returncode, 0, err)
+                self.assertEqual(self.one_run()["rlimit"], [pair[0], pair[0]])
+
+    def test_memory_arriving_ends_the_wait(self):
+        self.meminfo(2500)
+        p = self.start(["-i", "in.mp4", "out.mp4"], F8_FFMPEG_WAIT=4)
+        self.assertIn(b"f8-ffmpeg: waiting for memory: MemAvailable 2500 MB, need 3000 MB", p.stderr.readline())
+        self.meminfo(4000)
+        _, err = p.communicate(timeout=30)
+        self.assertEqual(p.returncode, 0, err)
+        self.assertEqual(self.one_run()["rlimit"], [2000 * MiB, 2000 * MiB])
+
+    def test_vmdata_near_the_cap_fails_without_a_message(self):
+        # 250 MB allocated and kept under a 300 MB cap, nothing on stderr (as ffmpeg -v quiet): only VmData shows it.
+        rc, _, err = self.run_tool(["-i", "in.mp4", "out.mp4"], F8_FFMPEG_CAP_MB=300, STUB_ALLOC_MB=250, STUB_SLEEP=0.6)
+        self.assertFalse(self.one_run()["memerror"])
+        self.assertEqual(rc, 70, err)
+        self.assertIn(b"f8-ffmpeg: memory cap of 300 MB reached", err)
+        self.assertEqual(self.usage_rows()[0][8], "1")
+
+    def test_vmdata_far_from_the_cap_passes(self):
+        rc, _, err = self.run_tool(["-i", "in.mp4", "out.mp4"], F8_FFMPEG_CAP_MB=300, STUB_ALLOC_MB=100, STUB_SLEEP=0.6)
+        self.assertEqual((rc, err), (0, b""))
+        row = self.usage_rows()[0]
+        self.assertEqual(row[8], "0")
+        self.assertGreaterEqual(int(row[5]), 100)  # the peak was sampled
+
     # --- lock --------------------------------------------------------------------------------------------------------
     def two_at_once(self, **kw):
         ps = [self.start(["-i", f"in{i}.mp4", f"out{i}.mp4"], STUB_SLEEP=1, **kw) for i in (1, 2)]
@@ -209,6 +254,46 @@ class F8Ffmpeg(unittest.TestCase):
         self.assertEqual(self.runs(), [])
         with open(self.lock + ".info") as f:
             self.assertEqual(f.read(), "4242 -i held.mp4 by someone else")  # a waiter never empties the holder's info
+
+    def test_holder_writes_its_pid_and_command(self):
+        p = self.start(["-i", "in.mp4", "out.mp4"], STUB_SLEEP=1)
+        self.wait_started()
+        with open(self.lock + ".info") as f:
+            self.assertEqual(f.read(), f"{p.pid} -i in.mp4 out.mp4")
+        p.communicate(timeout=30)
+
+    def test_signal_while_waiting_ends_the_wrapper(self):
+        self.hold_lock()
+        p = self.start(["-i", "in.mp4", "out.mp4"], F8_FFMPEG_WAIT=60)
+        self.addCleanup(lambda: p.poll() is None and p.kill())
+        self.assertIn(b"f8-ffmpeg: waiting for", p.stderr.readline())
+        p.send_signal(signal.SIGTERM)
+        p.communicate(timeout=5)
+        self.assertEqual(p.returncode, -signal.SIGTERM)
+        self.assertEqual(self.runs(), [])
+
+    def test_progress_to_stdout_is_not_a_pipe_output(self):
+        self.hold_lock()
+        rc, _, err = self.run_tool(["-i", "in.mp4", "-progress", "pipe:1", "out.mp4"], F8_FFMPEG_WAIT=1)
+        self.assertEqual(rc, 75, err)
+        self.assertEqual(self.runs(), [])
+
+    def test_dev_stdin_skips_lock(self):
+        self.hold_lock()
+        rc, _, err = self.run_tool(["-f", "s16le", "-i", "/dev/stdin", "out.wav"], input=b"pcm", F8_FFMPEG_WAIT=1)
+        self.assertEqual(rc, 0, err)
+        self.assertEqual(self.usage_rows()[0][9], "nolock")
+
+    def test_socket_input_skips_lock(self):
+        self.hold_lock()
+        ours, theirs = socket.socketpair()
+        p = self.start(["-f", "s16le", "-i", "-", "out.wav"], stdin=theirs, F8_FFMPEG_WAIT=1, STUB_STDIN=1)
+        theirs.close()
+        ours.sendall(b"pcm")
+        ours.close()
+        _, err = p.communicate(timeout=30)
+        self.assertEqual(p.returncode, 0, err)
+        self.assertEqual(self.one_run()["stdin"], b"pcm".hex())
 
     def test_pipe_input_skips_lock(self):
         self.hold_lock()
@@ -270,8 +355,54 @@ class F8Ffmpeg(unittest.TestCase):
         pid = self.wait_started()
         p.send_signal(signal.SIGTERM)
         p.communicate(timeout=3)
-        self.assertEqual(p.returncode, 143)
+        self.assertEqual(p.returncode, -signal.SIGTERM)  # ends as the stub did: by the signal
         self.assertTrue(gone(pid))
+        self.assertEqual(self.usage_rows()[0][1], "143")
+
+    def test_each_signal_reaches_ffmpeg_once(self):
+        for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+            with self.subTest(sig.name):
+                self.clear_runs()
+                p = self.start(["-i", "in.mp4", "out.mp4"], STUB_SLEEP=1, STUB_COUNT=1, STUB_EXIT=6)
+                self.wait_started()
+                p.send_signal(sig)
+                p.communicate(timeout=10)
+                self.assertEqual(p.returncode, 6)
+                self.assertEqual(self.one_run()["signals"], [sig])
+
+    def test_terminal_interrupt_is_not_sent_twice(self):
+        # Ctrl-C on a terminal: the kernel signals the whole foreground group, wrapper and ffmpeg alike.
+        import pty
+        import termios
+        try:
+            master, slave = pty.openpty()
+        except OSError as e:
+            self.skipTest(f"no pty here: {e}")
+        self.addCleanup(os.close, master)
+
+        def own_terminal():
+            os.setsid()
+            fcntl.ioctl(slave, termios.TIOCSCTTY, 0)
+
+        p = self.start(["-i", "in.mp4", "out.mp4"], stdin=slave, preexec_fn=own_terminal, STUB_SLEEP=1, STUB_COUNT=1)
+        os.close(slave)
+        self.wait_started()
+        os.write(master, b"\x03")
+        _, err = p.communicate(timeout=10)
+        self.assertEqual(p.returncode, 0, err)
+        self.assertEqual(self.one_run()["signals"], [signal.SIGINT])
+
+    def test_ignored_hangup_stays_ignored(self):
+        # nohup ffmpeg ... &, then the terminal goes away: the hang-up reaches the whole process group.
+        p = self.start(["-i", "in.mp4", "out.mp4"], start_new_session=True, STUB_SLEEP=1, STUB_EXIT=6,
+                       preexec_fn=lambda: signal.signal(signal.SIGHUP, signal.SIG_IGN))
+        self.wait_started()
+        os.killpg(p.pid, signal.SIGHUP)
+        p.communicate(timeout=10)
+        self.assertEqual(p.returncode, 6)
+        r = self.one_run()
+        self.assertTrue(r["hup_ignored"])
+        self.assertIn("end", r)
 
     def test_sigkill_kills_child(self):
         try:
@@ -296,6 +427,28 @@ class F8Ffmpeg(unittest.TestCase):
             rc, _, err = self.run_tool(["-i", "in.mp4", "out.mp4"], F8_FFMPEG_REAL=real)
             self.assertEqual(rc, 2)
             self.assertIn(b"f8-ffmpeg: F8_FFMPEG_REAL points at the wrapper", err)
+
+
+    def test_ignored_hangup_does_not_end_the_wait(self):
+        self.hold_lock()
+        p = self.start(["-i", "in.mp4", "out.mp4"], start_new_session=True, F8_FFMPEG_WAIT=2,
+                       preexec_fn=lambda: signal.signal(signal.SIGHUP, signal.SIG_IGN))
+        self.addCleanup(lambda: p.poll() is None and p.kill())
+        self.assertIn(b"f8-ffmpeg: waiting for", p.stderr.readline())
+        os.killpg(p.pid, signal.SIGHUP)
+        p.communicate(timeout=10)
+        self.assertEqual(p.returncode, 75)  # still waiting when the time ran out, not ended by the hang-up
+
+    def test_bad_settings_exit_2(self):
+        for kw, word in ((dict(F8_FFMPEG_WAIT="soon"), b"F8_FFMPEG_WAIT is not a whole number"),
+                         (dict(F8_FFMPEG_CAP_MB=0), b"F8_FFMPEG_CAP_MB must be at least 1"),
+                         (dict(F8_FFMPEG_MAX_MB=-5), b"F8_FFMPEG_MAX_MB must be at least 1"),
+                         (dict(F8_FFMPEG_REAL=os.path.join(self.d, "absent")), b"real ffmpeg not found")):
+            with self.subTest(**kw):
+                rc, _, err = self.run_tool(["-i", "in.mp4", "out.mp4"], **kw)
+                self.assertEqual(rc, 2)
+                self.assertIn(b"f8-ffmpeg: " + word, err)
+                self.assertEqual(self.runs(), [])
 
 
 if __name__ == "__main__":
