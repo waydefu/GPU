@@ -2480,6 +2480,7 @@ struct Judge<'a> {
     seg_end: String, // separator after the current segment: a word cut by a backtick continues with unknown output
     tick_open: bool, // the segment ended at an opening backtick: its output adds words
     spread: Vec<String>, // the words expand gave that an expansion split into more (`merg$x`, x='e -X PUT')
+    splitting: bool, // in the second reading of a command word a variable splits (command)
     client: String, // set for Codex/Hermes/AGY input (see to_claude)
     queued: bool, // inside the `bash -c`/eval text or here-doc of an f8-heavy/f8-shot command
     heavy: Vec<(usize, String)>, // (class 0-4 = H1-H5, word) of the heavy commands not run through f8-heavy
@@ -3195,15 +3196,20 @@ impl Judge<'_> {
             len0 - a.len()
         };
         while let Some(first) = a.first() {
-            if spread.contains(first) {
+            if !self.splitting && spread.contains(first) {
                 let parts = py_split(first);
                 if parts.len() > 1 {
                     // `gh$x`, x=' api': bash runs the words it splits into. Read a second time with them, on copies
-                    // (time_read), so that reading only adds denies: this one goes on with the word whole (88c01f5)
+                    // (time_read), so that reading only adds denies: this one goes on with the word whole (88c01f5).
+                    // That reading expands the words again (a `$y` in the value too: more denies only) and splits
+                    // none: `x=' nice$x'; nice$x` would split for ever
                     let mut t2: Vec<String> = args[..args.len() - a.len()].to_vec();
                     t2.extend(parts);
                     t2.extend(a[1..].iter().cloned());
-                    self.time_read(&t2, ctx, on_device, depth)?;
+                    self.splitting = true;
+                    let r = self.time_read(&t2, ctx, on_device, depth);
+                    self.splitting = false;
+                    r?;
                 }
             }
             let b = basename(first);
@@ -4864,6 +4870,8 @@ const INTMAX: i128 = i64::MAX as i128;
 const INTMIN: i128 = i64::MIN as i128;
 const BRACE_BS: char = '\0'; // a backslash a letter sequence made (bash cannot hold a NUL in a command)
 const BRACE_DELIM: &str = " \t\n;&|()<>";
+/// Python REDIR_OPS: the redirection operators, longest first.
+const REDIR_OPS: [&str; 12] = ["<<<", "<<-", "&>>", "<<", "<&", "<>", ">>", ">&", ">|", "&>", "<", ">"];
 const SH_DEPTH: u32 = 64; // nesting of quotes and substitutions sh_part_end follows; deeper, the rest is one part
 const BRACE_DEPTH: u32 = 200; // brace groups brace_expand follows (each recurses); more: BraceBig
 
@@ -4999,22 +5007,52 @@ fn heredoc_word(t: &[char], i: usize, d: u32) -> (Vec<char>, bool, usize) {
         let p = if "\\'\"`$".contains(t[j]) { sh_part_end(t, j, d) } else { None };
         j = p.unwrap_or(j + 1);
     }
-    let (mut dl, mut q) = (Vec::new(), k);
-    while q < j {
-        if t[q] == '\\' && q + 1 < j {
-            if t[q + 1] != '\n' {
-                // a backslash-newline is a line continuation
-                dl.push(t[q + 1]);
+    (heredoc_unquote(&t[k..j]), tabs, j)
+}
+
+/// Python heredoc_unquote: bash's quote removal on a here-doc's word.
+fn heredoc_unquote(s: &[char]) -> Vec<char> {
+    let (n, mut i, mut out) = (s.len(), 0usize, Vec::new());
+    while i < n {
+        let c = s[i];
+        if c == '\\' {
+            if i + 1 >= n {
+                out.push(c);
+            } else if s[i + 1] != '\n' {
+                out.push(s[i + 1]);
             }
-            q += 2;
+            i += 2;
+        } else if c == '\'' {
+            let e = find_char(s, '\'', i + 1).unwrap_or(n);
+            out.extend(&s[i + 1..e]);
+            i = e + 1;
+        } else if starts_at(s, i, "$'") {
+            let mut j = i + 2;
+            while j < n && s[j] != '\'' {
+                j += if s[j] == '\\' { 2 } else { 1 };
+            }
+            out.extend(&s[i + 2..j.min(n)]);
+            i = j + 1;
+        } else if c == '"' || starts_at(s, i, "$\"") {
+            let mut j = i + if c == '$' { 2 } else { 1 };
+            while j < n && s[j] != '"' {
+                if s[j] == '\\' && j + 1 < n && "$`\"\\\n".contains(s[j + 1]) {
+                    if s[j + 1] != '\n' {
+                        out.push(s[j + 1]);
+                    }
+                    j += 2;
+                } else {
+                    out.push(s[j]);
+                    j += 1;
+                }
+            }
+            i = j + 1;
         } else {
-            if t[q] != '\'' && t[q] != '"' {
-                dl.push(t[q]);
-            }
-            q += 1;
+            out.push(c);
+            i += 1;
         }
     }
-    (dl, tabs, j)
+    out
 }
 
 /// Python heredoc_skip: t[i] starts the line after one with the here-docs hd: the index after their bodies.
@@ -5412,10 +5450,8 @@ fn brace_view_in(t: &[char], cap: usize, d: u32) -> Result<String, BraceBig> {
         }
         if (c == '<' || c == '>') && t.get(i + 1) != Some(&'(') || c == '&' && t.get(i + 1) == Some(&'>') {
             // a redirection operator
-            let mut e = i + 1;
-            while e < n && "<>&|-".contains(t[e]) && e - i < 3 {
-                e += 1;
-            }
+            let op_s = REDIR_OPS.iter().find(|o| starts_at(t, i, o)).copied().unwrap_or("<");
+            let e = i + op_s.chars().count();
             let op = &t[i..e];
             if starts_at(op, 0, "<<") && !starts_at(op, 0, "<<<") {
                 // a here-doc: its word names the end line
@@ -5425,6 +5461,13 @@ fn brace_view_in(t: &[char], cap: usize, d: u32) -> Result<String, BraceBig> {
                 }
                 out.extend(&t[i..j]);
                 (i, ws) = (j, false);
+                continue;
+            }
+            if (op_s == "<&" || op_s == ">&") && t.get(e) == Some(&'-') {
+                // `2>&-` closes: the next word is no target
+                out.extend(op);
+                out.push('-');
+                (i, ws) = (e + 1, true);
                 continue;
             }
             out.extend(op);
@@ -5486,7 +5529,12 @@ fn brace_view_in(t: &[char], cap: usize, d: u32) -> Result<String, BraceBig> {
             size += w.len() as i128 - (j - i) as i128;
             out.extend(&w);
         } else {
-            let words: Vec<String> = brace_expand(&w, cap, 0)?.iter().map(|x| brace_word(x)).collect();
+            // a made word starting with `#` is no comment to bash: escaped so that it is none when read again
+            let words: Vec<String> = brace_expand(&w, cap, 0)?
+                .iter()
+                .map(|x| brace_word(x))
+                .map(|x| if x.starts_with('#') { format!("\\{x}") } else { x })
+                .collect();
             size += words.len() as i128 + chars_len(&words) as i128 - (j - i) as i128;
             out.push_str(&words.join(" "));
         }
@@ -6559,6 +6607,7 @@ impl<'a> Judge<'a> {
             seg_end: String::new(),
             tick_open: false,
             spread: Vec::new(),
+            splitting: false,
             client: client.to_string(),
             queued: false,
             heavy: Vec::new(),

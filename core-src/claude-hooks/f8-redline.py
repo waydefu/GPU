@@ -1515,6 +1515,7 @@ BRACE_DELIM = ' \t\n;&|()<>'
 ASSIGN_WORD = re.compile(r'[A-Za-z_][A-Za-z0-9_]*(?:\[[^\]]*\])?\+?=')
 
 
+REDIR_OPS = ('<<<', '<<-', '&>>', '<<', '<&', '<>', '>>', '>&', '>|', '&>', '<', '>')  # longest first
 SH_DEPTH = 64  # nesting of quotes and substitutions sh_part_end follows; deeper, the rest of the text is one part
 
 
@@ -1599,7 +1600,7 @@ def sh_close(t, j, opn, close, d=0, cmt=True):
 
 def heredoc_word(t, i, d=0):
     """t[i:] starts `<<` or `<<-` (not `<<<`): (the end line of the here-doc, its leading tabs stripped, the index
-    after the word). Quotes go; a backslash-newline is a line continuation and goes, as bash reads it."""
+    after the word). Quotes go as bash removes them (heredoc_unquote)."""
     n, tabs = len(t), t.startswith('<<-', i)
     k = i + (3 if tabs else 2)
     while k < n and t[k] in ' \t':
@@ -1608,8 +1609,47 @@ def heredoc_word(t, i, d=0):
     while j < n and t[j] not in BRACE_DELIM:
         p = sh_part_end(t, j, d) if t[j] in '\\\'"`$' else None
         j = j + 1 if p is None else p
-    end = re.sub(r'\\(.)|[\'"]', lambda m: '' if m.group(1) == '\n' else m.group(1) or '', t[k:j], flags=re.S)
-    return end, tabs, j
+    return heredoc_unquote(t[k:j]), tabs, j
+
+
+def heredoc_unquote(s):
+    """bash's quote removal on a here-doc's word: '..' and $'..' keep what is in them, ".." and $".." drop a backslash
+    only before $ ` " \\ or a newline, an unquoted backslash escapes the next character, a backslash-newline goes."""
+    out, i, n = [], 0, len(s)
+    while i < n:
+        c = s[i]
+        if c == '\\':
+            if i + 1 >= n:
+                out.append(c)
+            elif s[i + 1] != '\n':
+                out.append(s[i + 1])
+            i += 2
+        elif c == "'":
+            e = s.find("'", i + 1)
+            e = n if e < 0 else e
+            out.append(s[i + 1:e])
+            i = e + 1
+        elif s.startswith("$'", i):
+            j = i + 2
+            while j < n and s[j] != "'":
+                j += 2 if s[j] == '\\' else 1
+            out.append(s[i + 2:min(j, n)])
+            i = j + 1
+        elif c == '"' or s.startswith('$"', i):
+            j = i + (2 if c == '$' else 1)
+            while j < n and s[j] != '"':
+                if s[j] == '\\' and j + 1 < n and s[j + 1] in '$`"\\\n':
+                    if s[j + 1] != '\n':
+                        out.append(s[j + 1])
+                    j += 2
+                else:
+                    out.append(s[j])
+                    j += 1
+            i = j + 1
+        else:
+            out.append(c)
+            i += 1
+    return ''.join(out)
 
 
 def heredoc_skip(t, i, hd):
@@ -1903,16 +1943,18 @@ def brace_view(text, cap, d=0):
                 i, hd, ws, cmd = e, [], True, True
                 continue
             if c in '<>' and text[i + 1:i + 2] != '(' or c == '&' and text[i + 1:i + 2] == '>':  # a redirection
-                e = i + 1
-                while e < n and text[e] in '<>&|-' and e - i < 3:
-                    e += 1
-                op = text[i:e]
+                op = next(o for o in REDIR_OPS if text.startswith(o, i))
+                e = i + len(op)
                 if op.startswith('<<') and not op.startswith('<<<'):  # a here-doc: its word names the end line
                     end, tabs, j = heredoc_word(text, i)
                     if end:
                         hd.append((end, tabs))
                     out.append(text[i:j])
                     i, ws = j, False
+                    continue
+                if op in ('<&', '>&') and text[e:e + 1] == '-':  # `2>&-` closes: the next word is no target
+                    out.append(op + '-')
+                    i, ws = e + 1, True
                     continue
                 out.append(op)
                 i, ws, opword = e, True, True
@@ -1959,7 +2001,8 @@ def brace_view(text, cap, d=0):
                 out.append(w)
                 size += len(w) - (j - i)
             else:
-                words = [brace_word(x) for x in brace_expand(w, cap)]
+                # a made word starting with `#` is no comment to bash: escaped so that it is none when read again
+                words = ['\\' + x if x.startswith('#') else x for x in map(brace_word, brace_expand(w, cap))]
                 size += len(words) + sum(map(len, words)) - (j - i)
                 out.append(' '.join(words))
             if size > cap:
@@ -2286,6 +2329,7 @@ class Judge:
         self.seg_end = ""
         self.tick_open = False  # the segment ended at an opening backtick: its output adds words
         self.spread = []  # the words expand gave that an expansion split into more (`merg$x`, x='e -X PUT')
+        self.splitting = False  # in the second reading of a command word a variable splits (command)
         self.cwd0 = ""  # the session's cwd from the hook input; commands without a `cd` run there
         self.client = ""  # set for Codex/Hermes/AGY input (see to_claude)
         self.passes = passes or Passes()
@@ -2892,10 +2936,16 @@ class Judge:
         env, in_xargs, queued, home_off, xrepl, xopts = {}, False, False, False, "", []
         args0 = args
         while args:
-            if args[0] in spread and len(args[0].split()) > 1:
+            if not self.splitting and args[0] in spread and len(args[0].split()) > 1:
                 # `gh$x`, x=' api': bash runs the words it splits into. Read a second time with them, on copies
-                # (time_read), so that reading only adds denies: this one goes on with the word whole (88c01f5)
-                self.time_read(args0[:len(args0) - len(args)] + args[0].split() + args[1:], ctx, on_device, depth)
+                # (time_read), so that reading only adds denies: this one goes on with the word whole (88c01f5).
+                # That reading expands the words again (a `$y` in the value too: more denies only) and splits
+                # none: `x=' nice$x'; nice$x` would split for ever
+                self.splitting = True
+                try:
+                    self.time_read(args0[:len(args0) - len(args)] + args[0].split() + args[1:], ctx, on_device, depth)
+                finally:
+                    self.splitting = False
             a, b = args[0], os.path.basename(args[0])
             if b == "time" and args[1:2] and args[1].startswith('-'):
                 # bash runs the word after time's options. 88c01f5 goes on with the option as the command word (below):

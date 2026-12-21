@@ -1998,3 +1998,19 @@ allow	Bash	echo $(( 16#ff )) {a,b}
 allow	Bash	x=$(cat <<'EOF'\n)\nEOF\n); echo {a,b}
 allow	Bash	diff <(ls {a,b}) <(ls c)
 allow	Bash	ls {a,b} &>/dev/null
+deny	Bash	x=' env$x'; env$x true; git push origin main
+deny	Bash	gh pr >- {merge,} 5
+deny	Bash	git 2>&- {push,} origin main
+deny	Bash	gh api repos/o/r/pulls/1/merge 2>&- {-XPUT,-fa=b}
+deny	Bash	>- {gh,} pr merge 5
+deny	Bash	cat <<"E\x"\nbody\nE\x\ngh {pr,merge} 5
+deny	Bash	cat <<$'E'\nE\ngit {push,} origin main
+deny	Bash	cat <<'E\x'\nE\x\ngh {pr,merge} 5
+deny	Bash	cat <<$"E"\nE\ngh {pr,merge} 5
+deny	Bash	echo {a,#}; gh {pr,merge} 5
+deny	Bash	echo {#,a}; git {pu,}sh origin main
+deny	Bash	printf %s {a,#x} && gh {pr,merge} 5
+allow	Bash	x=' nice$x'; nice$x echo hi
+allow	Bash	ls {a,b} 2>&-
+allow	Bash	echo {a,#}
+allow	Bash	cat <<"E\x"\n{a,b}\nE\x\necho ok
