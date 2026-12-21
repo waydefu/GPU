@@ -12,4 +12,10 @@ export __EGL_VENDOR_LIBRARY_FILENAMES=/opt/mesa-kgsl/share/glvnd/egl_vendor.d/50
 export __GLX_VENDOR_LIBRARY_NAME=mesa
 export MESA_LOADER_DRIVER_OVERRIDE=zink
 export GALLIUM_DRIVER=zink
+# EGL on X: Termux:X11's DRI3 hands out no device fd, so Mesa's kopper init fails, EGL falls back to the
+# software loader (still zink, see GALLIUM_DRIVER) and zink_flush_frontbuffer drops every frame: a black or
+# blank window. LIBGL_KOPPER_DRI2=1 skips that device check and presents through the Vulkan WSI instead.
+# Evidence: evidence/session/egl-kopper-20261221 (test client), egl-kopper-03-20261221 (Electron app).
+# In GLX it only keeps zink when the server lacks DRI3 multibuffer. Previous version: f8-gpu.bak-20261221.
+export LIBGL_KOPPER_DRI2=1
 exec "$@"
