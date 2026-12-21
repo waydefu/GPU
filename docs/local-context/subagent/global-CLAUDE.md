@@ -22,7 +22,10 @@
 
 日常工作全由代理執行，使用者只負責驗收、使用與決策。只有四類要先問：
 
-1. **Stable `:1`／`com.termux.x11` 的 GPU 與顯示實驗：永不做**。不替換、不重裝、不強制停止 `com.termux.x11`，不改 `:1` X server 的啟動方式，不把實驗 APK、DDX、renderer 或 GPU 測試程式用到 `:1`（實驗只在 `:3`／`com.waydefu.x11gpu`）。`:1` 上的日常維修（鍵盤、輸入法、XFCE 設定、重開程式）直接做（使用者 2026-12-08）。
+1. **Stable `:1`／`com.termux.x11`：壞了救不回來的不做**（使用者 2026-12-21 放寬：「只要小工具能重新打開的，能重新叫到 agent 來修或是可逆的，我基本上都沒有問題」；原本的「永不做」是因為曾有實驗讓整個桌面消失，連桌面小工具都重開不了）。
+   - 可以直接做：在 `:1` 跑 GPU 程式或已在 `:3` 驗證過的工具（例如 WebGPU 瀏覽器），前提是出事後桌面小工具能重開桌面、或代理能修、或改動可逆；做之前寫下回復方法。`:1` 上的日常維修（鍵盤、輸入法、XFCE 設定、重開程式）照舊直接做（使用者 2026-12-08）。
+   - 仍要先問：替換、重裝 `com.termux.x11`，改 `:1` X server 的啟動方式，或其他可能讓小工具重開不了桌面的事；除非事先在 `:3` 驗證過能讓小工具重開桌面的回退步驟。新的實驗（還沒在 `:3` 跑過的 APK、DDX、renderer）先在 `:3`／`com.waydefu.x11gpu` 做。
+   - redline hook 的 `stable`／`display`／`gpu-client` 規則目前仍寫死擋下 `:1` 的 GPU 程式；hook 改版前照它擋，改它屬第 2 類。
 2. **部署或改動現役工具**：`proot-fast8`、`f8-shard`、`f8-offload`、`f8d7`、`f8-git`、redline hook、Hybrid 2.0。
 3. **花錢，或不可逆的刪除**。
 4. **對外新增公開內容**：新 repo、向別人的 repo 發 PR／issue、代發訊息。
@@ -90,7 +93,7 @@
 
 ## 機器事實
 
-- 機器事實以 Serena 共用記憶為準（`/root/.serena/memories/global/`，直接讀檔）。碰裝置、GUI／桌面、X11、ADB、Termux 系統層或吃資源的工作前，先讀其中的 `f8-workstation.md`（機器紅線：Stable `:1` 不接受 GPU／顯示實驗）。同一個資料夾還有 `f8-adb`、`no-guess-search`、`art-jit-crash-triage`、`dispatch-roster`、`hybrid2-tools`，直接讀檔。
+- 機器事實以 Serena 共用記憶為準（`/root/.serena/memories/global/`，直接讀檔）。碰裝置、GUI／桌面、X11、ADB、Termux 系統層或吃資源的工作前，先讀其中的 `f8-workstation.md`（機器紅線：Stable `:1` 上救不回來的事不做）。同一個資料夾還有 `f8-adb`、`no-guess-search`、`art-jit-crash-triage`、`dispatch-roster`、`hybrid2-tools`，直接讀檔。
 - 帶日期的量測值會過時，要精確數字就現場量。
 - 專案的紅線與交接在專案的 `AGENTS.md`／`HANDOFF.md`／`.claude/rules/`。
 
