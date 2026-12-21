@@ -14,7 +14,7 @@ FIX -> KOPPER_DRI2_FIX_WORKS
 | attempt | 結果 | 說明 |
 |---|---|---|
 | run-01 | `OPSTREAM_BLOCKED x_root_size 1200x2239`（exit 3） | 段落腳本前停下，不消耗；見凍結檔修訂 1 |
-| run-02（第一次）| `OPSTREAM_BLOCKED host_resources`（exit 3） | `safe-run.sh` 記憶體下限 4500 MB 未達，在建立 `run-02` 目錄前就停（目錄不存在，未啟動 X3），不消耗；記憶體回升後以同一參數重跑 |
+| run-02（第一次）| `OPSTREAM_BLOCKED host_resources`（exit 3） | `safe-run.sh` 記憶體下限 4500 MB 未達，在建立 `run-02` 目錄前就停（目錄不存在，未啟動 X3），不消耗；記憶體回升後以同一參數重跑。這次的原始輸出沒有留下（`run-02.runner.log` 被重跑覆蓋），只有本表的敘述；執行器 `run-gl-bench.sh` 的 `refuse "host_resources"` 在 `mkdir -p "$EVIDENCE"` 之前，與「目錄不存在」一致 |
 | run-02 | `CMD_CAPTURED`（exit 0） | 判決依據 |
 
 ## run-02 數據
@@ -26,7 +26,7 @@ FIX -> KOPPER_DRI2_FIX_WORKS
 
 - `egl-base.log`：`DRI3 error: Could not get DRI3 device`，接著 `EGL user error 0x3001 (EGL_NOT_INITIALIZED) in eglInitialize: DRI2: failed to setup EGLDevice`（H1 第 2 步），之後 `GL_RENDERER "zink Vulkan 1.4(Adreno (TM) 840 (MESA_TURNIP))"`（第 3 步：退回軟體路徑後仍是 zink）。程式回報 11252 幀、無 GL 錯誤，但 X 端沒有收到任何一幀（第 4 步）。
 - `egl-kopper.log`：沒有 DRI3 錯誤，renderer 相同；X 端收到 4719 次 `PresentPixmap`，與程式回報的 4719 幀一致。
-- X 請求分布（`req_count.so`，資訊）：`egl-base` 只有 DRI3 QueryVersion／Open 各 2 次、Present QueryVersion 2 次、MIT-SHM 探測，沒有任何交畫面請求；`egl-kopper` 與 `vk` 同一型態（DRI3 PixmapFromBuffers、XFIXES、SYNC fence、`Present:1` 每幀一次）。
+- X 請求分布（`req_count.so`，資訊）：`egl-base` 只有 DRI3 QueryVersion／Open 各 2 次、Present QueryVersion 2 次、MIT-SHM 探測，沒有任何交畫面請求；`egl-kopper` 與 `vk` 都有 DRI3 PixmapFromBuffers、XFIXES 與每幀一次 `Present:1`；`egl-kopper` 另有 SYNC（op 17）與 XFIXES op 10 各 3 次，`vk` 沒有。
 - fps 只是資訊：`egl-base` 的 1875 fps 是沒交出去的幀，不能拿來比；`egl-kopper` 786 fps 對 `vk` 1657 fps，差在 GL→Vulkan 轉譯與 kopper 的同步，本 attempt 不判。
 
 ## 安全與清理
@@ -47,3 +47,7 @@ FIX -> KOPPER_DRI2_FIX_WORKS
 - `:1`（官方 termux-x11）上的行為。
 - GLX 路徑、Chromium／Electron／SDL 等實際程式。
 - 長時間穩定性與記憶體。
+
+## 勘誤（PR #282 審查後、合併前；凍結檔不改）
+- 凍結檔修訂 1 的標題寫「12:5x」，實際提交時間是 12:49:41（`bf56cff`）；順序不變：run-01 12:49:03–12:49:16 → 修訂 12:49:41 → run-02 `logcat_since` 12:52:36。
+- 同一段寫「logcat、mem-guard 皆已結束」，而 `run-01.runner.log` 有 `STOP logcat pid 17512 still alive after TERM`。結束後另外查過 `/proc/17512` 已不存在，也沒有 X3、logcat、mem-guard 程序，但這次查證沒有存成檔案。run-02 的同類查證（本檔「安全與清理」最後兩項）同樣只有當時的指令輸出，沒有檔案。
