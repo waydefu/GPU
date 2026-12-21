@@ -98,3 +98,17 @@ WEBGPU-DIAG-01（`evidence/session/webgpu-diag-20261221/`，waydefu/GPU#292）�
 ## 公開的子集（照 WEBGPU-DIAG-01）
 
 不公開：`raw-logcat.txt`、`*.json.raw`、`activity-threads.txt`、`x3-threads*`、截圖 `*.png`、位址空間保留紀錄 `vas-*.log`、對照組的合成輸入。`sha256sums.txt` 仍是完整的本地清單。
+
+## 補充 1（2026-12-21，Xvfb 試跑之後、任何 `:3` 執行之前）
+
+1. **Xvfb `:93` 試跑的結果**（`GAME_S=180`，只看管線）：
+   - 瀏覽器起得來，`INFO` 是 ANGLE Vulkan／Adreno 840，遊戲頁載入成功，`probe` 每 60 秒有值，結束後沒有殘留程序。
+   - 但遊戲 180 秒都停在「準備中」：`#fps` 一直是「—」，gpu 程序的轉接層紀錄沒有任何 tick（submit 少於 64 次），`ADAPTER` 呼叫 25 秒逾時（`cdp_timeout_25s`）。
+   - 為了分辨是遊戲還是 Xvfb 的問題，在同一個 Xvfb 上用同樣旗標開 WEBGPU-DIAG-01 的 `bench.html?w=webgpu`：一樣拿不到結果（`ok:false, frames:0`），`requestAdapter` 一樣 25 秒逾時。這個頁面在 WEBGPU-DIAG-01 的 `:3` 上是 `WEBGPU_ON_ADRENO`。
+   - 推論：Xvfb 上的 WebGPU adapter 要求不會完成，問題不在遊戲；但沒有在 `:3` 上證實遊戲能起來。
+   - 該瀏覽器（pid 20109，`--user-data-dir=.../wd/smoke2/profile`）以 SIGTERM 結束，沒有殘留。
+2. 因此在正式執行前，加一次 **`:3` 管線試跑**：用 `s-chain.sh` 原樣、只把 `GAME_S` 設成 180、`EB_RUN=trial-01`。
+   - 目的只有一個：確認遊戲在 `:3` 上離開「準備中」、submit 有在增加、`ADAPTER` 有值。
+   - 試跑資料**不判讀**：180 秒全在暖機區段（t < 300），`s-judge.py` 只讀 `run-01`。
+   - 試跑要是一樣卡在「準備中」，就不跑 45 分鐘，直接照判讀規則記 `WEBGPU_NOT_ON_ADRENO`／`INVALID_NO_LOAD` 的原因並結案。
+3. `s-chain.sh` 改一處：把 `GAME_S` 傳給 cell（預設仍是 2700），其餘不動。判讀規則、門檻、取樣器都沒改。

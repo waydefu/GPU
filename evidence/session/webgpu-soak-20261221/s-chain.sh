@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # WEBGPU-SOAK-01 chain (see WEBGPU-SOAK-01-FREEZE.md), derived from webgpu-diag-20261221/d-chain.sh. Changes: the cell is
 # s-cell.sh, the variant list is "s-shim-game", the cell limit is 3300 s (runner) / 3600 s (outer) instead of 300 / 480.
+# Amendment 1: GAME_S is passed to the cell (default 2700; the :3 pipeline trial uses 180).
 # Before each: MemAvailable >= 4700 MB for 20 s (max 600 s) and no X3 left.
 #   SERIAL=<live 5038 serial> LOCAL=<phone-local evidence dir> bash s-chain.sh
 set -uo pipefail
@@ -27,7 +28,7 @@ for V in ${EB_ONLY:-s-shim-game}; do
   x3_alive >/dev/null && { echo "CHAIN_STOP x3_present_before_$V pid=$(x3_alive)"; exit 2; }
   mkdir -p "$LOCAL/$RUN"
   echo "CELL_START $V $(date +%T) avail=$a waited=${t}s"
-  env EB_VARIANT=$V REP=01 SERIAL=$SERIAL MODE=C KIND=cmd \
+  env EB_VARIANT=$V GAME_S=${GAME_S:-2700} REP=01 SERIAL=$SERIAL MODE=C KIND=cmd \
     CMD_SCRIPT=$HERE/s-cell.sh CMD_TIMEOUT=3300 EXPECT_ROOT=1200x2239 EXPECT_VERSION=1.03.01-f592241-24.09.26 \
     EXPECT_APK_SHA256=f9e35b6907df36fc4f4d5a0440147c3e9b746356776beb3217431b48fa01075c \
     EVIDENCE=$E timeout 3600 bash gl/run-gl-bench.sh > "$E.runner.log" 2>&1 < /dev/null
