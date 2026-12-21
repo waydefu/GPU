@@ -1,0 +1,12 @@
+VARIANT s-shim-game CMD_CAPTURED from run-01
+SAMPLES s-shim-game game n=2515 span_s=2699.6 early_n=1120 late_n=1114
+COVERAGE s-shim-game ok last_t=2699.6
+LOAD s-shim-game LOAD_OK submits_per_s_by_block=[149.9, 142.2, 151.3, 143.3]
+SLOPE s-shim-game gpu  per_min early=-3.03 late=-0.42
+SLOPE s-shim-game tree per_min early=-15.82 late=-2.46
+SLOPE s-shim-game fds  per_min early=-0.00 late=0.00
+SLOPE s-shim-game ma   per_min early=-5.53 late=4.99
+SLOPE s-shim-game sw   per_min early=38.37 late=18.78
+VALUES s-shim-game gpu_mb warmup_end=176.2 last_300s=118.3  tree_mb warmup_end=1070.8 last_300s=744.9  gpu_fds 83 -> 123  mem_available_mb 4360 -> 4099  swap_used_mb 8707 -> 9413  submits 64 -> 397440
+VERDICT s-shim-game GPU_MEM=PLATEAU TREE_MEM=PLATEAU GPU_FDS=FD_FLAT SYSTEM=SYSTEM_STEADY
+WEBGPU s-shim-game WEBGPU_ON_ADRENO adapter=qualcomm/adreno-8xx/fb=False end_picture=(0.0054, 104795) late_fps_median=46.0 late_fps_n=19
