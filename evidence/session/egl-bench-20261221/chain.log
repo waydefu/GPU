@@ -1,0 +1,9 @@
+CELL_START c-cpu 16:41:37 avail=5251 waited=20s
+CELL_END c-cpu rc=0 16:45:15 CMD_CAPTURED mode=C evidence=/root/projects/GPU加速/evidence/session/egl-bench-20261221/run-01/c-cpu EB_CELL_DONE c-cpu
+CELL_START c-swiftshader 16:45:38 avail=5150 waited=20s
+CELL_END c-swiftshader rc=0 16:49:21 CMD_CAPTURED mode=C evidence=/root/projects/GPU加速/evidence/session/egl-bench-20261221/run-01/c-swiftshader EB_CELL_DONE c-swiftshader
+CELL_START g-egl 16:49:45 avail=4896 waited=20s
+CELL_END g-egl rc=0 16:53:26 CMD_CAPTURED mode=C evidence=/root/projects/GPU加速/evidence/session/egl-bench-20261221/run-01/g-egl EB_CELL_DONE g-egl
+CELL_START g-vk 16:53:49 avail=5279 waited=20s
+CELL_END g-vk rc=0 16:57:36 CMD_CAPTURED mode=C evidence=/root/projects/GPU加速/evidence/session/egl-bench-20261221/run-01/g-vk EB_CELL_DONE g-vk
+CHAIN_DONE

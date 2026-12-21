@@ -1,0 +1,26 @@
+VARIANT w-full MEM_GUARD_ABORTED
+VARIANT w-noshim CMD_CAPTURED from run-02
+VARIANT w-egl CMD_CAPTURED from run-02
+
+mode   workload variant   valid   fps     cores_all dominant colors adapter                     note
+free   webgl    w-full    NOT_RUN
+free   webgl    w-noshim  True    278.5   1.557     0.5210   77690  -                           
+free   webgl    w-egl     False   null    1.481     0.9613   11082  -                           NO_PICTURE
+free   webgpu   w-full    NOT_RUN
+free   webgpu   w-noshim  False   null    0.082     1.0000   1      google/swiftshader/fb=True  DEVICE_LOST unknown A valid external Instance reference no longer exists. NO_PIC
+free   webgpu   w-egl     False   null    0.101     1.0000   1      google/swiftshader/fb=True  DEVICE_LOST unknown A valid external Instance reference no longer exists. NO_PIC
+cap    webgl    w-full    NOT_RUN
+cap    webgl    w-noshim  True    59.9    0.513     0.5133   54938  -                           
+cap    webgl    w-egl     True    60.0    0.322     0.5134   55389  -                           
+cap    webgpu   w-full    NOT_RUN
+cap    webgpu   w-noshim  False   null    0.073     1.0000   1      google/swiftshader/fb=True  DEVICE_LOST unknown A valid external Instance reference no longer exists. NO_PIC
+cap    webgpu   w-egl     False   null    0.085     1.0000   1      google/swiftshader/fb=True  DEVICE_LOST unknown A valid external Instance reference no longer exists. NO_PIC
+
+VERDICT w-full NOT_RUN
+VERDICT w-noshim WEBGPU_NOT_ON_ADRENO
+VERDICT w-egl WEBGPU_NOT_ON_ADRENO
+
+RATIO free-mode webgpu fps / webgl fps, same variant (same 4096-cube scene)
+RATIO w-full    null
+RATIO w-noshim  null
+RATIO w-egl     null

@@ -1,0 +1,41 @@
+# Should-be-red control (synthetic cmd.out): g-vk canvas reports fps 90 but the window is one colour -> must be invalid (null ratio); g-vk scroll has a picture but no ok -> invalid. Expected: canvas ratio null.
+VARIANT c-cpu CMD_CAPTURED from ebctl
+VARIANT c-swiftshader NOT_RUN
+VARIANT g-egl NOT_RUN
+VARIANT g-vk CMD_CAPTURED from ebctl
+
+mode   workload variant         valid   fps     cores_all cores_x3 dominant colors note
+free   webgl    c-cpu           NOT_RUN
+free   webgl    c-swiftshader   NOT_RUN
+free   webgl    g-egl           NOT_RUN
+free   webgl    g-vk            NOT_RUN
+free   canvas   c-cpu           True    30.0    1.000     0.100    0.0500   700000 
+free   canvas   c-swiftshader   NOT_RUN
+free   canvas   g-egl           NOT_RUN
+free   canvas   g-vk            False   null    1.000     0.100    1.0000   1 NO_PICTURE
+free   scroll   c-cpu           NOT_RUN
+free   scroll   c-swiftshader   NOT_RUN
+free   scroll   g-egl           NOT_RUN
+free   scroll   g-vk            False   null    1.000     0.100    0.5000   9000 X
+cap    webgl    c-cpu           NOT_RUN
+cap    webgl    c-swiftshader   NOT_RUN
+cap    webgl    g-egl           NOT_RUN
+cap    webgl    g-vk            NOT_RUN
+cap    canvas   c-cpu           NOT_RUN
+cap    canvas   c-swiftshader   NOT_RUN
+cap    canvas   g-egl           NOT_RUN
+cap    canvas   g-vk            NOT_RUN
+cap    scroll   c-cpu           NOT_RUN
+cap    scroll   c-swiftshader   NOT_RUN
+cap    scroll   g-egl           NOT_RUN
+cap    scroll   g-vk            NOT_RUN
+
+RATIO free-mode fps, GPU variant / CPU baseline (canvas, scroll: c-cpu; webgl: c-swiftshader)
+RATIO webgl   g-egl  vs c-swiftshader  null
+RATIO webgl   g-vk   vs c-swiftshader  null
+RATIO canvas  g-egl  vs c-cpu          null
+RATIO canvas  g-vk   vs c-cpu          null
+RATIO scroll  g-egl  vs c-cpu          null
+RATIO scroll  g-vk   vs c-cpu          null
+
+CAP cap-mode cores_all per valid row is the CPU cost at normal frame pacing (see table)
