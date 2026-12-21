@@ -10,7 +10,7 @@ Per sample, per process kind (browser, gpu, renderer, utility, zygote, other, x3
                   SUBMIT_LINKED when r >= 0.9, NOT_SUBMIT_LINKED when r < 0.9, null with fewer samples or no shim."""
 import os, re, sys
 runs = sys.argv[1:]
-VARIANTS = ["d-noshim", "d-shim"]
+VARIANTS = ["d-noshim", "d-shim", "d-noshim-free", "d-shim-free"]   # *-free: amendment 1
 KINDS = ["browser", "gpu", "renderer", "utility", "zygote", "other", "x3"]
 def pearson(a, b):
     n = len(a); ma, mb = sum(a) / n, sum(b) / n

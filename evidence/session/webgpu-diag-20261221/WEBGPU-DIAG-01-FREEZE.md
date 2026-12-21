@@ -58,3 +58,20 @@
 - VmRSS 不一定包含驅動直接對應給程序的 GPU 記憶體，所以另外設了 `GROWTH_OUTSIDE_TREE`。
 - 取樣間隔約 0.5–0.6 秒，短於這個時間的尖峰看不到。
 - 只量一次。
+
+## 補充 1（2026-12-21 18:1x，run-01 之後、run-02 之前）
+
+1. **run-01 的結果和預期不同**：`d-shim` 判為 `NO_GROWTH`，`submit_link=NOT_SUBMIT_LINKED`（r=−0.471）。
+   - WebGL 以每秒 60 張跑完 30 秒，submit 從 64 增加到 2432，gpu 程序只多 3.9 MB，swap 反而少了 63 MB。
+   - `d-noshim` 也是 `NO_GROWTH`。
+   - 兩組都 `CMD_CAPTURED`，沒有自停。
+2. 回頭比對 WEBGPU-BENCH-01：`w-full` 兩次被中止，都發生在第一個工作階段 `free`（`--disable-gpu-vsync --disable-frame-rate-limit`）載入 webgl 的時候；`cap` 段從來沒跑到。run-01 只測了正常限速，所以沒有重現。
+   - 新的假設：增長要在不限速時才出現。
+   - 這是看到 run-01 之後才形成的假設，照實標明。
+3. 加兩組，規則與門檻不變：
+   - `d-noshim-free`：`d-noshim` 加上上面兩個旗標（參考組）。
+   - `d-shim-free`：`d-shim` 加上同樣兩個旗標，等於 WEBGPU-BENCH-01 `w-full` 的 `free` 工作階段。
+   - 改動只有三處：`d-cell.sh` 依組名加旗標；`d-judge.py` 的組別清單加這兩組；`d-chain.sh` 用 `EB_ONLY="d-noshim-free d-shim-free"`、`EB_RUN=run-02`。
+   - 判讀規則、自停門檻、取樣器都沒改。
+   - 用新清單重跑 [`judge-control.txt`](judge-control.txt) 的輸入，只會多出兩行 `NOT_RUN`。
+4. 判讀用 `d-judge.py run-01 run-02`。每組讀最後一個有它的目錄：前兩組來自 run-01，新兩組來自 run-02。

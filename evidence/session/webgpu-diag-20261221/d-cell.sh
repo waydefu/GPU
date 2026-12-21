@@ -5,13 +5,14 @@
 # w-noshim (ANGLE on Vulkan, no shim) did not. Which process grows, and does it follow the number of Vulkan submits?
 #   d-shim     WEBGPU-BENCH-01 w-full, unchanged
 #   d-noshim   WEBGPU-BENCH-01 w-noshim, unchanged (reference)
+#   *-free     amendment 1: the same plus --disable-gpu-vsync --disable-frame-rate-limit (WEBGPU-BENCH-01 `free` session)
 # One browser session at normal frame pacing. Phases: `blank` (about:blank, 20 s) then `webgl` (bench.html?w=webgl,
 # 30 s). A sampler (d-sample.py) writes every 0.5 s: MemAvailable, swap used, and per process of the browser tree and X3: VmRSS,
 # VmSwap, open fds; plus the shim's last submit counter. Self-stop (before the runner's mem-guard at 1536 MB swap
 # growth / 3000 MB floor): swap growth >= 900 MB or MemAvailable < 3400 MB ends the browser and records SELF_STOP.
 set -uo pipefail
 OUT=${1:?evidence dir}
-V=${EB_VARIANT:?d-shim|d-noshim}
+V=${EB_VARIANT:?d-shim|d-noshim|d-shim-free|d-noshim-free}
 HERE=$(cd "$(dirname "$0")" && pwd)
 CDP=$HERE/eb-cdp.js
 PAGE=$HERE/bench.html
@@ -27,7 +28,8 @@ PORT=9253
 COMMON=(--no-sandbox --test-type --disable-dev-shm-usage --no-first-run --disable-default-apps
   --disable-features=OptimizationGuideOnDeviceModel --ozone-platform=x11 --window-size=1200,900 --window-position=0,0)
 WG=(--enable-unsafe-webgpu --ignore-gpu-blocklist --disable-gpu-watchdog --use-gl=angle)
-case "$V" in
+RATE=(); case "$V" in *-free) RATE=(--disable-gpu-vsync --disable-frame-rate-limit);; esac   # amendment 1
+case "${V%-free}" in
   d-shim) PRE=("$GPU" env "VK_ICD_FILENAMES=$SHIMICD" "LD_PRELOAD=$NOPCI:$VASLOG" VAS_MODE=low8);;
   d-noshim) PRE=("$GPU" env "LD_PRELOAD=$NOPCI:$VASLOG" VAS_MODE=low8);;
   *) echo "bad EB_VARIANT $V"; exit 2;;
@@ -52,9 +54,9 @@ BEFORE=" $(app_pids | tr '\n' ' ') "
 X3=$(x3_pid); echo "X3_PID ${X3:-none}"
 rm -rf "$DIR"; mkdir -p "$DIR/profile" "$DIR/home" "$OUT/$V.shimlog"
 setsid "${PRE[@]}" SHIM_LOG="$OUT/$V.shimlog" HOME="$DIR/home" "$BIN" "${COMMON[@]}" --user-data-dir="$DIR/profile" \
-  --remote-debugging-port="$PORT" "${FLAGS[@]}" about:blank > "$OUT/$V.stderr" 2>&1 < /dev/null &
+  --remote-debugging-port="$PORT" "${FLAGS[@]}" "${RATE[@]}" about:blank > "$OUT/$V.stderr" 2>&1 < /dev/null &
 WRAP=$!
-echo "VARIANT $V wrapper=$WRAP pre=${PRE[*]} flags=${FLAGS[*]}"
+echo "VARIANT $V wrapper=$WRAP pre=${PRE[*]} flags=${FLAGS[*]} ${RATE[*]}"
 MAIN=""
 for _ in $(seq 1 40); do
   for p in $(app_pids); do case "$BEFORE" in *" $p "*) continue;; esac
