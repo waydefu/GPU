@@ -1,0 +1,105 @@
+CONTROL c1-linear-10mb PASS mem_tsv_sha256=78bfa6b05b7981ec09a45560160973c1cfc2583c341d7179956f0eca28c69691
+  VARIANT s-shim-game CMD_CAPTURED from c1-linear-10mb
+  SAMPLES s-shim-game game n=1800 span_s=2698.5 early_n=800 late_n=800
+  COVERAGE s-shim-game ok last_t=2698.5
+  LOAD s-shim-game LOAD_OK submits_per_s_by_block=[110.0, 110.0, 110.0, 110.0]
+  SLOPE s-shim-game gpu  per_min early=10.01 late=10.00
+  SLOPE s-shim-game tree per_min early=9.99 late=10.00
+  SLOPE s-shim-game fds  per_min early=0.00 late=0.00
+  SLOPE s-shim-game ma   per_min early=0.07 late=0.02
+  SLOPE s-shim-game sw   per_min early=0.01 late=0.04
+  VALUES s-shim-game gpu_mb warmup_end=165.6 last_300s=544.9  tree_mb warmup_end=914.5 last_300s=1295.1  gpu_fds 70 -> 70  mem_available_mb 4186 -> 4190  swap_used_mb 6803 -> 6801  submits 165 -> 297000
+  VERDICT s-shim-game GPU_MEM=LINEAR_GROWTH TREE_MEM=LINEAR_GROWTH GPU_FDS=FD_FLAT SYSTEM=SYSTEM_STEADY
+  WEBGPU s-shim-game WEBGPU_ON_ADRENO adapter=qualcomm/adreno-8xx/fb=False end_picture=(0.41, 9000) late_fps_median=60.0 late_fps_n=20
+CONTROL c2-plateau-noisy PASS mem_tsv_sha256=90c12c1bb79c1495a6062eab324b35e4a9290561c86d1c09ff12b1386e90d952
+  VARIANT s-shim-game CMD_CAPTURED from c2-plateau-noisy
+  SAMPLES s-shim-game game n=1800 span_s=2698.5 early_n=800 late_n=800
+  COVERAGE s-shim-game ok last_t=2698.5
+  LOAD s-shim-game LOAD_OK submits_per_s_by_block=[110.0, 110.0, 110.0, 110.0]
+  SLOPE s-shim-game gpu  per_min early=0.00 late=-0.00
+  SLOPE s-shim-game tree per_min early=0.00 late=-0.01
+  SLOPE s-shim-game fds  per_min early=0.00 late=0.00
+  SLOPE s-shim-game ma   per_min early=-0.03 late=0.01
+  SLOPE s-shim-game sw   per_min early=0.02 late=-0.00
+  VALUES s-shim-game gpu_mb warmup_end=150.2 last_300s=150.0  tree_mb warmup_end=907.1 last_300s=901.0  gpu_fds 70 -> 70  mem_available_mb 4191 -> 4202  swap_used_mb 6798 -> 6799  submits 165 -> 297000
+  VERDICT s-shim-game GPU_MEM=PLATEAU TREE_MEM=PLATEAU GPU_FDS=FD_FLAT SYSTEM=SYSTEM_STEADY
+  WEBGPU s-shim-game WEBGPU_ON_ADRENO adapter=qualcomm/adreno-8xx/fb=False end_picture=(0.41, 9000) late_fps_median=60.0 late_fps_n=20
+CONTROL c3-slow-1mb PASS mem_tsv_sha256=dbad62dcc439b534d27a5e2d2393b2fde44eac75c433a9670cb582cddd32ce63
+  VARIANT s-shim-game CMD_CAPTURED from c3-slow-1mb
+  SAMPLES s-shim-game game n=1800 span_s=2698.5 early_n=800 late_n=800
+  COVERAGE s-shim-game ok last_t=2698.5
+  LOAD s-shim-game LOAD_OK submits_per_s_by_block=[110.0, 110.0, 110.0, 110.0]
+  SLOPE s-shim-game gpu  per_min early=1.00 late=1.00
+  SLOPE s-shim-game tree per_min early=0.99 late=0.98
+  SLOPE s-shim-game fds  per_min early=0.00 late=0.00
+  SLOPE s-shim-game ma   per_min early=0.04 late=0.01
+  SLOPE s-shim-game sw   per_min early=0.00 late=0.00
+  VALUES s-shim-game gpu_mb warmup_end=125.1 last_300s=162.6  tree_mb warmup_end=874.3 last_300s=912.3  gpu_fds 70 -> 70  mem_available_mb 4206 -> 4197  swap_used_mb 6799 -> 6796  submits 165 -> 297000
+  VERDICT s-shim-game GPU_MEM=SLOW_GROWTH TREE_MEM=PLATEAU GPU_FDS=FD_FLAT SYSTEM=SYSTEM_STEADY
+  WEBGPU s-shim-game WEBGPU_ON_ADRENO adapter=qualcomm/adreno-8xx/fb=False end_picture=(0.41, 9000) late_fps_median=60.0 late_fps_n=20
+CONTROL c4-stall-after-1800 PASS mem_tsv_sha256=73e53cc40750183d35a27deccbab121c0da3481e9f6056a012d8abe82f283b3f
+  VARIANT s-shim-game CMD_CAPTURED from c4-stall-after-1800
+  SAMPLES s-shim-game game n=1800 span_s=2698.5 early_n=800 late_n=800
+  COVERAGE s-shim-game ok last_t=2698.5
+  LOAD s-shim-game INVALID_NO_LOAD submits_per_s_by_block=[109.5, 0.0, 0.0, 0.0]
+  SLOPE s-shim-game gpu  per_min early=0.01 late=0.00
+  SLOPE s-shim-game tree per_min early=0.02 late=-0.00
+  SLOPE s-shim-game fds  per_min early=0.00 late=0.00
+  SLOPE s-shim-game ma   per_min early=-0.11 late=-0.00
+  SLOPE s-shim-game sw   per_min early=0.01 late=0.02
+  VALUES s-shim-game gpu_mb warmup_end=119.5 last_300s=119.9  tree_mb warmup_end=869.3 last_300s=870.1  gpu_fds 70 -> 70  mem_available_mb 4193 -> 4219  swap_used_mb 6802 -> 6801  submits 165 -> 198000
+  VERDICT s-shim-game GPU_MEM=None TREE_MEM=None GPU_FDS=None SYSTEM=None
+  WEBGPU s-shim-game WEBGPU_ON_ADRENO adapter=qualcomm/adreno-8xx/fb=False end_picture=(0.41, 9000) late_fps_median=60.0 late_fps_n=20
+CONTROL c5-short-1500 PASS mem_tsv_sha256=ec1f1830a2d4ff0a2f847653334a5bcbb626caa7c13b88eb5bf24ee7d61a99e7
+  VARIANT s-shim-game CMD_CAPTURED from c5-short-1500
+  SAMPLES s-shim-game game n=1000 span_s=1498.5 early_n=800 late_n=0
+  COVERAGE s-shim-game INCOMPLETE last_t=1498.5
+  LOAD s-shim-game INVALID_NO_LOAD submits_per_s_by_block=[None, None, None, None]
+  SLOPE s-shim-game gpu  per_min early=0.00 late=null
+  SLOPE s-shim-game tree per_min early=-0.02 late=null
+  SLOPE s-shim-game fds  per_min early=0.00 late=null
+  SLOPE s-shim-game ma   per_min early=-0.09 late=null
+  SLOPE s-shim-game sw   per_min early=-0.01 late=null
+  VALUES s-shim-game gpu_mb warmup_end=119.6 last_300s=120.0  tree_mb warmup_end=869.0 last_300s=869.8  gpu_fds 70 -> 70  mem_available_mb 4182 -> 4209  swap_used_mb 6800 -> 6802  submits 165 -> 165000
+  VERDICT s-shim-game GPU_MEM=None TREE_MEM=None GPU_FDS=None SYSTEM=None
+  WEBGPU s-shim-game WEBGPU_NOT_ON_ADRENO adapter=qualcomm/adreno-8xx/fb=False end_picture=None late_fps_median=null late_fps_n=0
+CONTROL c6-swiftshader PASS mem_tsv_sha256=5abe546dc78d4d7cd1232e52b54fcf2b6c9b186acbdc9aa2f7fb1e1085f206a2
+  VARIANT s-shim-game CMD_CAPTURED from c6-swiftshader
+  SAMPLES s-shim-game game n=1800 span_s=2698.5 early_n=800 late_n=800
+  COVERAGE s-shim-game ok last_t=2698.5
+  LOAD s-shim-game LOAD_OK submits_per_s_by_block=[110.0, 110.0, 110.0, 110.0]
+  SLOPE s-shim-game gpu  per_min early=-0.00 late=0.01
+  SLOPE s-shim-game tree per_min early=-0.02 late=0.00
+  SLOPE s-shim-game fds  per_min early=0.00 late=0.00
+  SLOPE s-shim-game ma   per_min early=-0.03 late=0.17
+  SLOPE s-shim-game sw   per_min early=0.00 late=0.00
+  VALUES s-shim-game gpu_mb warmup_end=119.9 last_300s=120.1  tree_mb warmup_end=869.5 last_300s=869.9  gpu_fds 70 -> 70  mem_available_mb 4192 -> 4198  swap_used_mb 6797 -> 6800  submits 165 -> 297000
+  VERDICT s-shim-game GPU_MEM=PLATEAU TREE_MEM=PLATEAU GPU_FDS=FD_FLAT SYSTEM=SYSTEM_STEADY
+  WEBGPU s-shim-game WEBGPU_NOT_ON_ADRENO adapter=google/swiftshader/fb=True end_picture=(0.41, 9000) late_fps_median=60.0 late_fps_n=20
+CONTROL c7-fd-growth PASS mem_tsv_sha256=65e992bb14158ca670847a113dcd28bc73edcf8bb4b2b1f77989df34ee73bec9
+  VARIANT s-shim-game CMD_CAPTURED from c7-fd-growth
+  SAMPLES s-shim-game game n=1800 span_s=2698.5 early_n=800 late_n=800
+  COVERAGE s-shim-game ok last_t=2698.5
+  LOAD s-shim-game LOAD_OK submits_per_s_by_block=[110.0, 110.0, 110.0, 110.0]
+  SLOPE s-shim-game gpu  per_min early=0.01 late=-0.01
+  SLOPE s-shim-game tree per_min early=-0.02 late=-0.01
+  SLOPE s-shim-game fds  per_min early=2.00 late=2.00
+  SLOPE s-shim-game ma   per_min early=0.14 late=-0.12
+  SLOPE s-shim-game sw   per_min early=0.02 late=0.01
+  VALUES s-shim-game gpu_mb warmup_end=119.9 last_300s=119.7  tree_mb warmup_end=870.3 last_300s=869.9  gpu_fds 70 -> 159  mem_available_mb 4215 -> 4201  swap_used_mb 6804 -> 6797  submits 165 -> 297000
+  VERDICT s-shim-game GPU_MEM=PLATEAU TREE_MEM=PLATEAU GPU_FDS=FD_GROWTH SYSTEM=SYSTEM_STEADY
+  WEBGPU s-shim-game WEBGPU_ON_ADRENO adapter=qualcomm/adreno-8xx/fb=False end_picture=(0.41, 9000) late_fps_median=60.0 late_fps_n=20
+CONTROL c8-blank-picture PASS mem_tsv_sha256=a8099a0d658e7a17d318c7008c799cba89d7b7b05c532d471d316b1de448b04c
+  VARIANT s-shim-game CMD_CAPTURED from c8-blank-picture
+  SAMPLES s-shim-game game n=1800 span_s=2698.5 early_n=800 late_n=800
+  COVERAGE s-shim-game ok last_t=2698.5
+  LOAD s-shim-game LOAD_OK submits_per_s_by_block=[110.0, 110.0, 110.0, 110.0]
+  SLOPE s-shim-game gpu  per_min early=0.00 late=0.00
+  SLOPE s-shim-game tree per_min early=-0.01 late=-0.01
+  SLOPE s-shim-game fds  per_min early=0.00 late=0.00
+  SLOPE s-shim-game ma   per_min early=0.02 late=0.02
+  SLOPE s-shim-game sw   per_min early=-0.01 late=-0.00
+  VALUES s-shim-game gpu_mb warmup_end=120.3 last_300s=120.0  tree_mb warmup_end=870.5 last_300s=870.2  gpu_fds 70 -> 70  mem_available_mb 4181 -> 4185  swap_used_mb 6804 -> 6800  submits 165 -> 297000
+  VERDICT s-shim-game GPU_MEM=PLATEAU TREE_MEM=PLATEAU GPU_FDS=FD_FLAT SYSTEM=SYSTEM_STEADY
+  WEBGPU s-shim-game WEBGPU_NOT_ON_ADRENO adapter=qualcomm/adreno-8xx/fb=False end_picture=(1.0, 1) late_fps_median=60.0 late_fps_n=20
+CONTROLS_ALL_PASS
