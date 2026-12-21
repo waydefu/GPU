@@ -78,8 +78,9 @@ class F8Ffmpeg(unittest.TestCase):
 
     def meminfo(self, avail_mb):
         self.mem = os.path.join(self.d, "meminfo")
-        with open(self.mem, "w") as f:
+        with open(self.mem + ".tmp", "w") as f:
             f.write(f"MemTotal:       16000000 kB\nMemFree:          100000 kB\nMemAvailable:   {avail_mb * 1024} kB\n")
+        os.replace(self.mem + ".tmp", self.mem)  # never seen half written by a wrapper that is waiting
 
     def env(self, **kw):
         e = {k: v for k, v in os.environ.items() if not k.startswith(("F8_FFMPEG_", "STUB_"))}
@@ -144,6 +145,16 @@ class F8Ffmpeg(unittest.TestCase):
         self.assertEqual(r["args"], ["-version", "x\ty"])
         self.assertEqual(tuple(r["rlimit"]), resource.getrlimit(resource.RLIMIT_DATA))
         self.assertEqual(self.usage_rows(), [])
+
+    def test_pass_through_keeps_default_sigpipe(self):
+        # `ffmpeg -encoders | head` ends ffmpeg by SIGPIPE; Python would hand it on ignored.
+        with open(self.stub, "w") as f:
+            f.write("#!/bin/sh\ngrep SigIgn /proc/self/status\n")
+        for kw in ({}, dict(F8_FFMPEG_OFF=1)):
+            with self.subTest(**kw):
+                rc, out, err = self.run_tool(["-i", "in.mp4"] if kw else ["-encoders"], **kw)
+                self.assertEqual(rc, 0, err)
+                self.assertEqual(int(out.split()[1], 16) & (1 << (signal.SIGPIPE - 1)), 0, out)
 
     def test_off_passes_through(self):
         rc, _, _ = self.run_tool(["-i", "in.mp4", "out.mp4"], F8_FFMPEG_OFF=1, STUB_EXIT=4)
@@ -391,6 +402,29 @@ class F8Ffmpeg(unittest.TestCase):
         _, err = p.communicate(timeout=10)
         self.assertEqual(p.returncode, 0, err)
         self.assertEqual(self.one_run()["signals"], [signal.SIGINT])
+
+    def test_terminal_hangup_reaches_ffmpeg(self):
+        # The wrapper leads the terminal's session (tmux window, ssh -t): the kernel hangs up on the leader alone.
+        import pty
+        import termios
+        try:
+            master, slave = pty.openpty()
+        except OSError as e:
+            self.skipTest(f"no pty here: {e}")
+
+        def own_terminal():
+            os.setsid()
+            fcntl.ioctl(slave, termios.TIOCSCTTY, 0)
+
+        p = self.start(["-i", "in.mp4", "out.mp4"], stdin=slave, preexec_fn=own_terminal, STUB_SLEEP=5)
+        self.addCleanup(lambda: p.poll() is None and p.kill())
+        os.close(slave)
+        pid = self.wait_started()
+        os.close(master)
+        p.communicate(timeout=4)
+        self.assertEqual(p.returncode, -signal.SIGHUP)
+        self.assertTrue(gone(pid))
+        self.assertNotIn("end", self.one_run())
 
     def test_ignored_hangup_stays_ignored(self):
         # nohup ffmpeg ... &, then the terminal goes away: the hang-up reaches the whole process group.

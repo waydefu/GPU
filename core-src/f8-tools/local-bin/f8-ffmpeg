@@ -13,9 +13,11 @@
 #     a lower limit the caller already set is kept
 #  3. runs the real ffmpeg as a child (PDEATHSIG KILL), copies its stderr unchanged, samples its VmData/VmHWM every 0.2 s,
 #     and logs one line per run.
-# Signals: INT, TERM and HUP sent to the wrapper are passed on to ffmpeg, except one the kernel sent (Ctrl-C, a terminal
-# hanging up), which the whole foreground process group, ffmpeg included, already received. One the caller ignores (nohup)
-# stays ignored. When ffmpeg is killed by a signal the wrapper ends by the same signal, so the caller sees the same status.
+# Signals: INT, TERM and HUP sent to the wrapper are passed on to ffmpeg, except the INT of a Ctrl-C, which the kernel
+# sent to the whole foreground process group, ffmpeg included. One the caller ignores (nohup) stays ignored. When ffmpeg
+# is killed by a signal the wrapper ends by the same signal, so the caller sees the same status.
+# Known gaps: a signal a program sends to the whole process group (kill -INT -PGID) reaches ffmpeg twice; while the
+# wrapper is stuck writing to a stderr nobody reads, signals are not passed on (ffmpeg is stuck on it too).
 # Not covered: an ffmpeg called by its full path (/usr/bin/ffmpeg, the Termux-native one outside PRoot), and ffprobe.
 # Calls without `-i` (-version, -h, -encoders, ...) exec the real binary unchanged: no cap, no lock, no log.
 # Environment:
@@ -193,6 +195,8 @@ def main():
         say(f"real ffmpeg not found: {real} (set F8_FFMPEG_REAL)")
         return 2
     if os.environ.get("F8_FFMPEG_OFF") == "1" or "-i" not in args:
+        for s in (signal.SIGPIPE, signal.SIGXFSZ):  # Python ignores these at start; ffmpeg expects the defaults
+            signal.signal(s, signal.SIG_DFL)
         try:
             os.execv(real, [real] + args)
         except OSError as e:
@@ -312,9 +316,10 @@ def main():
             """Hand watched signals to ffmpeg, waiting up to `seconds` for the first."""
             info = signal.sigtimedwait(watched, seconds)
             while info is not None:
-                # One the kernel sent went to the whole foreground process group, so ffmpeg has it already: sending
+                # The INT of a Ctrl-C went to the whole foreground process group, so ffmpeg has it already: sending
                 # it again would turn two Ctrl-C into the four at which ffmpeg stops without finishing the file.
-                if info.si_code != SI_KERNEL:
+                # A hang-up from the kernel may have gone to the session leader alone, so that one is passed on.
+                if info.si_signo != signal.SIGINT or info.si_code != SI_KERNEL:
                     try:
                         child.send_signal(info.si_signo)
                     except OSError:
