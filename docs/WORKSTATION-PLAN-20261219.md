@@ -76,3 +76,8 @@
 - 什麼情況撤回：7 天後超過一半的紀錄在執行期間與另一筆重疊（由各筆的結束時間與執行秒數算出，被中止而沒留紀錄的工作用 `queue.tsv` 的放行紀錄補算；分不出是誰用的），或取樣本身拖慢工作，就刪掉這段。到 2026-12-27 沒有據此調整任何預留量，也刪。
 
 **還沒做**：審查者與實作者新格式的前後對照、遮段盲測、其餘各項的實測，都是 NOT_RUN。
+
+**2026-12-21 新做法：ffmpeg 一次一支、限住記憶體**（`core-src/f8-tools/local-bin/f8-ffmpeg`，裝成 `~/.local/bin/ffmpeg`；使用者決定部署之前不安裝）。有 `-i` 的 ffmpeg 一次只跑一支，並在核心層用 `RLIMIT_DATA` 限住記憶體（可用記憶體減 2000 MB、最多 6000 MB）；撞到上限時 ffmpeg 可能 exit 0 卻只寫出半成品，包裝改成 exit 70 並說明。起因：`docs/PITFALLS-LOG.md` 2026-12-21 C1、C2。
+- 要改善的數字：ffmpeg 工作執行中 lmkd 殺掉整個 Termux 的次數（2026-12-21 一天 2 次），目標 0。
+- 怎麼量：`docs/PITFALLS-LOG.md` 的紀錄（只算經過包裝的 ffmpeg；用完整路徑呼叫的，例如 PRoot 外的 Termux 原生 ffmpeg，包裝管不到，另外記）；`~/.local/state/f8-ffmpeg/usage.tsv` 裡 reached=1 的列，以及每列上限與 VmData 峰值的差。
+- 什麼情況撤回：到 2027-01-04 為止，有包裝的 ffmpeg 正在跑時 Termux 又被殺；或有三列以上 reached=1、輸出其實完整；或有呼叫端卡在鎖上、又不能用 `F8_FFMPEG_NOLOCK`。任一項發生就拿掉。
