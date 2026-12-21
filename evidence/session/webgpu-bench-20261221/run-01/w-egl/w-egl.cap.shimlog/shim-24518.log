@@ -1,0 +1,4 @@
+loaded mode=on
+exit props=0 create_fake=0 getfd_fake=0 import_fake=0 submit=0 submit_with_fake=0 submit_with_timeline_info=0 timeline_info_not_first=0 submit2=0 submit2_with_fake=0 waitidle=0
+loaded mode=on
+first: vkQueueSubmit carrying VkTimelineSemaphoreSubmitInfo

@@ -1,0 +1,4 @@
+PHASE blank done s=20
+CONTENT d-shim-webgpu {"dominant": 0.9921, "colors": 3}
+PHASE webgpu2 done s=18
+RES d-shim-webgpu {"w": "webgpu", "ok": true, "fps": 60.0, "adapter": {"vendor": "qualcomm", "architecture": "a8xx", "fallback": false}, "note": ""}

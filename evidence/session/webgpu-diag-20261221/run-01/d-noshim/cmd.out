@@ -1,0 +1,40 @@
+/tmp/claude-0/s/805839711708/scratchpad/wtdiag/evidence/session/webgpu-diag-20261221/d-cell.sh: 列 38: /proc/591/cmdline: 沒有此一檔案或目錄
+/tmp/claude-0/s/805839711708/scratchpad/wtdiag/evidence/session/webgpu-diag-20261221/d-cell.sh: 列 38: /proc/594/cmdline: 沒有此一檔案或目錄
+/tmp/claude-0/s/805839711708/scratchpad/wtdiag/evidence/session/webgpu-diag-20261221/d-cell.sh: 列 38: /proc/595/cmdline: 沒有此一檔案或目錄
+/tmp/claude-0/s/805839711708/scratchpad/wtdiag/evidence/session/webgpu-diag-20261221/d-cell.sh: 列 38: /proc/600/cmdline: 沒有此一檔案或目錄
+/tmp/claude-0/s/805839711708/scratchpad/wtdiag/evidence/session/webgpu-diag-20261221/d-cell.sh: 列 38: /proc/602/cmdline: 沒有此一檔案或目錄
+/tmp/claude-0/s/805839711708/scratchpad/wtdiag/evidence/session/webgpu-diag-20261221/d-cell.sh: 列 38: /proc/603/cmdline: 沒有此一檔案或目錄
+/tmp/claude-0/s/805839711708/scratchpad/wtdiag/evidence/session/webgpu-diag-20261221/d-cell.sh: 列 38: /proc/611/cmdline: 沒有此一檔案或目錄
+/tmp/claude-0/s/805839711708/scratchpad/wtdiag/evidence/session/webgpu-diag-20261221/d-cell.sh: 列 38: /proc/614/cmdline: 沒有此一檔案或目錄
+/tmp/claude-0/s/805839711708/scratchpad/wtdiag/evidence/session/webgpu-diag-20261221/d-cell.sh: 列 38: /proc/617/cmdline: 沒有此一檔案或目錄
+/tmp/claude-0/s/805839711708/scratchpad/wtdiag/evidence/session/webgpu-diag-20261221/d-cell.sh: 列 38: /proc/620/cmdline: 沒有此一檔案或目錄
+/tmp/claude-0/s/805839711708/scratchpad/wtdiag/evidence/session/webgpu-diag-20261221/d-cell.sh: 列 38: /proc/627/cmdline: 沒有此一檔案或目錄
+/tmp/claude-0/s/805839711708/scratchpad/wtdiag/evidence/session/webgpu-diag-20261221/d-cell.sh: 列 38: /proc/628/cmdline: 沒有此一檔案或目錄
+/tmp/claude-0/s/805839711708/scratchpad/wtdiag/evidence/session/webgpu-diag-20261221/d-cell.sh: 列 38: /proc/629/cmdline: 沒有此一檔案或目錄
+/tmp/claude-0/s/805839711708/scratchpad/wtdiag/evidence/session/webgpu-diag-20261221/d-cell.sh: 列 38: /proc/630/cmdline: 沒有此一檔案或目錄
+X3_PID 31285
+VARIANT d-noshim wrapper=2351 pre=/usr/local/bin/f8-gpu env LD_PRELOAD=/root/build/electron-probe/nopci/libnopci.so:/root/build/electron-probe/webgpu-shim/probe/libvaslog.so VAS_MODE=low8 flags=--enable-unsafe-webgpu --ignore-gpu-blocklist --disable-gpu-watchdog --use-gl=angle --use-angle=vulkan --enable-features=Vulkan,DefaultANGLEVulkan
+/tmp/claude-0/s/805839711708/scratchpad/wtdiag/evidence/session/webgpu-diag-20261221/d-cell.sh: 列 38: /proc/3267/cmdline: 沒有此一檔案或目錄
+/tmp/claude-0/s/805839711708/scratchpad/wtdiag/evidence/session/webgpu-diag-20261221/d-cell.sh: 列 38: /proc/3269/cmdline: 沒有此一檔案或目錄
+/tmp/claude-0/s/805839711708/scratchpad/wtdiag/evidence/session/webgpu-diag-20261221/d-cell.sh: 列 38: /proc/3270/cmdline: 沒有此一檔案或目錄
+/tmp/claude-0/s/805839711708/scratchpad/wtdiag/evidence/session/webgpu-diag-20261221/d-cell.sh: 列 38: /proc/3271/cmdline: 沒有此一檔案或目錄
+/tmp/claude-0/s/805839711708/scratchpad/wtdiag/evidence/session/webgpu-diag-20261221/d-cell.sh: 列 38: /proc/3272/cmdline: 沒有此一檔案或目錄
+/tmp/claude-0/s/805839711708/scratchpad/wtdiag/evidence/session/webgpu-diag-20261221/d-cell.sh: 列 38: /proc/3273/cmdline: 沒有此一檔案或目錄
+/tmp/claude-0/s/805839711708/scratchpad/wtdiag/evidence/session/webgpu-diag-20261221/d-cell.sh: 列 38: /proc/3282/cmdline: 沒有此一檔案或目錄
+/tmp/claude-0/s/805839711708/scratchpad/wtdiag/evidence/session/webgpu-diag-20261221/d-cell.sh: 列 38: /proc/3284/cmdline: 沒有此一檔案或目錄
+/tmp/claude-0/s/805839711708/scratchpad/wtdiag/evidence/session/webgpu-diag-20261221/d-cell.sh: 列 38: /proc/3285/cmdline: 沒有此一檔案或目錄
+/tmp/claude-0/s/805839711708/scratchpad/wtdiag/evidence/session/webgpu-diag-20261221/d-cell.sh: 列 38: /proc/3286/cmdline: 沒有此一檔案或目錄
+/tmp/claude-0/s/805839711708/scratchpad/wtdiag/evidence/session/webgpu-diag-20261221/d-cell.sh: 列 38: /proc/3289/cmdline: 沒有此一檔案或目錄
+/tmp/claude-0/s/805839711708/scratchpad/wtdiag/evidence/session/webgpu-diag-20261221/d-cell.sh: 列 38: /proc/3301/cmdline: 沒有此一檔案或目錄
+/tmp/claude-0/s/805839711708/scratchpad/wtdiag/evidence/session/webgpu-diag-20261221/d-cell.sh: 列 38: /proc/3363/cmdline: 沒有此一檔案或目錄
+MAIN d-noshim pid=2443
+BASE swap_used_mb=7970 mem_available_mb=4709
+INFO d-noshim {"glRenderer":"ANGLE (Qualcomm, Vulkan 1.4.335 (Adreno (TM) 840 (0x44050A31)), turnip Mesa driver-538.0.6)","glImplementationParts":"(gl=egl-angle,angle=vulkan)","gpu_compositing":"enabled","webgl2":null,"rasterization":"enabled","canvas2d":"enabled"}
+PHASE blank done s=20
+NAV d-noshim {"nav":"file:///tmp/claude-0/s/805839711708/scratchpad/wtdiag/evidence/session/webgpu-diag-20261221/bench.html?w=webgl","load":true}
+PHASE webgl done s=30
+RES d-noshim {"w":"webgl","ok":true,"frames":900,"ms":15003,"fps":59.9880023995201,"note":"","renderer":"WebKit WebGL","done":true}
+SAMPLES d-noshim 91
+/tmp/claude-0/s/805839711708/scratchpad/wtdiag/evidence/session/webgpu-diag-20261221/d-cell.sh: 列 38: /proc/9869/cmdline: 沒有此一檔案或目錄
+END d-noshim survivors_killed=0 remaining_app_pids= none swap_used_mb=8144 mem_available_mb=4977
+WD_CELL_DONE d-noshim

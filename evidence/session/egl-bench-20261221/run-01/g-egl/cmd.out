@@ -1,0 +1,25 @@
+PRE_EXISTING_APP_PIDS  
+X3_PID 16478
+VARIANT g-egl.free wrapper=17833 pre=/usr/local/bin/f8-gpu env LD_PRELOAD=/root/build/electron-probe/nopci/libnopci.so flags=--ignore-gpu-blocklist --use-gl=angle --use-angle=gl-egl --disable-gpu-vsync --disable-frame-rate-limit
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-bench-20261221/eb-cell.sh: 列 41: /proc/17664/cmdline: 沒有此一檔案或目錄
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-bench-20261221/eb-cell.sh: 列 41: /proc/18806/cmdline: 沒有此一檔案或目錄
+MAIN g-egl.free pid=18022
+INFO g-egl.free {"glRenderer":"ANGLE (Mesa, zink Vulkan 1.4(Adreno (TM) 840 (MESA_TURNIP)), OpenGL ES 3.2 Mesa 26.0.6)","glImplementationParts":"(gl=egl-angle,angle=opengl)","gpu_compositing":"enabled","webgl2":null,"rasterization":"enabled","canvas2d":"enabled"}
+GPU_PROC g-egl.free pid=18378
+WORK g-egl.free webgl nav={"nav":"file:///root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-bench-20261221/bench.html?w=webgl","load":true} cpu={"wall_s":16.80,"cores_all":1.521,"cores_x3":0.014} window={"rect": [0, 0, 1200, 900], "dominant": 0.652, "colors": 52100, "black": 0.0, "depth": 24} result={"w":"webgl","ok":true,"frames":10613,"ms":15009,"fps":707.1090678925977,"note":"","renderer":"WebKit WebGL","done":true}
+WORK g-egl.free canvas nav={"nav":"file:///root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-bench-20261221/bench.html?w=canvas","load":true} cpu={"wall_s":17.71,"cores_all":1.762,"cores_x3":0.015} window={"rect": [0, 0, 1200, 900], "dominant": 0.0451, "colors": 734159, "black": 0.0, "depth": 24} result={"w":"canvas","ok":true,"frames":472,"ms":15032.400000000001,"fps":31.398845161118647,"note":"","done":true}
+WORK g-egl.free scroll nav={"nav":"file:///root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-bench-20261221/bench.html?w=scroll","load":true} cpu={"wall_s":17.30,"cores_all":1.183,"cores_x3":0.079} window={"rect": [0, 0, 1200, 900], "dominant": 0.0367, "colors": 31228, "black": 0.0, "depth": 24} result={"w":"scroll","ok":true,"frames":7696,"ms":15000.5,"fps":513.0495650144995,"note":"","done":true}
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-bench-20261221/eb-cell.sh: 列 41: /proc/27133/cmdline: 沒有此一檔案或目錄
+END g-egl.free survivors_killed=0 remaining_app_pids= none
+VARIANT g-egl.cap wrapper=27866 pre=/usr/local/bin/f8-gpu env LD_PRELOAD=/root/build/electron-probe/nopci/libnopci.so flags=--ignore-gpu-blocklist --use-gl=angle --use-angle=gl-egl 
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-bench-20261221/eb-cell.sh: 列 41: /proc/17941/cmdline: 沒有此一檔案或目錄
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-bench-20261221/eb-cell.sh: 列 41: /proc/28867/cmdline: 沒有此一檔案或目錄
+MAIN g-egl.cap pid=27967
+INFO g-egl.cap {"glRenderer":"ANGLE (Mesa, zink Vulkan 1.4(Adreno (TM) 840 (MESA_TURNIP)), OpenGL ES 3.2 Mesa 26.0.6)","glImplementationParts":"(gl=egl-angle,angle=opengl)","gpu_compositing":"enabled","webgl2":null,"rasterization":"enabled","canvas2d":"enabled"}
+GPU_PROC g-egl.cap pid=28336
+WORK g-egl.cap webgl nav={"nav":"file:///root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-bench-20261221/bench.html?w=webgl","load":true} cpu={"wall_s":17.82,"cores_all":0.363,"cores_x3":0.077} window={"rect": [0, 0, 1200, 900], "dominant": 0.4599, "colors": 56893, "black": 0.0, "depth": 24} result={"w":"webgl","ok":true,"frames":900,"ms":15002.9,"fps":59.98840224223317,"note":"","renderer":"WebKit WebGL","done":true}
+WORK g-egl.cap canvas nav={"nav":"file:///root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-bench-20261221/bench.html?w=canvas","load":true} cpu={"wall_s":17.85,"cores_all":0.762,"cores_x3":0.026} window={"rect": [0, 0, 1200, 900], "dominant": 0.0428, "colors": 741527, "black": 0.0, "depth": 24} result={"w":"canvas","ok":true,"frames":175,"ms":15002.999999999998,"fps":11.664333799906688,"note":"","done":true}
+WORK g-egl.cap scroll nav={"nav":"file:///root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-bench-20261221/bench.html?w=scroll","load":true} cpu={"wall_s":17.84,"cores_all":0.503,"cores_x3":0.085} window={"rect": [0, 0, 1200, 900], "dominant": 0.0367, "colors": 29791, "black": 0.0, "depth": 24} result={"w":"scroll","ok":true,"frames":900,"ms":15003.100000000002,"fps":59.98760256213715,"note":"","done":true}
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-bench-20261221/eb-cell.sh: 列 41: /proc/6809/cmdline: 沒有此一檔案或目錄
+END g-egl.cap survivors_killed=0 remaining_app_pids= none
+EB_CELL_DONE g-egl

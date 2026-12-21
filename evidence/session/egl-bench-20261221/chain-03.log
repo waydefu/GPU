@@ -1,0 +1,7 @@
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-bench-20261221/eb-chain.sh: 列 13: /proc/10550/cmdline: 沒有此一檔案或目錄
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-bench-20261221/eb-chain.sh: 列 13: /proc/10552/cmdline: 沒有此一檔案或目錄
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-bench-20261221/eb-chain.sh: 列 13: /proc/10557/cmdline: 沒有此一檔案或目錄
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-bench-20261221/eb-chain.sh: 列 13: /proc/10839/cmdline: 沒有此一檔案或目錄
+CELL_START c-swiftshader 17:07:47 avail=5652 waited=20s
+CELL_END c-swiftshader rc=0 17:12:59 CMD_CAPTURED mode=C evidence=/root/projects/GPU加速/evidence/session/egl-bench-20261221/run-03/c-swiftshader EB_CELL_DONE c-swiftshader
+CHAIN_DONE

@@ -1,0 +1,23 @@
+PRE_EXISTING_APP_PIDS  
+X3_PID 16460
+VARIANT c-cpu.free wrapper=18036 pre=env flags=--disable-gpu --disable-gpu-vsync --disable-frame-rate-limit
+MAIN c-cpu.free pid=18133
+INFO c-cpu.free {"glRenderer":"Disabled","glImplementationParts":"(gl=disabled,angle=none)","gpu_compositing":"disabled_software","webgl2":null,"rasterization":"disabled_software","canvas2d":"disabled_software"}
+GPU_PROC c-cpu.free pid=18527
+WORK c-cpu.free webgl nav={"nav":"file:///root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-bench-20261221/bench.html?w=webgl","load":true} cpu={"wall_s":17.81,"cores_all":0.033,"cores_x3":0.015} window={"rect": [0, 0, 1200, 900], "dominant": 0.8997, "colors": 1793, "black": 0.0, "depth": 24} result={"w":"webgl","ok":false,"frames":0,"ms":0,"fps":null,"note":"NO_WEBGL2","done":true}
+WORK c-cpu.free canvas nav={"nav":"file:///root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-bench-20261221/bench.html?w=canvas","load":true} cpu={"wall_s":17.12,"cores_all":0.993,"cores_x3":0.032} window={"rect": [0, 0, 1200, 900], "dominant": 0.0489, "colors": 737931, "black": 0.0, "depth": 24} result={"w":"canvas","ok":true,"frames":441,"ms":15023.7,"fps":29.353621278380157,"note":"","done":true}
+WORK c-cpu.free scroll nav={"nav":"file:///root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-bench-20261221/bench.html?w=scroll","load":true} cpu={"wall_s":17.50,"cores_all":0.774,"cores_x3":0.062} window={"rect": [0, 0, 1200, 900], "dominant": 0.0367, "colors": 25946, "black": 0.0, "depth": 24} result={"w":"scroll","ok":true,"frames":5470,"ms":15005.7,"fps":364.5281459711976,"note":"","done":true}
+END c-cpu.free survivors_killed=0 remaining_app_pids= none
+VARIANT c-cpu.cap wrapper=26609 pre=env flags=--disable-gpu 
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-bench-20261221/eb-cell.sh: 列 41: /proc/18100/cmdline: 沒有此一檔案或目錄
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-bench-20261221/eb-cell.sh: 列 41: /proc/26599/cmdline: 沒有此一檔案或目錄
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-bench-20261221/eb-cell.sh: 列 41: /proc/27500/cmdline: 沒有此一檔案或目錄
+MAIN c-cpu.cap pid=26691
+INFO c-cpu.cap {"glRenderer":"Disabled","glImplementationParts":"(gl=disabled,angle=none)","gpu_compositing":"disabled_software","webgl2":null,"rasterization":"disabled_software","canvas2d":"disabled_software"}
+GPU_PROC c-cpu.cap pid=26939
+WORK c-cpu.cap webgl nav={"nav":"file:///root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-bench-20261221/bench.html?w=webgl","load":true} cpu={"wall_s":17.20,"cores_all":0.028,"cores_x3":0.017} window={"rect": [0, 0, 1200, 900], "dominant": 0.8997, "colors": 1708, "black": 0.0, "depth": 24} result={"w":"webgl","ok":false,"frames":0,"ms":0,"fps":null,"note":"NO_WEBGL2","done":true}
+WORK c-cpu.cap canvas nav={"nav":"file:///root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-bench-20261221/bench.html?w=canvas","load":true} cpu={"wall_s":17.55,"cores_all":0.887,"cores_x3":0.027} window={"rect": [0, 0, 1200, 900], "dominant": 0.0487, "colors": 733317, "black": 0.0, "depth": 24} result={"w":"canvas","ok":true,"frames":425,"ms":15019.600000000002,"fps":28.29635942368638,"note":"","done":true}
+WORK c-cpu.cap scroll nav={"nav":"file:///root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-bench-20261221/bench.html?w=scroll","load":true} cpu={"wall_s":17.05,"cores_all":0.620,"cores_x3":0.052} window={"rect": [0, 0, 1200, 900], "dominant": 0.0367, "colors": 25794, "black": 0.0, "depth": 24} result={"w":"scroll","ok":true,"frames":900,"ms":15003,"fps":59.9880023995201,"note":"","done":true}
+/root/projects/waydefu-GPU/.claude/worktrees/interesting-faraday-4fceda/evidence/session/egl-bench-20261221/eb-cell.sh: 列 41: /proc/4727/cmdline: 沒有此一檔案或目錄
+END c-cpu.cap survivors_killed=0 remaining_app_pids= none
+EB_CELL_DONE c-cpu

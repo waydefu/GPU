@@ -1,0 +1,6 @@
+./d-chain.sh: 列 13: /proc/28609/cmdline: 沒有此一檔案或目錄
+CELL_START d-noshim 18:02:43 avail=4809 waited=175s
+CELL_END d-noshim rc=0 18:04:10 CMD_CAPTURED mode=C evidence=/root/projects/GPU加速/evidence/session/webgpu-diag-20261221/run-01/d-noshim WD_CELL_DONE d-noshim
+CELL_START d-shim 18:04:34 avail=4954 waited=20s
+CELL_END d-shim rc=0 18:06:01 CMD_CAPTURED mode=C evidence=/root/projects/GPU加速/evidence/session/webgpu-diag-20261221/run-01/d-shim WD_CELL_DONE d-shim
+CHAIN_DONE

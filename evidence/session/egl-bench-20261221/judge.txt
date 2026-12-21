@@ -1,0 +1,40 @@
+VARIANT c-cpu CMD_CAPTURED from run-01
+VARIANT c-swiftshader CMD_CAPTURED from run-03
+VARIANT g-egl CMD_CAPTURED from run-01
+VARIANT g-vk CMD_CAPTURED from run-01
+
+mode   workload variant         valid   fps     cores_all cores_x3 dominant colors note
+free   webgl    c-cpu           False   null    0.033     0.015    0.8997   1793 NO_WEBGL2
+free   webgl    c-swiftshader   False   null    5.944     0.009    0.4592   89740 
+free   webgl    g-egl           True    707.1   1.521     0.014    0.6520   52100 
+free   webgl    g-vk            True    315.9   1.537     0.015    0.9022   1260 
+free   canvas   c-cpu           True    29.4    0.993     0.032    0.0489   737931 
+free   canvas   c-swiftshader   False   null    5.727     0.010    0.4594   89402 
+free   canvas   g-egl           True    31.4    1.762     0.015    0.0451   734159 
+free   canvas   g-vk            True    45.0    1.852     0.016    0.0498   732699 
+free   scroll   c-cpu           True    364.5   0.774     0.062    0.0367   25946 
+free   scroll   c-swiftshader   True    507.0   2.421     0.066    0.0367   29892 
+free   scroll   g-egl           True    513.0   1.183     0.079    0.0367   31228 
+free   scroll   g-vk            True    546.2   0.949     0.066    0.0367   30019 
+cap    webgl    c-cpu           False   null    0.028     0.017    0.8997   1708 NO_WEBGL2
+cap    webgl    c-swiftshader   True    6.7     2.720     0.023    0.4600   65707 
+cap    webgl    g-egl           True    60.0    0.363     0.077    0.4599   56893 
+cap    webgl    g-vk            True    60.0    0.303     0.077    0.9022   1406 
+cap    canvas   c-cpu           True    28.3    0.887     0.027    0.0487   733317 
+cap    canvas   c-swiftshader   True    1.8     3.986     0.015    0.0451   730552 
+cap    canvas   g-egl           True    11.7    0.762     0.026    0.0428   741527 
+cap    canvas   g-vk            True    14.9    0.762     0.027    0.0417   741994 
+cap    scroll   c-cpu           True    60.0    0.620     0.052    0.0367   25794 
+cap    scroll   c-swiftshader   True    48.4    1.974     0.081    0.0367   31931 
+cap    scroll   g-egl           True    60.0    0.503     0.085    0.0367   29791 
+cap    scroll   g-vk            True    60.0    0.432     0.076    0.0367   29768 
+
+RATIO free-mode fps, GPU variant / CPU baseline (canvas, scroll: c-cpu; webgl: c-swiftshader)
+RATIO webgl   g-egl  vs c-swiftshader  null
+RATIO webgl   g-vk   vs c-swiftshader  null
+RATIO canvas  g-egl  vs c-cpu          1.07x
+RATIO canvas  g-vk   vs c-cpu          1.53x
+RATIO scroll  g-egl  vs c-cpu          1.41x
+RATIO scroll  g-vk   vs c-cpu          1.50x
+
+CAP cap-mode cores_all per valid row is the CPU cost at normal frame pacing (see table)

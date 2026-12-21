@@ -1,0 +1,30 @@
+VARIANT d-noshim CMD_CAPTURED from run-01
+SAMPLES d-noshim n=91 span_s=50.8 phases=blank,start,webgl
+SYSTEM d-noshim mem_available_mb 4697 -> 4813 (+116)  swap_used_mb 7969 -> 8042 (+73)
+KIND d-noshim browser   mb    223.4 ->    230.4 (    +7.0)  fds 194 -> 195
+KIND d-noshim gpu       mb     96.6 ->    102.9 (    +6.3)  fds 68 -> 71
+KIND d-noshim renderer  mb    252.1 ->    267.8 (   +15.8)  fds 99 -> 102
+KIND d-noshim utility   mb    155.7 ->    155.9 (    +0.2)  fds 72 -> 72
+KIND d-noshim zygote    mb    122.8 ->    122.8 (    +0.0)  fds 26 -> 26
+KIND d-noshim x3        mb    217.7 ->    209.4 (    -8.3)  fds 106 -> 106
+PHASE d-noshim blank n=36 gpu_mb 96.6 -> 96.7  swap_used 7965 -> 8042
+PHASE d-noshim webgl n=54 gpu_mb 113.3 -> 102.9  swap_used 8063 -> 8042
+VERDICT d-noshim NO_GROWTH top=renderer +15.8MB  submit_link=null
+
+VARIANT d-shim CMD_CAPTURED from run-01
+SAMPLES d-shim n=91 span_s=50.9 phases=blank,start,webgl
+SYSTEM d-shim mem_available_mb 4988 -> 4854 (-134)  swap_used_mb 7841 -> 7778 (-63)
+KIND d-shim browser   mb    224.0 ->    224.1 (    +0.1)  fds 195 -> 196
+KIND d-shim gpu       mb     96.6 ->    100.6 (    +3.9)  fds 69 -> 91
+KIND d-shim renderer  mb    251.6 ->    266.6 (   +15.1)  fds 99 -> 102
+KIND d-shim utility   mb    155.8 ->    155.2 (    -0.6)  fds 71 -> 71
+KIND d-shim zygote    mb    121.3 ->    120.5 (    -0.8)  fds 26 -> 26
+KIND d-shim x3        mb    217.7 ->    210.8 (    -6.9)  fds 106 -> 106
+PHASE d-shim blank n=36 gpu_mb 96.6 -> 95.0  swap_used 7822 -> 7823
+PHASE d-shim webgl n=54 gpu_mb 101.1 -> 100.6  swap_used 7814 -> 7778  submits 64 -> 2432
+VERDICT d-shim NO_GROWTH top=renderer +15.1MB  submit_link=NOT_SUBMIT_LINKED r=-0.471 n=54
+
+VARIANT d-noshim-free NOT_RUN
+
+VARIANT d-shim-free NOT_RUN
+
