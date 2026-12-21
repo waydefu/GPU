@@ -1,0 +1,31 @@
+A1 start 12:21:46 therm_before=45900
+A1 end 12:21:54 rc=0 therm_after=63700
+B1 start 12:21:55 therm_before=57900
+B1 end 12:22:02 rc=0 therm_after=50500
+C1 start 12:22:03 therm_before=65600
+C1 end 12:22:10 rc=0 therm_after=64500
+A2 start 12:22:11 therm_before=63700
+A2 end 12:22:20 rc=0 therm_after=65200
+B2 start 12:22:20 therm_before=69500
+B2 end 12:22:26 rc=0 therm_after=59800
+C2 start 12:22:27 therm_before=58300
+C2 end 12:22:38 rc=0 therm_after=42400
+A3 start 12:22:39 therm_before=47500
+A3 end 12:22:49 rc=0 therm_after=46300
+B3 start 12:22:50 therm_before=44200
+B3 end 12:23:02 rc=0 therm_after=49800
+C3 start 12:23:03 therm_before=52900
+C3 end 12:23:13 rc=0 therm_after=41300
+A4 start 12:23:14 therm_before=40500
+A4 end 12:23:26 rc=0 therm_after=45100
+B4 start 12:23:26 therm_before=47100
+B4 end 12:23:34 rc=0 therm_after=48600
+C4 start 12:23:35 therm_before=50200
+C4 end 12:23:42 rc=0 therm_after=54000
+A5 start 12:23:43 therm_before=67200
+A5 end 12:23:51 rc=0 therm_after=79100
+B5 start 12:23:51 therm_before=67900
+B5 end 12:23:58 rc=0 therm_after=55600
+C5 start 12:23:58 therm_before=54300
+C5 end 12:24:05 rc=0 therm_after=49800
+ALLDONE

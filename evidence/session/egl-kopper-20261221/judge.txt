@@ -1,0 +1,7 @@
+vk         rc=0 px=['0x80ff', '0xff8000', '0xff8000', '0xff8000'] client_px=True dri3_open=1 pixmap_from_buffer=0 pixmap_from_buffers=4 present_pixmap=9944 put_image=0 shm_put_image=0
+egl-base   rc=0 px=['0x0', '0x0', '0x0', '0x0'] client_px=False dri3_open=2 pixmap_from_buffer=0 pixmap_from_buffers=0 present_pixmap=0 put_image=0 shm_put_image=0
+egl-kopper rc=0 px=['0x80ff', '0x80ff', '0xff8000', '0xff8000'] client_px=True dri3_open=1 pixmap_from_buffer=0 pixmap_from_buffers=3 present_pixmap=4719 put_image=0 shm_put_image=0
+
+V0 VALID
+H1 a=True b=True c=True -> H1_CONFIRMED
+FIX -> KOPPER_DRI2_FIX_WORKS
