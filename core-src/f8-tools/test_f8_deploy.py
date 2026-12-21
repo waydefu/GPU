@@ -198,6 +198,7 @@ class Deploy(unittest.TestCase):
                   "core-src/f8-tools/f8-deploy"):
             files[n] = (f"#!/bin/sh\n# {n} A\n", 0o755)
         files["core-src/f8-tools/release.json"] = (cls.release(agent_skills_commit=SKILLS_A), 0o644)
+        files["core-src/f8-tools/agent-skills.commit"] = (SKILLS_A + "\n", 0o644)
         cls.A = cls.commit(files)
         params = read(REPO + "/scripts/f8_dispatch_params.json")
         manifest = json.loads(read(f"{REPO}/{HOOKS}/claude-settings-hooks.json"))
@@ -207,7 +208,8 @@ class Deploy(unittest.TestCase):
             HOOKS + "/claude-settings-hooks.json": (manifest, 0o644),
             HOOKS + "/f8-notify.py": ("f8-notify.py B\n", 0o755), HOOKS + "/f8-redline-rs/src/main.rs": ("main.rs B\n", 0o755),
             MOD + "/hooks/register.ts": ("mod B\n", 0o644), "core-src/f8-tools/f8-deploy": ("#!/bin/sh\n# B\n", 0o755),
-            "core-src/f8-tools/release.json": (cls.release(agent_skills_commit=SKILLS_B), 0o644)})
+            "core-src/f8-tools/release.json": (cls.release(agent_skills_commit=SKILLS_B), 0o644),
+            "core-src/f8-tools/agent-skills.commit": (SKILLS_B + "\n", 0o644)})
         cls.git("update-ref", "refs/remotes/origin/main", cls.B)
 
     @classmethod
@@ -744,6 +746,13 @@ class Deploy(unittest.TestCase):
                 if src and "{" not in src and not (src.startswith("core-src/claude-mods/") and not os.path.exists(REPO + "/core-src/claude-mods")):
                     self.assertTrue(os.path.exists(f"{REPO}/{src}"), src)  # the mod comes with slice B
         self.assertEqual({a["id"] for a in rel["artefacts"] if a["direction"] == "local"}, {"rules", "live-tools", "shared-export"})
+        # The plugin is owed when its pin moves, not on any edit of this file (2026-12-21: a line added to live-tools in
+        # #284 was recorded as an owed plugin deployment). The pin file is its `src` and must say what the release says.
+        skills = next(a for a in rel["artefacts"] if a["id"] == "agent-skills")
+        self.assertEqual(skills["src"], ["core-src/f8-tools/agent-skills.commit"])
+        self.assertEqual(read(HERE + "/agent-skills.commit"), rel["agent_skills_commit"] + "\n")
+        self.assertEqual(M.matching(rel, ["core-src/f8-tools/release.json"]), [])
+        self.assertEqual(M.matching(rel, ["core-src/f8-tools/agent-skills.commit"]), ["agent-skills"])
         # The base agent files are repository-owned (design 14.5, the user's decision of 2026-12-10); the copies in
         # docs/local-context/subagent/ stay byte-identical, because the mod's variants and the drift test read those.
         agents = next(a for a in rel["artefacts"] if a["id"] == "agents")

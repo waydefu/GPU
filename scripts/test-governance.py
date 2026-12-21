@@ -111,13 +111,34 @@ class FrozenTest(unittest.TestCase):
         self.git("commit", "-qm", message)
         return self.git("rev-parse", "HEAD")
 
-    def guard(self, base, head, event):
+    def guard(self, base, head, event, pr_head=None):
+        self.git("update-ref", "refs/remotes/origin/main", "main")  # what actions/checkout fetches (fetch-depth: 0)
+        if pr_head is None and event == "pull_request":  # what GitHub sends: the head merged into the base
+            parents = self.git("rev-list", "--parents", "-n", "1", head).split()
+            pr_head = parents[2] if len(parents) == 3 else head
         return subprocess.run(
             [sys.executable, str(ROOT / "scripts/check-governance.py"), "freeze"],
             cwd=self.root,
-            env={**os.environ, "COMPARE_BASE": base, "GITHUB_SHA": head, "GITHUB_EVENT_NAME": event},
+            env={**os.environ, "COMPARE_BASE": base, "GITHUB_SHA": head, "GITHUB_EVENT_NAME": event,
+                 "PR_HEAD": pr_head or "", "GITHUB_BASE_REF": "main"},
             capture_output=True, text=True, check=False,
         )
+
+    def pr_merge(self, files, advance=None):
+        """A pull request branch with `files`, then main moved on by `advance` and GitHub's merge commit of the two:
+        (the base the event names, the merge commit, the pull request head)."""
+        declared = self.git("rev-parse", "main")
+        self.git("switch", "-qc", "candidate")
+        for name, contents in files.items():
+            self.write(name, contents)
+        pr_head = self.commit("candidate")
+        self.git("switch", "-q", "main")
+        for name, contents in (advance or {}).items():
+            self.write(name, contents)
+        if advance:
+            self.commit("another pull request merged meanwhile")
+        self.git("merge", "--no-ff", "-qm", "synthetic PR merge", "candidate")
+        return declared, self.git("rev-parse", "HEAD"), pr_head
 
     def test_push_accepts_new_evidence_on_active_track(self):
         self.write("evidence/session/proot/new.txt", "new evidence")
@@ -153,6 +174,52 @@ class FrozenTest(unittest.TestCase):
         self.write("other.txt", "sibling")
         sibling = self.commit("sibling")
         self.assertEqual(self.guard(first, sibling, "push").returncode, 2)
+
+    def test_pr_base_that_lags_is_compared_from_the_merged_base(self):
+        """2026-12-21: the event's base SHA lagged behind main after another merge (waydefu/GPU#280, 9 red runs since
+        12-09). The merge commit's first parent is the base; what main brought meanwhile is not this PR's change."""
+        declared, merge, pr_head = self.pr_merge({"evidence/session/proot/new.txt": "mine"},
+                                                 advance={"evidence/session/gl/main-only.txt": "merged before"})
+        passed = self.guard(declared, merge, "pull_request", pr_head)
+        self.assertEqual(passed.returncode, 0, passed.stderr)
+        self.git("switch", "-q", "candidate")
+        self.write("evidence/session/gl/mine.txt", "closed track addition")
+        pr_head = self.commit("guarded addition")
+        self.git("switch", "-q", "main")
+        self.git("merge", "--no-ff", "-qm", "synthetic PR merge again", "candidate")
+        failure = self.guard(declared, self.git("rev-parse", "HEAD"), "pull_request", pr_head)
+        self.assertEqual(failure.returncode, 1, failure.stderr)
+        self.assertIn("gl/mine.txt", failure.stderr)
+        self.assertNotIn("main-only.txt", failure.stderr)
+
+    def test_pr_merge_made_against_another_base_is_refused(self):
+        """A stacked PR (B on A) moved to main while GitHub's merge is still B into A: the first parent is A's tip, not
+        on main. Comparing from it would hide what A changes (review of #293 at cc96aa2); it fails, as before #293."""
+        self.git("switch", "-qc", "a")
+        self.closed.write_text("rewritten on A")
+        self.commit("A rewrites closed evidence")
+        self.git("switch", "-qc", "b")
+        self.write("other.txt", "B")
+        pr_head = self.commit("B")
+        self.git("switch", "-q", "a")
+        self.git("merge", "--no-ff", "-qm", "B merged into A", "b")
+        stale = self.git("rev-parse", "HEAD")
+        self.git("checkout", "-q", stale)
+        failure = self.guard(self.base, stale, "pull_request", pr_head)
+        self.assertEqual(failure.returncode, 2, failure.stderr)
+        self.assertIn("does not match the pull request base", failure.stderr)
+
+    def test_pr_checkout_must_be_the_merge_of_the_event_head(self):
+        declared, merge, pr_head = self.pr_merge({"other.txt": "x"}, advance={"more.txt": "y"})
+        for name, (base, head, claimed) in {
+            "no head named": (declared, merge, ""),
+            "another head": (declared, merge, declared),
+            "the head itself, not the merge": (declared, pr_head, pr_head),
+            "a base that is not on the merged base": (pr_head, merge, pr_head),
+        }.items():
+            with self.subTest(name):
+                self.git("checkout", "-q", head)
+                self.assertEqual(self.guard(base, head, "pull_request", claimed).returncode, 2)
 
     def test_push_keeps_closed_gate_records_in_docs_frozen(self):
         record = self.write("docs/r8-run-1/report.md", "verdict")

@@ -1,0 +1,36 @@
+name: Governance retarget check
+
+# A pull request moved to another base branch: the freeze check of governance-check.yml runs again against the new
+# base. It runs on every edit (an edit of the title or description too): GitHub's event says no more than "edited", and
+# this check takes seconds. Its own name keeps it apart from the required check governance, so `gh pr checks --watch`
+# still waits for that one; f8-ship merge refuses while any check of the head is running or red, this one included.
+on:
+  pull_request:
+    types: [edited]
+
+permissions:
+  contents: read
+
+jobs:
+  governance-retarget:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Protect evidence with the base commit's rules
+        env:
+          COMPARE_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          git show "$COMPARE_BASE:scripts/check-governance.py" > "$RUNNER_TEMP/base-check-governance.py"
+          python3 -I "$RUNNER_TEMP/base-check-governance.py" freeze
+
+      - name: Protect published and frozen evidence, screen added content
+        env:
+          COMPARE_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: python3 scripts/check-governance.py freeze

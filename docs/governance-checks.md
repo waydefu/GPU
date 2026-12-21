@@ -30,11 +30,11 @@ python3 scripts/check-governance.py syntax
 
 2026-11-26 稽核提到的「新腳本硬編 `/root/projects/` 警示」沒有實作；`core-src` 本來就記錄手機路徑，不補做。
 
-CI 只回報路徑與類別，不印出命中的值。`pull_request` 事件包含 `edited`，改目標分支會重跑。
+CI 只回報路徑與類別，不印出命中的值。`governance` 不對 `edited`（改標題、說明或目標分支）重跑：同一個提交出現兩個 `governance` 時，`gh pr checks --watch` 只看較晚開始的那個，另一個還在跑就回報完成（2026-12-21，#288）。改目標分支由另一個工作流程 `governance-retarget`（[設定檔](../.github/workflows/governance-retarget.yml)）只重跑 `freeze`；它不是必要檢查，`f8-ship merge` 在下指令那一刻有任何檢查還在跑或失敗就不合併；但用 `--auto` 排進自動合併後，GitHub 只等 `governance`，所以排進去之後要改目標分支，先取消自動合併。
 
 ## `freeze`：這次變更帶進什麼
 
-- PR 使用事件的 base SHA 和 checkout 的合併結果。推送到 `main` 時，使用事件的前一個 SHA 和實際 checkout 的提交。資料缺失或歷史無法比對時，檢查失敗。
+- PR 比對 checkout 的合併結果（GitHub 的合併提交）與它的第一個父提交，也就是 GitHub 合併時的 base 分支。事件帶的 base SHA 在 base 分支剛前進時會落後（12-09 到 12-21 有紀錄的 9 次假紅燈都是這個），所以只要求它是第一個父提交的祖先；第二個父提交必須是事件的 PR head（`PR_HEAD`），第一個父提交必須在 checkout 抓到的目標分支上（`GITHUB_BASE_REF`），否則失敗：堆疊的 PR 改指 `main` 時，GitHub 若還拿著對舊目標的合併結果，從舊目標比對會漏掉上一層 PR 的改動。推送到 `main` 時，使用事件的前一個 SHA 和實際 checkout 的提交。資料缺失或歷史無法比對時，檢查失敗。
 - 已發布的 `evidence/`、`docs/archive/handoffs/`、`docs/r8-*` 與 `docs/r9-*` 檔案採僅新增原則，禁止修改、刪除或改名。已關閉的 Gate A、GL/VK、P2、R8／R9 紀錄與其他登記目錄也拒絕新增檔案。凍結根目錄由[治理程式](../scripts/check-governance.py)的 `CLOSED` 定義。舊紀錄的後續說明寫在 `docs/`。
 - 所有目錄的新增內容都會掃描：新檔與 gzip／zstd 內容（看檔頭，不看副檔名）掃全文，修改過的檔案只掃新增行。命中憑證（含 JWT 與 OAuth token 欄位）、私鑰、帶 port 的私有端點或本機 session 路徑就擋下。
 - 新增檔案依名稱拒收：`raw-logcat*`、`collect-input.txt`、`x3.maps`、`.env*`、金鑰與憑證檔名、`adbkey`、`hosts.yml`、APK 與壓縮包。依內容拒收（新增或修改）：zip／xz／7z／rar／bzip2、ELF、Git LFS 指標、超過 5 MiB 的檔案。

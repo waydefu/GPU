@@ -1,12 +1,12 @@
 {
   "release_schema": 1,
-  "_about": "What f8-deploy brings to one reviewed set (docs/F8-ROUTE-DESIGN-20261210.md, section 14). The GPU commit is the argument of `f8-deploy apply`: a file cannot name the commit that contains it. Artefacts are applied in this order. `src`: patterns of merged files that make the artefact owed. `files`: installed path -> repository file, or null where only presence can be checked. direction `local`: the installed copy is the original; f8-deploy reports the difference and never writes it.",
+  "_about": "What f8-deploy brings to one reviewed set (docs/F8-ROUTE-DESIGN-20261210.md, section 14). The GPU commit is the argument of `f8-deploy apply`: a file cannot name the commit that contains it. Artefacts are applied in this order. `src`: patterns of merged files that make the artefact owed. `files`: installed path -> repository file, or null where only presence can be checked. direction `local`: the installed copy is the original; f8-deploy reports the difference and never writes it. agent_skills_commit is repeated in agent-skills.commit, the agent-skills artefact's `src`: as a `src` this whole file made every edit of it owe a deployment of the plugin (2026-12-21); test_f8_deploy.py keeps the two equal.",
   "agent_skills_commit": "a8670c5199529593f38c535e2bb2d284d7add42e",
   "contracts": {"decide": [1, 2], "params": 1, "worker": 2},
   "min_engine": "2.1.335",
   "artefacts": [
     {"id": "agent-skills", "step": 1, "direction": "repo", "by": "agent-skills",
-     "src": ["core-src/f8-tools/release.json"],
+     "src": ["core-src/f8-tools/agent-skills.commit"],
      "files": {"plugin:agent-skills@waydefu-agent-skills": "{skills}",
                "~/.claude/settings.json#extraKnownMarketplaces.waydefu-agent-skills": null}},
     {"id": "f8-route", "step": 2, "direction": "repo", "by": "f8-route",
