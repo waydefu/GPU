@@ -1,0 +1,3 @@
+SAFE_RUN_CHECK_OK mem_available_mb=4743 floor_mb=4500 disk_free_gb=42
+STOP logcat pid 28534 still alive after TERM
+CMD_CAPTURED mode=C evidence=/root/projects/GPU加速/evidence/session/webgpu-soak-20261221/run-01/s-shim-game WD_CELL_DONE s-shim-game

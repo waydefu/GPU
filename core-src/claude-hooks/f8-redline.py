@@ -34,9 +34,9 @@ def fz(t):  # frozen path, also through globs/braces (gate-a-a1{,.bak}, gate-a-*
 def lv(t):
     return bool(LIVE_PATH.search(GLOB.sub('', t)))
 
-R_STABLE = "Stable com.termux.x11 is never touched; only read-only queries (dumpsys/pidof/logcat/pm list|path) are allowed. Experiments use com.waydefu.x11gpu."
-R_DISP = "Stable display :1 is not started, stopped or restarted from here (this session's default DISPLAY is :1). Experiments use DISPLAY=:3."
-R_GPU = "Stable display :1 takes no GPU test clients (this session's default DISPLAY is :1). Pass DISPLAY=:3 for experiments, or DISPLAY= for a headless query."
+R_STABLE = "Stable com.termux.x11 is not touched without the user's pass; only read-only queries (dumpsys/pidof/logcat/pm list|path) are allowed. Experiments use com.waydefu.x11gpu."
+R_DISP = "Stable display :1 is not started, stopped or restarted from here without the user's pass (this session's default DISPLAY is :1). Experiments use DISPLAY=:3."
+R_GPU = "Stable display :1 takes GPU clients only with the user's pass (this session's default DISPLAY is :1). Pass DISPLAY=:3 for experiments, or DISPLAY= for a headless query."
 R_SESSION = "this ends the whole desktop session on the daily display :1 (closing one program is allowed)."
 R_KILL = "no broad kill (pkill/killall/xargs kill/kill $(pgrep)/kill -1/fuser -k). Kill one exact pid and record pid+cmdline as construction."
 R_ADB = "adb/scrcpy must name the 5038 server (adb -P 5038 ...); bare adb auto-starts 5037, and 5037 is never touched."
@@ -81,7 +81,7 @@ R_INTERNAL = "redline hook internal error ({}); split the command into simpler c
 EXT_MIN_MB = 4100  # an external agent CLI takes about 2.6 GB at cold start; F8_REDLINE_EXT_MIN_MB overrides
 CATASTROPHIC = {"stable", "display", "desktop-session", "frozen", "live-direct", "repo-delete", "make-public", "delete-root",
                 "disk-device", "guard-delete", "mem-external", "guard-pass", "scan-off"}
-NEVER_PASS = {"stable", "display", "gpu-client", "frozen", "guard-pass"}  # no user pass overrides these
+NEVER_PASS = {"frozen", "guard-pass"}  # no user pass overrides these
 NO_RULE = {"internal-error"}  # a rule pass (f8-allow --rule) never lifts these; a one-time sha pass can
 PASS_AHEAD = 24 * 3600 + 300  # a pass whose `until` is further ahead than f8-allow ever writes is ignored
 NO_RETRY = " Do not retry: this is logged for the user to decide."
@@ -104,9 +104,9 @@ ZH = {
     "mem-floor": ("記憶體不足時開子代理", "現在可用記憶體只有 {mb} MB（門檻 1500 MB），再開子代理可能讓系統把整個 Termux 關掉。"),
     "kill": ("一次關掉一批程式", "這條指令會一次關掉一批程式，可能連 Termux 和代理自己一起關掉。"),
     "desktop-session": ("結束日常桌面的工作階段", "這條指令會結束日常桌面的工作階段，所有開著的程式都會關掉。"),
-    "stable": ("動到日常使用的桌面（Stable :1）", "這條指令會動到日常使用的桌面（Stable :1），這是永不做的紅線。"),
-    "display": ("動到日常使用的桌面（Stable :1）", "這條指令會動到日常使用的桌面（Stable :1），這是永不做的紅線。"),
-    "gpu-client": ("在日常桌面（Stable :1）跑 GPU 測試", "這條指令會動到日常使用的桌面（Stable :1），這是永不做的紅線。"),
+    "stable": ("動到日常使用的桌面（Stable :1）", "這條指令會動到日常使用的桌面（Stable :1）；只有確定出事後桌面小工具能重開、或可以復原時才放行。"),
+    "display": ("動到日常使用的桌面（Stable :1）", "這條指令會動到日常使用的桌面（Stable :1）；只有確定出事後桌面小工具能重開、或可以復原時才放行。"),
+    "gpu-client": ("在日常桌面（Stable :1）跑 GPU 測試", "這條指令會在日常使用的桌面（Stable :1）跑 GPU 程式；只有確定出事後桌面小工具能重開、或可以復原時才放行。"),
     "frozen": ("改動已凍結的證據", "這條指令會改動已凍結的證據，這是永不做的紅線。"),
     "guard-pass": ("代理替自己放行", "代理不能替自己放行，放行只能由你執行。"),
     "adb-port": ("不走 5038 的 adb", ""),

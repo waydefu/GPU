@@ -11,8 +11,8 @@
   f8-allow --help                     顯示這段說明
 
 時間寫法：90s、30m、2h、1d（最長 24 小時）。放行檔放在 ~/.local/state/f8-redline/allow/
-（可用 F8_REDLINE_ALLOW_DIR 改），權限 600。動到日常桌面（Stable :1）、改動凍結證據、
-代理替自己放行這幾類永遠不能放行；守門程式內部錯誤只能用 sha 放行一次。
+（可用 F8_REDLINE_ALLOW_DIR 改），權限 600。改動凍結證據、代理替自己放行
+這兩類永遠不能放行；守門程式內部錯誤只能用 sha 放行一次。
 """
 import json, os, re, stat, sys, time, unicodedata
 
@@ -47,7 +47,7 @@ LABELS = {
     "internal-error": "守門程式內部錯誤",
     "unknown-client": "hook 設定裡的未知 client",
 }
-NEVER = {"stable", "display", "gpu-client", "frozen", "guard-pass", "unknown-client"}
+NEVER = {"frozen", "guard-pass", "unknown-client"}
 NO_RULE = {"internal-error"}  # never by --rule; a one-time sha pass is possible (the guard's NO_RULE)
 MAX_SECONDS = 24 * 3600
 UNITS = {"s": 1, "m": 60, "h": 3600, "d": 86400}

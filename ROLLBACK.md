@@ -7,7 +7,7 @@
 
 ## 1. 鐵律（禁止）
 
-- 任何實驗／CI APK 只准裝進 `com.waydefu.x11gpu`，永禁覆寫 `com.termux.x11`。
+- 任何實驗／CI APK 只准裝進 `com.waydefu.x11gpu`，覆寫 `com.termux.x11` 要先問使用者（2026-12-21 起，見 `AGENTS.md`）。
 - 回退禁「刪掉重裝」——同簽名下 `adb install -r` 即可保留資料，卸載反而清掉 App 設定。
 - 目前 Stable 凍結包：`1.03.01-11b82d9-06.09.26`（control build，SHA256 見 §3）。舊版 `1.03.01-6d3c688-27.08.26` 只屬 2026-09-07 歷史凍結標籤，不作為目前回退目標。
 

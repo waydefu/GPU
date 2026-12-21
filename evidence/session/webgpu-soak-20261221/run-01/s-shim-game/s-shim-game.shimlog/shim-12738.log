@@ -1,0 +1,3 @@
+loaded mode=on
+first: OPAQUE_FD semaphore properties asked; driver said features=0x0, answering 0x3
+exit props=2 create_fake=0 getfd_fake=0 import_fake=0 submit=0 submit_with_fake=0 submit_with_timeline_info=0 timeline_info_not_first=0 submit2=0 submit2_with_fake=0 waitidle=0

@@ -1,0 +1,34 @@
+/root/projects/waydefu-GPU/.claude/worktrees/mem-kill-rootcause-4d8758/evidence/session/webgpu-soak-20261221/s-cell.sh: 列 37: /proc/28214/cmdline: 沒有此一檔案或目錄
+/root/projects/waydefu-GPU/.claude/worktrees/mem-kill-rootcause-4d8758/evidence/session/webgpu-soak-20261221/s-cell.sh: 列 37: /proc/28246/cmdline: 沒有此一檔案或目錄
+/root/projects/waydefu-GPU/.claude/worktrees/mem-kill-rootcause-4d8758/evidence/session/webgpu-soak-20261221/s-cell.sh: 列 37: /proc/28302/cmdline: 沒有此一檔案或目錄
+X3_PID 20828
+VARIANT s-shim-game wrapper=30564 pre=/usr/local/bin/f8-gpu env VK_ICD_FILENAMES=/root/build/electron-probe/webgpu-shim/icd-shim.json LD_PRELOAD=/root/build/electron-probe/nopci/libnopci.so:/root/build/electron-probe/webgpu-shim/probe/libvaslog.so VAS_MODE=low8 flags=--enable-unsafe-webgpu --ignore-gpu-blocklist --disable-gpu-watchdog --use-gl=angle --use-angle=vulkan --enable-features=Vulkan,DefaultANGLEVulkan game_s=180
+/root/projects/waydefu-GPU/.claude/worktrees/mem-kill-rootcause-4d8758/evidence/session/webgpu-soak-20261221/s-cell.sh: 列 37: /proc/30406/cmdline: 沒有此一檔案或目錄
+/root/projects/waydefu-GPU/.claude/worktrees/mem-kill-rootcause-4d8758/evidence/session/webgpu-soak-20261221/s-cell.sh: 列 37: /proc/30525/cmdline: 沒有此一檔案或目錄
+/root/projects/waydefu-GPU/.claude/worktrees/mem-kill-rootcause-4d8758/evidence/session/webgpu-soak-20261221/s-cell.sh: 列 37: /proc/30568/cmdline: 沒有此一檔案或目錄
+/root/projects/waydefu-GPU/.claude/worktrees/mem-kill-rootcause-4d8758/evidence/session/webgpu-soak-20261221/s-cell.sh: 列 37: /proc/30573/cmdline: 沒有此一檔案或目錄
+/root/projects/waydefu-GPU/.claude/worktrees/mem-kill-rootcause-4d8758/evidence/session/webgpu-soak-20261221/s-cell.sh: 列 37: /proc/1540/cmdline: 沒有此一檔案或目錄
+/root/projects/waydefu-GPU/.claude/worktrees/mem-kill-rootcause-4d8758/evidence/session/webgpu-soak-20261221/s-cell.sh: 列 37: /proc/1553/cmdline: 沒有此一檔案或目錄
+/root/projects/waydefu-GPU/.claude/worktrees/mem-kill-rootcause-4d8758/evidence/session/webgpu-soak-20261221/s-cell.sh: 列 37: /proc/1554/cmdline: 沒有此一檔案或目錄
+/root/projects/waydefu-GPU/.claude/worktrees/mem-kill-rootcause-4d8758/evidence/session/webgpu-soak-20261221/s-cell.sh: 列 37: /proc/1558/cmdline: 沒有此一檔案或目錄
+/root/projects/waydefu-GPU/.claude/worktrees/mem-kill-rootcause-4d8758/evidence/session/webgpu-soak-20261221/s-cell.sh: 列 37: /proc/1561/cmdline: 沒有此一檔案或目錄
+/root/projects/waydefu-GPU/.claude/worktrees/mem-kill-rootcause-4d8758/evidence/session/webgpu-soak-20261221/s-cell.sh: 列 37: /proc/1585/cmdline: 沒有此一檔案或目錄
+/root/projects/waydefu-GPU/.claude/worktrees/mem-kill-rootcause-4d8758/evidence/session/webgpu-soak-20261221/s-cell.sh: 列 37: /proc/2306/cmdline: 沒有此一檔案或目錄
+/root/projects/waydefu-GPU/.claude/worktrees/mem-kill-rootcause-4d8758/evidence/session/webgpu-soak-20261221/s-cell.sh: 列 37: /proc/2340/cmdline: 沒有此一檔案或目錄
+/root/projects/waydefu-GPU/.claude/worktrees/mem-kill-rootcause-4d8758/evidence/session/webgpu-soak-20261221/s-cell.sh: 列 37: /proc/2377/cmdline: 沒有此一檔案或目錄
+/root/projects/waydefu-GPU/.claude/worktrees/mem-kill-rootcause-4d8758/evidence/session/webgpu-soak-20261221/s-cell.sh: 列 37: /proc/2381/cmdline: 沒有此一檔案或目錄
+/root/projects/waydefu-GPU/.claude/worktrees/mem-kill-rootcause-4d8758/evidence/session/webgpu-soak-20261221/s-cell.sh: 列 37: /proc/617/cmdline: 沒有此一檔案或目錄
+MAIN s-shim-game pid=30809
+BASE swap_used_mb=8219 mem_available_mb=4386
+INFO s-shim-game {"glRenderer":"ANGLE (Qualcomm, Vulkan 1.4.335 (Adreno (TM) 840 (0x44050A31)), turnip Mesa driver-538.0.6)","glImplementationParts":"(gl=egl-angle,angle=vulkan)","gpu_compositing":"enabled","webgl2":null,"rasterization":"enabled","canvas2d":"enabled"}
+PHASE blank done s=20
+NAV s-shim-game {"nav":"https://waydefu.github.io/webgpu-anime-game/","load":true}
+GAME_START s-shim-game epoch=1797856962
+ADAPTER s-shim-game {"vendor":"qualcomm","architecture":"adreno-8xx","device":"","description":"","fallback":false}
+CONTENT s-shim-game t120 {"rect": [0, 100, 1200, 800], "dominant": 0.0053, "colors": 104487, "black": 0.0, "depth": 24}
+CONTENT s-shim-game end {"rect": [0, 100, 1200, 800], "dominant": 0.0058, "colors": 109810, "black": 0.0, "depth": 24}
+PHASE game done s=180
+SAMPLES s-shim-game 186
+/root/projects/waydefu-GPU/.claude/worktrees/mem-kill-rootcause-4d8758/evidence/session/webgpu-soak-20261221/s-cell.sh: 列 37: /proc/15075/cmdline: 沒有此一檔案或目錄
+END s-shim-game survivors_killed=0 remaining_app_pids= none swap_used_mb=8478 mem_available_mb=4581
+WD_CELL_DONE s-shim-game

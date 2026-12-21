@@ -71,7 +71,7 @@ R8 還有一條 claim-scope：10/10 是在 **沒有 `-noreset`** 的歷史啟動
 ## 三條紅線
 
 ```
-Stable       com.termux.x11 / DISPLAY :1 是日常使用中的機器，絕對不碰
+Stable       com.termux.x11 / DISPLAY :1 是日常使用中的機器，救不回來的事不做（2026-12-21，見 AGENTS.md）
 實驗只在      com.waydefu.x11gpu / DISPLAY :3
 ADB lane     只用 5038；5037 不殺不重用
 證據          consumed attempt 永久凍結，不重判、不重跑、不改寫
