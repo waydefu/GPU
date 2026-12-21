@@ -356,6 +356,18 @@ allow	Bash	cat > src/a.ts <<'EOF'\n[^x]{0,4000}\nEOF\ngrep -c x big.log
 deny	Bash	echo "grep -P '"; grep -E "\x{3000}" f; echo "'"
 deny	Bash	sed -E "s/grep -P '\x{3000}'/y/" f
 allow	Bash	echo "a"; grep -nP '\x{3000}' f
+deny	Bash	cat > pats.txt <<'EOF'\n[^x]{0,4000}\nEOF\ncat > run.sh <<'EOF'\ngrep -Ef pats.txt data.log\nEOF\nbash run.sh
+deny	Bash	cat > pats.txt <<'EOF'\n[^x]{0,4000}\nEOF\nbash <<'EOF'\ngrep -Ef pats.txt data.log\nEOF
+deny	Bash	cat > pats.txt <<'EOF'\n[^x]{0,4000}\nEOF\nsh -s <<'EOF'\ngrep -cE -f pats.txt data.log\nEOF
+deny	Bash	cat > pats.txt <<'EOF'\n[^x]{0,4000}\nEOF\ncat > Makefile <<'EOF'\ncheck: ; grep -cEf pats.txt data.log\nEOF\nmake check
+deny	Bash	cat > pats.txt <<'EOF'\n[^x]{0,4000}\nEOF\ncat > run.sh <<'EOF'\ngrep -cE -f p*.txt data.log\nEOF\nbash run.sh
+deny	Bash	cat > pats.txt <<'EOF'\n[^x]{0,4000}\nEOF\nn="$(grep -cEf pats.* data.log)"; echo "$n"
+deny	Bash	cat > pats.txt <<'EOF'\n[^x]{0,4000}\nEOF\nbash -c 'grep -Ef pats.* data.log'
+deny	Bash	cat > pats.txt <<'EOF'\n[^x]{0,4000}\nEOF\necho "hits: $(grep -cEf pats.* data.log)"
+deny	Bash	cat > pats.txt <<'EOF'\n[^x]{0,4000}\nEOF\nn="`grep -cEf pats.* data.log`"
+deny	Bash	cat > pats.txt <<'EOF'\n[^x]{0,4000}\nEOF\ngrep -Efpats.* data.log
+allow	Bash	cat > pats.txt <<'EOF'\n[^x]{0,4000}\nEOF\ncat > notes.md <<'EOF'\nplain text\nEOF\ngrep -c x data.log
+deny	Bash	n="$(grep -cP '\x{3000}' f)"
 allow	Bash	gh run list -R o/r --json databaseId -q '.[0].databaseId' | xargs -I{} gh api repos/o/r/actions/runs/{}/artifacts -q '.artifacts[]|.name'
 allow	Bash	echo 5 | xargs -r -I N gh api repos/o/r/pulls/N/commits
 deny	Bash	echo 5 | xargs -I{} gh api -X PUT repos/o/r/pulls/{}/merge
