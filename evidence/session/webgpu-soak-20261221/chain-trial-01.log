@@ -1,0 +1,8 @@
+s-chain.sh: 列 14: /proc/14887/cmdline: 沒有此一檔案或目錄
+s-chain.sh: 列 14: /proc/14890/cmdline: 沒有此一檔案或目錄
+s-chain.sh: 列 14: /proc/14891/cmdline: 沒有此一檔案或目錄
+s-chain.sh: 列 14: /proc/14893/cmdline: 沒有此一檔案或目錄
+s-chain.sh: 列 14: /proc/14894/cmdline: 沒有此一檔案或目錄
+CELL_START s-shim-game 20:41:58 avail=4831 waited=574s
+CELL_END s-shim-game rc=0 20:45:53 CMD_CAPTURED mode=C evidence=/root/projects/GPU加速/evidence/session/webgpu-soak-20261221/trial-01/s-shim-game WD_CELL_DONE s-shim-game
+CHAIN_DONE
