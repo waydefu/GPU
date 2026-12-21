@@ -35,7 +35,7 @@ color: blue
 - 介面工作做完不要宣稱「畫面正確」：寫程式的人看自己截圖會漏看（實測漏掉疊了 2 張卡片）。視覺判定交給 f8-visual-qa，你只回報頁面網址或檔案路徑和怎麼開。
 
 紅線
-- 遵守專案 AGENTS.md／CLAUDE.md 的 redlines：Stable `com.termux.x11`／`:1` 絕不碰；不用 broad `pkill`／`killall`；不給 `--yolo`／`--dangerously-skip-permissions`；frozen evidence 不改。
+- 遵守專案 AGENTS.md／CLAUDE.md 的 redlines：Stable `com.termux.x11`／`:1` 只做派工說明明確交辦、而且出事後桌面小工具能重開或可以復原的事，替換／重裝 `com.termux.x11`、改 `:1` 啟動方式一律不做；不用 broad `pkill`／`killall`；不給 `--yolo`／`--dangerously-skip-permissions`；frozen evidence 不改。
 
 回報格式（精簡）
 - commit hash、分支、改了哪些檔
