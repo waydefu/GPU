@@ -1,0 +1,23 @@
+# smoke runs (tool check only, not judged). bionic-proot / glibc-proot were printed to the agent console with the earlier probe (no ctl_open_close); copied verbatim below.
+INFO label=smoke-bionic-proot TracerPid:	17642
+INFO label=smoke-bionic-proot device="Adreno (TM) 840" driver="turnip Mesa driver" driverInfo="Mesa 26.0.6" api=1.4.335 lib=libvulkan.so.1 N=300
+RESULT label=smoke-bionic-proot test=submit_empty n=300 median_us=168.802 p10_us=155.521 p90_us=209.895 mean_us=185.405
+RESULT label=smoke-bionic-proot test=submit_fill n=300 median_us=1924.271 p10_us=1879.584 p90_us=2180.729 mean_us=1989.556
+RESULT label=smoke-bionic-proot test=alloc_free n=300 median_us=105.729 p10_us=90.416 p90_us=113.542 mean_us=103.880
+RESULT label=smoke-bionic-proot test=pipelined n=300 per_submit_us=48.092 submits_per_s=20793
+DONE label=smoke-bionic-proot
+INFO label=smoke-glibc-proot TracerPid:	17642
+INFO label=smoke-glibc-proot device="Adreno (TM) 840" driver="turnip Mesa driver" driverInfo="Mesa 26.0.6" api=1.4.335 lib=libvulkan.so.1 N=300
+RESULT label=smoke-glibc-proot test=submit_empty n=300 median_us=184.479 p10_us=152.448 p90_us=260.053 mean_us=199.805
+RESULT label=smoke-glibc-proot test=submit_fill n=300 median_us=1335.573 p10_us=1202.500 p90_us=1665.677 mean_us=1381.891
+RESULT label=smoke-glibc-proot test=alloc_free n=300 median_us=88.542 p10_us=86.562 p90_us=92.083 mean_us=88.985
+RESULT label=smoke-glibc-proot test=pipelined n=300 per_submit_us=39.435 submits_per_s=25358
+DONE label=smoke-glibc-proot
+INFO label=smoke-bionic-native TracerPid:	0
+RESULT label=smoke-bionic-native test=ctl_open_close n=300 median_us=2.031 p10_us=1.979 p90_us=2.084 mean_us=2.166
+INFO label=smoke-bionic-native device="Adreno (TM) 840" driver="turnip Mesa driver" driverInfo="Mesa 26.0.6" api=1.4.335 lib=libvulkan.so.1 N=300
+RESULT label=smoke-bionic-native test=submit_empty n=300 median_us=206.042 p10_us=162.813 p90_us=256.145 mean_us=214.155
+RESULT label=smoke-bionic-native test=submit_fill n=300 median_us=1753.854 p10_us=1696.250 p90_us=2011.719 mean_us=1863.518
+RESULT label=smoke-bionic-native test=alloc_free n=300 median_us=123.645 p10_us=98.177 p90_us=143.594 mean_us=122.338
+RESULT label=smoke-bionic-native test=pipelined n=300 per_submit_us=45.325 submits_per_s=22063
+DONE label=smoke-bionic-native
