@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
-"""EGL-BENCH-01 judge: the rules frozen in EGL-BENCH-01-FREEZE.md. Usage: eb-judge.py <run-01 dir>
+"""EGL-BENCH-01 judge: the rules frozen in EGL-BENCH-01-FREEZE.md. Usage: eb-judge.py <run dir> [<run dir> ...]
+Amendment 1: with several run dirs, each variant is read from the LAST dir that has it (run-02 replaces only c-swiftshader).
 Reads <run>/<variant>.runner.log and <run>/<variant>/cmd.out; prints one row per variant/mode/workload and the ratios."""
 import json, re, sys, os
-run = sys.argv[1]
+runs = sys.argv[1:]
 VARIANTS = ["c-cpu", "c-swiftshader", "g-egl", "g-vk"]
 WORK = ["webgl", "canvas", "scroll"]
 rows = {}
 for v in VARIANTS:
+    run = next((r for r in reversed(runs) if os.path.exists(os.path.join(r, v + ".runner.log"))), runs[0])
     log, cmd = os.path.join(run, v + ".runner.log"), os.path.join(run, v, "cmd.out")
     if not (os.path.exists(log) and os.path.exists(cmd)):
         print(f"VARIANT {v} NOT_RUN"); continue
@@ -14,7 +16,7 @@ for v in VARIANTS:
     if "CMD_CAPTURED" not in L:
         why = "MEM_GUARD_ABORTED" if "MEM_GUARD" in L else "NOT_CAPTURED"
         print(f"VARIANT {v} {why}"); continue
-    print(f"VARIANT {v} CMD_CAPTURED")
+    print(f"VARIANT {v} CMD_CAPTURED from {os.path.basename(os.path.normpath(run))}")
     for line in open(cmd, encoding="utf-8", errors="replace"):
         m = re.match(r"WORK (\S+)\.(free|cap) (\S+) nav=.* cpu=(\{.*?\}) window=(\{.*?\}|null) result=(.*)$", line.strip())
         if not m: continue

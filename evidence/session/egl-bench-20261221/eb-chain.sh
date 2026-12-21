@@ -13,8 +13,9 @@ x3_alive() {
     case "$(tr '\0' ' ' < "$p/cmdline" 2>/dev/null)" in "termux-x11gpu com.waydefu.x11gpu :3"*) echo "${p##*/}"; return 0;; esac
   done; return 1
 }
-for V in c-cpu c-swiftshader g-egl g-vk; do
-  E=$LOCAL/run-01/$V
+RUN=${EB_RUN:-run-01}
+for V in ${EB_ONLY:-c-cpu c-swiftshader g-egl g-vk}; do
+  E=$LOCAL/$RUN/$V
   [ -e "$E" ] && { echo "CHAIN_STOP exists $E"; exit 3; }
   ok=0; t=0; a=0
   while [ $ok -lt 20 ] && [ $t -lt 600 ]; do
@@ -24,7 +25,7 @@ for V in c-cpu c-swiftshader g-egl g-vk; do
   [ $ok -lt 20 ] && { echo "CELL_SKIP $V mem_wait_timeout avail=$a"; continue; }
   for _ in $(seq 1 30); do x3_alive >/dev/null || break; sleep 1; done
   x3_alive >/dev/null && { echo "CHAIN_STOP x3_present_before_$V pid=$(x3_alive)"; exit 2; }
-  mkdir -p "$LOCAL/run-01"
+  mkdir -p "$LOCAL/$RUN"
   echo "CELL_START $V $(date +%T) avail=$a waited=${t}s"
   env EB_VARIANT=$V REP=01 SERIAL=$SERIAL MODE=C KIND=cmd \
     CMD_SCRIPT=$HERE/eb-cell.sh CMD_TIMEOUT=300 EXPECT_ROOT=1200x2239 EXPECT_VERSION=1.03.01-f592241-24.09.26 \

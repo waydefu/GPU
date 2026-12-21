@@ -36,3 +36,17 @@
 
 ## 試跑
 [`smoke-xvfb.txt`](smoke-xvfb.txt)：`c-cpu` 在 Xvfb `:93` 上兩段都跑完，沒有殘留。這次試跑不是判讀資料。
+
+## 補充 1（2026-12-21 17:0x，run-01 之後、run-02 之前）
+
+1. **`c-swiftshader` 在 run-01 是工具錯誤**：這一組少了 `libnopci.so`。ANGLE 載入 libpci 時直接 `exit(1)`（ELECTRON-GPU-PROBE 已記錄過）。GPU 程序一啟動就 `exit_code=256`，瀏覽器跟著結束，兩段都是 `MAIN pid=none`，三種負載都沒量到。
+   - 在 Xvfb `:93` 重現：只加 `libnomemfd.so` 和兩個都不加，都看到 GPU 程序崩潰；兩個一起加，25 秒內沒有崩潰。
+   - run-01 的 `c-swiftshader` 照實保留，記為 INVALID，不重判。
+   - `eb-cell.sh` 改成這一組同時預載 `libnopci.so:libnomemfd.so`。
+   - 只為這一組開 run-02（`EB_RUN=run-02 EB_ONLY=c-swiftshader`）。其餘三組仍用 run-01。
+   - `eb-judge.py` 改成可以給多個 run 目錄，每一組讀最後一個有它的目錄。判讀規則本身沒改。
+2. **判讀程式的「有畫面」條件太寬，看了 run-01 截圖後才發現**：
+   - 條件是用整個瀏覽器視窗算，分頁列和網址列本身就超過 16 種顏色、主色比例低於 0.95。
+   - 結果 `g-vk` 的 `webgl` 兩段，畫面只有底色、沒有方塊，仍被判成有效（dominant 0.9022、colors 1260／1406）。
+   - 依證據紀律，`eb-judge.py` 的判讀條件與 run-01 的判讀結果都不改。結果檔另外附一欄「人工看圖」，逐張記錄截圖內容。這一欄是看到資料之後才加的，結果檔會標明。
+   - run-02 也照同樣方式處理。

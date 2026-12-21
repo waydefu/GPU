@@ -3,7 +3,7 @@
 # Run by run-gl-bench.sh KIND=cmd MODE=C with DISPLAY=:3 (or by hand on a throw-away Xvfb for the smoke test).
 # The browser is the user's daily Chromium build (Playwright chromium-1228), with a throw-away profile and HOME.
 #   c-cpu          the daily flags (--disable-gpu): everything drawn by the CPU
-#   c-swiftshader  CPU WebGL via SwiftShader (+ libnomemfd so its JIT can run here)
+#   c-swiftshader  CPU WebGL via SwiftShader (+ libnomemfd so its JIT can run here; + libnopci, amendment 1)
 #   g-egl          f8-gpu + libnopci, ANGLE on EGL (-> Zink -> Adreno), through the new LIBGL_KOPPER_DRI2 path
 #   g-vk           f8-gpu + libnopci, ANGLE on Vulkan (-> Turnip -> Adreno)
 # Two browser sessions, one after the other: `free` (--disable-gpu-vsync --disable-frame-rate-limit: throughput, how
@@ -28,7 +28,7 @@ COMMON=(--no-sandbox --test-type --disable-dev-shm-usage --no-first-run --disabl
   --disable-features=OptimizationGuideOnDeviceModel --ozone-platform=x11 --window-size=1200,900 --window-position=0,0)
 case "$V" in
   c-cpu) PRE=(env); FLAGS=(--disable-gpu);;
-  c-swiftshader) PRE=(env "LD_PRELOAD=$NOMEMFD"); FLAGS=(--use-gl=angle --use-angle=swiftshader --enable-unsafe-swiftshader);;
+  c-swiftshader) PRE=(env "LD_PRELOAD=$NOPCI:$NOMEMFD"); FLAGS=(--use-gl=angle --use-angle=swiftshader --enable-unsafe-swiftshader);;
   g-egl) PRE=("$GPU" env "LD_PRELOAD=$NOPCI"); FLAGS=(--ignore-gpu-blocklist --use-gl=angle --use-angle=gl-egl);;
   g-vk) PRE=("$GPU" env "LD_PRELOAD=$NOPCI")
     FLAGS=(--ignore-gpu-blocklist --use-gl=angle --use-angle=vulkan --enable-features=Vulkan,VulkanFromANGLE,DefaultANGLEVulkan);;
