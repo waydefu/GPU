@@ -1504,6 +1504,563 @@ def nest_view(text, hoist):
     return ''.join(out), ok
 
 
+# ---------- brace expansion: bash 5.2 braces.c, for the brace reading of extra_checks ----------
+class BraceBig(Exception):
+    """A brace expansion that makes more than its cap of words and characters (brace_view)."""
+
+
+INTMAX, INTMIN = 2 ** 63 - 1, -2 ** 63
+BRACE_BS = '\0'  # a backslash a letter sequence made (bash cannot hold a NUL in a command)
+BRACE_DELIM = ' \t\n;&|()<>'
+ASSIGN_WORD = re.compile(r'[A-Za-z_][A-Za-z0-9_]*(?:\[[^\]]*\])?\+?=')
+
+
+REDIR_OPS = ('<<<', '<<-', '&>>', '<<', '<&', '<>', '>>', '>&', '>|', '&>', '<', '>')  # longest first
+SH_DEPTH = 64  # nesting of quotes and substitutions sh_part_end follows; deeper, the rest of the text is one part
+# One brace_view's budget (bash scans as these do, and some rescan: an unclosed `$((` is tried as arithmetic, then as a
+# command; each `{` with no match ends a scan to the end of the word): the characters its scans may pass over, and
+# the words and characters brace_expand may make in all, the levels it holds while deeper ones expand included.
+# Past either: the view is None (big-var). One budget for all the brace readings of one command (decide sets it),
+# so that many texts that each spend most of it add up to no more.
+BRACE_STEPS, BRACE_MADE = 10 * WORK_MAX, 2 * WORK_MAX
+brace_left = [BRACE_STEPS, BRACE_MADE]  # [steps, made] left
+
+
+def brace_spend(k):
+    """Spends k scan steps of brace_left: False once they are spent (the scans then end at once)."""
+    brace_left[0] -= k
+    return brace_left[0] >= 0
+
+
+def brace_make(k):
+    """Spends k of the words and characters brace_expand may make; BraceBig past them."""
+    brace_left[1] -= k
+    if brace_left[1] < 0:
+        raise BraceBig
+
+
+def sh_part_end(t, i, d=0):
+    """t[i] opens a part of a word that a delimiter does not end (a backslash pair, '..', "..", `..`, $'..', $(..),
+    $((..)), $[..], <(..), >(..), ${..}): the index after it as bash's parser finds it, len(t) when it is not closed or is
+    nested deeper than SH_DEPTH. None: t[i] opens none."""
+    n, c = len(t), t[i]
+    if d > SH_DEPTH:
+        return n
+    if c == '\\':
+        return min(i + 2, n)
+    if c == "'":
+        j = t.find("'", i + 1)
+        return n if j < 0 else j + 1
+    if c == '"':
+        j = i + 1
+        while j < n and t[j] != '"':
+            if t[j] == '\\':
+                j += 2
+            elif t[j] == '`' or t[j] == '$' and t[j + 1:j + 2] in ('(', '{'):
+                j = sh_part_end(t, j, d + 1)
+            else:
+                j += 1
+        return min(j + 1, n)
+    if c == '`':
+        j = i + 1
+        while j < n and t[j] != '`':
+            j += 2 if t[j] == '\\' else 1
+        return min(j + 1, n)
+    if t.startswith("$'", i):
+        j = i + 2
+        while j < n and t[j] != "'":
+            j += 2 if t[j] == '\\' else 1
+        return min(j + 1, n)
+    if c in '$<>' and t[i + 1:i + 2] == '(':
+        if c == '$' and t[i + 2:i + 3] == '(':  # $((..)): arithmetic when the inner ( closes right before a )
+            e = sh_close(t, i + 3, '(', ')', d + 1, False)
+            if t[e:e + 1] == ')':
+                return e + 1
+        return sh_close(t, i + 2, '(', ')', d + 1)
+    if c == '$' and t[i + 1:i + 2] == '{':
+        return sh_close(t, i + 2, '{', '}', d + 1)
+    if c == '$' and t[i + 1:i + 2] == '[':  # $[..], old arithmetic: a `<<` in it is a shift
+        return sh_close(t, i + 2, '[', ']', d + 1, False)
+    return None
+
+
+def sh_close(t, j, opn, close, d=0, cmt=True):
+    """The index after the `close` that ends the body starting at j (open parentheses or braces pair up; quotes,
+    substitutions and, in a command body, comments and here-docs with their bodies are skipped), len(t) when none
+    does. A `case` pattern's `)` ends it early. cmt=False: an arithmetic body (`((..))`, `$((..))`, `$[..]`): a `#`
+    or `<<` there is no comment or here-doc."""
+    n, depth, ws, hd, j0 = len(t), 1, True, [], j
+    if d > SH_DEPTH or brace_left[0] < 0:
+        return n
+    while j < n:
+        c = t[j]
+        if c == close:
+            depth -= 1
+            if not depth:
+                brace_spend(j + 2 - j0)
+                return j + 1
+            j += 1
+        elif c == opn:
+            depth += 1
+            j += 1
+        elif c == '#' and ws and close == ')' and cmt:
+            e = t.find('\n', j)
+            j = n if e < 0 else e
+        elif c == '<' and close == ')' and cmt and t.startswith('<<', j) and not t.startswith('<<<', j):
+            end, tabs, j = heredoc_word(t, j, d + 1)
+            if end:
+                hd.append((end, tabs))
+        elif c == '\n' and hd:  # a `)` after the end word ends the here-doc too (heredoc_skip)
+            j, hd = heredoc_skip(t, j + 1, hd, 1), []
+        else:
+            e = sh_part_end(t, j, d + 1) if c in '\\\'"`$<>' else None
+            j = j + 1 if e is None else e
+        ws = c in BRACE_DELIM
+    brace_spend(n + 1 - j0)
+    return n
+
+
+def heredoc_word(t, i, d=0):
+    """t[i:] starts `<<` or `<<-` (not `<<<`): (the end line of the here-doc, its leading tabs stripped, the index
+    after the word). Quotes go as bash removes them (heredoc_unquote)."""
+    n, tabs = len(t), t.startswith('<<-', i)
+    k = i + (3 if tabs else 2)
+    while k < n and t[k] in ' \t':
+        k += 1
+    j = k
+    while j < n and t[j] not in BRACE_DELIM:
+        p = sh_part_end(t, j, d) if t[j] in '\\\'"`$' else None
+        j = j + 1 if p is None else p
+    return heredoc_unquote(t[k:j]), tabs, j
+
+
+def heredoc_unquote(s):
+    """bash's quote removal on a here-doc's word: '..' and $'..' keep what is in them, ".." and $".." drop a backslash
+    only before $ ` " \\ or a newline, an unquoted backslash escapes the next character, a backslash-newline goes."""
+    out, i, n = [], 0, len(s)
+    while i < n:
+        c = s[i]
+        if c == '\\':
+            if i + 1 >= n:
+                out.append(c)
+            elif s[i + 1] != '\n':
+                out.append(s[i + 1])
+            i += 2
+        elif c == "'":
+            e = s.find("'", i + 1)
+            e = n if e < 0 else e
+            out.append(s[i + 1:e])
+            i = e + 1
+        elif s.startswith("$'", i):
+            j = i + 2
+            while j < n and s[j] != "'":
+                j += 2 if s[j] == '\\' else 1
+            out.append(s[i + 2:min(j, n)])
+            i = j + 1
+        elif c == '"' or s.startswith('$"', i):
+            j = i + (2 if c == '$' else 1)
+            while j < n and s[j] != '"':
+                if s[j] == '\\' and j + 1 < n and s[j + 1] in '$`"\\\n':
+                    if s[j + 1] != '\n':
+                        out.append(s[j + 1])
+                    j += 2
+                else:
+                    out.append(s[j])
+                    j += 1
+            i = j + 1
+        else:
+            out.append(c)
+            i += 1
+    return ''.join(out)
+
+
+def heredoc_skip(t, i, hd, eof=0):
+    """t[i] starts the line after one with the here-docs hd [(end line, tabs stripped)]: the index after their
+    bodies. eof 1: t is in a command or process substitution, where bash also ends a here-doc at a line that starts
+    with the end word and has a `)` after it (`E)`, `Ex )`), and reads the rest of that line again as code: the index
+    is then that rest's. eof 2: as 1, and the substitution's `)` comes right after the end of t."""
+    n, i0 = len(t), i
+    if brace_left[0] < 0:
+        return n
+    for end, tabs in hd:
+        while i < n:
+            e = t.find('\n', i)
+            e = n if e < 0 else e
+            ln = t[i:e]
+            s = ln.lstrip('\t') if tabs else ln
+            if s == end:
+                i = e + 1
+                break
+            if eof and s.startswith(end) and (')' in s[len(end):] or eof == 2 and e == n):
+                i += len(ln) - len(s) + len(end)
+                break
+            i = e + 1
+    brace_spend(min(i, n) + 1 - i0)
+    return min(i, n)
+
+
+def brace_gobble(t, i, satisfy, n=None):
+    """bash brace_gobbler: from i, the first `satisfy` ('{', '}' or ',') that is not quoted, escaped, in a `${..}` or
+    a substitution, at brace level 0 and (for '}') after a comma or `..` at that level, before n (default: the end).
+    -> (index, found)."""
+    n, level, quoted, nxt, i0 = len(t) if n is None else n, 0, '', False, i
+    commas = 0 if satisfy == '}' else 1
+    if brace_left[0] < 0:
+        return n, False
+    while i < n:
+        c = t[i]
+        if nxt:
+            nxt = False
+            i += 1
+            continue
+        if c == '\\' and quoted in ('', '"', '`'):
+            nxt = True
+            i += 1
+            continue
+        if c == '$' and t[i + 1:i + 2] == '{' and quoted != "'":  # ${...} reads as \{...}
+            nxt = True
+            i += 1
+            if not quoted:
+                level += 1
+            continue
+        if quoted:
+            if c == quoted:
+                quoted = ''
+            if quoted == '"' and c == '$' and t[i + 1:i + 2] == '(':  # a substitution inside double quotes
+                i = min(sh_close(t, i + 2, '(', ')'), n)
+                continue
+            i += 1
+            continue
+        if c in '"\'`':
+            quoted = c
+            i += 1
+            continue
+        if c in '$<>' and t[i + 1:i + 2] == '(':  # command and process substitutions pass through unchanged
+            i = min(sh_close(t, i + 2, '(', ')'), n)
+            continue
+        if c == satisfy and level == 0 and commas > 0:
+            # an open brace with a blank before it (or the start) and a blank or close brace after it is not one
+            if c == '{' and (i == 0 or t[i - 1] in ' \t\n') and t[i + 1:i + 2] in (' ', '\t', '\n', '}'):
+                i += 1
+                continue
+            brace_spend(i + 1 - i0)
+            return i, True
+        if c == '{':
+            level += 1
+        elif c == '}' and level:
+            level -= 1
+        elif satisfy == '}' and c == ',' and level == 0:
+            commas += 1
+        elif satisfy == '}' and t.startswith('..', i) and t[i + 2:i + 3] != '}' and level == 0:
+            commas += 1
+        i += 1
+    brace_spend(i + 1 - i0)
+    return i, False
+
+
+def brace_strtoimax(s, k):
+    """C strtoimax(s + k, &end, 10): (value, end, overflow); end == k when no digits were read."""
+    j = k
+    while j < len(s) and s[j] in ' \t\n\v\f\r':
+        j += 1
+    sign = j < len(s) and s[j] in '+-'
+    d = j + sign
+    e = d
+    while e < len(s) and '0' <= s[e] <= '9':
+        e += 1
+    if e == d:
+        return 0, k, False
+    v = int(s[d:e]) * (-1 if s[j] == '-' else 1)
+    return v, e, not INTMIN <= v <= INTMAX
+
+
+def brace_seq(amble, cap):
+    """bash expand_seqterm: the words of `x..y[..incr]` (integers or single letters), None when it is not one."""
+    k = amble.find('..')
+    if k < 0:
+        return None
+    lhs, rhs = amble[:k], amble[k + 2:]
+    if not lhs or not rhs:
+        return None
+    alpha = lambda ch: ch.isascii() and ch.isalpha()
+    v, e, over = brace_strtoimax(lhs, 0)
+    lhs_t = 'int' if e > 0 and not over and not lhs[e:].strip(' \t') else 'char' if alpha(lhs[0]) and len(lhs) == 1 \
+        else None
+    tl, end = v, None
+    if rhs[0].isascii() and rhs[0].isdigit() or rhs[0] in '+-' and rhs[1:2].isascii() and rhs[1:2].isdigit():
+        tr, end, over = brace_strtoimax(rhs, 0)
+        rhs_t = None if over or end < len(rhs) and rhs[end] != '.' else 'int'
+    elif alpha(rhs[0]) and (len(rhs) == 1 or rhs[1] == '.'):
+        rhs_t, end = 'char', 1
+    else:
+        rhs_t = None
+    incr, rhs_l = 1, end
+    if rhs_t:
+        if rhs[end:end + 2] == '..' and end + 2 < len(rhs):
+            incr, end, over = brace_strtoimax(rhs, end + 2)
+            if over:
+                rhs_t = None
+        if end < len(rhs):
+            rhs_t = None
+    if lhs_t != rhs_t or not lhs_t:
+        return None
+    width = 0
+    if lhs_t == 'char':
+        start, stop = ord(lhs), ord(rhs[0])
+    else:
+        start, stop, lhs_l = tl, tr, len(lhs)
+        z = False
+        if lhs_l > 1 and lhs[0] == '0' or lhs_l > 2 and lhs[:2] == '-0':
+            width, z = lhs_l, True
+        if (rhs_l > 1 and rhs[0] == '0' or rhs_l > 2 and rhs[:2] == '-0') and width < rhs_l:
+            width, z = rhs_l, True
+        if z:
+            width = max(width, lhs_l, rhs_l)
+        else:
+            width = 0
+    # mkseq
+    if incr == 0:
+        incr = 1
+    if start > stop and incr > 0 or start < stop and incr < 0:
+        incr = -incr
+    if not INTMIN + 3 <= stop - start <= INTMAX - 2:
+        return None
+    if (abs(stop - start) // abs(incr) + 1) * max(width, 1) > cap:  # each word is at least width characters
+        raise BraceBig
+    out, x = [], start
+    while True:
+        if lhs_t == 'char':
+            ch = chr(x)  # a backslash made here escapes what follows it (BRACE_BS); a backtick is a character
+            out.append('\\`' if ch == '`' else BRACE_BS if ch == '\\' else ch)
+        elif width:
+            a = (x + 2 ** 31) % 2 ** 32 - 2 ** 31  # printf("%0*d", width, (int)n)
+            out.append('%0*d' % (width, a))
+        else:
+            out.append(str(x))
+        if not INTMIN <= x + incr <= INTMAX:
+            break
+        x += incr
+        if incr < 0 and x < stop or incr > 0 and x > stop:
+            break
+    brace_make(len(out) + sum(map(len, out)))
+    return out
+
+
+def brace_cat(a, b, cap):
+    """bash array_concat: every word of a followed by every word of b, in that order."""
+    if not a:
+        return list(b)
+    if not b:
+        return list(a)
+    k = len(a) * len(b) + len(b) * sum(map(len, a)) + len(a) * sum(map(len, b))
+    if k > cap:
+        raise BraceBig
+    brace_make(k)
+    return [x + y for x in a for y in b]
+
+
+BRACE_DEPTH = 200  # brace groups brace_expand follows (each recurses); more: BraceBig
+
+
+def brace_expand(t, cap, d=0):
+    """bash brace_expand: the words one word's raw text (quotes kept) makes. BraceBig past cap or BRACE_DEPTH."""
+    if d > BRACE_DEPTH or brace_left[0] < 0:
+        raise BraceBig
+    n, i = len(t), 0
+    while True:  # the first `{` that starts a brace expression with a matching `}`
+        i, found = brace_gobble(t, i, '{')
+        if not found:
+            return [t]
+        if brace_gobble(t, i + 1, '}')[1]:
+            break
+        i += 1
+    pre, start = t[:i], i + 1
+    i, found = brace_gobble(t, start, '}')
+    if not found:
+        return [t]
+    # the postamble first: bash's order of the words is kept below, and a level holds no amble words while the
+    # levels under it expand
+    post = brace_expand(t[i + 1:], cap, d + 1) if i + 1 < n else None
+    amble, j = t[start:i], 0
+    while j < len(amble) and amble[j] != ',':
+        j += 2 if amble[j] == '\\' else 1
+    if j >= len(amble):  # no comma: a sequence, or the braces as they are and the rest expanded
+        tack = brace_seq(amble, cap)
+        if tack is None:
+            if i + 1 >= n:
+                return [t]
+            tack = [t[start - 1:i + 1]]
+    else:
+        tack, k, s = [], start, start
+        while True:  # expand_amble: each comma-separated part, expanded
+            k, found = brace_gobble(t, k, ',', i)
+            part = brace_expand(t[s:k], cap, d + 1)
+            if len(tack) + len(part) + sum(map(len, tack)) + sum(map(len, part)) > cap:
+                raise BraceBig
+            tack += part
+            if not found:
+                break
+            k += 1
+            s = k
+    res = brace_cat([pre], tack, cap)
+    if post is not None:
+        res = brace_cat(res, post, cap)
+    return res
+
+
+def brace_word(w):
+    """A word brace_expand made, written so that it lexes as bash reads it: a backslash a letter sequence made
+    (`{Z..a}`) escapes the next character and is dropped at the end (an empty word that leaves is ''), and one the
+    text ended with (`a{b,c}\\` at the end of the command) stays a backslash."""
+    if w.endswith(BRACE_BS):
+        return w[:-1].replace(BRACE_BS, '\\') or "''"
+    w = w.replace(BRACE_BS, '\\')
+    return w + '\\' if (len(w) - len(w.rstrip('\\'))) % 2 else w
+
+
+def brace_subst(w, cap, d):
+    """The word with the body of each command and process substitution in it (`$(..)`, `<(..)`, `>(..)`, `..`) read by
+    brace_view: the first reading's lexer reads an unquoted one as words of the text. `$((..))` is arithmetic, as bash
+    reads it, only when the `(` after `$(` closes right before a `)` (`$((cmd) )` is a substitution); the
+    substitutions inside it are read the same way."""
+    if '(' not in w and '`' not in w:
+        return w
+    if d > 8:
+        raise BraceBig
+    n, i, out, dq = len(w), 0, [], False
+    while i < n:
+        c = w[i]
+        if c == '\\':
+            out.append(w[i:i + 2])
+            i += 2
+        elif c == '"':
+            dq = not dq
+            out.append(c)
+            i += 1
+        elif w.startswith('$((', i) and w[(e := sh_close(w, i + 3, '(', ')', 0, False)):e + 1] == ')':  # arithmetic
+            out.append('$((' + brace_subst(w[i + 3:e - 1], cap, d + 1) + '))')
+            i = e + 1
+        elif not dq and (c == "'" or w.startswith("$'", i)) or w.startswith('${', i):
+            e = sh_part_end(w, i)
+            out.append(w[i:e])
+            i = e
+        elif (c == '$' or c in '<>' and not dq) and w[i + 1:i + 2] == '(' or c == '`':
+            e = sh_part_end(w, i)
+            k = i + (1 if c == '`' else 2)
+            b = e - 1 if e - 1 >= k and w[e - 1] == (')' if c != '`' else '`') else e
+            v = brace_view(w[k:b], cap, d + 1, 0 if c == '`' else 2 if b < e else 1)
+            if v is None:
+                raise BraceBig
+            out.append(w[i:k] + v + w[b:e])
+            i = e
+        else:
+            out.append(c)
+            i += 1
+    return ''.join(out)
+
+
+def brace_view(text, cap, d=0, eof=0):
+    """The text with the brace expansion of every word done as bash does it before running it (`{a,b}`, `x{1..3}`):
+    the words it makes are written out with a blank between them and their quotes kept. A redirection's word that
+    makes one word is that word (`> {f,}` writes f); one that makes none or two is kept, as bash fails on it. Not
+    expanded, as bash does not: here-doc bodies and words, a here-string, comments, and before the command word an
+    assignment (`x={a,b} cmd`) and the words of `[[ ... ]]`. The bodies of command and process substitutions are read
+    the same way (brace_subst), in every word (eof: heredoc_skip). A `case` pattern is expanded, which bash does not
+    do. -> the text, or None when it would make more than cap characters more than the text (BraceBig), nests
+    substitutions more than 8 deep or spends brace_left."""
+    if d > 8:
+        return None
+    n, i, out, size = len(text), 0, [], 0
+    if not brace_spend(n + 1):
+        return None
+    # here-docs to skip at the next newline, inside [[ ]], a redirection's word is next, a comment may start, the
+    # next word is in command position
+    hd, test, opword, ws, cmd = [], False, False, True, True
+    try:
+        while i < n:
+            c = text[i]
+            if c == '\n' and hd:  # the here-doc bodies start on the next line
+                e = heredoc_skip(text, i + 1, hd, eof)
+                out.append(text[i:e])
+                if text[e - 1] != '\n':  # ended inside a line (eof): the rest of it starts a command, as bash reads it
+                    out.append('\n')
+                    size += 1
+                i, hd, ws, cmd = e, [], True, True
+                continue
+            if c in '<>' and text[i + 1:i + 2] != '(' or c == '&' and text[i + 1:i + 2] == '>':  # a redirection
+                op = next(o for o in REDIR_OPS if text.startswith(o, i))
+                e = i + len(op)
+                if op.startswith('<<') and not op.startswith('<<<'):  # a here-doc: its word names the end line
+                    end, tabs, j = heredoc_word(text, i)
+                    if end:
+                        hd.append((end, tabs))
+                    out.append(text[i:j])
+                    i, ws = j, False
+                    continue
+                if op in ('<&', '>&') and text[e:e + 1] == '-':  # `2>&-` closes: the next word is no target
+                    out.append(op + '-')
+                    i, ws = e + 1, True
+                    continue
+                out.append(op)
+                i, ws, opword = e, True, op
+                continue
+            if ws and text.startswith('((', i):  # `((x=1<<2))`, `for ((..))`: arithmetic when the inner ( closes before a )
+                e = sh_close(text, i + 2, '(', ')', 0, False)
+                if text[e:e + 1] == ')':
+                    w = '((' + brace_subst(text[i + 2:e - 1], cap, d + 1) + '))'
+                    out.append(w)
+                    size += len(w) - (e + 1 - i)
+                    if size > cap:
+                        raise BraceBig
+                    i, ws, cmd, opword = e + 1, False, False, False
+                    continue
+            if c in BRACE_DELIM and not (c in '<>' and text[i + 1:i + 2] == '('):  # `<(..)` starts a word
+                out.append(c)
+                i, ws = i + 1, True
+                if c not in ' \t':
+                    cmd, test = True, False
+                continue
+            if c == '#' and ws:  # a comment
+                e = text.find('\n', i)
+                e = n if e < 0 else e
+                out.append(text[i:e])
+                i = e
+                continue
+            j = i
+            while j < n and (text[j] not in BRACE_DELIM or text[j] in '<>' and text[j + 1:j + 2] == '('):
+                p = sh_part_end(text, j) if text[j] in '\\\'"`$<>' else None
+                j = j + 1 if p is None else p
+            w, keep = brace_subst(text[i:j], cap, d), test or opword == '<<<'
+            if opword:
+                pass
+            elif test:
+                test = w != ']]'
+            elif cmd:
+                if w == '[[':
+                    test, cmd = True, False
+                elif ASSIGN_WORD.match(w):
+                    keep = True
+                elif w not in NEST_CMD:
+                    cmd = False
+            if keep or '{' not in w:
+                out.append(w)
+                size += len(w) - (j - i)
+            else:
+                # a made word starting with `#` is no comment to bash: escaped so that it is none when read again
+                words = ['\\' + x if x.startswith('#') else x for x in map(brace_word, brace_expand(w, cap))]
+                if opword:  # a redirection's word: one word, or bash fails on it
+                    words = [x for x in words if x]
+                    words = words if len(words) == 1 else [w]
+                size += len(words) + sum(map(len, words)) - (j - i)
+                out.append(' '.join(words))
+            if size > cap:
+                raise BraceBig
+            opword, ws, i = False, False, j
+    except BraceBig:
+        return None
+    return None if brace_left[0] < 0 else ''.join(out)
+
+
 def pipe_shell(toks):
     """A simple command on this line (lexed) that may run a script read from the pipe: its command word, after
     assignments and keywords, is a shell, su or eval, or a wrapper (`env`, `timeout`, `time -p`, `xargs`, a launcher,
@@ -1820,6 +2377,7 @@ class Judge:
         self.seg_end = ""
         self.tick_open = False  # the segment ended at an opening backtick: its output adds words
         self.spread = []  # the words expand gave that an expansion split into more (`merg$x`, x='e -X PUT')
+        self.splitting = False  # in the second reading of a command word a variable splits (command)
         self.cwd0 = ""  # the session's cwd from the hook input; commands without a `cd` run there
         self.client = ""  # set for Codex/Hermes/AGY input (see to_claude)
         self.passes = passes or Passes()
@@ -2039,6 +2597,8 @@ class Judge:
         (nest_view), read as the first reading reads any text, but with its here-docs cut by a scan that keeps the
         quotes open from line to line (heredocs with carry; its view, cview, likewise): the first reading ends the
         outer string at the first quote of the body and leaves the rest of the body in a word nobody judges.
+        brace: the text with its brace expansions done as bash does them (brace_view): the first reading's lexer drops
+        the quotes, so it cannot tell `--jq '{a,b}'` from `{-XPUT,-fa=b}`, which bash makes two words of.
         scope: the command text once more, when a reading above read a variable whose value a subshell assigned (the
         parentheses of `( )`, `$( )`, `<( )`, `>( )` as the lexer pairs them, a backtick body, a child shell's script;
         the readings above keep such a value after the subshell, bash does not). This second judgment gives each
@@ -2060,6 +2620,12 @@ class Judge:
                     texts = [(v, queued, True, kind == "cview")]
             elif kind == "nest":
                 texts = [(x, queued, False, True)]
+            elif kind == "brace":
+                v = brace_view(x, WORK_MAX)
+                if v is None:  # more words than can be read: a pass that lifts it leaves the rest of the queue read
+                    self.deny("big-var", R_WORK)
+                elif v != x:
+                    texts = [(v, queued, False, False)]
             elif kind == "scope":
                 texts = [(x, queued, False, False)]
             elif kind == "stdin":
@@ -2175,6 +2741,8 @@ class Judge:
             flat = nest_view(text, True)[0]
             if flat != text:
                 self.queue("nest", flat, on_device, depth, self.queued)
+            if '{' in text and '}' in text:  # bash expands `{a,b}` before it runs the words (brace_view)
+                self.queue("brace", text, on_device, depth, self.queued)
             text = text.replace('\\\n', ' ')
             hmain, bodies = self.heredocs(text, carry)
             main = self.strip_comments(hmain)
@@ -2336,7 +2904,8 @@ class Judge:
         return out
 
     def time_read(self, toks, ctx, on_device, depth):
-        """The second reading of a command with a `time` that has options: what it denies, queues and counts stays;
+        """The second reading of a command with a `time` that has options, or with a command word a variable splits
+        (`gh$x`, read with the words it splits into): what it denies, queues and counts stays;
         what it assigns, exports, evals or cds to does not reach the first reading (88c01f5 reads none of it, and a
         later command it denies must stay denied): ctx is a copy, the variables are put back."""
         st = (self.vars.copy(), set(self.procvars), set(self.tmpvars), set(self.allowvars), self.cfg_home,
@@ -2412,8 +2981,19 @@ class Judge:
             if any(pass_target(resolve(t, ctx["cwd"])) for t in writes):
                 self.deny("guard-pass", R_PASS)
         # keywords, assignments, wrappers
-        env, in_xargs, queued, home_off, xrepl = {}, False, False, False, ""
+        env, in_xargs, queued, home_off, xrepl, xopts = {}, False, False, False, "", []
+        args0, split_read = args, False
         while args:
+            if not self.splitting and not split_read and args[0] in spread and len(args[0].split()) > 1:
+                # `gh$x`, x=' api': bash runs the words it splits into. Read a second time with them, on copies
+                # (time_read), so that reading only adds denies: this one goes on with the word whole (88c01f5).
+                # That reading expands the words again (a `$y` in the value too: more denies only) and splits
+                # none: `x=' nice$x'; nice$x` would split for ever. Once a command: each would read it all again
+                self.splitting = split_read = True
+                try:
+                    self.time_read(args0[:len(args0) - len(args)] + args[0].split() + args[1:], ctx, on_device, depth)
+                finally:
+                    self.splitting = False
             a, b = args[0], os.path.basename(args[0])
             if b == "time" and args[1:2] and args[1].startswith('-'):
                 # bash runs the word after time's options. 88c01f5 goes on with the option as the command word (below):
@@ -2482,7 +3062,11 @@ class Judge:
                     o = args[0]
                     if b == "env" and (o in ("-S", "--split-string") or o.startswith(("--split-string=", "-S"))):
                         head = o.split('=', 1)[1] if o.startswith("--split-string=") else o[2:] if o.startswith("-S") else ""
-                        return self.nested(' '.join(([head] if head else []) + args[1:]), on_device, depth + 1, queued)
+                        # after xargs, env splits what xargs put into the string (`-I{} env -S'gh api x {}'`) into words
+                        # of their own, and appends its words: read as xargs adding words. Its options are left out: none
+                        # changes what runs, and joined back into text a value (`-d ' '`, `-E ''`) would eat a word
+                        lead = ["xargs"] if in_xargs else []
+                        return self.nested(' '.join(lead + ([head] if head else []) + args[1:]), on_device, depth + 1, queued)
                     if b == "env" and (o in ("-", "-i", "--ignore-environment", "-uHOME", "--unset=HOME") or
                                        o in ("-u", "--unset") and args[1:2] == ["HOME"]):
                         home_off = True  # git reads no ~/.gitconfig without HOME
@@ -3463,6 +4047,7 @@ def bash_rules(j, judged):
 
 def decide(d, client="", passes=None):
     """Judge one Claude-shaped hook input -> None (allow) or (rule id, reason, cmd_sha, word, zh sentence, hint)."""
+    brace_left[:] = [BRACE_STEPS, BRACE_MADE]
     tool = d.get("tool_name") or ""
     ti = d.get("tool_input") or {}
     if not isinstance(ti, dict):

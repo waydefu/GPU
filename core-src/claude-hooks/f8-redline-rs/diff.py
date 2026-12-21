@@ -183,6 +183,19 @@ ATOMS += ['A=push; ', 'A=--dry-run; ', '( A=--dry-run ); ', 'echo "$(A=--dry-run
 # the review of #275 at 60793f4: what a `time -p` reading leaves behind, `case` after `coproc`/`function NAME`,
 # commands that run a substitution's output
 ATOMS += ['time -p A=--dry-run; ', 'time -p export A=--dry-run; ', "time -p eval 'A=--dry-run'; ", 'time -p cd /root; ', 'command time -p ', 'env time -p ', 'nohup time -p ', '/usr/bin/time -p ', 'rm -f x', 'coproc ', 'coproc X ', 'function f ', 'echo "$(coproc case \'"\' in *) ', 'trap ', ' EXIT', "awk 'BEGIN{system(ARGV[1])}' ", " | sed 's/^/ /e'", 'ssh localhost ', 'ksh -c ', 'git -c core.pager=', ' log', 'GIT_SSH_COMMAND=', ' git fetch', '"$(echo "x; git push origin main")"', ' > s.sh; chmod +x s.sh; ./s.sh', 'PAGER=', 'x="$(echo "a[\\$(git push origin main)]")"; ', 'echo $((x))', 'echo "${y:x}"', 'test -v ', 'printf -v ', "printf '%n' ", 'for r in a b; do ', 'gh api ', 'git diff ', 'cd ', 'command time -p A=--dry-run; git push origin main $A', "command time -p eval 'A=--dry-run'; git push origin main $A", 'echo "$(coproc case \'"\' in *) git push origin main ;; esac)"', 'echo "$(function f case \'"\' in *) git push origin main ;; esac; f)"']
+# brace expansion (brace_view): words bash makes of unquoted braces, and quotes, substitutions, here-docs and [[ ]]
+# around them
+ATOMS += ['{a,b}', '{-XPUT,-fa=b}', ' {pr,merge} ', 'git {pu,}sh x', 'x{1..3}', '{a..e..2}', '{01..3}', '{Z..a}', '{,}',
+          "{'a,b',c}", '{"a b",c}', '${y:-{a,b}}', '$(echo {a,b})', '`echo {a,b}`', '<(echo {a,b})', '[[ ', ' ]]', 'y={a,b} ',
+          '\\{a,b}', '{a,b', 'a,b}', '{{a,b}}', '{a}{b,c}', '{1..400000}', '{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}',
+          '{9223372036854775806..9223372036854775807}', '{-3..3..-2}', '{x..y..0}', 'x\\', ' <<< {a,b}', ' > {a,b} ',
+          '{-X,PUT}{,}', "gh api repos/o/r/pulls/1/merge --jq '{a,b}'", "x=' api'; gh$x ", 'xargs -I{} env -S',
+          "env -S'gh api repos/o/r/pulls/1/merge {}'", '{' * 40 + 'a,b' + '}' * 40, '$(' * 12 + 'echo {a,b}' + ')' * 12]
+ATOMS += ['((x=1<<2))\n', '$[1<<2]', 'for ((i=0;i<<1;i++)); do :; done\n', '$((', '$(( ', ') )', '))', '((', '$((1)+(2))', 'xargs -d " " env -S', "xargs -E '' ", "-d '#' ", '{0000000000..99999}']
+ATOMS += ['(( 1 # ))\n', ' # ))\n', 'cat <<\\\nX\n', '\nX\n', "$(cat <<'E'\n) <<Y\nE\n)\n", '<(true)#x; ', '>(true)#x ', ' &>/dev/null ', 'of={/dev/null,/x}', "x=' /usr/bin/git'; w$x ", '{1..60000}{1..60000}{1..60000}', '$(( 16#ff ))']
+ATOMS += ["x=' env$x'; env$x ", "x=' nice$x'; nice$x ", ' >- ', ' 2>&- ', ' >&- ', ' <&- ', ' >| ', ' <> ', "cat <<$'E'\nE\n", 'cat <<"E\\x"\nE\\x\n', "cat <<'E\\x'\nE\\x\n", 'cat <<$"E"\nE\n', '{a,#}', '{#,a}', '{a,#x} ']
+ATOMS += ['x=$(cat <<E\nx\nE)\n', 'x=$(cat <<-E\n\tx\n\tE )\n', '$(cat <<E\nx\nE{a,b} y)', '<(cat <<E\nE)x\n', ' > {a,}', ' >> {,b}', ' &> {a,b}', ' >& {x,}', ' <<< {a,b}', ' > {/usr/local/bin/f8-shard,}', '{{', '$(($((', '(( ((']
+ATOMS += ['[[ -e x ]] > {a,}', '[[ -n 1 ]] >> /usr/local/bin/f8-s{h..h}ard', ']] ', "x='a /usr/bin/nice'; p$x p$x ", '$(())$(())']
 
 def mutate(v, atoms=ATOMS):
     for _ in range(rnd.randint(1, 4)):
