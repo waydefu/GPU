@@ -8,9 +8,12 @@
 set -u
 target="${1:-}"
 [ -n "$target" ] || { echo "usage: f8-web-open <url-or-file>" >&2; exit 2; }
-launcher="${F8_WEB_LAUNCHER:-$HOME/.local/bin/chrome-f8}"
-profile="${F8_WEB_PROFILE:-$HOME/.config/google-chrome}"
-if [ -z "${F8_WEB_LAUNCHER:-}" ] && [ ! -x "$launcher" ]; then
+# F8_WEB_LAUNCHER keeps its old default profile (chromium-user); set F8_WEB_PROFILE with it for another browser.
+if [ -n "${F8_WEB_LAUNCHER:-}" ]; then
+  launcher=$F8_WEB_LAUNCHER; profile="${F8_WEB_PROFILE:-$HOME/.config/chromium-user}"
+elif [ -x "$HOME/.local/bin/chrome-f8" ]; then
+  launcher="$HOME/.local/bin/chrome-f8"; profile="${F8_WEB_PROFILE:-$HOME/.config/google-chrome}"
+else
   launcher="$HOME/.local/bin/chromium-f8"; profile="${F8_WEB_PROFILE:-$HOME/.config/chromium-user}"
 fi
 termux=/data/data/com.termux/files/usr/bin
