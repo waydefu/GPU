@@ -1,7 +1,7 @@
 {
   "release_schema": 1,
   "_about": "What f8-deploy brings to one reviewed set (docs/F8-ROUTE-DESIGN-20261210.md, section 14). The GPU commit is the argument of `f8-deploy apply`: a file cannot name the commit that contains it. Artefacts are applied in this order. `src`: patterns of merged files that make the artefact owed. `files`: installed path -> repository file, or null where only presence can be checked. direction `local`: the installed copy is the original; f8-deploy reports the difference and never writes it. agent_skills_commit is repeated in agent-skills.commit, the agent-skills artefact's `src`: as a `src` this whole file made every edit of it owe a deployment of the plugin (2026-12-21); test_f8_deploy.py keeps the two equal.",
-  "agent_skills_commit": "a8670c5199529593f38c535e2bb2d284d7add42e",
+  "agent_skills_commit": "52bc7c3d09f45e460006f9a1847fdf2f65ae0042",
   "contracts": {"decide": [1, 2], "params": 1, "worker": 2},
   "min_engine": "2.1.335",
   "artefacts": [
