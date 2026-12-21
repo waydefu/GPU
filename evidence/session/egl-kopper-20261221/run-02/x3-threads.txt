@@ -1,0 +1,13 @@
+31967 main
+32234 Jit thread pool
+32235 Signal Catcher
+32241 perfetto_hprof_
+32247 HeapTaskDaemon
+32249 ReferenceQueueD
+32251 FinalizerDaemon
+32252 FinalizerWatchd
+32334 binder:31967_1
+32335 binder:31967_2
+32448 main
+32449 Thread-1
+32454 binder:31967_3

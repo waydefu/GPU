@@ -1,0 +1,15 @@
+# mem-guard start x3=17679 floor_mb=3000 swap_growth_mb=1536 x3_max_mb=3072 swap_used0_mb=6548
+1797828549.651839276 mem_available_mb=4966 swap_used_mb=6548 x3_rss_mb=163 x3_swap_mb=0
+1797828550.182122297 mem_available_mb=4914 swap_used_mb=6452 x3_rss_mb=198 x3_swap_mb=0
+1797828550.706746359 mem_available_mb=4813 swap_used_mb=6383 x3_rss_mb=226 x3_swap_mb=0
+1797828551.219183911 mem_available_mb=4809 swap_used_mb=6381 x3_rss_mb=226 x3_swap_mb=0
+1797828551.736560994 mem_available_mb=4782 swap_used_mb=6368 x3_rss_mb=226 x3_swap_mb=0
+1797828552.277852609 mem_available_mb=4781 swap_used_mb=6366 x3_rss_mb=226 x3_swap_mb=0
+1797828552.800554640 mem_available_mb=4810 swap_used_mb=6367 x3_rss_mb=226 x3_swap_mb=0
+1797828553.320863963 mem_available_mb=4792 swap_used_mb=6321 x3_rss_mb=226 x3_swap_mb=0
+1797828553.854148650 mem_available_mb=4818 swap_used_mb=6316 x3_rss_mb=226 x3_swap_mb=0
+1797828554.401751098 mem_available_mb=4814 swap_used_mb=6316 x3_rss_mb=226 x3_swap_mb=0
+1797828554.931558754 mem_available_mb=4894 swap_used_mb=6315 x3_rss_mb=226 x3_swap_mb=0
+1797828555.474148441 mem_available_mb=4907 swap_used_mb=6328 x3_rss_mb=226 x3_swap_mb=0
+1797828556.023433024 mem_available_mb=4903 swap_used_mb=6327 x3_rss_mb=226 x3_swap_mb=0
+1797828556.556084430 mem_available_mb=4898 swap_used_mb=6327 x3_rss_mb=0 x3_swap_mb=0
