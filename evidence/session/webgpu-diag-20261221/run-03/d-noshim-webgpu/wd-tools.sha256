@@ -1,0 +1,14 @@
+c1aa0fb5b6c60eb093df69d9e40dd50ab2039d3ccba8836ef21880340a77af64  /root/.cache/ms-playwright/chromium-1228/chrome-linux/chrome
+517fa671f7358385c975c6d52a038b9f396c9b5345869579af0b21bbea6d9a70  /usr/local/bin/f8-gpu
+0929465a837e7bcedabae6e0b2f210a029466c8cec8fc61fc00567886c18d5f4  /root/build/electron-probe/nopci/libnopci.so
+98f473c3f9108151039abb9b13d4dc9a9375f72253b6b7229ee0230cc87e239b  /root/build/electron-probe/webgpu-shim/probe/libvaslog.so
+86a02adea5fba1cf750f0f4d855d4c782909775beef98f71536e501218bbc3b9  /root/build/electron-probe/webgpu-shim/libshim.so
+5fa3ca58e607cb1da0565e10653a04c0f4f8e7910445fe05681d6f3e3702906e  /root/build/electron-probe/webgpu-shim/icd-shim.json
+4cf73ee439f01b0376a4d2b33a2b3943603f01a27cabbc1dbf7dd514bd4a42ae  /tmp/claude-0/s/805839711708/scratchpad/wtdiag/evidence/session/webgpu-diag-20261221/eb-cdp.js
+fdce896f3b87bbc48d0a1de39e4c7fe8d8dcd73e8edff9d173d7013b89db365e  /tmp/claude-0/s/805839711708/scratchpad/wtdiag/evidence/session/webgpu-diag-20261221/bench.html
+c9df3c30ad4ef0951b50c7b85e4db00e6dd13642b5d970ac418b15ce9ce26466  /tmp/claude-0/s/805839711708/scratchpad/wtdiag/evidence/session/webgpu-diag-20261221/d-sample.py
+9d82c21fccf0060959ca25e977464de8c467e00c13b86045deaf214796edc453  /tmp/claude-0/s/805839711708/scratchpad/wtdiag/evidence/session/webgpu-diag-20261221/xwd_window_stats.py
+023d5f8180957a6d1cd2377c5e4d092cdec0965d0bae9c72435d0276caaf244f  /tmp/claude-0/s/805839711708/scratchpad/wtdiag/evidence/session/webgpu-diag-20261221/d-cell.sh
+d364a0362a6af03724501aef39342fda085e58ce01a86b0c73ff69366c2b3cec  /usr/bin/xwd
+85c2113cde7bc84cd3d130268770d9d99e359de6dbe902e088606014ed9df039  /usr/bin/xdotool
+45333278171888d5cef2d8bbf2509d0c9f57f4dd0646c6077c841624d9e9f3b1  /usr/bin/xwininfo

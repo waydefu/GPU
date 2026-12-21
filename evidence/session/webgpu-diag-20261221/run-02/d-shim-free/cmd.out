@@ -1,0 +1,14 @@
+/tmp/claude-0/s/805839711708/scratchpad/wtdiag/evidence/session/webgpu-diag-20261221/d-cell.sh: 列 40: /proc/10086/cmdline: 沒有此一檔案或目錄
+/tmp/claude-0/s/805839711708/scratchpad/wtdiag/evidence/session/webgpu-diag-20261221/d-cell.sh: 列 40: /proc/10090/cmdline: 沒有此一檔案或目錄
+X3_PID 8647
+VARIANT d-shim-free wrapper=11347 pre=/usr/local/bin/f8-gpu env VK_ICD_FILENAMES=/root/build/electron-probe/webgpu-shim/icd-shim.json LD_PRELOAD=/root/build/electron-probe/nopci/libnopci.so:/root/build/electron-probe/webgpu-shim/probe/libvaslog.so VAS_MODE=low8 flags=--enable-unsafe-webgpu --ignore-gpu-blocklist --disable-gpu-watchdog --use-gl=angle --use-angle=vulkan --enable-features=Vulkan,DefaultANGLEVulkan --disable-gpu-vsync --disable-frame-rate-limit
+/tmp/claude-0/s/805839711708/scratchpad/wtdiag/evidence/session/webgpu-diag-20261221/d-cell.sh: 列 40: /proc/10147/cmdline: 沒有此一檔案或目錄
+MAIN d-shim-free pid=11466
+BASE swap_used_mb=7713 mem_available_mb=5323
+INFO d-shim-free {"glRenderer":"ANGLE (Qualcomm, Vulkan 1.4.335 (Adreno (TM) 840 (0x44050A31)), turnip Mesa driver-538.0.6)","glImplementationParts":"(gl=egl-angle,angle=vulkan)","gpu_compositing":"enabled","webgl2":null,"rasterization":"enabled","canvas2d":"enabled"}
+PHASE blank done s=20
+NAV d-shim-free {"nav":"file:///tmp/claude-0/s/805839711708/scratchpad/wtdiag/evidence/session/webgpu-diag-20261221/bench.html?w=webgl","load":true}
+SELF_STOP phase=webgl after_s=10 swap_growth_mb=176 mem_available_mb=3393
+SAMPLES d-shim-free 53
+END d-shim-free survivors_killed=0 remaining_app_pids= none swap_used_mb=7753 mem_available_mb=6060
+WD_CELL_DONE d-shim-free

@@ -1,0 +1,4 @@
+PHASE blank done s=20
+CONTENT d-noshim-webgpu {"dominant": 0.4, "colors": 4800}
+PHASE webgpu2 done s=18
+RES d-noshim-webgpu {"w": "webgpu", "ok": true, "fps": 59.9, "adapter": {"vendor": "google", "architecture": "swiftshader", "fallback": true}, "note": ""}

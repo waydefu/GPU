@@ -1,0 +1,17 @@
+X3_PID none
+VARIANT d-noshim wrapper=3965 pre=/usr/local/bin/f8-gpu env LD_PRELOAD=/root/build/electron-probe/nopci/libnopci.so:/root/build/electron-probe/webgpu-shim/probe/libvaslog.so VAS_MODE=low8 flags=--enable-unsafe-webgpu --ignore-gpu-blocklist --disable-gpu-watchdog --use-gl=angle --use-angle=vulkan --enable-features=Vulkan,DefaultANGLEVulkan
+MAIN d-noshim pid=4100
+BASE swap_used_mb=7778 mem_available_mb=5214
+INFO d-noshim {"glRenderer":"ANGLE (Qualcomm, Vulkan 1.4.335 (Adreno (TM) 840 (0x44050A31)), turnip Mesa driver-538.0.6)","glImplementationParts":"(gl=egl-angle,angle=vulkan)","gpu_compositing":"enabled","webgl2":null,"rasterization":"enabled","canvas2d":"enabled"}
+PHASE blank done s=20
+NAV d-noshim {"nav":"file:///tmp/claude-0/s/805839711708/scratchpad/wtdiag/evidence/session/webgpu-diag-20261221/bench.html?w=webgl","load":false}
+PHASE webgl done s=30
+RES d-noshim {"error":"cdp_timeout_25s","cmd":"res"}
+SAMPLES d-noshim 150
+./d-cell.sh: 列 38: /proc/13315/cmdline: 沒有此一檔案或目錄
+./d-cell.sh: 列 38: /proc/13533/cmdline: 沒有此一檔案或目錄
+./d-cell.sh: 列 38: /proc/13542/cmdline: 沒有此一檔案或目錄
+./d-cell.sh: 列 38: /proc/13543/cmdline: 沒有此一檔案或目錄
+./d-cell.sh: 列 38: /proc/13546/cmdline: 沒有此一檔案或目錄
+END d-noshim survivors_killed=0 remaining_app_pids= none swap_used_mb=7674 mem_available_mb=4842
+WD_CELL_DONE d-noshim

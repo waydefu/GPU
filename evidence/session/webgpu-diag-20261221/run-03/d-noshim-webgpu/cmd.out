@@ -1,0 +1,18 @@
+/tmp/claude-0/s/805839711708/scratchpad/wtdiag/evidence/session/webgpu-diag-20261221/d-cell.sh: 列 42: /proc/22315/cmdline: 沒有此一檔案或目錄
+X3_PID 21575
+VARIANT d-noshim-webgpu wrapper=23139 pre=/usr/local/bin/f8-gpu env LD_PRELOAD=/root/build/electron-probe/nopci/libnopci.so:/root/build/electron-probe/webgpu-shim/probe/libvaslog.so VAS_MODE=low8 flags=--enable-unsafe-webgpu --ignore-gpu-blocklist --disable-gpu-watchdog --use-gl=angle --use-angle=vulkan --enable-features=Vulkan,DefaultANGLEVulkan 
+/tmp/claude-0/s/805839711708/scratchpad/wtdiag/evidence/session/webgpu-diag-20261221/d-cell.sh: 列 42: /proc/24009/cmdline: 沒有此一檔案或目錄
+/tmp/claude-0/s/805839711708/scratchpad/wtdiag/evidence/session/webgpu-diag-20261221/d-cell.sh: 列 42: /proc/24011/cmdline: 沒有此一檔案或目錄
+MAIN d-noshim-webgpu pid=23218
+BASE swap_used_mb=7021 mem_available_mb=5107
+INFO d-noshim-webgpu {"glRenderer":"ANGLE (Qualcomm, Vulkan 1.4.335 (Adreno (TM) 840 (0x44050A31)), turnip Mesa driver-538.0.6)","glImplementationParts":"(gl=egl-angle,angle=vulkan)","gpu_compositing":"enabled","webgl2":null,"rasterization":"enabled","canvas2d":"enabled"}
+PHASE blank done s=20
+NAV d-noshim-webgpu {"nav":"file:///tmp/claude-0/s/805839711708/scratchpad/wtdiag/evidence/session/webgpu-diag-20261221/bench.html?w=webgpu","load":true}
+PHASE webgpu done s=12
+CONTENT d-noshim-webgpu {"rect": [0, 100, 1200, 800], "dominant": 1.0, "colors": 1, "black": 0.0, "depth": 24}
+PHASE webgpu2 done s=18
+RES d-noshim-webgpu {"w":"webgpu","ok":false,"frames":0,"ms":0,"fps":null,"note":"DEVICE_LOST unknown A valid external Instance reference no longer exists.","adapter":{"vendor":"google","architecture":"swiftshader","device":"","description":"","fallback":true},"done":true}
+SAMPLES d-noshim-webgpu 94
+/tmp/claude-0/s/805839711708/scratchpad/wtdiag/evidence/session/webgpu-diag-20261221/d-cell.sh: 列 42: /proc/27837/cmdline: 沒有此一檔案或目錄
+END d-noshim-webgpu survivors_killed=0 remaining_app_pids= none swap_used_mb=6980 mem_available_mb=5082
+WD_CELL_DONE d-noshim-webgpu

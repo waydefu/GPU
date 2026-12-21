@@ -1,0 +1,5 @@
+CELL_START d-noshim-free 18:08:17 avail=4997 waited=20s
+CELL_END d-noshim-free rc=0 18:09:44 CMD_CAPTURED mode=C evidence=/root/projects/GPU加速/evidence/session/webgpu-diag-20261221/run-02/d-noshim-free WD_CELL_DONE d-noshim-free
+CELL_START d-shim-free 18:10:07 avail=5645 waited=20s
+CELL_END d-shim-free rc=0 18:11:11 CMD_CAPTURED mode=C evidence=/root/projects/GPU加速/evidence/session/webgpu-diag-20261221/run-02/d-shim-free WD_CELL_DONE d-shim-free
+CHAIN_DONE

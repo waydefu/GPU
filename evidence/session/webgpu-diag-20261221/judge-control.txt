@@ -1,0 +1,54 @@
+# Controls, made before any :3 run of WEBGPU-DIAG-01. (1) synthetic d-shim: gpu grows +708 MB linearly with the shim submit count -> must be GROWS_GPU and SUBMIT_LINKED. (2) synthetic d-noshim: no process grows but MemAvailable falls 590 MB -> must be GROWTH_OUTSIDE_TREE, not NO_GROWTH. (3) the Xvfb smoke of d-noshim (real browser, no X3) -> expected NO_GROWTH.
+# Amendment 2 controls, made before any run of the *-webgpu pair: (4) d-shim-webgpu with a picture and a qualcomm adapter -> WEBGPU_ON_ADRENO; (5) d-noshim-webgpu on the swiftshader fallback -> WEBGPU_NOT_ON_ADRENO; (6) judge-control-input-2: d-shim-webgpu with a qualcomm adapter but a blank content area -> WEBGPU_NOT_ON_ADRENO.
+VARIANT d-noshim CMD_CAPTURED from judge-control-input
+SAMPLES d-noshim n=60 span_s=29.5 phases=blank,webgl
+SYSTEM d-noshim mem_available_mb 5000 -> 4410 (-590)  swap_used_mb 7000 -> 7000 (+0)
+KIND d-noshim browser   mb    195.3 ->    195.3 (    +0.0)  fds 180 -> 180
+KIND d-noshim gpu       mb     78.1 ->     78.1 (    +0.0)  fds 40 -> 40
+KIND d-noshim renderer  mb     87.9 ->     87.9 (    +0.0)  fds 30 -> 30
+PHASE d-noshim blank n=20 gpu_mb 78.1 -> 78.1  swap_used 7000 -> 7000
+PHASE d-noshim webgl n=40 gpu_mb 78.1 -> 78.1  swap_used 7000 -> 7000
+VERDICT d-noshim GROWTH_OUTSIDE_TREE top=browser +0.0MB  submit_link=null
+
+VARIANT d-shim CMD_CAPTURED from judge-control-input
+SAMPLES d-shim n=60 span_s=29.5 phases=blank,webgl
+SYSTEM d-shim mem_available_mb 5000 -> 4292 (-708)  swap_used_mb 7000 -> 7826 (+826)
+KIND d-shim browser   mb    195.3 ->    195.3 (    +0.0)  fds 180 -> 180
+KIND d-shim gpu       mb     80.0 ->    788.0 (  +708.0)  fds 40 -> 3816
+KIND d-shim renderer  mb     87.9 ->     87.9 (    +0.0)  fds 30 -> 30
+PHASE d-shim blank n=20 gpu_mb 80.0 -> 308.0  swap_used 7000 -> 7266  submits 0 -> 5700
+PHASE d-shim webgl n=40 gpu_mb 320.0 -> 788.0  swap_used 7280 -> 7826  submits 6000 -> 17700
+VERDICT d-shim GROWS_GPU top=gpu +708.0MB  submit_link=SUBMIT_LINKED r=1.000 n=60
+
+VARIANT d-noshim-free NOT_RUN
+
+VARIANT d-shim-free NOT_RUN
+
+VARIANT d-noshim-webgpu CMD_CAPTURED from judge-control-input
+WEBGPU d-noshim-webgpu WEBGPU_NOT_ON_ADRENO valid=True fps=59.9 adapter=google/swiftshader/fb=True content=(0.4, 4800) note=
+SAMPLES d-noshim-webgpu n=20 span_s=9.5 phases=blank,webgpu
+SYSTEM d-noshim-webgpu mem_available_mb 5000 -> 5000 (+0)  swap_used_mb 7000 -> 7000 (+0)
+KIND d-noshim-webgpu browser   mb    195.3 ->    195.3 (    +0.0)  fds 180 -> 180
+KIND d-noshim-webgpu gpu       mb     78.1 ->     78.1 (    +0.0)  fds 40 -> 40
+PHASE d-noshim-webgpu blank n=10 gpu_mb 78.1 -> 78.1  swap_used 7000 -> 7000
+VERDICT d-noshim-webgpu NO_GROWTH top=browser +0.0MB  submit_link=null
+
+VARIANT d-shim-webgpu CMD_CAPTURED from judge-control-input
+WEBGPU d-shim-webgpu WEBGPU_ON_ADRENO valid=True fps=60.0 adapter=qualcomm/a8xx/fb=False content=(0.41, 5210) note=
+SAMPLES d-shim-webgpu n=20 span_s=9.5 phases=blank,webgpu
+SYSTEM d-shim-webgpu mem_available_mb 5000 -> 5000 (+0)  swap_used_mb 7000 -> 7000 (+0)
+KIND d-shim-webgpu browser   mb    195.3 ->    195.3 (    +0.0)  fds 180 -> 180
+KIND d-shim-webgpu gpu       mb     78.1 ->     78.1 (    +0.0)  fds 40 -> 40
+PHASE d-shim-webgpu blank n=10 gpu_mb 78.1 -> 78.1  swap_used 7000 -> 7000
+VERDICT d-shim-webgpu NO_GROWTH top=browser +0.0MB  submit_link=null
+
+VARIANT d-shim-webgpu CMD_CAPTURED from judge-control-input-2
+WEBGPU d-shim-webgpu WEBGPU_NOT_ON_ADRENO valid=False fps=60.0 adapter=qualcomm/a8xx/fb=False content=(0.9921, 3) note=
+VARIANT d-noshim CMD_CAPTURED from smoke-input
+SYSTEM d-noshim mem_available_mb 5201 -> 4826 (-375)  swap_used_mb 7778 -> 7781 (+3)
+KIND d-noshim browser   mb    217.0 ->    222.6 (    +5.6)  fds 156 -> 189
+KIND d-noshim gpu       mb     74.6 ->     75.6 (    +1.0)  fds 40 -> 40
+KIND d-noshim renderer  mb    172.0 ->    251.6 (   +79.6)  fds 62 -> 91
+KIND d-noshim utility   mb    154.8 ->    154.8 (    -0.0)  fds 67 -> 74
+KIND d-noshim zygote    mb    122.8 ->    122.7 (    -0.1)  fds 26 -> 26
+VERDICT d-noshim NO_GROWTH top=renderer +79.6MB  submit_link=null
