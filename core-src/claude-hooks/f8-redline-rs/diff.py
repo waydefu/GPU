@@ -10,7 +10,7 @@ Each run gets its own directory for the decision log and heavy.jsonl (compared t
 user-pass directory (the files left afterwards are compared too). Memory is a fixed fake meminfo and f8-heavy's
 admissions (F8_HEAVY_LOCK) are absent unless an input sets its own: real ones could change between the two runs.
 """
-import atexit, hashlib, json, os, random, re, resource, shutil, subprocess, sys, tempfile, threading, time
+import atexit, hashlib, json, os, pickle, random, re, resource, shutil, struct, subprocess, sys, tempfile, threading, time
 from concurrent.futures import ThreadPoolExecutor
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -644,12 +644,53 @@ with open(os.path.join(tmpd, 'mem-mid'), 'wb') as f:
 seq = iter(range(10 ** 9))
 seq_lock = threading.Lock()
 
-def cap():
-    resource.setrlimit(resource.RLIMIT_AS, (1500000 * 1024,) * 2)
+AS_CAP = 1500000 * 1024
 
-def run(cmd, b, extra):
+def cap():
+    resource.setrlimit(resource.RLIMIT_AS, (AS_CAP,) * 2)
+
+# The Python reference through pyfork.py: loaded once per worker thread and locale, one fork per input (0.15 s of the
+# 0.16 s a cold `python3 -I f8-redline.py` took per input on the phone, 2026-12-21, was starting and loading). The
+# interpreter fixes stdin's and stdout's encoding at startup, so a server is kept per value of these variables.
+STARTUP_ENV = ('LC_ALL', 'LC_CTYPE', 'LANG', 'TZ')
+local = threading.local()
+servers = []
+atexit.register(lambda: [p.kill() for p, _ in servers])
+
+def forked(env, argv, b, n):
+    key = tuple(env.get(k) for k in STARTUP_ENV)
+    mine = local.__dict__.setdefault('servers', {})
+    if key not in mine:
+        r, w = os.pipe()
+        p = subprocess.Popen(['python3', '-I', os.path.join(HERE, 'pyfork.py'), PY[-1], str(r)], env=env,
+                             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, pass_fds=(r,))
+        os.close(r)
+        mine[key] = (p, os.fdopen(w, 'wb', buffering=0))
+        servers.append(mine[key])
+    p, ctl = mine[key]
+    src, dst = os.path.join(tmpd, 'in-%d' % n), os.path.join(tmpd, 'out-%d' % n)
+    with open(src, 'wb') as f:
+        f.write(b)
+    req = pickle.dumps({'in': src, 'out': dst, 'env': env, 'argv': argv, 'as': AS_CAP})
+    ctl.write(struct.pack('>Q', len(req)) + req)
+    pid = int(p.stdout.readline().split()[1])
+    fired = threading.Event()
+    killer = threading.Timer(300, lambda: (fired.set(), os.kill(pid, 9)))  # as subprocess.run(timeout=300) below
+    killer.start()
+    rc = int(p.stdout.readline().split()[1])
+    killer.cancel()
+    if fired.is_set():
+        raise subprocess.TimeoutExpired(PY, 300)
+    with open(dst, 'rb') as f:
+        out = f.read()
+    os.unlink(src)
+    os.unlink(dst)
+    return out, rc
+
+def run(cmd, b, extra, cold=False):
     extra = dict(extra)
-    cmd = cmd + extra.pop('_argv', [])
+    argv = extra.pop('_argv', [])
+    cmd = cmd + argv
     passes = extra.pop('_passes', None)
     with seq_lock:
         n = next(seq)
@@ -673,22 +714,38 @@ def run(cmd, b, extra):
     env.update(extra)
     # 300 s: the Python reference alone takes 58-70 s on the fixed 'npx vitest run ' + 'a' * 60000 input in PRoot
     # (2026-12-14, quadratic in evaluate(), pre-existing), so 60 s made install.sh fail on timing, not a difference.
-    r = subprocess.run(cmd, input=b, capture_output=True, env=env, timeout=300, preexec_fn=cap)
+    if cmd[:len(PY)] == PY and not cold:
+        stdout, rc = forked(env, argv, b, n)
+    else:
+        r = subprocess.run(cmd, input=b, capture_output=True, env=env, timeout=300, preexec_fn=cap)
+        stdout, rc = r.stdout, r.returncode
     logged = {}  # file name -> content: decisions.jsonl, heavy.jsonl, and anything that should not be there
     for name in sorted(os.listdir(logs)) if os.path.isdir(logs) else []:
         with open(os.path.join(logs, name), 'rb') as f:
             logged[name] = re.sub(rb'^[{]"ts": [0-9]+, ', b'{"ts": 0, ', f.read(), flags=re.M)
     shutil.rmtree(logs, True)
     left = sorted(os.listdir(env['F8_REDLINE_ALLOW_DIR'])) if passes is not None else []
-    return r.stdout, r.returncode, logged, left
+    return stdout, rc, logged, left
 
-def check(item):
-    label, b, extra = item
-    return label, b, extra, run(PY, b, extra), run(RS, b, extra)
+# The reference as a hook really runs, from a cold `python3 -I`, for every raw input (the two locales) and a random
+# twentieth of the rest: a forked result that differs from it is a difference too, of this harness.
+cold_share = float(os.environ.get('F8_REDLINE_DIFF_COLD', '0.05'))
+cold_set = {k for k, (label, _, _) in enumerate(inputs) if label.startswith('raw') or rnd.random() < cold_share}
+
+def check(k):
+    label, b, extra = inputs[k]
+    p = run(PY, b, extra)
+    if k in cold_set and run(PY, b, extra, cold=True) != p:
+        label = 'cold-vs-forked:' + label
+    return label, b, extra, p, run(RS, b, extra)
 
 bad, counts, decisions, heavy_rows = [], {}, {}, {}
+started = time.monotonic()
 with ThreadPoolExecutor(3) as ex:
-    for label, b, extra, p, r in ex.map(check, inputs):
+    for label, b, extra, p, r in ex.map(check, range(len(inputs))):
+        if label.startswith('cold-vs-forked:'):
+            bad.append((label, b, extra, p, 'the reference from a cold start differs from the forked one'))
+            label = label.split(':', 1)[1]
         counts[label] = counts.get(label, 0) + 1
         dec = p[0].split(b'ecision": "')[1].split(b'"')[0].decode() + ('/rc%d' % p[1] if p[1] else '') if p[0] else 'allow'
         if b'allow-by-pass' in p[2].get('decisions.jsonl', b''):
@@ -701,6 +758,7 @@ with ThreadPoolExecutor(3) as ex:
             bad.append((label, b, extra, p, r))
 for label, b, extra, p, r in bad[:20]:
     print('DIFF', label, extra, repr(b[:300]), '\n  py:', p, '\n  rs:', r)
-print('seed', SEED, 'inputs', len(inputs), counts, 'python decisions', decisions,
+print('seed', SEED, 'inputs', len(inputs), 'cold reference runs', len(cold_set), 'seconds', round(time.monotonic() - started),
+      counts, 'python decisions', decisions,
       'heavy.jsonl rows', dict(sorted(heavy_rows.items())), 'differences', len(bad))
 sys.exit(1 if bad else 0)

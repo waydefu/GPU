@@ -4,8 +4,10 @@ on:
   push:
     branches: [main]
   pull_request:
-    # "edited" covers retargeting: the freeze check has to run again against the new base.
-    types: [opened, synchronize, reopened, edited]
+    # Not "edited": an edit of the title or description ran this whole job again on the same commit, and two checks named
+    # governance on one commit let `gh pr checks --watch` return while one still ran. A new base is
+    # governance-retarget.yml's.
+    types: [opened, synchronize, reopened]
 
 permissions:
   contents: read
@@ -25,6 +27,7 @@ jobs:
       - name: Protect evidence with the base commit's rules
         env:
           COMPARE_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
           git show "$COMPARE_BASE:scripts/check-governance.py" > "$RUNNER_TEMP/base-check-governance.py"
           python3 -I "$RUNNER_TEMP/base-check-governance.py" freeze
@@ -107,4 +110,5 @@ jobs:
       - name: Protect published and frozen evidence, screen added content
         env:
           COMPARE_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
         run: python3 scripts/check-governance.py freeze

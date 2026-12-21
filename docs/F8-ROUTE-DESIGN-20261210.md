@@ -1615,6 +1615,11 @@ Also:
   so the `local` artefacts are `rules`, `live-tools` and `shared-export`; `release.json` pins agent-skills at
   `84277f110829`, the plugin this machine runs, which holds the worker slice; the arms `implement` and
   `test` are open (`switch.auto` stays `false`).
+- 2026-12-21: the `src` of `agent-skills` is `core-src/f8-tools/agent-skills.commit`, a one-line copy of
+  `agent_skills_commit`, not `release.json` itself: with the whole file as `src`, every edit of it (2 of the 18
+  merges that touched it, #182 and #284) recorded an owed plugin deployment whose pin had not moved.
+  `test_f8_deploy.py` (test 16) keeps the two equal; `f8-deploy` still reads the pin from `release.json`, so the
+  installed copies of `f8-ship` and `f8-deploy` need no change.
 
 ### 14.8 Implemented differently (slice D)
 
