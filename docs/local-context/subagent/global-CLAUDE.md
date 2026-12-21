@@ -87,7 +87,7 @@
 ## 被 redline 擋下時
 
 - 守門只有放行或擋下，不跳詢問框。被擋就用繁中白話告訴使用者：擋了哪條指令、屬於哪一類、為什麼。不原樣重跑、不換寫法繞過、不自己放行。
-- 可放行的類別，把放行指令放在單獨的程式碼區塊、一次一條，由使用者在自己的終端機執行：`f8-allow <sha>`（只放行這一次，sha 取自擋下訊息）或 `f8-allow --rule <id> --for 3h`（這一類放行一段時間）。`stable` 類不能放行。
+- 可放行的類別，把放行指令放在單獨的程式碼區塊、一次一條，由使用者在自己的終端機執行：`f8-allow <sha>`（只放行這一次，sha 取自擋下訊息）或 `f8-allow --rule <id> --for 3h`（這一類放行一段時間）。不能放行的只有 `frozen`（凍結證據）和 `guard-pass`（代理替自己放行）；`stable`／`display`／`gpu-client` 自 2026-12-21 起可以放行（`gpu-client` 的擋下訊息只有一行英文、不附指令，要自己把 `f8-allow <sha>` 給使用者）。
 - 只是要編輯或讀取內容提到放行指令的檔案時，改用 Edit／Write 或腳本檔（內嵌的 here-doc 或 `-c` 程式文字含 `f8-allow` 會被擋），不需要放行。
 - 規則清單與已知限制：`waydefu/GPU` `core-src/claude-hooks/README.md`；每次判定記在 `~/.local/state/f8-redline/decisions.jsonl`。
 
