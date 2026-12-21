@@ -56,7 +56,7 @@
 | `local-bin/f8-r8-fixture` | 重建 Gate A P2 R8 lifecycle fixture |
 | `local-bin/f8-adb` | 一個指令讓 ADB 可用（只走 lane 5038）：`f8-adb <adb 參數>` 自動啟 server、連線手機端點（`127.0.0.1:<探到的埠>`，不退回其他裝置）、補 `-P 5038 -s <serial>`；server 與裝置由工具決定（拒收 `-H -P -L -s -t -d -e -a --one-device`，清掉 `ANDROID_ADB_SERVER_*`／`ADB_SERVER_SOCKET`／`ANDROID_SERIAL`）；`--status`（直接問 5038，不啟 server）、`--done`（本機 kill-server，會切斷所有正在用 adb 的會話，平常不用）。多個會話可以同時執行：一個連線、其他等它；指令最長 600 秒（`F8_ADB_TIMEOUT`），超過 exit 124。守門 hook 把 `f8-adb` 當 `adb -P 5038` 判。測試 `python3 -B core-src/f8-tools/test_f8_adb.py` |
 | `local-bin/chromium-f8` | 個人用 Chromium（與 Hermes profile、CDP 分開） |
-| `local-bin/chrome-f8` | 個人用 Google Chrome（官方 `google-chrome-stable` arm64，經 Google 的 apt 來源更新），2026-12-21 起是預設瀏覽器。可以登入 Google 帳號同步（Playwright 的 Chromium 不行：Google 2021-03 起只讓 Chrome 用同步服務）。用 CPU 畫（`--disable-gpu`），設定檔在 `~/.config/google-chrome`；書籤與瀏覽紀錄當天從 `chromium-f8` 的設定檔複製過去 |
+| `local-bin/chrome-f8` | 個人用 Google Chrome（官方 `google-chrome-stable` arm64，經 Google 的 apt 來源更新），2026-12-21 起是預設瀏覽器。可以登入 Google 帳號同步（Playwright 的 Chromium 不行：Google 2021-03 起只讓 Chrome 用同步服務）。用 CPU 畫（`--disable-gpu`），設定檔在 `~/.config/chrome-f8`（不用 Chrome 預設的 `~/.config/google-chrome`：Chrome 在預設資料夾上不准開遠端除錯埠，當天搬書籤要用到）；書籤與瀏覽紀錄當天從 `chromium-f8` 的設定檔複製過去 |
 | `local-bin/chatgpt-f8`、`chatgpt-hud` | ChatGPT（Codex）桌面版；後者加用量 HUD |
 | `local-bin/antigravity-hub-zh` | Antigravity 繁中介面＋用量 HUD |
 | `local-bin/cursor-gpu` | Cursor GPU 版（Turnip／Zink） |

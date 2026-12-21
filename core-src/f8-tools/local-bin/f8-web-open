@@ -12,7 +12,7 @@ target="${1:-}"
 if [ -n "${F8_WEB_LAUNCHER:-}" ]; then
   launcher=$F8_WEB_LAUNCHER; profile="${F8_WEB_PROFILE:-$HOME/.config/chromium-user}"
 elif [ -x "$HOME/.local/bin/chrome-f8" ]; then
-  launcher="$HOME/.local/bin/chrome-f8"; profile="${F8_WEB_PROFILE:-$HOME/.config/google-chrome}"
+  launcher="$HOME/.local/bin/chrome-f8"; profile="${F8_WEB_PROFILE:-$HOME/.config/chrome-f8}"
 else
   launcher="$HOME/.local/bin/chromium-f8"; profile="${F8_WEB_PROFILE:-$HOME/.config/chromium-user}"
 fi

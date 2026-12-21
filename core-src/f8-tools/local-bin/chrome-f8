@@ -3,6 +3,10 @@
 # since 2026-12-21. Same shape as chromium-f8: its own profile, f8-shard when available, CPU drawing (--disable-gpu,
 # Stable :1 takes no GPU experiments). Unlike the Playwright Chromium it can sign in to a Google account and sync.
 # Bookmarks and history came from ~/.config/chromium-user (chromium-f8) on 2026-12-21.
+# The profile is ~/.config/chrome-f8, not Chrome's default ~/.config/google-chrome: Chrome refuses
+# --remote-debugging-port on its default data directory ("DevTools remote debugging requires a non-default data
+# directory"), and the bookmark move used it. The cookie key (v11) sits in gnome-keyring, which any process in this
+# session can read over D-Bus once it is unlocked, so that refusal protects little here. Moved 2026-12-21.
 set -u
 
 if [ -z "${F8_SHARDED:-}" ] && [ -z "${F8_NO_SHARD:-}" ] && [ -x /usr/local/bin/f8-shard ]; then
@@ -14,7 +18,7 @@ if [ -z "${F8_SHARDED:-}" ] && [ -z "${F8_NO_SHARD:-}" ] && [ -x /usr/local/bin/
 fi
 
 CHROME=/opt/google/chrome/chrome
-PROFILE="$HOME/.config/google-chrome"
+PROFILE="$HOME/.config/chrome-f8"
 if [ ! -x "$CHROME" ]; then
     echo "chrome-f8:找不到 $CHROME" >&2
     exit 1
