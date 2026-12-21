@@ -1602,6 +1602,11 @@ PGREP_F = re.compile(r'(?<!' + W + r')pgrep(?!' + W + r')(?:\s+-[A-Za-z]+)*\s+-[
 LOOP_DONE = re.compile(r'[;\n]\s*done(?!' + W + r')')  # a real loop body, not prose that only mentions one
 REGEX_TOOL = re.compile(r'(?<![A-Za-z0-9_-])(?:e?grep|sed|awk|gawk)(?![A-Za-z0-9_-])')
 REPEAT = re.compile(r'\{([0-9]*),?([0-9]*)\}')
+# `grep -nP '[\x{2190}-\x{21FF}]'`: in PCRE \x{…} is a code point. Only in the single-quoted word after grep's
+# letter-only options, one of them with P: in ERE, sed and awk `\x{3000}` repeats `x` 3000 times (mawk 1.3.4). Not
+# when the word holds a `"` or an odd number of them stands before the grep: that text is inside double quotes
+GREP_ARG = re.compile(r"(?<![A-Za-z0-9_-])grep(?![A-Za-z0-9_-])((?:\s+-[A-Za-z]+)*)\s+'([^']*)'")
+HEX_POINT = re.compile(r'(?<!\\)(?:\\\\)*\\x(\{)[0-9A-Fa-f]+\}')
 
 
 def pgrep_wait(cmd):
@@ -1609,8 +1614,13 @@ def pgrep_wait(cmd):
 
 
 def regex_bomb(cmd):
-    return bool(REGEX_TOOL.search(cmd)) and any(int(n) >= REGEX_LIMIT for m in REPEAT.finditer(cmd)
-                                                 for n in m.groups() if n)
+    if not REGEX_TOOL.search(cmd):
+        return False
+    points = {m.start(2) + h.start(1) for m in GREP_ARG.finditer(cmd)
+              if 'P' in m.group(1) and '"' not in m.group(2) and cmd.count('"', 0, m.start()) % 2 == 0
+              for h in HEX_POINT.finditer(m.group(2))}
+    return any(int(n) >= REGEX_LIMIT for m in REPEAT.finditer(cmd) if m.start() not in points
+               for n in m.groups() if n)
 
 
 # gh api writes are allowed only on these governance endpoints (settings, protection, rulesets, labels, issues,
@@ -1809,7 +1819,7 @@ class Judge:
         self.head = None
         self.seg_end = ""
         self.tick_open = False  # the segment ended at an opening backtick: its output adds words
-        self.spread = False  # expand gave a word that an expansion split into more (`merg$x`, x='e -X PUT')
+        self.spread = []  # the words expand gave that an expansion split into more (`merg$x`, x='e -X PUT')
         self.cwd0 = ""  # the session's cwd from the hook input; commands without a `cd` run there
         self.client = ""  # set for Codex/Hermes/AGY input (see to_claude)
         self.passes = passes or Passes()
@@ -2319,7 +2329,7 @@ class Judge:
                 continue
             v = sub(t)
             if len(v.split()) > len(t.split()):  # bash splits it unquoted; read as one word here (rule 7 only)
-                self.spread = True
+                self.spread.append(v)
             out.append(v)
         if self.counting:  # extra_checks reads the words
             self.spend(sum(map(len, out)))
@@ -2370,7 +2380,7 @@ class Judge:
             if frozen_ctx or (raw0 in SKIP_SEG and any(fz(t) for t in toks)): ctx["blk_frozen"] += 1
         elif raw0 in BLOCK_CLOSE:
             ctx["blk_frozen"] = max(0, ctx["blk_frozen"] - 1)
-        self.spread = False
+        self.spread = []
         toks = self.expand(toks)
         spread = self.spread
         # redirections
@@ -2402,7 +2412,7 @@ class Judge:
             if any(pass_target(resolve(t, ctx["cwd"])) for t in writes):
                 self.deny("guard-pass", R_PASS)
         # keywords, assignments, wrappers
-        env, in_xargs, queued, home_off = {}, False, False, False
+        env, in_xargs, queued, home_off, xrepl = {}, False, False, False, ""
         while args:
             a, b = args[0], os.path.basename(args[0])
             if b == "time" and args[1:2] and args[1].startswith('-'):
@@ -2483,9 +2493,16 @@ class Judge:
                     args = args[2:] if args[0] in ('-k', '-s') else args[1:]
                 args = args[1:]  # duration
             elif b == "xargs":
-                in_xargs, args = True, args[1:]
+                in_xargs, args, xopts = True, args[1:], []
                 while args and args[0].startswith('-'):
-                    args = args[2:] if args[0] in ('-n', '-I', '-P', '-L', '-d', '-s', '-a', '-E') else args[1:]
+                    n = 2 if args[0] in ('-n', '-I', '-P', '-L', '-d', '-s', '-a', '-E') else 1
+                    xopts.append(args[:n]); args = args[n:]
+                # `xargs -I{} gh api repos/o/r/actions/runs/{}/artifacts`: each input line replaces {} inside a word and
+                # adds none. Only -I (once) with -r, -0 or -t: -n and -L after it turn it off
+                ri = [o[1] if len(o) > 1 else o[0][2:] for o in xopts if o[0].startswith("-I")]
+                if len(ri) == 1 and ri[0] and all(o[0].startswith("-I") or o[0] in ("-r", "-0", "-t") for o in xopts) \
+                        and len(args) > 1 and ri[0] not in args[0]:
+                    xrepl = ri[0]
             elif b == "eval":
                 return self.nested(' '.join(args[1:]), on_device, depth + 1, queued, True)
             elif b in SHELLS | {"su"}:
@@ -2554,7 +2571,7 @@ class Judge:
         # catastrophic: GitHub, publishing, recursive deletes, block devices, the guard itself, memory. Judged before
         # the f8-ship reroute, so `gh api -X DELETE repos/o/r` is repo-delete, not ship.
         self.catastrophic(w, rest, raw_rest, ctx, on_device, writes)
-        if not self.client and w in ("git", "gh") and (cfg_env or self.publishes(w, raw_rest, cut, in_xargs, scut, tick, spread)):
+        if not self.client and w in ("git", "gh") and (cfg_env or self.publishes(w, raw_rest, cut, in_xargs, scut, tick, spread, xrepl)):
             self.deny("ship", R_SHIP)
         # rule 18: git that turns the pre-push scan off (every client; a Claude push was denied as ship above)
         if w == "git" and self.hooks_off(raw_rest, self.cfg_home or home_off or
@@ -3119,18 +3136,18 @@ class Judge:
         return git_env or any(a.startswith("--no-veri") and "--no-verify".startswith(a) for a in opts)
 
     @staticmethod
-    def publishes(w, rest, opaque=False, xargs=False, scut=False, tick=False, spread=False):
+    def publishes(w, rest, opaque=False, xargs=False, scut=False, tick=False, spread=(), xrepl=""):
         """git push (not --dry-run/-n/--help), gh pr merge, or a gh api call that writes. scut: the last word was cut by an
-        unquoted $(…); tick: by an opening backtick; spread: an expansion inside a word split it into more words. Each
-        adds words the shell sees and this reading does not."""
-        pos, k = [], 0  # positional words, skipping the values of options that take one
+        unquoted $(…); tick: by an opening backtick; spread: the words an expansion inside them split into more. Each
+        adds words the shell sees and this reading does not. xrepl: the replace string of `xargs -I`."""
+        pos, at, k = [], [], 0  # positional words and where they stand, skipping the values of options that take one
         valued = GIT_VALUED if w == "git" else GH_VALUED
         while k < len(rest):
             a = rest[k]
             if a.startswith('-'):
                 k += 2 if a in valued else 1
                 continue
-            pos.append(a)
+            pos.append(a); at.append(k)
             k += 1
         if any(a in ("--help", "-h") for a in Judge.options(rest, valued)):
             return False
@@ -3165,7 +3182,10 @@ class Judge:
             # -n in a short cluster, but not after -o, whose value the rest of the cluster is (-on is -o n)
             return not any(a == "--dry-run" or re.fullmatch(r'-[A-Za-mp-z]*n[A-Za-z]*', a)
                            for a in Judge.options(rest, valued))
-        if (opaque or xargs) and (not pos or pos[0] == "alias" or pos[0] == "api" and xargs  # words added unseen
+        # xargs -I with the replace string inside the endpoint only, after its first character: a read stays a read
+        xread = bool(xrepl) and len(pos) > 1 and sum(xrepl in a for a in rest) == 1 and xrepl in pos[1][1:] \
+            and not pos[1].startswith(xrepl)
+        if (opaque or xargs) and (not pos or pos[0] == "alias" or pos[0] == "api" and xargs and not xread  # words added unseen
                                   or pos[0] == "pr" and (len(pos) < 2 or pos[1] == "merge")
                                   or pos[0] == "repo" and (len(pos) < 2 or pos[1] in ("create", "edit", "sync"))):
             return True
@@ -3214,13 +3234,16 @@ class Judge:
                         break
         endpoint = pos[1] if len(pos) > 1 else ""
         gql = endpoint in ("graphql", "/graphql")
-        if scut or tick or spread:
-            # `pulls/1/merg$(echo e -X PUT)`, `repos/o/r -f d=$(echo x -X DELETE)`, `merg$x`: bash adds words this
-            # reading does not see, read or not. Only a REST path that every method may write (not the repository
-            # itself, not git/refs, never graphql) passes on to the checks below: what hidden words can change there is
-            # allowed anyway (a second endpoint is an error of gh's). A cut endpoint fails the path check itself.
-            if gql or not Judge.rest_governance(endpoint, "POST", False, set()):
-                return True
+        # `pulls/1/merg$(echo e -X PUT)`, `repos/o/r -f d=$(echo x -X DELETE)`, `merg$x`: bash adds words this reading
+        # does not see, read or not. Only after the endpoint, on a REST path that every method may write (not the
+        # repository itself, not git/refs, never graphql), do the checks below go on: what hidden words can change there
+        # is allowed anyway (a second endpoint is an error of gh's). A cut endpoint fails the path check itself. Before
+        # the endpoint they can make it the value of an option and a later word the endpoint
+        # (`--include$x repos/o/r/labels --include$x -t repos/o/r/pulls/1/merge`, x=' --jq').
+        free = not gql and Judge.rest_governance(endpoint, "POST", False, set())
+        late = lambda hid: all(k > at[1] for k, a in enumerate(rest) if hid(a))
+        if (scut or tick or spread) and not (free and late(lambda a: a in spread)):
+            return True
         if method is not None and method.upper() in ("GET", "HEAD"):
             return False
         if method is None and not fields and not raw_input:
@@ -3229,7 +3252,10 @@ class Judge:
             return True
         if any("method-override" in ''.join(c.lower() if 'A' <= c <= 'Z' else c for c in a) for a in rest):
             return True  # X-HTTP-Method-Override would change the method judged below
-        if opaque or xargs or raw_input and gql or any(BRACE.search(a) for a in rest):
+        if opaque or xargs or raw_input and gql:
+            return True
+        # a brace expansion left unquoted adds words too, and `--jq '{name,color}'` reads the same here
+        if any(BRACE.search(a) for a in rest) and not (free and late(BRACE.search)):
             return True
         if any(not FIELD_KEY.fullmatch(f.split('=', 1)[0]) for f in fields):  # a key shaped by the shell
             return True

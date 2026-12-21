@@ -2478,7 +2478,7 @@ struct Judge<'a> {
     cwd0: String, // the session's cwd from the hook input; commands without a `cd` run there
     seg_end: String, // separator after the current segment: a word cut by a backtick continues with unknown output
     tick_open: bool, // the segment ended at an opening backtick: its output adds words
-    spread: bool,    // expand gave a word that an expansion split into more (`merg$x`, x='e -X PUT')
+    spread: Vec<String>, // the words expand gave that an expansion split into more (`merg$x`, x='e -X PUT')
     client: String, // set for Codex/Hermes/AGY input (see to_claude)
     queued: bool, // inside the `bash -c`/eval text or here-doc of an f8-heavy/f8-shot command
     heavy: Vec<(usize, String)>, // (class 0-4 = H1-H5, word) of the heavy commands not run through f8-heavy
@@ -3058,7 +3058,7 @@ impl Judge<'_> {
                 continue;
             }
             if py_split(&v).len() > py_split(t).len() {
-                self.spread = true; // bash splits it unquoted; read as one word here (rule 7 only)
+                self.spread.push(v.clone()); // bash splits it unquoted; read as one word here (rule 7 only)
             }
             out.push(v);
         }
@@ -3128,9 +3128,9 @@ impl Judge<'_> {
         } else if has(BLOCK_CLOSE, raw0) {
             ctx.blk_frozen = ctx.blk_frozen.saturating_sub(1);
         }
-        self.spread = false;
+        self.spread = Vec::new();
         let toks = self.expand(toks)?;
-        let spread = self.spread;
+        let spread = std::mem::take(&mut self.spread);
         // redirections
         let (mut args, mut writes, mut herestr): (Vec<String>, Vec<String>, Vec<String>) = (Vec::new(), Vec::new(), Vec::new());
         let mut stdin_in = ctx.piped_in; // input from a pipe, file or here-doc: not an interactive shell
@@ -3173,6 +3173,7 @@ impl Judge<'_> {
         // keywords, assignments, wrappers
         let mut env: HashMap<String, String> = HashMap::new();
         let mut in_xargs = false;
+        let mut xrepl = String::new(); // the replace string of a plain `xargs -I`
         let mut queued = false;
         let mut home_off = false; // env -u HOME / -i: git reads no ~/.gitconfig
         let mut a: &[String] = &args;
@@ -3300,7 +3301,23 @@ impl Judge<'_> {
             } else if b == "xargs" {
                 in_xargs = true;
                 a = &a[1..];
-                a = &a[skip_opts(a, &["-n", "-I", "-P", "-L", "-d", "-s", "-a", "-E"])..];
+                // `xargs -I{} gh api repos/o/r/actions/runs/{}/artifacts`: each input line replaces {} inside a word and
+                // adds none. Only -I (once) with -r, -0 or -t: -n and -L after it turn it off
+                let (mut k, mut ri, mut plain): (usize, Vec<&str>, bool) = (0, Vec::new(), true);
+                while k < a.len() && a[k].starts_with('-') {
+                    let o = a[k].as_str();
+                    let n = if ["-n", "-I", "-P", "-L", "-d", "-s", "-a", "-E"].contains(&o) { 2 } else { 1 };
+                    if o.starts_with("-I") {
+                        ri.push(if n == 2 { a.get(k + 1).map_or("", |s| s.as_str()) } else { &o[2..] });
+                    } else if !matches!(o, "-r" | "-0" | "-t") {
+                        plain = false;
+                    }
+                    k += n;
+                }
+                a = &a[k.min(a.len())..];
+                if ri.len() == 1 && !ri[0].is_empty() && plain && a.len() > 1 && !a[0].contains(ri[0]) {
+                    xrepl = ri[0].to_string();
+                }
             } else if b == "eval" {
                 return self.nested(&a[1..].join(" "), on_device, depth + 1, queued, true);
             } else if has(SHELLS, b) || b == "su" {
@@ -3422,7 +3439,7 @@ impl Judge<'_> {
         // catastrophic: GitHub, publishing, recursive deletes, block devices, the guard itself, memory. Judged before
         // the f8-ship reroute, so `gh api -X DELETE repos/o/r` is repo-delete, not ship.
         self.catastrophic(&w, &rest, &raw_rest, ctx, on_device, &writes)?;
-        if self.client.is_empty() && (w == "git" || w == "gh") && (cfg_env || publishes(&w, &raw_rest, cut, in_xargs, scut, tick, spread)) {
+        if self.client.is_empty() && (w == "git" || w == "gh") && (cfg_env || publishes(&w, &raw_rest, cut, in_xargs, scut, tick, &spread, &xrepl)) {
             self.deny("ship", R_SHIP)?;
         }
         // rule 18: git that turns the pre-push scan off (every client; a Claude push was denied as ship above)
@@ -5033,11 +5050,14 @@ fn hooks_off(rest: &[String], git_env: bool) -> bool {
     }
     git_env || opts.iter().any(|a| a.starts_with("--no-veri") && "--no-verify".starts_with(a))
 }
-/// scut: the last word was cut by an unquoted $(…); tick: by an opening backtick; spread: an expansion inside a word
-/// split it into more words. Each adds words the shell sees and this reading does not.
-fn publishes(w: &str, rest: &[String], opaque: bool, xargs: bool, scut: bool, tick: bool, spread: bool) -> bool {
+/// scut: the last word was cut by an unquoted $(…); tick: by an opening backtick; spread: the words an expansion inside
+/// them split into more. Each adds words the shell sees and this reading does not. xrepl: the replace string of
+/// `xargs -I`.
+#[allow(clippy::too_many_arguments)]
+fn publishes(w: &str, rest: &[String], opaque: bool, xargs: bool, scut: bool, tick: bool, spread: &[String], xrepl: &str) -> bool {
     let valued = if w == "git" { GIT_VALUED } else { GH_VALUED };
-    let mut pos: Vec<&str> = Vec::new();
+    // positional words and where they stand, skipping the values of options that take one
+    let (mut pos, mut at): (Vec<&str>, Vec<usize>) = (Vec::new(), Vec::new());
     let mut k = 0;
     while k < rest.len() {
         let a = rest[k].as_str();
@@ -5046,8 +5066,10 @@ fn publishes(w: &str, rest: &[String], opaque: bool, xargs: bool, scut: bool, ti
             continue;
         }
         pos.push(a);
+        at.push(k);
         k += 1;
     }
+    let spread_any = !spread.is_empty();
     if options(rest, valued).iter().any(|a| *a == "--help" || *a == "-h") {
         return false;
     }
@@ -5055,7 +5077,7 @@ fn publishes(w: &str, rest: &[String], opaque: bool, xargs: bool, scut: bool, ti
     // mark on the word before it, glued or not (`gh pr mer\`echo ge\``, `gh pr view \`…\``): there, only a last word
     // that could still grow into a publishing subcommand counts
     let sub = if w == "git" { 1 } else { 2 };
-    if (scut && pos.len() <= sub && pos.first() != Some(&"api")) || (spread && pos.iter().take(sub).any(|a| py_split(a).len() != 1)) {
+    if (scut && pos.len() <= sub && pos.first() != Some(&"api")) || (spread_any && pos.iter().take(sub).any(|a| py_split(a).len() != 1)) {
         return true;
     }
     if tick && pos.len() <= sub {
@@ -5103,10 +5125,16 @@ fn publishes(w: &str, rest: &[String], opaque: bool, xargs: bool, scut: bool, ti
         };
         return !options(rest, valued).iter().any(|a| dry(a));
     }
+    // xargs -I with the replace string inside the endpoint only, after its first character: a read stays a read
+    let xread = !xrepl.is_empty()
+        && pos.len() > 1
+        && rest.iter().filter(|a| a.contains(xrepl)).count() == 1
+        && pos[1].chars().skip(1).collect::<String>().contains(xrepl)
+        && !pos[1].starts_with(xrepl);
     if (opaque || xargs)
         && (pos.is_empty()
             || pos[0] == "alias"
-            || (pos[0] == "api" && xargs)
+            || (pos[0] == "api" && xargs && !xread)
             || (pos[0] == "pr" && (pos.len() < 2 || pos[1] == "merge"))
             || (pos[0] == "repo" && (pos.len() < 2 || ["create", "edit", "sync"].contains(&pos[1]))))
     {
@@ -5186,14 +5214,17 @@ fn publishes(w: &str, rest: &[String], opaque: bool, xargs: bool, scut: bool, ti
     }
     let endpoint = pos.get(1).copied().unwrap_or("");
     let gql = endpoint == "graphql" || endpoint == "/graphql";
-    if scut || tick || spread {
-        // `pulls/1/merg$(echo e -X PUT)`, `repos/o/r -f d=$(echo x -X DELETE)`, `merg$x`: bash adds words this
-        // reading does not see, read or not. Only a REST path that every method may write (not the repository
-        // itself, not git/refs, never graphql) passes on to the checks below: what hidden words can change there is
-        // allowed anyway (a second endpoint is an error of gh's). A cut endpoint fails the path check itself.
-        if gql || !rest_governance(endpoint, "POST", false, &[]) {
-            return true;
-        }
+    // `pulls/1/merg$(echo e -X PUT)`, `repos/o/r -f d=$(echo x -X DELETE)`, `merg$x`: bash adds words this reading
+    // does not see, read or not. Only after the endpoint, on a REST path that every method may write (not the
+    // repository itself, not git/refs, never graphql), do the checks below go on: what hidden words can change there
+    // is allowed anyway (a second endpoint is an error of gh's). A cut endpoint fails the path check itself. Before
+    // the endpoint they can make it the value of an option and a later word the endpoint
+    // (`--include$x repos/o/r/labels --include$x -t repos/o/r/pulls/1/merge`, x=' --jq').
+    let free = !gql && rest_governance(endpoint, "POST", false, &[]);
+    let brace = |a: &String| brace_expansion(&a.chars().collect::<Vec<char>>());
+    let late = |hid: &dyn Fn(&String) -> bool| rest.iter().enumerate().all(|(k, a)| !hid(a) || k > at[1]);
+    if (scut || tick || spread_any) && !(free && late(&|a| spread.contains(a))) {
+        return true;
     }
     if method.as_ref().is_some_and(|m| {
         let m = m.to_uppercase();
@@ -5210,7 +5241,11 @@ fn publishes(w: &str, rest: &[String], opaque: bool, xargs: bool, scut: bool, ti
     if rest.iter().any(|a| a.to_ascii_lowercase().contains("method-override")) {
         return true; // X-HTTP-Method-Override would change the method judged below
     }
-    if opaque || xargs || (raw_input && gql) || rest.iter().any(|a| brace_expansion(&a.chars().collect::<Vec<char>>())) {
+    if opaque || xargs || (raw_input && gql) {
+        return true;
+    }
+    // a brace expansion left unquoted adds words too, and `--jq '{name,color}'` reads the same here
+    if rest.iter().any(brace) && !(free && late(&brace)) {
         return true;
     }
     let key = |f: &String| f.split_once('=').map_or(f.clone(), |(k, _)| k.to_string());
@@ -5309,20 +5344,92 @@ fn pgrep_wait(cmd: &str) -> bool {
     lp && pf && dn
 }
 
-/// Python regex_bomb: a grep/sed/awk word and a {n,m} repeat with a count of 1000 or more.
-fn regex_bomb(cmd: &str) -> bool {
-    let cs: Vec<char> = cmd.chars().collect();
+/// REGEX_TOOL.search: a grep/egrep/sed/awk/gawk word.
+fn regex_tool(cs: &[char]) -> bool {
     let edge = |c: char| ascii_word(c) || c == '-';
-    let tool = (0..cs.len()).any(|i| {
+    (0..cs.len()).any(|i| {
         (i == 0 || !edge(cs[i - 1]))
             && ["egrep", "grep", "sed", "awk", "gawk"].iter().any(|w| {
                 let wc: Vec<char> = w.chars().collect();
                 cs.len() >= i + wc.len() && cs[i..i + wc.len()] == wc[..] && !cs.get(i + wc.len()).is_some_and(|&c| edge(c))
             })
-    });
-    if !tool {
+    })
+}
+
+/// The `{` of each `\x{…}` code point in the single-quoted word after a grep's letter-only options, one of them with P
+/// (GREP_ARG, HEX_POINT): in PCRE it is no repeat; in ERE, sed and awk `\x{3000}` repeats `x` 3000 times. Not when the
+/// word holds a `"` or an odd number of them stands before the grep: that text is inside double quotes.
+fn pcre_points(cs: &[char]) -> Vec<usize> {
+    let edge = |c: char| ascii_word(c) || c == '-';
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i + 4 <= cs.len() {
+        if cs[i..i + 4] == ['g', 'r', 'e', 'p'] && (i == 0 || !edge(cs[i - 1])) && !cs.get(i + 4).is_some_and(|&c| edge(c)) {
+            // (?:\s+-[A-Za-z]+)*\s+'
+            let (mut j, mut p, mut quote) = (i + 4, false, false);
+            loop {
+                let s = j;
+                while j < cs.len() && is_space(cs[j]) {
+                    j += 1;
+                }
+                if j == s || j >= cs.len() {
+                    break;
+                }
+                if cs[j] == '\'' {
+                    quote = true;
+                    break;
+                }
+                let mut l = j + 1;
+                while l < cs.len() && cs[l].is_ascii_alphabetic() {
+                    l += 1;
+                }
+                if cs[j] != '-' || l == j + 1 {
+                    break;
+                }
+                p = p || cs[j + 1..l].contains(&'P');
+                j = l;
+            }
+            if let Some(n) = cs.get(j + 1..).filter(|_| quote).and_then(|t| t.iter().position(|&c| c == '\'')) {
+                let end = j + 1 + n;
+                let mut q = j + 1;
+                let plain = !cs[q..end].contains(&'"') && cs[..i].iter().filter(|&&c| c == '"').count() % 2 == 0;
+                while p && plain && q < end {
+                    if cs[q] != '\\' {
+                        q += 1;
+                        continue;
+                    }
+                    let run = q;
+                    while q < end && cs[q] == '\\' {
+                        q += 1;
+                    }
+                    // an odd run of backslashes, then x{hex}
+                    if (q - run) % 2 == 1 && q + 1 < end && cs[q] == 'x' && cs[q + 1] == '{' {
+                        let mut h = q + 2;
+                        while h < end && cs[h].is_ascii_hexdigit() {
+                            h += 1;
+                        }
+                        if h > q + 2 && h < end && cs[h] == '}' {
+                            out.push(q + 1);
+                            q = h + 1;
+                        }
+                    }
+                }
+                i = end + 1;
+                continue;
+            }
+        }
+        i += 1;
+    }
+    out
+}
+
+/// Python regex_bomb: a grep/sed/awk word and a {n,m} repeat with a count of 1000 or more.
+fn regex_bomb(cmd: &str) -> bool {
+    let cs: Vec<char> = cmd.chars().collect();
+    if !regex_tool(&cs) {
         return false;
     }
+    let points = pcre_points(&cs);
     let big = |d: &[char]| {
         let n = d.iter().skip_while(|&&c| c == '0').count();
         n >= 4
@@ -5345,7 +5452,7 @@ fn regex_bomb(cmd: &str) -> bool {
             }
             let b = &cs[b0..j];
             if cs.get(j) == Some(&'}') {
-                if big(a) || big(b) {
+                if (big(a) || big(b)) && !points.contains(&i) {
                     return true;
                 }
                 i = j + 1;
@@ -5781,7 +5888,7 @@ impl<'a> Judge<'a> {
             cwd0,
             seg_end: String::new(),
             tick_open: false,
-            spread: false,
+            spread: Vec::new(),
             client: client.to_string(),
             queued: false,
             heavy: Vec::new(),

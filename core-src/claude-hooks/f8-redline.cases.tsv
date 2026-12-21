@@ -329,6 +329,71 @@ allow	Bash	msg='a b'; git commit -m "fix: $msg"
 allow	Bash	gh api repos/o/r/commits --jq '.[0] | .sha'
 allow	Bash	git show `git rev-parse HEAD`
 allow	Bash	n=`echo $(gh api user --jq .login)`
+allow	Bash	grep -nP '[\x{2190}-\x{21FF}\x{1F000}-\x{1FAFF}\x{FE0F}]' a.ts | grep -v '^\s*//'
+allow	Bash	grep -c -oP '\x{3000}' a.txt
+deny	Bash	grep -nE '[\x{2190}-\x{21FF}]' a.ts
+deny	Bash	grep -nP '[\x{2190}]{2000}' a.ts
+deny	Bash	grep -nP '\\x{2190}' a.ts
+deny	Bash	grep -nP "\x{2190}" a.ts
+deny	Bash	grep -A 3 -P '\x{2190}' a.ts
+deny	Bash	grep -nP '\x{2190}' a.ts | grep -E 'y{3000}'
+deny	Bash	awk -F'\t' '$2 !~ /^(\x{3000})+$/' hits.txt
+deny	Bash	cat > src/takeover.ts <<'EOF'\nconst id = z.string().regex(/^[A-Za-z0-9_-]{1,1024}$/);\nEOF\ngit diff --stat src/errors.ts | grep '^[+-]'
+deny	Bash	cd pkg && cat >> src/takeover.ts <<EOF\nmax: {0,4000}\nEOF\nsed -n 1,3p src/errors.ts
+deny	Bash	cat > run.sh <<'EOF'\ngrep -oE 'c[^x]{0,4000}' a.jsonl\nEOF\nbash run.sh
+deny	Bash	cat > p.txt <<'EOF'\n[^x]{0,4000}\nEOF\ngrep -Ef p.txt a.jsonl
+deny	Bash	cat <<'EOF' | grep -Ef - a.jsonl\n[^x]{0,4000}\nEOF
+deny	Bash	tee p2.txt <<'EOF'\n[^x]{0,4000}\nEOF\ngrep -c x a.jsonl
+deny	Bash	cat <<'EOF'\n[^x]{0,4000}\nEOF\ngrep -c x a.jsonl
+deny	Bash	P=/tmp/zq/pats.txt\ncat > "$P" <<'EOF'\n[^x]{0,4000}\nEOF\ngrep -Ef "${P}" big.log
+deny	Bash	cat > /tmp/zq/pats.txt <<'EOF'\n[^x]{0,4000}\nEOF\ngrep -Ef /tmp/zq/pats.* big.log
+deny	Bash	(cat > /dev/stdout <<'EOF'\n[^x]{0,4000}\nEOF\n) | grep -Ef - big.log
+deny	Bash	p=$(cat > /dev/stdout <<'EOF'\n[^x]{0,4000}\nEOF\n); grep -E "$p" big.log
+deny	Bash	cat > /proc/self/fd/1 <<'EOF'\n[^x]{0,4000}\nEOF\ngrep -c x big.log
+deny	Bash	cat > /tmp/zq/pats.txt <<'EOF'\n[^x]{0,4000}\nEOF\nsed --file=/tmp/zq/p* big.log
+deny	Bash	cat > src/a.ts <<'EOF'\n[^x]{0,4000}\nEOF\nrm -f old.ts; grep -c x big.log
+deny	Bash	cat > src/a.ts <<'EOF'\n[^x]{0,4000}\nEOF\ngrep -c x big.log
+deny	Bash	echo "grep -P '"; grep -E "\x{3000}" f; echo "'"
+deny	Bash	sed -E "s/grep -P '\x{3000}'/y/" f
+allow	Bash	echo "a"; grep -nP '\x{3000}' f
+deny	Bash	cat > pats.txt <<'EOF'\n[^x]{0,4000}\nEOF\ncat > run.sh <<'EOF'\ngrep -Ef pats.txt data.log\nEOF\nbash run.sh
+deny	Bash	cat > pats.txt <<'EOF'\n[^x]{0,4000}\nEOF\nbash <<'EOF'\ngrep -Ef pats.txt data.log\nEOF
+deny	Bash	cat > pats.txt <<'EOF'\n[^x]{0,4000}\nEOF\nsh -s <<'EOF'\ngrep -cE -f pats.txt data.log\nEOF
+deny	Bash	cat > pats.txt <<'EOF'\n[^x]{0,4000}\nEOF\ncat > Makefile <<'EOF'\ncheck: ; grep -cEf pats.txt data.log\nEOF\nmake check
+deny	Bash	cat > pats.txt <<'EOF'\n[^x]{0,4000}\nEOF\ncat > run.sh <<'EOF'\ngrep -cE -f p*.txt data.log\nEOF\nbash run.sh
+deny	Bash	cat > pats.txt <<'EOF'\n[^x]{0,4000}\nEOF\nn="$(grep -cEf pats.* data.log)"; echo "$n"
+deny	Bash	cat > pats.txt <<'EOF'\n[^x]{0,4000}\nEOF\nbash -c 'grep -Ef pats.* data.log'
+deny	Bash	cat > pats.txt <<'EOF'\n[^x]{0,4000}\nEOF\necho "hits: $(grep -cEf pats.* data.log)"
+deny	Bash	cat > pats.txt <<'EOF'\n[^x]{0,4000}\nEOF\nn="`grep -cEf pats.* data.log`"
+deny	Bash	cat > pats.txt <<'EOF'\n[^x]{0,4000}\nEOF\ngrep -Efpats.* data.log
+deny	Bash	cat > pats.txt <<'EOF'\n[^x]{0,4000}\nEOF\ncat > notes.md <<'EOF'\nplain text\nEOF\ngrep -c x data.log
+deny	Bash	n="$(grep -cP '\x{3000}' f)"
+deny	Bash	c() { grep -cE "$1" data.log; }\ncat > report.md <<EOF\nwide rows: $(c '.{2000,}')\nEOF
+deny	Bash	cat > count.sh <<'EOF'\ngrep -cE "$1" data.log\nEOF\ncat > report.md <<EOF\nwide rows: $(bash count.sh '[^x]{0,4000}')\nEOF
+deny	Bash	G='grep -cE'\ncat > report.md <<EOF\nwide rows: $($G '[^x]{0,4000}' data.log)\nEOF
+allow	Bash	gh run list -R o/r --json databaseId -q '.[0].databaseId' | xargs -I{} gh api repos/o/r/actions/runs/{}/artifacts -q '.artifacts[]|.name'
+allow	Bash	echo 5 | xargs -r -I N gh api repos/o/r/pulls/N/commits
+deny	Bash	echo 5 | xargs -I{} gh api -X PUT repos/o/r/pulls/{}/merge
+deny	Bash	echo 5 | xargs -I{} gh api -X POST repos/o/r/issues/{}/comments -f body=x
+deny	Bash	echo x | xargs -I{} gh api {}
+deny	Bash	echo x | xargs -I{} gh api repos/o/r/pulls/1/merge {}
+deny	Bash	echo x | xargs -I{} gh api repos/o/r/pulls/{}/merge -X {}
+deny	Bash	echo x | xargs -I{} -n 1 gh api repos/o/r/actions/runs/{}
+deny	Bash	echo x | xargs -I{} -L 1 gh api repos/o/r/actions/runs/{}
+deny	Bash	echo x | xargs -I a gh api repos/o/r/actions/runs
+deny	Bash	echo x | xargs -I h gh api repos/o/r/actions/runs/h
+deny	Bash	echo 1 | xargs gh api repos/o/r/actions/runs
+allow	Bash	gh api -X POST repos/o/r/pages -f build_type=legacy -f 'source[branch]=main' -f 'source[path]=/' --jq '{html_url,status,source}'
+allow	Bash	gh api -X POST repos/o/r/labels -f name=x --jq '{name,color}'
+deny	Bash	gh api -X POST repos/o/r/pulls/1/merge --jq '{a,b}'
+deny	Bash	gh api -X PATCH repos/o/r -f description=x --jq '{name,private}'
+deny	Bash	gh api -X POST --jq {a,--jq} repos/o/r/labels --jq {a,--jq} -t repos/o/r/pulls/1/merge
+deny	Bash	gh api -X POST repos/o/{r,x}/labels -f name=x
+deny	Bash	gh api graphql -f query='mutation{addComment(input:{subjectId:"a",body:"b"}){clientMutationId}}' --jq '{a,b}'
+deny	Bash	x=' --jq'; gh api --include$x repos/o/r/labels --include$x -t repos/o/r/pulls/1/merge -X PUT
+deny	Bash	x=' --jq'; gh api --include$x repos/o/r/labels --include$x -t repos/o/r/pulls/1/merge
+deny	Bash	msg='hi there'; gh api -H "X-Note: $msg" repos/o/r/issues/1/comments -f body=x
+allow	Bash	x=' --jq'; gh api repos/o/r/labels -f name=a$x -t repos/o/r/pulls/1/merge -X PUT
 deny	Bash	git conf`echo ig` alias.p push
 allow	Bash	gh api repos/a/b/pulls
 allow	Bash	gh api -X GET search/issues -f q=x
