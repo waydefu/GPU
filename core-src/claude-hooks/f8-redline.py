@@ -1520,9 +1520,10 @@ SH_DEPTH = 64  # nesting of quotes and substitutions sh_part_end follows; deeper
 # One brace_view's budget (bash scans as these do, and some rescan: an unclosed `$((` is tried as arithmetic, then as a
 # command; each `{` with no match ends a scan to the end of the word): the characters its scans may pass over, and
 # the words and characters brace_expand may make in all, the levels it holds while deeper ones expand included.
-# Past either: the view is None (big-var).
+# Past either: the view is None (big-var). One budget for all the brace readings of one command (decide sets it),
+# so that many texts that each spend most of it add up to no more.
 BRACE_STEPS, BRACE_MADE = 10 * WORK_MAX, 2 * WORK_MAX
-brace_left = [0, 0]  # [steps, made] left in the brace_view being read
+brace_left = [BRACE_STEPS, BRACE_MADE]  # [steps, made] left
 
 
 def brace_spend(k):
@@ -1698,10 +1699,11 @@ def heredoc_skip(t, i, hd, eof=0):
     return min(i, n)
 
 
-def brace_gobble(t, i, satisfy):
+def brace_gobble(t, i, satisfy, n=None):
     """bash brace_gobbler: from i, the first `satisfy` ('{', '}' or ',') that is not quoted, escaped, in a `${..}` or
-    a substitution, at brace level 0 and (for '}') after a comma or `..` at that level. -> (index, found)."""
-    n, level, quoted, nxt, i0 = len(t), 0, '', False, i
+    a substitution, at brace level 0 and (for '}') after a comma or `..` at that level, before n (default: the end).
+    -> (index, found)."""
+    n, level, quoted, nxt, i0 = len(t) if n is None else n, 0, '', False, i
     commas = 0 if satisfy == '}' else 1
     if brace_left[0] < 0:
         return n, False
@@ -1725,7 +1727,7 @@ def brace_gobble(t, i, satisfy):
             if c == quoted:
                 quoted = ''
             if quoted == '"' and c == '$' and t[i + 1:i + 2] == '(':  # a substitution inside double quotes
-                i = sh_close(t, i + 2, '(', ')')
+                i = min(sh_close(t, i + 2, '(', ')'), n)
                 continue
             i += 1
             continue
@@ -1734,7 +1736,7 @@ def brace_gobble(t, i, satisfy):
             i += 1
             continue
         if c in '$<>' and t[i + 1:i + 2] == '(':  # command and process substitutions pass through unchanged
-            i = sh_close(t, i + 2, '(', ')')
+            i = min(sh_close(t, i + 2, '(', ')'), n)
             continue
         if c == satisfy and level == 0 and commas > 0:
             # an open brace with a blank before it (or the start) and a blank or close brace after it is not one
@@ -1891,8 +1893,7 @@ def brace_expand(t, cap, d=0):
     else:
         tack, k, s = [], start, start
         while True:  # expand_amble: each comma-separated part, expanded
-            brace_spend(i)  # the cut text (a copy here)
-            k, found = brace_gobble(t[:i], k, ',')
+            k, found = brace_gobble(t, k, ',', i)
             part = brace_expand(t[s:k], cap, d + 1)
             if len(tack) + len(part) + sum(map(len, tack)) + sum(map(len, part)) > cap:
                 raise BraceBig
@@ -1936,8 +1937,7 @@ def brace_subst(w, cap, d):
             dq = not dq
             out.append(c)
             i += 1
-        elif w.startswith('$((', i) and w[sh_close(w, i + 3, '(', ')', 0, False):][:1] == ')':  # arithmetic
-            e = sh_close(w, i + 3, '(', ')', 0, False)
+        elif w.startswith('$((', i) and w[(e := sh_close(w, i + 3, '(', ')', 0, False)):e + 1] == ')':  # arithmetic
             out.append('$((' + brace_subst(w[i + 3:e - 1], cap, d + 1) + '))')
             i = e + 1
         elif not dq and (c == "'" or w.startswith("$'", i)) or w.startswith('${', i):
@@ -1970,8 +1970,6 @@ def brace_view(text, cap, d=0, eof=0):
     substitutions more than 8 deep or spends brace_left."""
     if d > 8:
         return None
-    if not d:
-        brace_left[:] = [BRACE_STEPS, BRACE_MADE]
     n, i, out, size = len(text), 0, [], 0
     if not brace_spend(n + 1):
         return None
@@ -2624,8 +2622,8 @@ class Judge:
                 texts = [(x, queued, False, True)]
             elif kind == "brace":
                 v = brace_view(x, WORK_MAX)
-                if v is None:  # more words than can be read
-                    self.spend(WORK_MAX + 1)
+                if v is None:  # more words than can be read: a pass that lifts it leaves the rest of the queue read
+                    self.deny("big-var", R_WORK)
                 elif v != x:
                     texts = [(v, queued, False, False)]
             elif kind == "scope":
@@ -2984,14 +2982,14 @@ class Judge:
                 self.deny("guard-pass", R_PASS)
         # keywords, assignments, wrappers
         env, in_xargs, queued, home_off, xrepl, xopts = {}, False, False, False, "", []
-        args0 = args
+        args0, split_read = args, False
         while args:
-            if not self.splitting and args[0] in spread and len(args[0].split()) > 1:
+            if not self.splitting and not split_read and args[0] in spread and len(args[0].split()) > 1:
                 # `gh$x`, x=' api': bash runs the words it splits into. Read a second time with them, on copies
                 # (time_read), so that reading only adds denies: this one goes on with the word whole (88c01f5).
                 # That reading expands the words again (a `$y` in the value too: more denies only) and splits
-                # none: `x=' nice$x'; nice$x` would split for ever
-                self.splitting = True
+                # none: `x=' nice$x'; nice$x` would split for ever. Once a command: each would read it all again
+                self.splitting = split_read = True
                 try:
                     self.time_read(args0[:len(args0) - len(args)] + args[0].split() + args[1:], ctx, on_device, depth)
                 finally:
@@ -4049,6 +4047,7 @@ def bash_rules(j, judged):
 
 def decide(d, client="", passes=None):
     """Judge one Claude-shaped hook input -> None (allow) or (rule id, reason, cmd_sha, word, zh sentence, hint)."""
+    brace_left[:] = [BRACE_STEPS, BRACE_MADE]
     tool = d.get("tool_name") or ""
     ti = d.get("tool_input") or {}
     if not isinstance(ti, dict):

@@ -26,6 +26,8 @@ cp "$d/target/release/f8-redline" "$stage" && chmod 755 "$stage" || { echo "inst
 HOOK=$stage "$d/test.sh" || { echo "install: test.sh failed, nothing installed"; exit 1; }
 RS_HOOK=$stage f8-heavy python3 -I "$d/diff.py" "$n" "$seed" | tail -12
 [ "${PIPESTATUS[0]}" -eq 0 ] || { echo "install: diff.py failed (seed $seed), nothing installed"; exit 1; }
+RS_HOOK=$stage f8-heavy python3 -I "$d/brace_diff.py" 3000 "$seed" | tail -6
+[ "${PIPESTATUS[0]}" -eq 0 ] || { echo "install: brace_diff.py failed (seed $seed), nothing installed"; exit 1; }
 
 # .py first: until the binary follows, the old binary sees a different .py and hands every call to it (new rules, slower)
 cp "$py_src" "$py_dst.new" && chmod 600 "$py_dst.new" && mv -f "$py_dst.new" "$py_dst" || { echo "install: reference .py not installed, binary left untouched"; exit 1; }

@@ -195,6 +195,7 @@ ATOMS += ['((x=1<<2))\n', '$[1<<2]', 'for ((i=0;i<<1;i++)); do :; done\n', '$(('
 ATOMS += ['(( 1 # ))\n', ' # ))\n', 'cat <<\\\nX\n', '\nX\n', "$(cat <<'E'\n) <<Y\nE\n)\n", '<(true)#x; ', '>(true)#x ', ' &>/dev/null ', 'of={/dev/null,/x}', "x=' /usr/bin/git'; w$x ", '{1..60000}{1..60000}{1..60000}', '$(( 16#ff ))']
 ATOMS += ["x=' env$x'; env$x ", "x=' nice$x'; nice$x ", ' >- ', ' 2>&- ', ' >&- ', ' <&- ', ' >| ', ' <> ', "cat <<$'E'\nE\n", 'cat <<"E\\x"\nE\\x\n', "cat <<'E\\x'\nE\\x\n", 'cat <<$"E"\nE\n', '{a,#}', '{#,a}', '{a,#x} ']
 ATOMS += ['x=$(cat <<E\nx\nE)\n', 'x=$(cat <<-E\n\tx\n\tE )\n', '$(cat <<E\nx\nE{a,b} y)', '<(cat <<E\nE)x\n', ' > {a,}', ' >> {,b}', ' &> {a,b}', ' >& {x,}', ' <<< {a,b}', ' > {/usr/local/bin/f8-shard,}', '{{', '$(($((', '(( ((']
+ATOMS += ['[[ -e x ]] > {a,}', '[[ -n 1 ]] >> /usr/local/bin/f8-s{h..h}ard', ']] ', "x='a /usr/bin/nice'; p$x p$x ", '$(())$(())']
 
 def mutate(v, atoms=ATOMS):
     for _ in range(rnd.randint(1, 4)):

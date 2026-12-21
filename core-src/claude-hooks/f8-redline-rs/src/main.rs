@@ -2631,7 +2631,8 @@ impl Judge<'_> {
             match x {
                 Extra::Nest(t) => texts.push((t, queued, false, true)),
                 Extra::Brace(t) => match brace_view(&t, WORK_MAX, 0, 0) {
-                    None => self.spend(WORK_MAX + 1)?, // more words than can be read
+                    // more words than can be read: a pass that lifts it leaves the rest of the queue read
+                    None => self.deny("big-var", R_WORK)?,
                     Some(v) if v != t => texts.push((v, queued, false, false)),
                     Some(_) => {}
                 },
@@ -3195,8 +3196,9 @@ impl Judge<'_> {
             }
             len0 - a.len()
         };
+        let mut split_read = false; // once a command: each would read it all again
         while let Some(first) = a.first() {
-            if !self.splitting && spread.contains(first) {
+            if !self.splitting && !split_read && spread.contains(first) {
                 let parts = py_split(first);
                 if parts.len() > 1 {
                     // `gh$x`, x=' api': bash runs the words it splits into. Read a second time with them, on copies
@@ -3207,6 +3209,7 @@ impl Judge<'_> {
                     t2.extend(parts);
                     t2.extend(a[1..].iter().cloned());
                     self.splitting = true;
+                    split_read = true;
                     let r = self.time_read(&t2, ctx, on_device, depth);
                     self.splitting = false;
                     r?;
@@ -4879,8 +4882,8 @@ const BRACE_DEPTH: u32 = 200; // brace groups brace_expand follows (each recurse
 const BRACE_STEPS: i64 = 10 * WORK_MAX as i64;
 const BRACE_MADE: i64 = 2 * WORK_MAX as i64;
 thread_local! {
-    /// Python brace_left: [steps, made] left in the brace_view being read.
-    static BRACE_LEFT: std::cell::Cell<(i64, i64)> = const { std::cell::Cell::new((0, 0)) };
+    /// Python brace_left: [steps, made] left, for all the brace readings of one command (decide sets it).
+    static BRACE_LEFT: std::cell::Cell<(i64, i64)> = const { std::cell::Cell::new((BRACE_STEPS, BRACE_MADE)) };
 }
 
 /// Python brace_spend: spends k scan steps; false once they are spent (the scans then end at once).
@@ -5123,8 +5126,8 @@ fn heredoc_skip(t: &[char], mut i: usize, hd: &[(Vec<char>, bool)], eof: u8) -> 
 }
 
 /// Python brace_gobble (bash brace_gobbler): -> (index, found).
-fn brace_gobble(t: &[char], mut i: usize, satisfy: char) -> (usize, bool) {
-    let (n, i0) = (t.len(), i);
+fn brace_gobble(t: &[char], mut i: usize, satisfy: char, n: usize) -> (usize, bool) {
+    let i0 = i;
     let (mut level, mut quoted, mut nxt) = (0usize, '\0', false);
     let mut commas = if satisfy == '}' { 0 } else { 1 };
     if brace_spent() {
@@ -5158,7 +5161,7 @@ fn brace_gobble(t: &[char], mut i: usize, satisfy: char) -> (usize, bool) {
             }
             if quoted == '"' && c == '$' && nx == Some('(') {
                 // a substitution inside double quotes
-                i = sh_close(t, i + 2, '(', ')', 0, true);
+                i = sh_close(t, i + 2, '(', ')', 0, true).min(n);
                 continue;
             }
             i += 1;
@@ -5171,7 +5174,7 @@ fn brace_gobble(t: &[char], mut i: usize, satisfy: char) -> (usize, bool) {
         }
         if "$<>".contains(c) && nx == Some('(') {
             // command and process substitutions pass through unchanged
-            i = sh_close(t, i + 2, '(', ')', 0, true);
+            i = sh_close(t, i + 2, '(', ')', 0, true).min(n);
             continue;
         }
         if c == satisfy && level == 0 && commas > 0 {
@@ -5357,18 +5360,18 @@ fn brace_expand(t: &[char], cap: usize, d: u32) -> Result<Vec<String>, BraceBig>
     let mut i = 0;
     loop {
         // the first `{` that starts a brace expression with a matching `}`
-        let (k, found) = brace_gobble(t, i, '{');
+        let (k, found) = brace_gobble(t, i, '{', n);
         if !found {
             return Ok(whole());
         }
         i = k;
-        if brace_gobble(t, i + 1, '}').1 {
+        if brace_gobble(t, i + 1, '}', n).1 {
             break;
         }
         i += 1;
     }
     let (pre, start): (String, usize) = (t[..i].iter().collect(), i + 1);
-    let (i, found) = brace_gobble(t, start, '}');
+    let (i, found) = brace_gobble(t, start, '}', n);
     if !found {
         return Ok(whole());
     }
@@ -5391,8 +5394,7 @@ fn brace_expand(t: &[char], cap: usize, d: u32) -> Result<Vec<String>, BraceBig>
         let (mut tack, mut k, mut s): (Vec<String>, usize, usize) = (Vec::new(), start, start);
         loop {
             // expand_amble: each comma-separated part, expanded
-            brace_spend(i); // the cut text (Python copies it)
-            let (kk, found) = brace_gobble(&t[..i], k, ',');
+            let (kk, found) = brace_gobble(t, k, ',', i);
             k = kk;
             let part = brace_expand(&t[s..k], cap, d + 1)?;
             if (tack.len() + part.len()) as u128 + chars_len(&tack) + chars_len(&part) > cap as u128 {
@@ -5442,6 +5444,8 @@ fn brace_subst(w: &[char], cap: usize, d: u32) -> Result<String, BraceBig> {
     while i < n {
         let c = w[i];
         let nx = w.get(i + 1).copied();
+        // where `$((` ends as arithmetic (one scan, as Python's walrus)
+        let ar = if at(i, "$((") { Some(sh_close(w, i + 3, '(', ')', 0, false)) } else { None };
         if c == '\\' {
             out.extend(&w[i..(i + 2).min(n)]);
             i += 2;
@@ -5449,9 +5453,9 @@ fn brace_subst(w: &[char], cap: usize, d: u32) -> Result<String, BraceBig> {
             dq = !dq;
             out.push(c);
             i += 1;
-        } else if at(i, "$((") && w.get(sh_close(w, i + 3, '(', ')', 0, false)) == Some(&')') {
+        } else if ar.is_some_and(|e| w.get(e) == Some(&')')) {
             // arithmetic: the ( after $( closes right before a ) (`$((cmd) )` is a substitution)
-            let e = sh_close(w, i + 3, '(', ')', 0, false);
+            let e = ar.unwrap_or(n);
             out.push_str("$((");
             out.push_str(&brace_subst(&w[i + 3..e - 1], cap, d + 1)?);
             out.push_str("))");
@@ -5485,9 +5489,6 @@ fn brace_subst(w: &[char], cap: usize, d: u32) -> Result<String, BraceBig> {
 fn brace_view(text: &str, cap: usize, d: u32, eof: u8) -> Option<String> {
     if d > 8 {
         return None;
-    }
-    if d == 0 {
-        BRACE_LEFT.with(|c| c.set((BRACE_STEPS, BRACE_MADE)));
     }
     let t: Vec<char> = text.chars().collect();
     if !brace_spend(t.len() + 1) {
@@ -5585,7 +5586,7 @@ fn brace_view_in(t: &[char], cap: usize, d: u32, eof: u8) -> Result<String, Brac
         let mut keep = test || opword == "<<<";
         if !opword.is_empty() {
         } else if test {
-            test = w != ['[', ']'];
+            test = w != [']', ']'];
         } else if cmd {
             if w == ['[', '['] {
                 (test, cmd) = (true, false);
@@ -6651,6 +6652,7 @@ fn item_sha(d: &[(String, J)], client: &str) -> String {
 
 /// Python `decide(d)`: one Claude-shaped hook input (already a dict); None = allow.
 fn decide(d: &[(String, J)], client: &str, ps: &mut Passes) -> Option<Denied> {
+    BRACE_LEFT.with(|c| c.set((BRACE_STEPS, BRACE_MADE)));
     let tool = match dict_get(d, "tool_name") {
         Some(J::Str(s)) => s.as_str(),
         _ => "",
@@ -7332,6 +7334,23 @@ fn main() {
     let stale = stale_reference();
     // client = argv[2] if len(argv) > 2 and argv[1] == "--client" else ""; extra argv is ignored
     let argv: Vec<std::ffi::OsString> = std::env::args_os().collect();
+    if argv.get(1).is_some_and(|a| a == "--brace-view") {
+        // brace_diff.py: for each NUL-ended text on stdin, its brace_view (\x02 for None) and the budget left,
+        // \x01-separated and NUL-ended; each text gets a fresh budget, as decide gives it
+        let mut s = String::new();
+        if std::io::stdin().read_to_string(&mut s).is_err() {
+            std::process::exit(2);
+        }
+        let mut out = String::new();
+        for t in s.split_terminator('\0') {
+            BRACE_LEFT.with(|c| c.set((BRACE_STEPS, BRACE_MADE)));
+            let v = brace_view(t, WORK_MAX, 0, 0).unwrap_or_else(|| "\x02".to_string());
+            let (st, md) = BRACE_LEFT.with(|c| c.get());
+            out.push_str(&format!("{v}\x01{st}\x01{md}\0"));
+        }
+        let _ = std::io::stdout().write_all(out.as_bytes());
+        return;
+    }
     let client = match argv.get(1..3) {
         Some([flag, c]) if flag == "--client" => c.to_string_lossy().into_owned(),
         _ => String::new(),
