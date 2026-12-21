@@ -21,11 +21,11 @@
 3. **stderr 是空的**：auto-shard 之下程式的 stderr 沒有回到腳本的重新導向，四個 `*.stderr` 都是 0 行。
 4. **記憶體守衛**：四組放在同一次 X3 裡，swap 成長累積到門檻。
 5. **碰到使用者資料**：Antigravity 的背景程序會讀 `~/.gemini/antigravity`；只換 `--user-data-dir` 隔離不了它。
-6. 除錯時我的清理指令用指令文字比對 `antigravity-app`，連自己的除錯 shell 一起 SIGKILL（都是本次除錯開的程序；之後改用 `/proc/<pid>/exe` 比對）。
+6. 除錯時我的清理指令用指令文字比對 `antigravity-app`，連自己的除錯 shell 一起 SIGKILL（都是本次除錯開的程序）。之後先改用 `/proc/<pid>/exe` 比對，但它看不到 `f8-shard` 另一個 tracer 裡的程序，最後改用 argv[0] 比對（EGL-KOPPER-03 凍結檔第 2 點）。
 
 ## 安全與清理
 - Stable `:1`：`stable-before.json` 與 `stable-after.json` 相同。
-- X3（pid 12115）由 mem-guard 以確切 pid SIGTERM（construction）；實驗 app 事後沒有程序；沒有殘留的 Antigravity 程序（以 `/proc/<pid>/exe` 檢查）。
+- X3（pid 12115）由 mem-guard 以確切 pid SIGTERM（construction）；實驗 app 事後沒有程序；沒有殘留的 Antigravity 程序。當時這項檢查用 `/proc/<pid>/exe`，這個方法看不到 `f8-shard` 另一個 tracer 裡的程序，本身不足以證明沒有殘留；之後改用 argv[0] 掃描，沒有 Antigravity 程序，EGL-KOPPER-03 四組開始前的 `PRE_EXISTING_APP_PIDS` 也都是空的。
 - 暫用 profile 在 `/root/build/electron-probe/k2/`。
 
 ## 發布範圍
