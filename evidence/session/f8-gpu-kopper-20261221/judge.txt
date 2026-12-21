@@ -1,0 +1,7 @@
+SEG vk rc=0 sent=13242 client_px=4/4 presents=True
+SEG egl rc=0 sent=5869 client_px=4/4 presents=True
+SEG glx-old rc=0 sent=4414 client_px=4/4 presents=True
+SEG glx-new rc=0 sent=4487 client_px=4/4 presents=True
+V0 VALID
+EGL F8_GPU_EGL_PRESENTS
+GLX F8_GPU_GLX_NOT_WORSE
