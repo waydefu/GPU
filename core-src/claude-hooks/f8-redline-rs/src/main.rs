@@ -2630,7 +2630,7 @@ impl Judge<'_> {
             let mut texts: Vec<(String, bool, bool, bool)> = Vec::new(); // (text, queued, view, carry)
             match x {
                 Extra::Nest(t) => texts.push((t, queued, false, true)),
-                Extra::Brace(t) => match brace_view(&t, WORK_MAX, 0) {
+                Extra::Brace(t) => match brace_view(&t, WORK_MAX, 0, 0) {
                     None => self.spend(WORK_MAX + 1)?, // more words than can be read
                     Some(v) if v != t => texts.push((v, queued, false, false)),
                     Some(_) => {}
@@ -4874,6 +4874,37 @@ const BRACE_DELIM: &str = " \t\n;&|()<>";
 const REDIR_OPS: [&str; 12] = ["<<<", "<<-", "&>>", "<<", "<&", "<>", ">>", ">&", ">|", "&>", "<", ">"];
 const SH_DEPTH: u32 = 64; // nesting of quotes and substitutions sh_part_end follows; deeper, the rest is one part
 const BRACE_DEPTH: u32 = 200; // brace groups brace_expand follows (each recurses); more: BraceBig
+/// Python BRACE_STEPS, BRACE_MADE: one brace_view's budget of characters its scans pass over, and of words and
+/// characters brace_expand makes in all. Past either: the view is None (big-var).
+const BRACE_STEPS: i64 = 10 * WORK_MAX as i64;
+const BRACE_MADE: i64 = 2 * WORK_MAX as i64;
+thread_local! {
+    /// Python brace_left: [steps, made] left in the brace_view being read.
+    static BRACE_LEFT: std::cell::Cell<(i64, i64)> = const { std::cell::Cell::new((0, 0)) };
+}
+
+/// Python brace_spend: spends k scan steps; false once they are spent (the scans then end at once).
+fn brace_spend(k: usize) -> bool {
+    BRACE_LEFT.with(|c| {
+        let (s, m) = c.get();
+        c.set((s - k as i64, m));
+        s - (k as i64) >= 0
+    })
+}
+
+fn brace_spent() -> bool {
+    BRACE_LEFT.with(|c| c.get().0 < 0)
+}
+
+/// Python brace_make: spends k of the words and characters brace_expand may make; BraceBig past them.
+fn brace_make(k: u128) -> Result<(), BraceBig> {
+    BRACE_LEFT.with(|c| {
+        let (s, m) = c.get();
+        let m = m.saturating_sub(k.min(i64::MAX as u128) as i64);
+        c.set((s, m));
+        if m < 0 { Err(BraceBig) } else { Ok(()) }
+    })
+}
 
 /// Python ASSIGN_WORD.match: `[A-Za-z_][A-Za-z0-9_]*(?:\[[^\]]*\])?\+?=` at the start.
 fn assign_word(w: &[char]) -> bool {
@@ -4959,9 +4990,9 @@ fn sh_part_end(t: &[char], i: usize, d: u32) -> Option<usize> {
 /// Python sh_close: the index after the `close` that ends the body starting at j, len(t) when none does.
 /// cmt false: an arithmetic body, where a `#` or `<<` is no comment or here-doc.
 fn sh_close(t: &[char], mut j: usize, opn: char, close: char, d: u32, cmt: bool) -> usize {
-    let (n, mut depth, mut ws) = (t.len(), 1, true);
+    let (n, mut depth, mut ws, j0) = (t.len(), 1, true, j);
     let mut hd: Vec<(Vec<char>, bool)> = Vec::new();
-    if d > SH_DEPTH {
+    if d > SH_DEPTH || brace_spent() {
         return n;
     }
     while j < n {
@@ -4969,6 +5000,7 @@ fn sh_close(t: &[char], mut j: usize, opn: char, close: char, d: u32, cmt: bool)
         if c == close {
             depth -= 1;
             if depth == 0 {
+                brace_spend(j + 2 - j0);
                 return j + 1;
             }
             j += 1;
@@ -4984,7 +5016,8 @@ fn sh_close(t: &[char], mut j: usize, opn: char, close: char, d: u32, cmt: bool)
             }
             j = e;
         } else if c == '\n' && !hd.is_empty() {
-            j = heredoc_skip(t, j + 1, &hd);
+            // a `)` after the end word ends the here-doc too (heredoc_skip)
+            j = heredoc_skip(t, j + 1, &hd, 1);
             hd.clear();
         } else {
             let e = if "\\'\"`$<>".contains(c) { sh_part_end(t, j, d + 1) } else { None };
@@ -4992,6 +5025,7 @@ fn sh_close(t: &[char], mut j: usize, opn: char, close: char, d: u32, cmt: bool)
         }
         ws = BRACE_DELIM.contains(c);
     }
+    brace_spend(n + 1 - j0);
     n
 }
 
@@ -5056,31 +5090,46 @@ fn heredoc_unquote(s: &[char]) -> Vec<char> {
 }
 
 /// Python heredoc_skip: t[i] starts the line after one with the here-docs hd: the index after their bodies.
-fn heredoc_skip(t: &[char], mut i: usize, hd: &[(Vec<char>, bool)]) -> usize {
-    let n = t.len();
+/// eof 1: in a substitution, a line starting with the end word with a `)` after it ends it too, and the index is
+/// that rest's; eof 2: as 1, and the substitution's `)` comes right after the end of t.
+fn heredoc_skip(t: &[char], mut i: usize, hd: &[(Vec<char>, bool)], eof: u8) -> usize {
+    let (n, i0) = (t.len(), i);
+    if brace_spent() {
+        return n;
+    }
     for (dl, tabs) in hd {
         while i < n {
             let e = find_char(t, '\n', i).unwrap_or(n);
-            let mut ln = &t[i..e];
-            i = e + 1;
+            let ln = &t[i..e];
+            let mut s = ln;
             if *tabs {
-                while ln.first() == Some(&'\t') {
-                    ln = &ln[1..];
+                while s.first() == Some(&'\t') {
+                    s = &s[1..];
                 }
             }
-            if ln == dl.as_slice() {
+            if s == dl.as_slice() {
+                i = e + 1;
                 break;
             }
+            if eof > 0 && s.starts_with(dl) && (s[dl.len()..].contains(&')') || eof == 2 && e == n) {
+                i += ln.len() - s.len() + dl.len();
+                break;
+            }
+            i = e + 1;
         }
     }
+    brace_spend(i.min(n) + 1 - i0);
     i.min(n)
 }
 
 /// Python brace_gobble (bash brace_gobbler): -> (index, found).
 fn brace_gobble(t: &[char], mut i: usize, satisfy: char) -> (usize, bool) {
-    let n = t.len();
+    let (n, i0) = (t.len(), i);
     let (mut level, mut quoted, mut nxt) = (0usize, '\0', false);
     let mut commas = if satisfy == '}' { 0 } else { 1 };
+    if brace_spent() {
+        return (n, false);
+    }
     while i < n {
         let c = t[i];
         let nx = t.get(i + 1).copied();
@@ -5131,6 +5180,7 @@ fn brace_gobble(t: &[char], mut i: usize, satisfy: char) -> (usize, bool) {
                 i += 1;
                 continue;
             }
+            brace_spend(i + 1 - i0);
             return (i, true);
         }
         if c == '{' {
@@ -5144,6 +5194,7 @@ fn brace_gobble(t: &[char], mut i: usize, satisfy: char) -> (usize, bool) {
         }
         i += 1;
     }
+    brace_spend(i + 1 - i0);
     (i, false)
 }
 
@@ -5271,6 +5322,7 @@ fn brace_seq(amble: &[char], cap: usize) -> Result<Option<Vec<String>>, BraceBig
             break;
         }
     }
+    brace_make(out.len() as u128 + chars_len(&out))?;
     Ok(Some(out))
 }
 
@@ -5287,15 +5339,17 @@ fn brace_cat(a: Vec<String>, b: Vec<String>, cap: usize) -> Result<Vec<String>, 
         return Ok(a);
     }
     let (la, lb) = (a.len() as u128, b.len() as u128);
-    if la * lb + lb * chars_len(&a) + la * chars_len(&b) > cap as u128 {
+    let k = la * lb + lb * chars_len(&a) + la * chars_len(&b);
+    if k > cap as u128 {
         return Err(BraceBig);
     }
+    brace_make(k)?;
     Ok(a.iter().flat_map(|x| b.iter().map(move |y| format!("{x}{y}"))).collect())
 }
 
 /// Python brace_expand (bash brace_expand): the words one word's raw text makes.
 fn brace_expand(t: &[char], cap: usize, d: u32) -> Result<Vec<String>, BraceBig> {
-    if d > BRACE_DEPTH {
+    if d > BRACE_DEPTH || brace_spent() {
         return Err(BraceBig);
     }
     let whole = || vec![t.iter().collect::<String>()];
@@ -5337,6 +5391,7 @@ fn brace_expand(t: &[char], cap: usize, d: u32) -> Result<Vec<String>, BraceBig>
         let (mut tack, mut k, mut s): (Vec<String>, usize, usize) = (Vec::new(), start, start);
         loop {
             // expand_amble: each comma-separated part, expanded
+            brace_spend(i); // the cut text (Python copies it)
             let (kk, found) = brace_gobble(&t[..i], k, ',');
             k = kk;
             let part = brace_expand(&t[s..k], cap, d + 1)?;
@@ -5411,7 +5466,9 @@ fn brace_subst(w: &[char], cap: usize, d: u32) -> Result<String, BraceBig> {
             let closer = if c == '`' { '`' } else { ')' };
             let b = if e >= k + 1 && w[e - 1] == closer { e - 1 } else { e };
             let body: String = w[k.min(b)..b].iter().collect();
-            let Some(v) = brace_view(&body, cap, d + 1) else { return Err(BraceBig) };
+            let Some(v) = brace_view(&body, cap, d + 1, if c == '`' { 0 } else if b < e { 2 } else { 1 }) else {
+                return Err(BraceBig);
+            };
             out.extend(&w[i..k.min(b)]);
             out.push_str(&v);
             out.extend(&w[b..e]);
@@ -5425,26 +5482,39 @@ fn brace_subst(w: &[char], cap: usize, d: u32) -> Result<String, BraceBig> {
 }
 
 /// Python brace_view: the text with the brace expansion of every word done as bash does it before running it.
-fn brace_view(text: &str, cap: usize, d: u32) -> Option<String> {
+fn brace_view(text: &str, cap: usize, d: u32, eof: u8) -> Option<String> {
     if d > 8 {
         return None;
     }
-    brace_view_in(&text.chars().collect::<Vec<char>>(), cap, d).ok()
+    if d == 0 {
+        BRACE_LEFT.with(|c| c.set((BRACE_STEPS, BRACE_MADE)));
+    }
+    let t: Vec<char> = text.chars().collect();
+    if !brace_spend(t.len() + 1) {
+        return None;
+    }
+    let v = brace_view_in(&t, cap, d, eof).ok()?;
+    if brace_spent() { None } else { Some(v) }
 }
 
-fn brace_view_in(t: &[char], cap: usize, d: u32) -> Result<String, BraceBig> {
+fn brace_view_in(t: &[char], cap: usize, d: u32, eof: u8) -> Result<String, BraceBig> {
     let n = t.len();
-    let (mut i, mut out, mut size) = (0usize, String::new(), n as i128);
+    let (mut i, mut out, mut size) = (0usize, String::new(), 0i128);
     // here-docs to skip at the next newline, inside [[ ]], a redirection's word is next, a comment may start, the
     // next word is in command position
-    let (mut hd, mut test, mut opword, mut ws, mut cmd): (Vec<(Vec<char>, bool)>, bool, bool, bool, bool) =
-        (Vec::new(), false, false, true, true);
+    let (mut hd, mut test, mut opword, mut ws, mut cmd): (Vec<(Vec<char>, bool)>, bool, &str, bool, bool) =
+        (Vec::new(), false, "", true, true);
     while i < n {
         let c = t[i];
         if c == '\n' && !hd.is_empty() {
             // the here-doc bodies start on the next line
-            let e = heredoc_skip(t, i + 1, &hd);
+            let e = heredoc_skip(t, i + 1, &hd, eof);
             out.extend(&t[i..e]);
+            if t[e - 1] != '\n' {
+                // ended inside a line (eof): the rest of it starts a command, as bash reads it
+                out.push('\n');
+                size += 1;
+            }
             (i, hd, ws, cmd) = (e, Vec::new(), true, true);
             continue;
         }
@@ -5471,7 +5541,7 @@ fn brace_view_in(t: &[char], cap: usize, d: u32) -> Result<String, BraceBig> {
                 continue;
             }
             out.extend(op);
-            (i, ws, opword) = (e, true, true);
+            (i, ws, opword) = (e, true, op_s);
             continue;
         }
         if ws && starts_at(t, i, "((") {
@@ -5486,7 +5556,7 @@ fn brace_view_in(t: &[char], cap: usize, d: u32) -> Result<String, BraceBig> {
                 if size > cap as i128 {
                     return Err(BraceBig);
                 }
-                (i, ws, cmd, opword) = (e + 1, false, false, false);
+                (i, ws, cmd, opword) = (e + 1, false, false, "");
                 continue;
             }
         }
@@ -5512,8 +5582,8 @@ fn brace_view_in(t: &[char], cap: usize, d: u32) -> Result<String, BraceBig> {
             j = p.unwrap_or(j + 1);
         }
         let w: Vec<char> = brace_subst(&t[i..j], cap, d)?.chars().collect();
-        let mut keep = opword || test;
-        if opword {
+        let mut keep = test || opword == "<<<";
+        if !opword.is_empty() {
         } else if test {
             test = w != ['[', ']'];
         } else if cmd {
@@ -5530,18 +5600,25 @@ fn brace_view_in(t: &[char], cap: usize, d: u32) -> Result<String, BraceBig> {
             out.extend(&w);
         } else {
             // a made word starting with `#` is no comment to bash: escaped so that it is none when read again
-            let words: Vec<String> = brace_expand(&w, cap, 0)?
+            let mut words: Vec<String> = brace_expand(&w, cap, 0)?
                 .iter()
                 .map(|x| brace_word(x))
                 .map(|x| if x.starts_with('#') { format!("\\{x}") } else { x })
                 .collect();
+            if !opword.is_empty() {
+                // a redirection's word: one word, or bash fails on it
+                words.retain(|x| !x.is_empty());
+                if words.len() != 1 {
+                    words = vec![w.iter().collect()];
+                }
+            }
             size += words.len() as i128 + chars_len(&words) as i128 - (j - i) as i128;
             out.push_str(&words.join(" "));
         }
         if size > cap as i128 {
             return Err(BraceBig);
         }
-        (opword, ws, i) = (false, false, j);
+        (opword, ws, i) = ("", false, j);
     }
     Ok(out)
 }

@@ -1517,6 +1517,25 @@ ASSIGN_WORD = re.compile(r'[A-Za-z_][A-Za-z0-9_]*(?:\[[^\]]*\])?\+?=')
 
 REDIR_OPS = ('<<<', '<<-', '&>>', '<<', '<&', '<>', '>>', '>&', '>|', '&>', '<', '>')  # longest first
 SH_DEPTH = 64  # nesting of quotes and substitutions sh_part_end follows; deeper, the rest of the text is one part
+# One brace_view's budget (bash scans as these do, and some rescan: an unclosed `$((` is tried as arithmetic, then as a
+# command; each `{` with no match ends a scan to the end of the word): the characters its scans may pass over, and
+# the words and characters brace_expand may make in all, the levels it holds while deeper ones expand included.
+# Past either: the view is None (big-var).
+BRACE_STEPS, BRACE_MADE = 10 * WORK_MAX, 2 * WORK_MAX
+brace_left = [0, 0]  # [steps, made] left in the brace_view being read
+
+
+def brace_spend(k):
+    """Spends k scan steps of brace_left: False once they are spent (the scans then end at once)."""
+    brace_left[0] -= k
+    return brace_left[0] >= 0
+
+
+def brace_make(k):
+    """Spends k of the words and characters brace_expand may make; BraceBig past them."""
+    brace_left[1] -= k
+    if brace_left[1] < 0:
+        raise BraceBig
 
 
 def sh_part_end(t, i, d=0):
@@ -1569,14 +1588,15 @@ def sh_close(t, j, opn, close, d=0, cmt=True):
     substitutions and, in a command body, comments and here-docs with their bodies are skipped), len(t) when none
     does. A `case` pattern's `)` ends it early. cmt=False: an arithmetic body (`((..))`, `$((..))`, `$[..]`): a `#`
     or `<<` there is no comment or here-doc."""
-    n, depth, ws, hd = len(t), 1, True, []
-    if d > SH_DEPTH:
+    n, depth, ws, hd, j0 = len(t), 1, True, [], j
+    if d > SH_DEPTH or brace_left[0] < 0:
         return n
     while j < n:
         c = t[j]
         if c == close:
             depth -= 1
             if not depth:
+                brace_spend(j + 2 - j0)
                 return j + 1
             j += 1
         elif c == opn:
@@ -1589,12 +1609,13 @@ def sh_close(t, j, opn, close, d=0, cmt=True):
             end, tabs, j = heredoc_word(t, j, d + 1)
             if end:
                 hd.append((end, tabs))
-        elif c == '\n' and hd:
-            j, hd = heredoc_skip(t, j + 1, hd), []
+        elif c == '\n' and hd:  # a `)` after the end word ends the here-doc too (heredoc_skip)
+            j, hd = heredoc_skip(t, j + 1, hd, 1), []
         else:
             e = sh_part_end(t, j, d + 1) if c in '\\\'"`$<>' else None
             j = j + 1 if e is None else e
         ws = c in BRACE_DELIM
+    brace_spend(n + 1 - j0)
     return n
 
 
@@ -1652,26 +1673,38 @@ def heredoc_unquote(s):
     return ''.join(out)
 
 
-def heredoc_skip(t, i, hd):
+def heredoc_skip(t, i, hd, eof=0):
     """t[i] starts the line after one with the here-docs hd [(end line, tabs stripped)]: the index after their
-    bodies."""
-    n = len(t)
+    bodies. eof 1: t is in a command or process substitution, where bash also ends a here-doc at a line that starts
+    with the end word and has a `)` after it (`E)`, `Ex )`), and reads the rest of that line again as code: the index
+    is then that rest's. eof 2: as 1, and the substitution's `)` comes right after the end of t."""
+    n, i0 = len(t), i
+    if brace_left[0] < 0:
+        return n
     for end, tabs in hd:
         while i < n:
             e = t.find('\n', i)
             e = n if e < 0 else e
             ln = t[i:e]
-            i = e + 1
-            if (ln.lstrip('\t') if tabs else ln) == end:
+            s = ln.lstrip('\t') if tabs else ln
+            if s == end:
+                i = e + 1
                 break
+            if eof and s.startswith(end) and (')' in s[len(end):] or eof == 2 and e == n):
+                i += len(ln) - len(s) + len(end)
+                break
+            i = e + 1
+    brace_spend(min(i, n) + 1 - i0)
     return min(i, n)
 
 
 def brace_gobble(t, i, satisfy):
     """bash brace_gobbler: from i, the first `satisfy` ('{', '}' or ',') that is not quoted, escaped, in a `${..}` or
     a substitution, at brace level 0 and (for '}') after a comma or `..` at that level. -> (index, found)."""
-    n, level, quoted, nxt = len(t), 0, '', False
+    n, level, quoted, nxt, i0 = len(t), 0, '', False, i
     commas = 0 if satisfy == '}' else 1
+    if brace_left[0] < 0:
+        return n, False
     while i < n:
         c = t[i]
         if nxt:
@@ -1708,6 +1741,7 @@ def brace_gobble(t, i, satisfy):
             if c == '{' and (i == 0 or t[i - 1] in ' \t\n') and t[i + 1:i + 2] in (' ', '\t', '\n', '}'):
                 i += 1
                 continue
+            brace_spend(i + 1 - i0)
             return i, True
         if c == '{':
             level += 1
@@ -1718,6 +1752,7 @@ def brace_gobble(t, i, satisfy):
         elif satisfy == '}' and t.startswith('..', i) and t[i + 2:i + 3] != '}' and level == 0:
             commas += 1
         i += 1
+    brace_spend(i + 1 - i0)
     return i, False
 
 
@@ -1805,6 +1840,7 @@ def brace_seq(amble, cap):
         x += incr
         if incr < 0 and x < stop or incr > 0 and x > stop:
             break
+    brace_make(len(out) + sum(map(len, out)))
     return out
 
 
@@ -1814,8 +1850,10 @@ def brace_cat(a, b, cap):
         return list(b)
     if not b:
         return list(a)
-    if len(a) * len(b) + len(b) * sum(map(len, a)) + len(a) * sum(map(len, b)) > cap:
+    k = len(a) * len(b) + len(b) * sum(map(len, a)) + len(a) * sum(map(len, b))
+    if k > cap:
         raise BraceBig
+    brace_make(k)
     return [x + y for x in a for y in b]
 
 
@@ -1824,7 +1862,7 @@ BRACE_DEPTH = 200  # brace groups brace_expand follows (each recurses); more: Br
 
 def brace_expand(t, cap, d=0):
     """bash brace_expand: the words one word's raw text (quotes kept) makes. BraceBig past cap or BRACE_DEPTH."""
-    if d > BRACE_DEPTH:
+    if d > BRACE_DEPTH or brace_left[0] < 0:
         raise BraceBig
     n, i = len(t), 0
     while True:  # the first `{` that starts a brace expression with a matching `}`
@@ -1853,6 +1891,7 @@ def brace_expand(t, cap, d=0):
     else:
         tack, k, s = [], start, start
         while True:  # expand_amble: each comma-separated part, expanded
+            brace_spend(i)  # the cut text (a copy here)
             k, found = brace_gobble(t[:i], k, ',')
             part = brace_expand(t[s:k], cap, d + 1)
             if len(tack) + len(part) + sum(map(len, tack)) + sum(map(len, part)) > cap:
@@ -1909,7 +1948,7 @@ def brace_subst(w, cap, d):
             e = sh_part_end(w, i)
             k = i + (1 if c == '`' else 2)
             b = e - 1 if e - 1 >= k and w[e - 1] == (')' if c != '`' else '`') else e
-            v = brace_view(w[k:b], cap, d + 1)
+            v = brace_view(w[k:b], cap, d + 1, 0 if c == '`' else 2 if b < e else 1)
             if v is None:
                 raise BraceBig
             out.append(w[i:k] + v + w[b:e])
@@ -1920,17 +1959,22 @@ def brace_subst(w, cap, d):
     return ''.join(out)
 
 
-def brace_view(text, cap, d=0):
+def brace_view(text, cap, d=0, eof=0):
     """The text with the brace expansion of every word done as bash does it before running it (`{a,b}`, `x{1..3}`):
-    the words it makes are written out with a blank between them and their quotes kept. Not expanded, as bash does
-    not: here-doc bodies, comments, the word after a redirection operator (bash fails on one that makes two), and
-    before the command word an assignment (`x={a,b} cmd`) and the words of `[[ ... ]]`. The bodies of command and
-    process substitutions are read the same way (brace_subst), in every word. A `case` pattern is expanded,
-    which bash does not do. -> the text, or None when it would make more than cap characters (BraceBig) or nests
-    substitutions more than 8 deep."""
+    the words it makes are written out with a blank between them and their quotes kept. A redirection's word that
+    makes one word is that word (`> {f,}` writes f); one that makes none or two is kept, as bash fails on it. Not
+    expanded, as bash does not: here-doc bodies and words, a here-string, comments, and before the command word an
+    assignment (`x={a,b} cmd`) and the words of `[[ ... ]]`. The bodies of command and process substitutions are read
+    the same way (brace_subst), in every word (eof: heredoc_skip). A `case` pattern is expanded, which bash does not
+    do. -> the text, or None when it would make more than cap characters more than the text (BraceBig), nests
+    substitutions more than 8 deep or spends brace_left."""
     if d > 8:
         return None
-    n, i, out, size = len(text), 0, [], len(text)
+    if not d:
+        brace_left[:] = [BRACE_STEPS, BRACE_MADE]
+    n, i, out, size = len(text), 0, [], 0
+    if not brace_spend(n + 1):
+        return None
     # here-docs to skip at the next newline, inside [[ ]], a redirection's word is next, a comment may start, the
     # next word is in command position
     hd, test, opword, ws, cmd = [], False, False, True, True
@@ -1938,8 +1982,11 @@ def brace_view(text, cap, d=0):
         while i < n:
             c = text[i]
             if c == '\n' and hd:  # the here-doc bodies start on the next line
-                e = heredoc_skip(text, i + 1, hd)
+                e = heredoc_skip(text, i + 1, hd, eof)
                 out.append(text[i:e])
+                if text[e - 1] != '\n':  # ended inside a line (eof): the rest of it starts a command, as bash reads it
+                    out.append('\n')
+                    size += 1
                 i, hd, ws, cmd = e, [], True, True
                 continue
             if c in '<>' and text[i + 1:i + 2] != '(' or c == '&' and text[i + 1:i + 2] == '>':  # a redirection
@@ -1957,7 +2004,7 @@ def brace_view(text, cap, d=0):
                     i, ws = e + 1, True
                     continue
                 out.append(op)
-                i, ws, opword = e, True, True
+                i, ws, opword = e, True, op
                 continue
             if ws and text.startswith('((', i):  # `((x=1<<2))`, `for ((..))`: arithmetic when the inner ( closes before a )
                 e = sh_close(text, i + 2, '(', ')', 0, False)
@@ -1985,7 +2032,7 @@ def brace_view(text, cap, d=0):
             while j < n and (text[j] not in BRACE_DELIM or text[j] in '<>' and text[j + 1:j + 2] == '('):
                 p = sh_part_end(text, j) if text[j] in '\\\'"`$<>' else None
                 j = j + 1 if p is None else p
-            w, keep = brace_subst(text[i:j], cap, d), opword or test
+            w, keep = brace_subst(text[i:j], cap, d), test or opword == '<<<'
             if opword:
                 pass
             elif test:
@@ -2003,6 +2050,9 @@ def brace_view(text, cap, d=0):
             else:
                 # a made word starting with `#` is no comment to bash: escaped so that it is none when read again
                 words = ['\\' + x if x.startswith('#') else x for x in map(brace_word, brace_expand(w, cap))]
+                if opword:  # a redirection's word: one word, or bash fails on it
+                    words = [x for x in words if x]
+                    words = words if len(words) == 1 else [w]
                 size += len(words) + sum(map(len, words)) - (j - i)
                 out.append(' '.join(words))
             if size > cap:
@@ -2010,7 +2060,7 @@ def brace_view(text, cap, d=0):
             opword, ws, i = False, False, j
     except BraceBig:
         return None
-    return ''.join(out)
+    return None if brace_left[0] < 0 else ''.join(out)
 
 
 def pipe_shell(toks):
