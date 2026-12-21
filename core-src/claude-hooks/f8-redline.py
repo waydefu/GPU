@@ -1603,7 +1603,8 @@ LOOP_DONE = re.compile(r'[;\n]\s*done(?!' + W + r')')  # a real loop body, not p
 REGEX_TOOL = re.compile(r'(?<![A-Za-z0-9_-])(?:e?grep|sed|awk|gawk)(?![A-Za-z0-9_-])')
 REPEAT = re.compile(r'\{([0-9]*),?([0-9]*)\}')
 # `grep -nP '[\x{2190}-\x{21FF}]'`: in PCRE \x{…} is a code point. Only in the single-quoted word after grep's
-# letter-only options, one of them with P: in ERE, sed and awk `\x{3000}` repeats `x` 3000 times (mawk 1.3.4)
+# letter-only options, one of them with P: in ERE, sed and awk `\x{3000}` repeats `x` 3000 times (mawk 1.3.4). Not
+# when the word holds a `"` or an odd number of them stands before the grep: that text is inside double quotes
 GREP_ARG = re.compile(r"(?<![A-Za-z0-9_-])grep(?![A-Za-z0-9_-])((?:\s+-[A-Za-z]+)*)\s+'([^']*)'")
 HEX_POINT = re.compile(r'(?<!\\)(?:\\\\)*\\x(\{)[0-9A-Fa-f]+\}')
 
@@ -1615,7 +1616,8 @@ def pgrep_wait(cmd):
 def regex_bomb(cmd):
     if not REGEX_TOOL.search(cmd):
         return False
-    points = {m.start(2) + h.start(1) for m in GREP_ARG.finditer(cmd) if 'P' in m.group(1)
+    points = {m.start(2) + h.start(1) for m in GREP_ARG.finditer(cmd)
+              if 'P' in m.group(1) and '"' not in m.group(2) and cmd.count('"', 0, m.start()) % 2 == 0
               for h in HEX_POINT.finditer(m.group(2))}
     return any(int(n) >= REGEX_LIMIT for m in REPEAT.finditer(cmd) if m.start() not in points
                for n in m.groups() if n)
@@ -1938,9 +1940,10 @@ class Judge:
 
     @staticmethod
     def file_doc(head, body, main):
-        """A here-doc that only fills a file: the one `<<` of its line is on a `cat` with a `>`/`>>` to a word and no
-        pipe after it, the body names no grep/sed/awk (a script written this way is still read) and the file's name
-        stands nowhere else outside the here-docs (`grep -f` cannot take it as its patterns)."""
+        """A here-doc that only fills a file: the one `<<` of its line is on a `cat` with a `>`/`>>` to a path written
+        out (`[A-Za-z0-9_./-]`, not under /dev or /proc, which lead back into the command) and no pipe after it, the
+        body names no grep/sed/awk (a script written this way is still read) and the file's name stands nowhere else
+        outside the here-docs (nothing reads it back by name)."""
         ws = Judge.lex(head)
         if ws.count("<<") != 1 or REGEX_TOOL.search(body):
             return False
@@ -1954,15 +1957,20 @@ class Judge:
         to = next((cmd[k + 1] for k, t in enumerate(cmd)
                    if t in (">", ">>") and k + 1 < len(cmd) and not all(c in PUNCT for c in cmd[k + 1])), "")
         name = os.path.basename(to)
-        return cmd[:1] == ["cat"] and bool(name) and main.count(name) == 1 and not any(t in ("<(", ">(") for t in cmd)
+        return cmd[:1] == ["cat"] and bool(name) and bool(re.fullmatch(r'[A-Za-z0-9_./-]+', to)) \
+            and not to.startswith(("/dev/", "/proc/")) and main.count(name) == 1 \
+            and not any(t in ("<(", ">(") for t in cmd)
 
     @staticmethod
     def regex_text(text):
         """shell_text without the here-docs that only fill a file (for regex-bomb): `{1,1024}` in source code written
         with `cat > f <<EOF` is no grep pattern."""
         main, bodies = Judge.heredocs(text)
+        # a word such as -f, -Ef or --file=… anywhere: grep, sed or awk may take a written file as its patterns, by a
+        # glob or a variable too (`grep -Ef pats.*`), so no here-doc is left out
+        takes = not bodies or any(re.fullmatch(r'-[A-Za-z]*f[A-Za-z]*', w) or w.startswith("--file") for w in Judge.lex(main))
         keep = [b for h, b in bodies if not any(interp(os.path.basename(w)) for w in Judge.lex(h))
-                and not Judge.file_doc(h, b, main)]
+                and (takes or not Judge.file_doc(h, b, main))]
         return text if len(keep) == len(bodies) else main + ''.join('\n' + b for b in keep)
 
     @staticmethod

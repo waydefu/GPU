@@ -4012,8 +4012,10 @@ fn sed_scripts(rest: &[String]) -> Vec<String> {
 }
 
 /// A here-doc that only fills a file: the one `<<` of its line is on a `cat` with a `>`/`>>` to a word and no pipe
-/// after it, the body names no grep/sed/awk (a script written this way is still read) and the file's name stands
-/// nowhere else outside the here-docs (`grep -f` cannot take it as its patterns). As Judge.file_doc.
+/// A here-doc that only fills a file, continued: the `>`/`>>` goes to a path written out (`[A-Za-z0-9_./-]`, not
+/// under /dev or /proc, which lead back into the command), the body names no grep/sed/awk (a script written this way
+/// is still read) and the file's name stands nowhere else outside the here-docs (nothing reads it back by name).
+/// As Judge.file_doc.
 fn file_doc(head: &str, body: &str, main: &str) -> bool {
     let ws = lex(head);
     if ws.iter().filter(|t| *t == "<<").count() != 1 || regex_tool(&body.chars().collect::<Vec<char>>()) {
@@ -4033,6 +4035,9 @@ fn file_doc(head: &str, body: &str, main: &str) -> bool {
     let name = basename(to);
     cmd.first().map(|s| s.as_str()) == Some("cat")
         && !name.is_empty()
+        && to.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '/' | '-'))
+        && !to.starts_with("/dev/")
+        && !to.starts_with("/proc/")
         && main.matches(name).count() == 1
         && !cmd.iter().any(|t| t == "<(" || t == ">(")
 }
@@ -4042,7 +4047,14 @@ fn file_doc(head: &str, body: &str, main: &str) -> bool {
 fn regex_text(text: &str) -> String {
     let (main, bodies) = heredocs(text, false);
     let fed = |h: &str| lex(h).iter().any(|w| interp(basename(w)));
-    let keep: Vec<&String> = bodies.iter().filter(|(h, b)| !fed(h) && !file_doc(h, b, &main)).map(|(_, b)| b).collect();
+    // a word such as -f, -Ef or --file=… anywhere: grep, sed or awk may take a written file as its patterns, by a glob
+    // or a variable too (`grep -Ef pats.*`), so no here-doc is left out
+    let takes = bodies.is_empty()
+        || lex(&main).iter().any(|w| {
+            w.starts_with("--file")
+                || (w.len() > 1 && w.starts_with('-') && w[1..].chars().all(|c| c.is_ascii_alphabetic()) && w.contains('f'))
+        });
+    let keep: Vec<&String> = bodies.iter().filter(|(h, b)| !fed(h) && (takes || !file_doc(h, b, &main))).map(|(_, b)| b).collect();
     if keep.len() == bodies.len() {
         return text.to_string();
     }
@@ -5400,7 +5412,8 @@ fn regex_tool(cs: &[char]) -> bool {
 }
 
 /// The `{` of each `\x{…}` code point in the single-quoted word after a grep's letter-only options, one of them with P
-/// (GREP_ARG, HEX_POINT): in PCRE it is no repeat; in ERE, sed and awk `\x{3000}` repeats `x` 3000 times.
+/// (GREP_ARG, HEX_POINT): in PCRE it is no repeat; in ERE, sed and awk `\x{3000}` repeats `x` 3000 times. Not when the
+/// word holds a `"` or an odd number of them stands before the grep: that text is inside double quotes.
 fn pcre_points(cs: &[char]) -> Vec<usize> {
     let edge = |c: char| ascii_word(c) || c == '-';
     let mut out = Vec::new();
@@ -5434,7 +5447,8 @@ fn pcre_points(cs: &[char]) -> Vec<usize> {
             if let Some(n) = cs.get(j + 1..).filter(|_| quote).and_then(|t| t.iter().position(|&c| c == '\'')) {
                 let end = j + 1 + n;
                 let mut q = j + 1;
-                while p && q < end {
+                let plain = !cs[q..end].contains(&'"') && cs[..i].iter().filter(|&&c| c == '"').count() % 2 == 0;
+                while p && plain && q < end {
                     if cs[q] != '\\' {
                         q += 1;
                         continue;
