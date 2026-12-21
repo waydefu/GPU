@@ -1,0 +1,5 @@
+SEG vk rc=0 px=0xff0080ff,0xff0080ff,0xff0080ff,0xff0080ff, last=VK_PRESENT frames=13238 secs=6.001 fps=2206.1 size=1200x1200 offscreen=0 mode=immediate images=4 format=44 suboptimal=0
+SEG egl rc=0 px=0xff0080ff,0xffff8000,0xffff8000,0xff0080ff, last=GL_PRESENT api=egl frames=5866 secs=6.000 fps=977.6 size=1200x1200 offscreen=0 gl_error=0x0
+SEG glx-old rc=0 px=0xffff8000,0xff0080ff,0xff0080ff,0xffff8000, last=GL_PRESENT api=glx frames=4411 secs=6.002 fps=735.0 size=1200x1200 offscreen=0 gl_error=0x0
+SEG glx-new rc=0 px=0xffff8000,0xff0080ff,0xff0080ff,0xffff8000, last=GL_PRESENT api=glx frames=4484 secs=6.001 fps=747.2 size=1200x1200 offscreen=0 gl_error=0x0
+F8_GPU_CHECK_CELL_DONE

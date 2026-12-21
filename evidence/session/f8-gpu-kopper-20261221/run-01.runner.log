@@ -1,0 +1,3 @@
+SAFE_RUN_CHECK_OK mem_available_mb=4829 floor_mb=4500 disk_free_gb=46
+STOP logcat pid 22782 still alive after TERM
+CMD_CAPTURED mode=C evidence=/root/projects/GPU加速/evidence/session/f8-gpu-kopper-20261221/run-01 F8_GPU_CHECK_CELL_DONE
