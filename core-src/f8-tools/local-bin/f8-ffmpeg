@@ -1,0 +1,328 @@
+#!/usr/bin/env python3
+# f8-ffmpeg — installed as ~/.local/bin/ffmpeg (first on PATH), in front of /usr/bin/ffmpeg (2026-12-21).
+# Why: on 2026-12-21 a 2K libx264 job twice made Android's lmkd kill all of Termux (docs/PITFALLS-LOG.md, C1 and C2):
+# once three ffmpeg ran at once, once a filtergraph queued seconds of decoded 2K frames and ran out 4 s after start, which
+# no check at start can stop. A kernel limit can: under RLIMIT_DATA a plain 2K x264 encode (VmData 1523 MB) runs normally
+# at 1700 MB, and a queueing graph stops at the limit. But ffmpeg then may exit 0 with a truncated output ("Cannot
+# allocate memory" on stderr), so this wrapper watches for that and fails.
+# What it does, for every call with an `-i` argument:
+#  1. one at a time: an exclusive flock, waited for; skipped when this ffmpeg is one end of a pipe another ffmpeg may be on
+#     (stdin a FIFO with an input `-`/`pipe:`/`pipe:0`; stdout a FIFO with an output `-`/`pipe:`/`pipe:1` not after `-f null`)
+#  2. a memory cap: RLIMIT_DATA (soft and hard) = min(MAX, MemAvailable - RESERVE), waiting while that is below MIN
+#  3. runs the real ffmpeg as a child (PDEATHSIG KILL), forwards INT/TERM/HUP to it, copies its stderr unchanged, samples
+#     its VmData/VmHWM every 0.2 s, and logs one line per run.
+# Calls without `-i` (-version, -h, -encoders, ...) exec the real binary unchanged: no cap, no lock, no log.
+# Environment:
+#   F8_FFMPEG_REAL      real binary (default /usr/bin/ffmpeg)
+#   F8_FFMPEG_OFF=1     exec the real binary unchanged (as does calling /usr/bin/ffmpeg directly)
+#   F8_FFMPEG_LOCK      lock file (default /tmp/f8-ffmpeg.lock); `<lock>.info` names the holder
+#   F8_FFMPEG_WAIT      seconds to wait for the lock and for memory together (default 900)
+#   F8_FFMPEG_NOLOCK=1  skip the lock (the cap still applies)
+#   F8_FFMPEG_MEMINFO   where MemAvailable is read (default /proc/meminfo)
+#   F8_FFMPEG_CAP_MB    fixed cap in MB, used as is, no waiting for memory
+#   F8_FFMPEG_MAX_MB    highest cap (default 6000; also the cap when meminfo cannot be read)
+#   F8_FFMPEG_RESERVE_MB  MemAvailable left to everything else (default 2000)
+#   F8_FFMPEG_MIN_MB    lowest cap worth starting with (default 1000)
+#   F8_FFMPEG_USAGE     usage log (default ~/.local/state/f8-ffmpeg/usage.tsv), tab-separated: epoch at end, exit code,
+#                       seconds run, cap MB, MemAvailable MB, VmData peak MB, VmHWM peak MB, seconds waited, reached 0/1,
+#                       lock|nolock, command (80 chars). `-` where a value was not measured.
+# Exit codes of its own (otherwise ffmpeg's own, 128+N when it was killed by signal N):
+#   2   bad setup: F8_FFMPEG_REAL missing or pointing at this wrapper, a variable that is not a whole number,
+#       lock file or real binary that cannot be opened or started
+#   70  ffmpeg exited 0 but reached the memory cap: the output is incomplete
+#   75  waited F8_FFMPEG_WAIT seconds for the lock or for memory; ffmpeg never ran
+import ctypes
+import fcntl
+import os
+import resource
+import select
+import signal
+import stat
+import subprocess
+import sys
+import time
+
+MiB = 1024 * 1024
+PIPES_IN = ("-", "pipe:", "pipe:0")
+PIPES_OUT = ("-", "pipe:", "pipe:1")
+
+
+def say(text):
+    try:
+        os.write(2, f"f8-ffmpeg: {text}\n".encode(errors="replace"))
+    except OSError:
+        pass
+
+
+def env_int(name, default):
+    v = os.environ.get(name, "")
+    if v == "":
+        return default
+    try:
+        return int(v)
+    except ValueError:
+        say(f"{name} is not a whole number: {v!r}")
+        sys.exit(2)
+
+
+def is_fifo(fd):
+    try:
+        return stat.S_ISFIFO(os.fstat(fd).st_mode)
+    except OSError:
+        return False
+
+
+def pipe_end(args):
+    """True when this ffmpeg reads or writes a pipe another ffmpeg may be on (taking the lock could deadlock)."""
+    fifo_in, fifo_out = is_fifo(0), is_fifo(1)
+    fmt, i = None, 0
+    while i < len(args):
+        a = args[i]
+        if a == "-i" and i + 1 < len(args):
+            if fifo_in and args[i + 1] in PIPES_IN:
+                return True
+            i += 2
+            continue
+        if a == "-f" and i + 1 < len(args):
+            fmt = args[i + 1]
+            i += 2
+            continue
+        if fifo_out and a in PIPES_OUT and fmt != "null":
+            return True
+        i += 1
+    return False
+
+
+def mem_available_mb(path):
+    try:
+        with open(path) as f:
+            for line in f:
+                if line.startswith("MemAvailable:"):
+                    return int(line.split()[1]) // 1024
+    except (OSError, ValueError, IndexError):
+        pass
+    return None
+
+
+def read_info(path):
+    try:
+        with open(path) as f:
+            return f.read().strip() or "(unknown)"
+    except OSError:
+        return "(unknown)"
+
+
+def write_info(path, text):
+    try:
+        with open(path, "w") as f:
+            f.write(text)
+    except OSError:
+        pass
+
+
+def sample(pid, peaks):
+    try:
+        with open(f"/proc/{pid}/status") as f:
+            for line in f:
+                k, _, v = line.partition(":")
+                if k in peaks:
+                    mb = int(v.split()[0]) // 1024
+                    if peaks[k] is None or mb > peaks[k]:
+                        peaks[k] = mb
+    except (OSError, ValueError, IndexError):
+        pass
+
+
+def log_usage(path, fields):
+    try:
+        os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+        with open(path, "a") as f:
+            f.write("\t".join("-" if x is None else str(x) for x in fields) + "\n")
+    except OSError:
+        pass
+
+
+def main():
+    args = sys.argv[1:]
+    real = os.environ.get("F8_FFMPEG_REAL") or "/usr/bin/ffmpeg"
+    if os.path.realpath(real) == os.path.realpath(__file__):
+        say("F8_FFMPEG_REAL points at the wrapper")
+        return 2
+    if not os.path.isfile(real):
+        say(f"real ffmpeg not found: {real} (set F8_FFMPEG_REAL)")
+        return 2
+    if os.environ.get("F8_FFMPEG_OFF") == "1" or "-i" not in args:
+        try:
+            os.execv(real, [real] + args)
+        except OSError as e:
+            say(f"cannot run {real}: {e}")
+            return 2
+
+    wait = env_int("F8_FFMPEG_WAIT", 900)
+    fixed = env_int("F8_FFMPEG_CAP_MB", None)
+    max_mb = env_int("F8_FFMPEG_MAX_MB", 6000)
+    reserve = env_int("F8_FFMPEG_RESERVE_MB", 2000)
+    min_mb = env_int("F8_FFMPEG_MIN_MB", 1000)
+    lock_path = os.environ.get("F8_FFMPEG_LOCK") or "/tmp/f8-ffmpeg.lock"
+    usage = os.environ.get("F8_FFMPEG_USAGE") or os.path.expanduser("~/.local/state/f8-ffmpeg/usage.tsv")
+    meminfo = os.environ.get("F8_FFMPEG_MEMINFO") or "/proc/meminfo"
+    command = " ".join(args).replace("\t", " ").replace("\n", " ").replace("\r", " ")[:80]
+    info_path = lock_path + ".info"
+    use_lock = os.environ.get("F8_FFMPEG_NOLOCK") != "1" and not pipe_end(args)
+
+    state = {"child": None}
+
+    def on_signal(sig, _frame):
+        child = state["child"]
+        if child is None:
+            raise SystemExit(128 + sig)  # still waiting: leave through the finally below
+        try:
+            child.send_signal(sig)
+        except OSError:
+            pass
+
+    for s in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+        signal.signal(s, on_signal)
+
+    t0 = time.monotonic()
+    deadline = t0 + wait
+    lock_fd = None
+    locked = False
+    avail = cap = None
+    try:
+        if use_lock:
+            try:
+                lock_fd = os.open(lock_path, os.O_RDWR | os.O_CREAT, 0o666)  # not inheritable (PEP 446)
+            except OSError as e:
+                say(f"cannot open the lock file {lock_path}: {e}")
+                return 2
+            told = False
+            while True:
+                try:
+                    fcntl.flock(lock_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    locked = True
+                    break
+                except BlockingIOError:
+                    pass
+                if time.monotonic() >= deadline:
+                    say(f"another ffmpeg holds the lock for more than {wait} s: {read_info(info_path)}")
+                    log_usage(usage, [int(time.time()), 75, 0, None, None, None, None,
+                                      round(time.monotonic() - t0, 1), 0, "lock", command])
+                    return 75
+                if not told:
+                    say(f"waiting for {read_info(info_path)}")
+                    told = True
+                time.sleep(min(1.0, max(0.0, deadline - time.monotonic())))
+            write_info(info_path, f"{os.getpid()} {command}")
+
+        avail = mem_available_mb(meminfo)
+        if fixed is not None:
+            cap = fixed
+        elif avail is None:
+            cap = max_mb
+        else:
+            told = False
+            while True:
+                cap = min(max_mb, avail - reserve)
+                if cap >= min_mb:
+                    break
+                if time.monotonic() >= deadline:
+                    say(f"not enough memory: MemAvailable {avail} MB, need {reserve + min_mb} MB")
+                    log_usage(usage, [int(time.time()), 75, 0, None, avail, None, None,
+                                      round(time.monotonic() - t0, 1), 0, "lock" if use_lock else "nolock", command])
+                    return 75
+                if not told:
+                    say(f"waiting for memory: MemAvailable {avail} MB, need {reserve + min_mb} MB")
+                    told = True
+                time.sleep(min(1.0 if wait < 5 else 3.0, max(0.0, deadline - time.monotonic())))
+                avail = mem_available_mb(meminfo)
+                if avail is None:
+                    cap = max_mb
+                    break
+        waited = round(time.monotonic() - t0, 1)
+
+        # An unprivileged process cannot raise its hard limit: a lower one already in force is the cap.
+        hard = resource.getrlimit(resource.RLIMIT_DATA)[1]
+        if hard != resource.RLIM_INFINITY and hard < cap * MiB:
+            cap = hard // MiB
+        limit = max(cap, 0) * MiB
+        try:
+            libc = ctypes.CDLL(None, use_errno=True)
+            prctl = libc.prctl
+        except (OSError, AttributeError):
+            prctl = None
+        parent = os.getpid()
+
+        def in_child():
+            resource.setrlimit(resource.RLIMIT_DATA, (limit, limit))
+            if prctl is not None:
+                prctl(1, signal.SIGKILL)  # PR_SET_PDEATHSIG; a failure is ignored
+            if os.getppid() != parent:  # the wrapper died before prctl took effect
+                os._exit(128 + signal.SIGKILL)
+
+        started = time.monotonic()
+        try:
+            child = subprocess.Popen([real] + args, stderr=subprocess.PIPE, preexec_fn=in_child)
+        except (OSError, subprocess.SubprocessError) as e:
+            say(f"cannot start {real}: {e}")
+            return 2
+        state["child"] = child
+
+        peaks = {"VmData": None, "VmHWM": None}
+        tail = bytearray()
+        err = child.stderr.fileno()
+        can_write = True
+        eof = False
+        next_sample = 0.0
+        while True:
+            now = time.monotonic()
+            if now >= next_sample:
+                sample(child.pid, peaks)
+                next_sample = now + 0.2
+            done = child.poll() is not None
+            if eof:
+                if done:
+                    break
+                time.sleep(0.2)
+                continue
+            ready = select.select([err], [], [], 0.2)[0]
+            if not ready:
+                if done:  # exited and nothing more is coming (a descendant may still hold the pipe)
+                    break
+                continue
+            data = os.read(err, 65536)
+            if not data:
+                eof = True
+                continue
+            tail += data
+            del tail[:-65536]
+            view = memoryview(data)
+            while can_write and view:
+                try:
+                    view = view[os.write(2, view):]
+                except OSError:
+                    can_write = False
+        rc = child.wait()
+        ran = round(time.monotonic() - started, 1)
+        child.stderr.close()
+
+        reached = b"Cannot allocate memory" in tail or (peaks["VmData"] is not None and peaks["VmData"] >= cap - 16)
+        code = 128 - rc if rc < 0 else rc
+        if code == 0 and reached:
+            code = 70
+        if reached:
+            say(f"memory cap of {cap} MB reached (VmData peak {peaks['VmData'] if peaks['VmData'] is not None else '-'} MB): "
+                "the output is incomplete. Lower the load (fewer threads, smaller lookahead, no long adelay/offset in one "
+                "graph) or set F8_FFMPEG_CAP_MB.")
+        log_usage(usage, [int(time.time()), code, ran, cap, avail, peaks["VmData"], peaks["VmHWM"], waited,
+                          int(reached), "lock" if use_lock else "nolock", command])
+        return code
+    finally:
+        if locked:
+            write_info(info_path, "")  # only the holder empties it
+        if lock_fd is not None:
+            os.close(lock_fd)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
