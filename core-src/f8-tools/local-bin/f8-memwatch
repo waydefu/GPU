@@ -1,0 +1,386 @@
+#!/usr/bin/env python3
+# f8-memwatch — memory flight recorder for the Termux/PRoot tree (2026-12-21). Not installed by f8-deploy: running it
+# as a resident process is the user's decision (docs/MEM-KILL-ROOTCAUSE-20261221.md).
+# Why: when Android's lmkd kills com.termux, every process of the tree dies with it, and so far nothing recorded the
+# last minute. The only samples were taken when a Claude Code hook happened to fire: for the three kills that have
+# any, the last one is 47 to 94 s before the kill. Without that minute no trip rule can be chosen from data, and
+# "which process was growing" stays unknown. PSI, the real /proc/vmstat, /proc/zoneinfo, zram and the cgroup files
+# cannot be read from inside PRoot (measured 2026-12-21), so /proc/meminfo and the visible /proc/<pid>/statm are
+# all there is.
+#
+#   f8-memwatch run [--count N]      record until stopped (N samples: for tests)
+#   f8-memwatch report [--before 'YYYY-MM-DD HH:MM:SS'] [--secs 120]
+#                                    the samples before each unclean end, or before the given time (only those
+#                                    of the run that the last of them belongs to)
+#   f8-memwatch rules                how often each candidate trip rule fired before an unclean end, and otherwise
+#
+# run: one line per F8_MEMWATCH_INTERVAL seconds (default 1), tab-separated, appended to <dir>/samples.tsv:
+#   epoch, MemAvailable, MemFree, SwapFree, file LRU (Active(file)+Inactive(file)), anon LRU, all in MB, then how
+#   many ms late this sample woke up (a process that is stalled wakes late: a stand-in for PSI, which is not
+#   readable; CPU contention makes it late too). Every F8_MEMWATCH_TOP_EVERY samples (default 10; 0 = never) four
+#   more fields: the RSS sum in MB of every process visible in /proc, and the three largest as comm:pid:MB.
+#   A value that could not be read is `-`, never 0.
+# Each line is one write() to a file opened with O_APPEND: it is in the page cache when write returns, so a SIGKILL
+# of this process (which is what lmkd's kill of com.termux is, for the whole tree) loses nothing already written.
+# `# start` opens a run and `# stop` closes one that ended by INT, TERM or HUP (`# stop <epoch> error <name>` when the
+# recorder itself failed, so that this is not mistaken for a kill; when it failed because nothing more can be
+# written, a full disk for example, that line cannot be written either). Samples followed by `# start` with no
+# `# stop` between them are an unclean end: the recorder was killed (lmkd, a reboot). A run starts on a line of
+# its own even when the file ends in half a line.
+# One recorder at a time: an flock on <dir>/lock; a second `run` prints one line and exits 0, so a login script may
+# start it without checking.
+# samples.tsv is renamed to samples.1.tsv (replacing it) once it passes F8_MEMWATCH_MAX_MB (default 8, about a day
+# and a half at 1 s): at most twice that on disk. The new file opens with `# cont`, which says that the run of the
+# file before it is still going: without it a run that outlived two rotations would have no `# start` left in
+# either file, and its kill would not be seen.
+# Cost (2026-12-21, in PRoot): one /proc/meminfo read 0.3 ms; one scan of 147 processes 47 ms wall.
+# Environment: F8_MEMWATCH_DIR (default ~/.local/state/f8-memwatch), F8_MEMWATCH_MEMINFO (default /proc/meminfo),
+#   F8_MEMWATCH_PROC (default /proc), F8_MEMWATCH_INTERVAL, F8_MEMWATCH_TOP_EVERY, F8_MEMWATCH_MAX_MB.
+# Exit codes: 0; 2 for a bad argument or variable; 1 with a traceback when the recorder itself failed.
+# shortcut: report and rules read both files whole (16 MB at most, about 400,000 samples) into integer columns:
+# measured 2026-12-21 on two full files, `rules` peaks at 59 MB RSS and takes 6.3 s, `report` 50 MB and 1.2 s.
+# shortcut: an unclean end is also what a phone reboot leaves; compare the time with `dumpsys activity exit-info`.
+import array
+import fcntl
+import math
+import os
+import signal
+import sys
+import time
+
+FIELDS = ("MemAvailable", "MemFree", "SwapFree", "Active(file)", "Inactive(file)", "Active(anon)", "Inactive(anon)")
+# Candidate trip rules for `rules`: name, kind, threshold, window in seconds.
+RULES = (
+    ("avail<3000", "level", 3000, 0), ("avail<2500", "level", 2500, 0), ("avail<2000", "level", 2000, 0),
+    ("avail<1500", "level", 1500, 0),
+    ("fall>=1000/10s", "fall", 1000, 10), ("fall>=1500/30s", "fall", 1500, 30), ("fall>=2000/60s", "fall", 2000, 60),
+    ("swapout>=500/10s", "swap", 500, 10), ("swapout>=1000/30s", "swap", 1000, 30),
+    ("file-lru<1000", "file", 1000, 0), ("file-lru<600", "file", 600, 0),
+    ("late>=500ms", "late", 500, 0), ("late>=2000ms", "late", 2000, 0),
+)
+LEAD = 300  # a rule that fired within this many seconds before an unclean end counts as having seen it
+GAP = 30    # samples further apart than this many seconds are not compared: the recorder was not watching in between
+NA = -1     # in a column: not read (every value that was read is 0 or more)
+COLS = ("t", "avail", "free", "swap", "file", "anon", "late", "run")
+
+
+def die(msg):
+    print(f"f8-memwatch: {msg}", file=sys.stderr)
+    sys.exit(2)
+
+
+def env_num(name, default, low):
+    raw = os.environ.get(name, "")
+    if not raw:
+        return default
+    try:
+        v = float(raw)
+    except ValueError:
+        die(f"{name} must be a number, got {raw!r}")
+    if not math.isfinite(v) or v < low:
+        die(f"{name} must be a finite number of at least {low}, got {raw!r}")
+    return v
+
+
+def put(fd, data):
+    """All of data, or an OSError: a short write (full disk, file size limit) must not pass for a written line."""
+    while data:
+        data = data[os.write(fd, data):]
+
+
+def state_dir():
+    return os.environ.get("F8_MEMWATCH_DIR") or os.path.expanduser("~/.local/state/f8-memwatch")
+
+
+def read_meminfo(path):
+    """MB values in the order of the sample line; None for a value that is missing or unreadable."""
+    kb = {}
+    try:
+        with open(path) as f:
+            for line in f:
+                key, _, rest = line.partition(":")
+                if key in FIELDS:
+                    num = rest.split()[:1]
+                    if num and num[0].isdigit():
+                        kb[key] = int(num[0])
+    except OSError:
+        pass
+
+    def mb(*keys):
+        return None if any(k not in kb for k in keys) else sum(kb[k] for k in keys) // 1024
+
+    return [mb("MemAvailable"), mb("MemFree"), mb("SwapFree"), mb("Active(file)", "Inactive(file)"),
+            mb("Active(anon)", "Inactive(anon)")]
+
+
+def scan_procs(proc):
+    """RSS sum in MB of the visible processes and the three largest as comm:pid:MB; None when none could be read."""
+    page = os.sysconf("SC_PAGE_SIZE")
+    rss = []
+    try:
+        names = os.listdir(proc)
+    except OSError:
+        return None
+    for d in names:
+        if not d.isdigit():
+            continue
+        try:
+            with open(f"{proc}/{d}/statm") as f:
+                rss.append((int(f.read().split()[1]) * page, d))
+        except (OSError, ValueError, IndexError):
+            continue  # gone meanwhile, or not ours to read
+    if not rss:
+        return None  # a sum over nothing is not a measured 0
+    rss.sort(reverse=True)
+    top = []
+    for size, d in rss[:3]:
+        try:
+            with open(f"{proc}/{d}/comm") as f:
+                comm = f.read().strip().replace("\t", " ").replace(":", "_") or "?"
+        except OSError:
+            comm = "?"
+        top.append(f"{comm}:{d}:{size >> 20}")
+    return [sum(b for b, _ in rss) >> 20] + top + ["-"] * (3 - len(top))  # the sum in bytes, then MB
+
+
+def run(count):
+    interval = env_num("F8_MEMWATCH_INTERVAL", 1.0, 0.01)
+    top_every = int(env_num("F8_MEMWATCH_TOP_EVERY", 10, 0))
+    max_bytes = int(env_num("F8_MEMWATCH_MAX_MB", 8, 0.001) * 1024 * 1024)
+    meminfo = os.environ.get("F8_MEMWATCH_MEMINFO") or "/proc/meminfo"
+    proc = os.environ.get("F8_MEMWATCH_PROC") or "/proc"
+    d = state_dir()
+    os.makedirs(d, mode=0o700, exist_ok=True)
+    lock = os.open(os.path.join(d, "lock"), os.O_RDWR | os.O_CREAT, 0o600)
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        print("f8-memwatch: already running (lock held)")
+        return 0
+    path = os.path.join(d, "samples.tsv")
+
+    def open_log():
+        return os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
+
+    stop = []
+    for s in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+        signal.signal(s, lambda *_: stop.append(1))
+    fd = open_log()
+    try:
+        with open(path, "rb") as f:
+            f.seek(-1, os.SEEK_END)
+            if f.read(1) != b"\n":  # half a line left by a recorder that could not finish writing it
+                put(fd, b"\n")
+    except OSError:
+        pass  # empty
+    put(fd, f"# start {int(time.time())} pid {os.getpid()} interval {interval:g}\n".encode())
+    size = os.fstat(fd).st_size
+    due = time.monotonic()
+    n = 0
+    err = ""
+    try:
+        while not stop and (count is None or n < count):
+            late = max(0, int((time.monotonic() - due) * 1000))
+            row = [int(time.time())] + read_meminfo(meminfo) + [late]
+            if top_every and n % top_every == 0:
+                row += scan_procs(proc) or ["-"] * 4
+            line = ("\t".join("-" if v is None else str(v) for v in row) + "\n").encode()
+            put(fd, line)
+            size += len(line)
+            n += 1
+            if size > max_bytes:
+                os.replace(path, os.path.join(d, "samples.1.tsv"))  # first: if it fails, fd is still the log
+                os.close(fd)
+                fd = open_log()
+                head = f"# cont {int(time.time())} pid {os.getpid()}\n".encode()
+                put(fd, head)
+                size = len(head)
+            due += interval
+            now = time.monotonic()
+            if due < now - interval:  # fell more than one sample behind (stalled or suspended): do not burst
+                due = now
+            while not stop and (left := due - time.monotonic()) > 0:
+                time.sleep(min(left, 0.2))  # short sleeps: a signal handler only sets a flag
+    except Exception as e:
+        err = f" error {type(e).__name__}"
+        raise
+    finally:
+        try:
+            put(fd, f"# stop {int(time.time())}{err}\n".encode())
+        except OSError:
+            pass  # nothing more can be recorded; the run then reads as an unclean end
+    return 0
+
+
+def num(x):
+    return int(x) if x.isascii() and x.isdigit() and len(x) < 16 else NA  # longer is not one of ours
+
+
+def load():
+    """(cols, tops, ends) from both files, oldest first. cols: one integer array per name in COLS, one entry per
+    sample (`run` counts the `# start` lines seen so far); tops: {row: the four process fields}; ends: the epoch of
+    the last sample of every run that has no `# stop` and is followed by another `# start`."""
+    cols = {c: array.array("q") for c in COLS}
+    tops = {}
+    ends = []
+    last = None      # epoch of the newest sample of the run being read
+    stopped = True   # no run is open
+    run = 0
+    d = state_dir()
+    for name in ("samples.1.tsv", "samples.tsv"):
+        try:
+            f = open(os.path.join(d, name), errors="replace")
+        except OSError:
+            continue
+        with f:
+            for line in f:
+                if line.startswith("# "):
+                    w = line.split()
+                    if len(w) < 3 or num(w[2]) == NA:
+                        continue
+                    if w[1] == "start":
+                        if last is not None and not stopped:
+                            ends.append(last)
+                        last, stopped = None, False
+                        run += 1
+                    elif w[1] == "cont":  # the head of a file after a rotation: the run before it is still going
+                        stopped = False
+                    elif w[1] == "stop":
+                        stopped = True
+                    continue
+                p = line.rstrip("\n").split("\t")
+                if len(p) < 7 or num(p[0]) == NA:
+                    continue
+                for c, x in zip(COLS, p[:7]):
+                    cols[c].append(num(x))
+                cols["run"].append(run)
+                last = cols["t"][-1]
+                if len(p) >= 11:
+                    tops[len(cols["t"]) - 1] = p[7:11]
+    return cols, tops, ends
+
+
+def fmt(v):
+    return "-" if v == NA else str(v)
+
+
+def report(before, secs):
+    cols, tops, ends = load()
+    t = cols["t"]
+    if before is not None:
+        ends = [before]
+    if not t:
+        print("no samples")
+        return 0
+    if not ends:
+        print(f"no unclean end in {len(t)} samples "
+              f"({time.strftime('%F %T', time.localtime(t[0]))} to "
+              f"{time.strftime('%F %T', time.localtime(t[-1]))})")
+        return 0
+    for end in ends:
+        win = [i for i in range(len(t)) if end - secs <= t[i] <= end]
+        win = [i for i in win if cols["run"][i] == cols["run"][win[-1]]]  # not the tail of the run before it
+        print(f"== before {time.strftime('%F %T', time.localtime(end))}: {len(win)} samples in {secs} s")
+        if not win:
+            continue
+        av = [cols["avail"][i] for i in win if cols["avail"][i] != NA]
+        if av:
+            print(f"MemAvailable MB: first {av[0]}, lowest {min(av)}, last {av[-1]}")
+        print("  secs  avail   free   swap   file   anon  late_ms  procs_rss top3")
+        step = max(1, len(win) // 40)
+        for k, i in enumerate(win):
+            if k % step and k != len(win) - 1 and i not in tops:
+                continue
+            v = [fmt(cols[c][i]) for c in COLS[1:7]]
+            print(f"{t[i] - end:6d} {v[0]:>6} {v[1]:>6} {v[2]:>6} {v[3]:>6} {v[4]:>6} {v[5]:>8}  "
+                  f"{' '.join(tops.get(i, []))}")
+    return 0
+
+
+def fired(rule, cols):
+    """Epochs at which the rule starts to hold (one per episode: it must stop holding before it counts again)."""
+    _, kind, thr, win = rule
+    t, run = cols["t"], cols["run"]
+    val = cols[{"level": "avail", "fall": "avail", "swap": "swap", "file": "file", "late": "late"}[kind]]
+    out = []
+    on = False
+    j = 0
+    for i in range(len(t)):
+        if i and (run[i] != run[i - 1] or not 0 <= t[i] - t[i - 1] <= GAP):  # another run, a suspend, a clock set back
+            j = i
+            on = False
+        while t[j] < t[i] - win:
+            j += 1
+        v = val[i]
+        if v == NA:
+            continue
+        if kind in ("level", "file"):
+            hit = v < thr
+        elif kind == "late":
+            hit = v >= thr
+        else:
+            hit = max(val[j:i + 1]) - v >= thr  # NA is below every value read, and v itself is in the window
+        if hit and not on:
+            out.append(t[i])
+        on = hit
+    return out
+
+
+def rules():
+    cols, _, ends = load()
+    n = len(cols["t"])
+    if not n:
+        print("no samples")
+        return 0
+    print(f"{n} samples (about {n / 86400:.1f} days at 1 s), {len(ends)} unclean ends")
+    print(f"{'rule':<20} {'before an end':>14} {'lead s (median)':>16} {'otherwise':>10}")
+    for rule in RULES:
+        f = fired(rule, cols)
+        leads = []
+        for e in ends:
+            pre = [e - x for x in f if 0 <= e - x <= LEAD]
+            if pre:
+                leads.append(max(pre))
+        other = sum(1 for x in f if not any(0 <= e - x <= LEAD for e in ends))
+        med = sorted(leads)[len(leads) // 2] if leads else "-"
+        print(f"{rule[0]:<20} {f'{len(leads)}/{len(ends)}':>14} {med:>16} {other:>10}")
+    return 0
+
+
+def main(argv):
+    if len(argv) < 2 or argv[1] in ("-h", "--help"):
+        with open(__file__) as f:
+            for line in f.readlines()[1:]:
+                if not line.startswith("#"):
+                    break
+                print(line[2:].rstrip("\n") if len(line) > 2 else "")
+        return 0 if len(argv) >= 2 else 2
+    cmd, args = argv[1], argv[2:]
+    opt = {}
+    while args:
+        k = args.pop(0)
+        if k not in ("--count", "--before", "--secs") or not args:
+            die(f"unknown or incomplete argument {k!r}")
+        opt[k] = args.pop(0)
+    try:
+        count = int(opt["--count"]) if "--count" in opt else None
+        secs = int(opt.get("--secs", 120))
+        before = None
+        if "--before" in opt:
+            before = int(time.mktime(time.strptime(opt["--before"], "%Y-%m-%d %H:%M:%S")))
+    except ValueError as e:
+        die(f"bad value: {e}")
+    if cmd == "run":
+        return run(count)
+    if cmd == "report":
+        return report(before, secs)
+    if cmd == "rules":
+        return rules()
+    die(f"unknown command {cmd!r} (run, report, rules)")
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main(sys.argv))
+    except BrokenPipeError:
+        sys.exit(0)
