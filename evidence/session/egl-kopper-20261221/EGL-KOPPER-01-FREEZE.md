@@ -34,3 +34,7 @@
 ## 限制
 - 只測官方工具程式 `gl_present_egl`（GLES 3.2、clear-only），不測 Chromium／Electron／SDL。
 - 只在 `:3`（實驗版 f592241）；官方 termux-x11 `:1` 的 DRI3 是否同樣沒有 `open`，本 attempt 不驗證。
+
+## 修訂 1（2026-12-21 12:5x，run-01 BLOCKED 之後、run-02 之前）
+- run-01：執行器回 `OPSTREAM_BLOCKED x_root_size 1200x2239`（exit 3），在段落腳本之前停下，依本檔「BLOCKED 不算消耗」。手機 12-14 升到 Android 17／HyperOS 4，`:3` 的直向 root 從 1200×2464 變成 1200×2239。清理：X3 pid 17679 已由執行器 SIGTERM（`cleanup.txt`），logcat、mem-guard 皆已結束，實驗 app 無程序，Stable `:1` pid 32738 不變。
+- 唯一改動：`EXPECT_ROOT=1200x2239`（run-01 量到的值）。1200×1200 視窗與 (300,300) 像素點仍在畫面內。判決規則不變。attempt 改用 `run-02`。
