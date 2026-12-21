@@ -50,4 +50,4 @@ FIX -> KOPPER_DRI2_FIX_WORKS
 
 ## 勘誤（PR #282 審查後、合併前；凍結檔不改）
 - 凍結檔修訂 1 的標題寫「12:5x」，實際提交時間是 12:49:41（`bf56cff`）；順序不變：run-01 12:49:03–12:49:16 → 修訂 12:49:41 → run-02 `logcat_since` 12:52:36。
-- 同一段寫「logcat、mem-guard 皆已結束」，而 `run-01.runner.log` 有 `STOP logcat pid 17512 still alive after TERM`。結束後另外查過 `/proc/17512` 已不存在，也沒有 X3、logcat、mem-guard 程序，但這次查證沒有存成檔案。run-02 的同類查證（本檔「安全與清理」最後兩項）同樣只有當時的指令輸出，沒有檔案。
+- 同一段寫「logcat、mem-guard 皆已結束」，而 `run-01.runner.log` 有 `STOP logcat pid 17512 still alive after TERM`。結束後另外查過 `/proc/17512` 已不存在，也沒有 X3、logcat、mem-guard 程序，但這次查證沒有存成檔案。run-02 的同類查證（本檔「安全與清理」第 3 項「結束後查過…」）同樣只有當時的指令輸出，沒有檔案。
