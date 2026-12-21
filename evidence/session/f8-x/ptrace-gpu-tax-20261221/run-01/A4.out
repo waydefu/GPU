@@ -1,0 +1,8 @@
+INFO label=A4 TracerPid:	0
+RESULT label=A4 test=ctl_open_close n=3000 median_us=4.531 p10_us=4.375 p90_us=4.687 mean_us=4.806
+INFO label=A4 device="Adreno (TM) 840" driver="turnip Mesa driver" driverInfo="Mesa 26.0.6" api=1.4.335 lib=libvulkan.so.1 N=3000
+RESULT label=A4 test=submit_empty n=3000 median_us=308.438 p10_us=233.489 p90_us=527.656 mean_us=357.739
+RESULT label=A4 test=submit_fill n=3000 median_us=2440.729 p10_us=1490.885 p90_us=2910.469 mean_us=2386.723
+RESULT label=A4 test=alloc_free n=3000 median_us=89.427 p10_us=85.000 p90_us=129.792 mean_us=99.038
+RESULT label=A4 test=pipelined n=3000 per_submit_us=78.633 submits_per_s=12717
+DONE label=A4

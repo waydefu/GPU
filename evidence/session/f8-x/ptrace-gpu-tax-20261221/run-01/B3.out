@@ -1,0 +1,8 @@
+INFO label=B3 TracerPid:	21975
+RESULT label=B3 test=ctl_open_close n=3000 median_us=46.927 p10_us=43.021 p90_us=63.073 mean_us=52.924
+INFO label=B3 device="Adreno (TM) 840" driver="turnip Mesa driver" driverInfo="Mesa 26.0.6" api=1.4.335 lib=libvulkan.so.1 N=3000
+RESULT label=B3 test=submit_empty n=3000 median_us=342.500 p10_us=257.031 p90_us=624.010 mean_us=399.940
+RESULT label=B3 test=submit_fill n=3000 median_us=2551.563 p10_us=2179.063 p90_us=3048.125 mean_us=2644.732
+RESULT label=B3 test=alloc_free n=3000 median_us=88.020 p10_us=84.323 p90_us=138.229 mean_us=102.460
+RESULT label=B3 test=pipelined n=3000 per_submit_us=91.301 submits_per_s=10953
+DONE label=B3

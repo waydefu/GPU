@@ -1,0 +1,8 @@
+INFO label=A5 TracerPid:	0
+RESULT label=A5 test=ctl_open_close n=3000 median_us=2.083 p10_us=1.823 p90_us=2.605 mean_us=2.298
+INFO label=A5 device="Adreno (TM) 840" driver="turnip Mesa driver" driverInfo="Mesa 26.0.6" api=1.4.335 lib=libvulkan.so.1 N=3000
+RESULT label=A5 test=submit_empty n=3000 median_us=196.198 p10_us=165.885 p90_us=508.229 mean_us=427.805
+RESULT label=A5 test=submit_fill n=3000 median_us=1085.990 p10_us=927.604 p90_us=2113.281 mean_us=1305.169
+RESULT label=A5 test=alloc_free n=3000 median_us=43.906 p10_us=41.875 p90_us=54.114 mean_us=59.013
+RESULT label=A5 test=pipelined n=3000 per_submit_us=110.370 submits_per_s=9060
+DONE label=A5
