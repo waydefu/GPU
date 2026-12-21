@@ -233,9 +233,9 @@ fn display_one(s: &str) -> bool {
     }
 }
 
-const R_STABLE: &str = "Stable com.termux.x11 is never touched; only read-only queries (dumpsys/pidof/logcat/pm list|path) are allowed. Experiments use com.waydefu.x11gpu.";
-const R_DISP: &str = "Stable display :1 is not started, stopped or restarted from here (this session's default DISPLAY is :1). Experiments use DISPLAY=:3.";
-const R_GPU: &str = "Stable display :1 takes no GPU test clients (this session's default DISPLAY is :1). Pass DISPLAY=:3 for experiments, or DISPLAY= for a headless query.";
+const R_STABLE: &str = "Stable com.termux.x11 is not touched without the user's pass; only read-only queries (dumpsys/pidof/logcat/pm list|path) are allowed. Experiments use com.waydefu.x11gpu.";
+const R_DISP: &str = "Stable display :1 is not started, stopped or restarted from here without the user's pass (this session's default DISPLAY is :1). Experiments use DISPLAY=:3.";
+const R_GPU: &str = "Stable display :1 takes GPU clients only with the user's pass (this session's default DISPLAY is :1). Pass DISPLAY=:3 for experiments, or DISPLAY= for a headless query.";
 const R_SESSION: &str = "this ends the whole desktop session on the daily display :1 (closing one program is allowed).";
 const R_KILL: &str = "no broad kill (pkill/killall/xargs kill/kill $(pgrep)/kill -1/fuser -k). Kill one exact pid and record pid+cmdline as construction.";
 const R_ADB: &str = "adb/scrcpy must name the 5038 server (adb -P 5038 ...); bare adb auto-starts 5037, and 5037 is never touched.";
@@ -263,7 +263,7 @@ const ZH_GUARD_EDIT: &str = "這個修改會改掉或關掉守門程式本身。
 const R_PASS: &str = "only the user grants passes. Tell the user the sha of the denied command (from its [id sha=...] tag); they can run f8-allow <sha> in their own terminal. If you were only editing or reading a file whose text mentions f8-allow or the pass directory, do it with the Edit or Write tool (or a script file) instead of inline interpreter code; no pass is needed for that.";
 const EXT_MIN_MB: u64 = 4100; // an external agent CLI takes about 2.6 GB at cold start; F8_REDLINE_EXT_MIN_MB overrides
 const CATASTROPHIC: &[&str] = &["stable", "display", "desktop-session", "frozen", "live-direct", "repo-delete", "make-public", "delete-root", "disk-device", "guard-delete", "mem-external", "guard-pass", "scan-off"];
-const NEVER_PASS: &[&str] = &["stable", "display", "gpu-client", "frozen", "guard-pass"]; // no user pass overrides these
+const NEVER_PASS: &[&str] = &["frozen", "guard-pass"]; // no user pass overrides these
 const NO_RULE: &[&str] = &["internal-error"]; // a rule pass never lifts these; a one-time sha pass can
 const PASS_AHEAD: f64 = 86700.0; // 24 h 5 min: a pass further ahead than f8-allow ever writes is ignored
 const RAW_DEV: &[&str] = &["block/", "sd", "mmcblk", "nvme"]; // copy/redirect destinations that are disks
@@ -298,8 +298,8 @@ const ZH: &[(&str, &str)] = &[
     ("live-direct", "這條指令會直接改寫正在使用的 proot-fast8、shard 或 f8desk，寫壞了整個工作環境會當掉。"),
     ("mem-external", "現在可用記憶體只有 {mb} MB（門檻 {thr} MB），再啟動外部代理程式（Hermes、AGY、Codex 或 Claude）可能讓系統把整個 Termux 關掉。"),
     ("desktop-session", "這條指令會結束日常桌面的工作階段，所有開著的程式都會關掉。"),
-    ("stable", "這條指令會動到日常使用的桌面（Stable :1），這是永不做的紅線。"),
-    ("display", "這條指令會動到日常使用的桌面（Stable :1），這是永不做的紅線。"),
+    ("stable", "這條指令會動到日常使用的桌面（Stable :1）；只有確定出事後桌面小工具能重開、或可以復原時才放行。"),
+    ("display", "這條指令會動到日常使用的桌面（Stable :1）；只有確定出事後桌面小工具能重開、或可以復原時才放行。"),
     ("frozen", "這條指令會改動已凍結的證據，這是永不做的紅線。"),
     ("guard-pass", "代理不能替自己放行，放行只能由你執行。"),
 ];
