@@ -107,6 +107,52 @@ class Run(Base):
         epochs = [int(x.split("\t")[0]) for x in both if not x.startswith("#")]
         self.assertEqual(epochs, sorted(epochs))
         self.assertEqual(both[-1][:6], "# stop")
+        # the run went through several rotations: neither file has its `# start` any more, both open with `# cont`
+        self.assertRegex(self.lines("samples.1.tsv")[0], r"^# cont \d+ pid \d+$")
+        self.assertRegex(self.lines()[0], r"^# cont \d+ pid \d+$")
+        self.assertFalse([x for x in both if x.startswith("# start")])
+
+    def test_kill_after_two_rotations_is_still_an_unclean_end(self):
+        env = dict(self.env, F8_MEMWATCH_MAX_MB="0.001")
+        p = subprocess.Popen([sys.executable, TOOL, "run"], env=env)
+        end = time.time() + 30
+        while time.time() < end:   # until the `# start` of this run has been rotated out of both files
+            try:
+                if self.lines("samples.1.tsv")[0].startswith("# cont") and len(self.lines()) > 3:
+                    break
+            except (OSError, IndexError):
+                pass
+            time.sleep(0.02)
+        else:
+            p.kill()
+            self.fail("no second rotation")
+        p.send_signal(signal.SIGKILL)
+        p.wait(timeout=20)
+        self.assertEqual(self.tool("run", "--count", "2", F8_MEMWATCH_MAX_MB="1").returncode, 0)
+        r = self.tool("report")
+        self.assertEqual(len([x for x in r.stdout.split("\n") if x.startswith("== before")]), 1, r.stdout)
+        self.assertIn(" 1 unclean ends", self.tool("rules").stdout)
+
+    def test_clean_stop_after_rotations_is_not_an_unclean_end(self):
+        self.tool("run", "--count", "70", F8_MEMWATCH_MAX_MB="0.001")
+        self.tool("run", "--count", "2", F8_MEMWATCH_MAX_MB="1")
+        self.assertIn("no unclean end", self.tool("report").stdout)
+
+    def test_failing_recorder_says_so_and_is_not_counted_as_a_kill(self):
+        os.makedirs(os.path.join(self.dir, "samples.1.tsv", "in the way"))   # the rotation cannot replace this
+        r = self.tool("run", "--count", "200", F8_MEMWATCH_MAX_MB="0.001")
+        self.assertEqual(r.returncode, 1)
+        self.assertRegex(self.lines()[-1], r"^# stop \d+ error \w+$")
+        os.rmdir(os.path.join(self.dir, "samples.1.tsv", "in the way"))
+        os.rmdir(os.path.join(self.dir, "samples.1.tsv"))
+        self.tool("run", "--count", "2", F8_MEMWATCH_MAX_MB="1")
+        self.assertIn("no unclean end", self.tool("report").stdout)
+
+    def test_no_readable_process_is_dash_not_zero(self):
+        os.mkdir(os.path.join(self.proc, "42"))   # pids without a readable statm
+        os.mkdir(os.path.join(self.proc, "43"))
+        self.tool("run", "--count", "1", F8_MEMWATCH_TOP_EVERY="1")
+        self.assertEqual(self.lines()[1].split("\t")[7:], ["-"] * 4)
 
     def test_second_recorder_exits_zero_and_writes_nothing(self):
         p = subprocess.Popen([sys.executable, TOOL, "run"], env=self.env, stdout=subprocess.DEVNULL)
@@ -132,7 +178,8 @@ class Run(Base):
         self.fail("recorder wrote no samples")
 
     def test_term_writes_stop_and_kill_does_not(self):
-        for sig, stopped in ((signal.SIGTERM, True), (signal.SIGKILL, False)):
+        for sig, stopped in ((signal.SIGTERM, True), (signal.SIGINT, True), (signal.SIGHUP, True),
+                             (signal.SIGKILL, False)):
             p = subprocess.Popen([sys.executable, TOOL, "run"], env=self.env)
             self.wait_for_samples(3)
             before = len(self.lines())
@@ -145,10 +192,14 @@ class Run(Base):
             os.unlink(os.path.join(self.dir, "samples.tsv"))
 
     def test_bad_variable_is_exit_2(self):
-        for name, value in (("F8_MEMWATCH_INTERVAL", "0"), ("F8_MEMWATCH_INTERVAL", "fast"), ("F8_MEMWATCH_MAX_MB", "-1")):
+        for name, value in (("F8_MEMWATCH_INTERVAL", "0"), ("F8_MEMWATCH_INTERVAL", "fast"),
+                            ("F8_MEMWATCH_MAX_MB", "-1"), ("F8_MEMWATCH_INTERVAL", "nan"),
+                            ("F8_MEMWATCH_MAX_MB", "nan"), ("F8_MEMWATCH_MAX_MB", "inf"),
+                            ("F8_MEMWATCH_TOP_EVERY", "inf")):
             r = self.tool("run", "--count", "1", **{name: value})
-            self.assertEqual(r.returncode, 2, name)
+            self.assertEqual(r.returncode, 2, (name, value))
             self.assertIn(name, r.stderr)
+            self.assertFalse(os.path.exists(os.path.join(self.dir, "samples.tsv")), (name, value))   # no half run
 
     def test_bad_argument_is_exit_2(self):
         self.assertEqual(self.tool("erase").returncode, 2)
@@ -242,6 +293,47 @@ class Reports(Base):
         # and a level that still holds after the restart is a new episode
         row = [x.split() for x in r.stdout.split("\n") if x.startswith("avail<2500")][0]
         self.assertEqual(row[1:], ["0/0", "-", "1"])
+
+    def test_rules_do_not_compare_across_a_quick_restart(self):
+        # the same fall with only 9 s between the runs: still two runs, still nothing anybody watched
+        self.write_log("# start 100 pid 1 interval 1\n" + sample(100, 4500) + sample(101, 4500) + "# stop 102\n"
+                       "# start 111 pid 2 interval 1\n" + sample(111, 2400) + sample(112, 2400) + "# stop 113\n")
+        out = self.tool("rules").stdout
+        for name in ("fall>=1500/30s", "fall>=2000/60s"):
+            row = [x.split() for x in out.split("\n") if x.startswith(name)][0]
+            self.assertEqual(row[1:], ["0/0", "-", "0"], name)
+        # one run that took no sample for 40 s (the phone was suspended): not a fall anybody watched either
+        self.write_log("# start 100 pid 1 interval 1\n" + sample(100, 4500) + sample(101, 4500)
+                       + sample(141, 2400) + sample(142, 2400) + "# stop 143\n")
+        row = [x.split() for x in self.tool("rules").stdout.split("\n") if x.startswith("fall>=2000/60s")][0]
+        self.assertEqual(row[1:], ["0/0", "-", "0"])
+        # a rotation is not a restart: the same fall across a `# cont` is one run and counts
+        self.write_log("# start 100 pid 1 interval 1\n" + sample(100, 4500) + sample(101, 4500),
+                       name="samples.1.tsv")
+        self.write_log("# cont 102 pid 1\n" + sample(102, 2400) + sample(103, 2400) + "# stop 104\n")
+        row = [x.split() for x in self.tool("rules").stdout.split("\n") if x.startswith("fall>=2000/60s")][0]
+        self.assertEqual(row[1:], ["0/0", "-", "1"])
+
+    def test_run_whose_start_was_rotated_away_is_still_open(self):
+        # two rotations into a run: samples.1.tsv opens with `# cont`, not `# start`; then the kill and a new run
+        old = "# cont 499 pid 9\n" + "".join(sample(t, 4000 - (t - 500) * 80) for t in range(500, 531))
+        self.write_log(old, name="samples.1.tsv")
+        self.write_log("# cont 531 pid 9\n" + sample(531, 1500) + "# start 900 pid 10 interval 1\n" + sample(900, 4200))
+        r = self.tool("report")
+        heads = [x for x in r.stdout.split("\n") if x.startswith("== before")]
+        self.assertEqual(len(heads), 1, r.stdout)
+        self.assertIn(time.strftime("%F %T", time.localtime(531)), heads[0])
+        out = self.tool("rules").stdout
+        self.assertIn(" 1 unclean ends", out)
+        row = [x.split() for x in out.split("\n") if x.startswith("avail<2000")][0]
+        self.assertEqual(row[1:], ["1/1", "5", "0"])   # first under 2000 at t=526 (1920)
+
+    def test_field_that_only_looks_like_a_number_is_unread(self):
+        self.write_log("# start 10 pid 1 interval 1\n" + sample(10, "10\u00b2") + sample(11, 3000) + "# stop 12\n")
+        r = self.tool("report", "--before", time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(11)), "--secs", "5")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("MemAvailable MB: first 3000, lowest 3000, last 3000", r.stdout)
+        self.assertEqual(self.tool("rules").returncode, 0)
 
     def test_old_file_is_read_before_the_current_one(self):
         self.write_log("# start 500 pid 9 interval 1\n" + sample(500, 3900) + sample(501, 3800), name="samples.1.tsv")

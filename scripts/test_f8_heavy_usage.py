@@ -88,8 +88,8 @@ class Report(unittest.TestCase):
         self.assertEqual(rc, 0)
         rows = {x[:32].strip(): x[32:].split() for x in out.split("\n")[2:] if x.strip()}
         self.assertIn("23 jobs over", out.split("\n")[0])
-        # node: 21 jobs, 20 alone, p50 1000, p90 1800, p95 1900, max 2000, one job over its need (the 4000 drop
-        # is not alone but still counts as over), suggested 1900
+        # node: 21 jobs, 20 alone, p50 1000, p90 1800, p95 1900, max 2000, six jobs over their need of 1500 (the five
+        # alone ones that dropped 1600 to 2000, and the 4000 drop that is not alone but still counts), suggested 1900
         self.assertEqual(rows["node scripts"], ["21", "1500x21", "20", "1000", "1800", "1900", "2000", "6", "1900"])
         self.assertEqual(rows["shell scripts (other)"][:8], ["1", "3000x1", "1", "0", "0", "0", "0", "0"])
         self.assertIn("under 20 jobs alone", out)
