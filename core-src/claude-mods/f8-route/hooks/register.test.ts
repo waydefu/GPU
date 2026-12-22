@@ -483,9 +483,25 @@ test('12 only the verdict, its sha and the usage of a report are noted', async (
   await w.clock.settle()
   const row = { session: 's-1', agent_id: 'a1', id: 'd-3f9a1c2b7e10', type: 'f8-reviewer', model: 'claude-opus-5-5', effort: 'high', tokens: 7 }
   expect(w.noted('finish')).toEqual([
-    { ...row, status: 'completed', verdict: 'BLOCK', verdict_sha: 'abc1234' },
-    { ...row, status: 'failed', verdict: null, verdict_sha: null },
+    { ...row, status: 'completed', verdict: 'BLOCK', verdict_sha: 'abc1234', unclear: false },
+    { ...row, status: 'failed', verdict: null, verdict_sha: null, unclear: false },
   ])
+  expect(JSON.stringify(w.notes)).not.toContain('SECRET')
+})
+
+test('12b a report whose first line with text is F8-BRIEF: UNCLEAR is noted as unclear, its questions are not', async ($, on) => {
+  const w = world(on)
+  const yes = ['F8-BRIEF: UNCLEAR', 'F8-BRIEF: UNCLEAR\n1. SECRET?', '\n  \nF8-BRIEF: UNCLEAR \r\n1. SECRET?']
+  const no = ['F8-BRIEF: UNCLEAR about SECRET', 'Done.\nF8-BRIEF: UNCLEAR', ' F8-BRIEF: UNCLEAR', '> F8-BRIEF: UNCLEAR', '']
+  for (const text of [...yes, ...no]) {
+    await $.agent.spawn(input())
+    await $.agent.report(report({ text }))
+    await w.clock.settle()
+  }
+  await $.agent.spawn(inWorkflow(1))
+  await $.turn.complete(ended(`a${yes.length + no.length + 1}`, yes[1]))
+  await w.clock.settle()
+  expect(w.noted('finish').map(r => r.unclear)).toEqual([...yes.map(() => true), ...no.map(() => false), true])
   expect(JSON.stringify(w.notes)).not.toContain('SECRET')
 })
 

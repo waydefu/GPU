@@ -69,6 +69,8 @@ def ladder_verdict(agent_type, model, effort):
         return "full_tools"
     if agent_type in ("f8-reviewer", "f8-visual-qa"):
         return "ok" if lv == 5 else "under"
+    if agent_type == "f8-analyst":  # its kinds start at different models (haiku to opus), always at effort high
+        return "ok" if effort == "high" else "under"
     if agent_type == "f8-implementer":
         return "under" if lv in (None, 1) else "ok" if lv == 2 else "escalated"
     if agent_type == "f8-scout":

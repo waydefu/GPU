@@ -48,6 +48,8 @@ one run.
 | f8-notify.py (Stop, 2026-12-15, chat name and reply) | Stop event, notifier `/bin/true`, a 17 MB transcript (256 KiB tail searched for `custom-title`), a 1 KB reply ending in a question; median of 15, two runs | 73.8 / 52.8 ms; the 2026-12-10 version 62.2 / 54.0 ms in the same runs (`python3 -I -c pass` 28.5 / 21.2 ms) |
 | `rtk hook claude` (2026-12-10, fourth session) | PreToolUse with rtk's default pipeline, `git status` (the wiring until then) | 25.7 ms (`true` 3.6 ms in that run) |
 | `rtk hook claude` (same run) | PostToolUse with `rtk-pipeline.toml`: a 20-line output; a 400-line output that is cut | 11.1 ms; 29.3 ms |
+| f8-handoff-check.py (2026-12-22) | not an implementer (`agent_type: f8-scout`): returns before reading the transcript; median of 20 | 50.1 ms (`python3 -I -c pass` 20.2 ms in that run) |
+| f8-handoff-check.py (same run) | a hand-off compared with git and the transcript, on copies of real implementer transcripts of median (0.66 MB) and largest (38 MB) size; median of 20, the deploy tests running beside it | 725 ms; 919 ms (slowest single run 1005 ms) |
 
 ## Entries
 
@@ -56,6 +58,7 @@ one run.
 | f8-redline | PreToolUse for the tools its matcher lists: Bash, Write, Edit, MultiEdit, NotebookEdit, Agent, Task, Workflow, Monitor, mcp__terminal__run_in_terminal | yes (tool input JSON) | Rust; the Python reference is the specification and the fallback | keep |
 | f8-lang-guard | every prompt (`--prompt`), tool batch (`--batch`), turn end (Stop) and SessionStart after a compaction (`--compact`) | yes (hook JSON, transcript tail, prompt) | Rust | keep |
 | f8-review-record.py | SubagentStop of f8-reviewer only (tens per day) | yes (transcript) | Python | keep |
+| f8-handoff-check.py | SubagentStop of f8-implementer and its two variants (about 10–15 a day) | yes (the report and the brief in the transcript, both written by a model) | Python | new 2026-12-22 |
 | f8-resource-sample.sh | every prompt and turn end; since S2 also SubagentStart/SubagentStop, StopFailure, PermissionDenied, Notification | copies identifier-shaped values only (`[A-Za-z0-9_.:-]`, 1–128 chars) | shell | keep for now |
 | f8-notify.py | Notification (a few to a few dozen times a day); since 2026-12-10 also Stop and StopFailure (every turn end, about 300 a day) | yes (message text; for Stop the reply `last_assistant_message` and the `custom-title` record of the transcript tail since 2026-12-15, plus the event name, session id, folder, error type and the length of `background_tasks`) | Python | keep; re-evaluate if turn ends feel slow |
 | f8-redline-client | PreToolUse of Codex, Hermes, AGY | passes stdin on unread | POSIX sh | keep (no parsing) |
@@ -83,6 +86,13 @@ Notes (judgement unless marked measured):
   6.1 ms for comparison).
 - **f8-review-record.py.** 43.7 ms (measured, early-exit path) on a rare event; its rules change often and
   are easier to review in Python.
+- **f8-handoff-check.py (2026-12-22).** Fires once per finished implementer, about 10–15 times a day, after minutes of work, so
+  its time is not felt; most of the measured 0.7–0.9 s is not the interpreter (20 ms) but the work any language would start too:
+  two `git` commands under PRoot. Untrusted input: JSON lines, a report and a brief written by models. They need a real JSON parser
+  and regular expressions, which rules out shell; no text of them reaches a shell, and the only value passed on is one argument of
+  `git -C`. Rust would save at most the interpreter start and the JSON reading, for a second crate to build and deploy, on rules
+  that will change after the first real hand-offs; C would add hand-written memory safety to that. Python, like
+  f8-review-record.py, which reads the same transcripts.
 - **f8-resource-sample.sh.** 11.0 ms (measured) on two events per turn; a port would save little. Fold it
   into a compiled hook when it is next rewritten.
 - **rtk hook.** Third-party, runs after every Bash call (PostToolUse since 2026-12-10; before that on PreToolUse,

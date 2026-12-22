@@ -85,6 +85,16 @@
       ]
     },
     {
+      "matcher": "f8-implementer|f8-route:f8-implementer-high|f8-route:f8-implementer-xhigh",
+      "hooks": [
+        {
+          "type": "command",
+          "command": "python3 -I /root/.claude/hooks/f8-handoff-check.py",
+          "timeout": 20
+        }
+      ]
+    },
+    {
       "hooks": [
         {
           "type": "command",

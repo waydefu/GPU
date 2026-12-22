@@ -616,7 +616,8 @@ class Policy(Base):
     def test_21_level_is_the_table_without_the_experiment(self):
         """Design 14.10: with the default parameters an implement or test dispatch that the experiment could have drawn (first
         attempt, task key, tool_use_id, normal risk, no model named) gets the level of its kind, as a dispatch outside it did."""
-        good = "Worktree: .claude/worktrees/wt1\nInterface: f(x)\nCheck: python3 -m unittest scripts/test_x.py"
+        good = ("Goal: x is shorter\nWorktree: .claude/worktrees/wt1\nScope: scripts/x.py\nInterface: f(x)\n"
+                "Check: python3 -m unittest scripts/test_x.py")
         for kind in ("implement", "test"):
             for i in range(60):
                 rc, d, _ = self.decide(f"{kind}: x", prompt=good, params=REAL_PARAMS, tool_use_id=f"{kind}{i}")
@@ -1328,11 +1329,12 @@ class ReviewMajor(Base):
         def pair(did, **kw):
             return self.run_row(did, 2, assign="incumbent", **kw)                    # rows of the retired experiment still read
         opus, haiku, nores, oldrev, good = (pair(f"d-{i}") for i in range(5))
-        opus[1]["model_resolved"], haiku[1]["model_resolved"] = "claude-opus-5-5", "claude-haiku-5-5"
+        epoch = self.base["policy"]["model_epoch"]                                    # a model change edits the parameters only
+        opus[1]["model_resolved"], haiku[1]["model_resolved"] = epoch["opus"], epoch["haiku"]
         nores.pop()
         oldrev[0]["policy_rev"] = "000000000000"
         chal = self.run_row("d-5", 4)
-        chal[1]["model_resolved"] = "claude-sonnet-5-5"                                # the override did not take effect
+        chal[1]["model_resolved"] = epoch["sonnet"]                                # the override did not take effect
         rows = sum((opus, haiku, nores, oldrev, good, chal), [])
         rows += [{"v": 2, "ev": "outcome", "ts": NOW, "ref": f"d-{i}", "outcome": "review_approve"} for i in range(6)]
         rep = self.learn_of(rows)
@@ -1551,7 +1553,8 @@ class Brief(Base):
         self.assertTrue(line.startswith("[f8-route] "), line)
         self.assertLessEqual(len(line), 400)
         self.assertNotIn("\n", line)
-        self.assertIn("NEEDS_SPEC", line)
+        self.assertIn("answer with F8-BRIEF: UNCLEAR", line)
+        self.assertNotIn("NEEDS_SPEC", line)                                  # one name for one thing
         self.assertIn(f"This brief names no {missing}.", line)
 
     def test_a_full_brief_proceeds(self):
@@ -1677,7 +1680,6 @@ class Brief(Base):
         del p["brief"]                                                    # an older parameter file: the default applies
         rc, d, _ = self.decide("implement: x", prompt=self.BARE, params=self.write_params(p, "old.json"))
         self.assertEqual((rc, d["hold"]["reason"], d["hold"]["max_retries"]), (1, "brief", 2))
-        self.assertEqual(json.load(open(REAL_PARAMS))["brief"], dict(self.ON, _provenance=mock.ANY))
         for bad in ({"kinds": ["implement", "fix"]}, {"max_holds": 9}, {"max_holds": True}, {"hold": "yes"}, {"kinds": "implement"}):
             rc, _, err = self.run_cli(["--list", "--params", self.params(**bad)])
             self.assertEqual(rc, 2, bad)
@@ -1721,7 +1723,7 @@ class Brief(Base):
 
     def test_n_status_line_names_the_labels(self):
         out = self.run_cli(["status-line", "--params", self.pf])[1]
-        for want in ("Worktree:", "Interface:", "Check:", "held"):
+        for want in ("Goal:", "Output:", "Scope:", "Worktree:", "Interface:", "Check:", "held"):
             self.assertIn(want, out)
 
     def test_o_unreadable_ledger_never_holds_for_the_brief(self):
@@ -1730,6 +1732,193 @@ class Brief(Base):
         rc, d, _ = self.decide("implement: x", prompt=self.BARE)
         self.assertEqual((rc, d["brief_gaps"]), (0, self.ALL))
         self.assert_note(d["skills_line"], "Worktree, Interface, Check")
+
+
+class BriefByKind(Base):
+    """The shape of `brief` with parts per group of kinds, and the agent type of the kind (2026-12-22). Real parameters."""
+    BARE = "make the status line shorter"
+    SHA = "50d29d8334a4" + "0" * 28
+    JUDGE = "Goal: is x safe\nScope: scripts/, not docs/\nOutput: findings with file:line"
+    WRITER = ("Goal: the line is shorter\nWorktree: .claude/worktrees/wt1\nScope: scripts/x.py\nInterface: unchanged\n"
+              "Check: `python3 -B scripts/test_x.py`")
+    GROUPS = {"implement test": ["goal", "worktree", "scope", "interface", "check"],
+              "counter-check doc-compare root-cause security audit ci research-lead design blind-test": ["goal", "scope", "output"],
+              "find inventory log checklist read git-trace explore": ["goal", "output"], "review": ["sha40"]}
+
+    def setUp(self):
+        super().setUp()
+        self.base["brief"] = json.load(open(REAL_PARAMS))["brief"]
+        self.pf = self.write_params(self.base)
+
+    def go(self, kind, typ=None, prompt=BARE, **kw):
+        return self.decide(f"{kind}: x", typ=typ or self.base["kinds"][kind][1], prompt=prompt, **kw)[:2]
+
+    def drow(self, d):
+        return next(r for r in self.rows() if r["ev"] == "decide" and r["id"] == d["id"])
+
+    def test_the_shipped_groups(self):
+        """The table of the plan, spelled out: which lines each kind must have."""
+        seen = set()
+        for kinds, parts in self.GROUPS.items():
+            for kind in kinds.split():
+                seen.add(kind)
+                rc, d = self.go(kind, session=kind)
+                self.assertEqual((rc, d["hold"]["reason"], d["brief_gaps"]), (1, "brief", parts), kind)
+        self.assertEqual(seen, set(self.base["kinds"]))
+        for kind in seen:                                                            # green: a full brief to the right agent
+            prompt = {"implement": self.WRITER, "test": self.WRITER, "review": f"git diff {self.SHA}"}.get(kind, self.JUDGE)
+            rc, d = self.go(kind, prompt=prompt, session="full")
+            self.assertEqual((rc, d["brief_gaps"], self.drow(d)["type_mismatch"]), (0, [], False), kind)
+
+    def test_1_a_worktree_path_is_not_a_goal(self):
+        rc, d = self.go("implement", prompt="work in .claude/worktrees/wt1\nInterface: f(x)\nCheck: pytest")
+        self.assertEqual((rc, d["hold"]["reason"], d["brief_gaps"]), (1, "brief", ["goal", "scope"]))
+        t = d["hold"]["text"]
+        self.assertIn("this implement brief has no Goal, Scope line.", t)
+        self.assertEqual([ln.split(":")[0].strip() for ln in t.split("\n") if ln.startswith("  ")], ["Goal", "Scope"])
+        self.assertIn("Nothing was started.", t)
+        self.assertNotIn("subagent_type", t)
+
+    def test_2_a_lookup_is_held_twice_a_session(self):
+        prompt = "Output: a list"
+        rc, d = self.go("read", prompt=prompt)
+        self.assertEqual((rc, d["class"], d["brief_gaps"]), (1, "readonly", ["goal"]))
+        self.assertEqual(self.go("find", prompt=prompt)[0], 1)                       # another kind has a count of its own
+        self.assertEqual(self.go("read", prompt=prompt)[0], 1)
+        self.assertEqual(self.go("read", prompt=prompt, session="s2")[0], 1)         # and so has another session
+        rc, d = self.go("read", prompt=prompt)
+        self.assertEqual((rc, d["decision"], d["brief_gaps"], d["skills_line"]), (0, "proceed", ["goal"], None))
+        self.assertEqual(self.go("find", prompt=prompt)[0], 1)
+        self.assertEqual(self.go("find", prompt=prompt)[0], 0)
+
+    def test_3_the_wrong_agent_is_named_with_the_right_one(self):
+        rc, d = self.go("audit", "f8-reviewer", self.JUDGE)
+        self.assertEqual((rc, d["hold"]["reason"], d["brief_gaps"]), (1, "brief", ["role"]))
+        self.assertIn('kind audit goes to f8-analyst: send it again with subagent_type "f8-analyst"', d["hold"]["text"])
+        self.assertNotIn("Add what is missing", d["hold"]["text"])
+        rc, d = self.go("audit", "f8-reviewer", "Goal: x")                           # one message for both
+        self.assertEqual((rc, d["brief_gaps"]), (1, ["scope", "output", "role"]))
+        self.assertIn("this audit brief has no Scope, Output line; kind audit goes to f8-analyst: send it again", d["hold"]["text"])
+        self.assertTrue(self.drow(d)["type_mismatch"])
+
+    def test_4_a_wrong_agent_is_let_through_as_itself(self):
+        got = [self.go("test", "f8-visual-qa", self.WRITER) for _ in range(3)]
+        self.assertEqual([rc for rc, _ in got], [1, 1, 0])
+        self.assertIn('subagent_type "f8-implementer"', got[0][1]["hold"]["text"])
+        d = got[2][1]
+        self.assertEqual((d["class"], d["type"], d["brief_gaps"], d["skills_line"]), ("readonly", None, ["role"], None))
+        r = self.drow(d)
+        self.assertEqual((r["type"], r["class"], r["type_mismatch"], r["type_applied"]), ("f8-visual-qa", "readonly", True, None))
+        for x in ("test+1", "test+3"):                                               # an escalated one is no implementer either
+            for i in range(3):
+                d = self.decide(f"{x}: x", typ="f8-visual-qa", prompt=self.WRITER, session=x)[1]
+                self.assertNotIn("implementer", d["type"] or "")
+                self.assertEqual(d["class"], "readonly")
+
+    def test_5_who_is_not_held_for_the_type(self):
+        full = self.JUDGE + "\nNeeds: full-tools the calendar connector"
+        for typ, prompt in (("web-fetch", self.JUDGE), ("claude-code-guide", self.JUDGE), ("statusline-setup", self.JUDGE),
+                            ("general-purpose", full), ("general-purpose", self.JUDGE + "\n- **Needs:** `full-tools` the MCP"),
+                            ("general-purpose", self.JUDGE + "\nNeeds: full-tools，需要 MCP"),
+                            ("general-purpose", self.JUDGE + "\nNeeds：full-tools（需要 MCP）"),
+                            ("wu-implementer", self.JUDGE), ("f8-route:f8-scout-high", self.JUDGE)):
+            rc, d = self.go("explore", typ, prompt)
+            self.assertEqual((rc, d["brief_gaps"]), (0, []), typ)
+            self.assertEqual(self.drow(d)["type_mismatch"], True, typ)               # the ledger still says so
+        for typ, prompt in (("general-purpose", self.JUDGE), ("claude", self.JUDGE), ("claude", full), ("Explore", self.JUDGE),
+                            ("general-purpose", self.JUDGE + "\nNeeds: full-tools"),         # no reason
+                            ("general-purpose", self.JUDGE + "\nNeeds: full-tools <reason>"),
+                            ("general-purpose", self.JUDGE + "\nNeeds: full-tools - <reason>"),
+                            ("general-purpose", self.JUDGE + "\nNeeds: full-tools `<reason>`."),
+                            ("general-purpose", self.JUDGE + "\nNeeds: full-tools —\nmore"),
+                            ("f8-route:f8-implementer-high", self.JUDGE)):
+            rc, d = self.go("explore", typ, prompt, session=typ + str(len(prompt)))
+            self.assertEqual((rc, d["brief_gaps"]), (1, ["role"]), typ + prompt[-20:])
+
+    def test_5_a_workflow_agent_is_neither_held_nor_told(self):
+        wf = {"run": "r1", "index": 0}
+        rc, d = self.go("explore", "workflow-subagent", workflow=wf)
+        self.assertEqual((rc, d["brief_gaps"], d["skills_line"], d["class"]), (0, ["goal", "output"], None, "readonly"))
+        self.assertTrue(self.drow(d)["type_mismatch"])
+        rc, d = self.go("audit", "f8-reviewer", workflow=wf)
+        self.assertEqual((rc, d["brief_gaps"], d["skills_line"]), (0, ["goal", "scope", "output"], None))
+        rc, d = self.go("implement", "workflow-subagent", workflow=wf)               # a writer is told, as before
+        self.assertEqual(rc, 0)
+        self.assertIn("This brief names no Goal, Worktree, Scope, Interface, Check.", d["skills_line"])
+        self.assertLessEqual(len(d["skills_line"]), 400)
+
+    def test_6_a_review_names_its_commit(self):
+        for prompt in ("review the branch", f"git diff {self.SHA[:12]}", f"x{self.SHA}0"):
+            rc, d = self.go("review", prompt=prompt, session=prompt)
+            self.assertEqual((rc, d["brief_gaps"]), (1, ["sha40"]), prompt)
+            self.assertIn("this review brief has no 40-character commit. Nothing was started.", d["hold"]["text"])
+        self.assertEqual(self.go("review", prompt=f"git diff {self.SHA}..{self.SHA}")[0], 0)
+
+    def test_7_a_fault_in_the_check_keeps_the_protection(self):
+        for name in ("brief_parts", "role_gap", "brief_holds"):
+            with self.subTest(name), mock.patch.object(R, name, side_effect=RuntimeError("SECRET")):
+                rc, d, err = self.decide("audit: x", typ="f8-reviewer", prompt=self.BARE)
+                self.assertEqual((rc, d["decision"], d["model"], d["brief_gaps"]), (0, "proceed", "opus", None))
+                self.assertIn("policy failed: RuntimeError", err)
+                rc, d, _ = self.decide("audit: x", typ="f8-reviewer", prompt=self.BARE, mem=1000)
+                self.assertEqual((rc, d["hold"]["reason"]), (1, "mem_floor"))
+
+    def test_8_the_older_shape_asks_writers_only(self):
+        self.base["brief"] = {"kinds": ["implement", "test"], "hold": True, "max_holds": 2}
+        self.pf = self.write_params(self.base)
+        for kind, typ in (("audit", "f8-reviewer"), ("read", "f8-scout"), ("review", "f8-reviewer"), ("test", "f8-visual-qa")):
+            rc, d = self.go(kind, typ)
+            self.assertEqual((rc, d["brief_gaps"]), (0, None), kind)
+        rc, d = self.go("implement")
+        self.assertEqual(d["hold"]["text"], (
+            "f8-route HOLD brief: this implement brief has no Worktree, Interface, Check line. Nothing was started. "
+            "Add what is missing and dispatch again:\n"
+            "  Worktree: <the linked worktree the agent works in>\n"
+            "  Interface: <files, exported names, signatures, error-message keywords the work must produce; or \"unchanged\">\n"
+            "  Check: <the test file or command that must pass; or \"none: why nothing mechanical can check it\">\n"
+            f"[{d['id']}]"))                                                          # byte for byte the text of 50d29d8
+
+    def test_9_an_unclear_answer_is_no_failure(self):
+        prompt = self.WRITER
+        did = self.go("implement", prompt=prompt)[1]["id"]
+        key = self.drow({"id": did})["feat"]["task_key"]
+        for sent, kept in ((True, True), (False, False), (None, None), ("yes", None), (1, None)):
+            self.run_cli(["note", "finish", "--params", self.pf], json.dumps({"session": "s1", "id": did, "unclear": sent}))
+            self.assertIs(self.rows()[-1]["unclear"], kept)
+        self.assertEqual(self.outcomes(), [])
+        self.assertEqual(R.standing_failures(self.rows(), key, self.base), (None, 0))
+        d = self.go("implement", prompt=prompt)[1]
+        self.assertEqual((d["level"], d["failed_auto"]), (2, 0))
+        row = dict(self.rows()[-2], unclear="yes")
+        self.assertEqual((R.row_problem(row), R.row_problem(dict(row, unclear=True))), ("malformed", None))
+
+    def test_labels(self):
+        g = R.brief_gaps
+        parts = ("goal", "scope", "output")
+        self.assertEqual(g("目的：a\n範圍：b\n輸出：c", "", None, parts), [])
+        self.assertEqual(g("- **Goal:** a\n2. scope: b\nOUTPUT: c", "", None, parts), [])
+        self.assertEqual(g("Goal:\nScope: b\nGoals: x\nOutput: <the form>", "", None, parts), ["goal", "output"])
+        t = self.go("implement")[1]["hold"]["text"]                                  # the template pasted back states nothing
+        self.assertEqual(g(t, "", None, ("goal", "worktree", "scope", "interface", "check")), ["goal", "worktree", "scope", "interface", "check"])
+
+    def test_bad_parameters(self):
+        good = self.base["brief"]
+        def shape(**kw):
+            return dict(copy.deepcopy(good), **kw)
+        less = copy.deepcopy(good["groups"])
+        less["lookup"].remove("find")
+        twice = copy.deepcopy(good["groups"])
+        twice["lookup"].append("audit")
+        for bad in (shape(parts={"writer": ["goal"]}), shape(parts=dict(good["parts"], review=["sha"])), shape(parts=dict(good["parts"], review=[])),
+                    shape(groups=less), shape(groups=twice), shape(groups=None), shape(max_holds=9)):
+            self.base["brief"] = bad
+            rc, _, err = self.run_cli(["--list", "--params", self.write_params(self.base, "bad.json")])
+            self.assertEqual(rc, 2, bad)
+            self.assertIn("bad parameters: ValueError: brief", err, bad)
+        self.base["brief"] = good
+        for ex in ("web-fetch", [1], [""]):
+            self.base["role_exempt"] = ex
+            self.assertEqual(self.run_cli(["--list", "--params", self.write_params(self.base, "bad.json")])[0], 2, ex)
 
 
 class Core1213(Base):
@@ -2124,7 +2313,7 @@ class Audit1219(Base):
     def test_audit_is_security_under_another_name(self):
         p = self.base
         self.assertEqual(p["kinds"]["audit"], p["kinds"]["security"])
-        self.assertEqual(p["kinds"]["audit"][1], "f8-reviewer")
+        self.assertEqual(p["kinds"]["audit"][1], "f8-analyst")
         self.assertEqual(p["policy"]["kind_phase"]["audit"], p["policy"]["kind_phase"]["security"])
         self.assertIn("audit", p["policy"]["floor_kinds"])
         ks = list(p["kinds"])

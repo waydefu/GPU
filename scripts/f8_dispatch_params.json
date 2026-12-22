@@ -6,21 +6,21 @@
     "inventory": [1, "f8-scout", false],
     "log": [1, "f8-scout", false],
     "checklist": [1, "f8-scout", false],
-    "counter-check": [1, "f8-scout", false],
+    "counter-check": [1, "f8-analyst", false],
     "read": [2, "f8-scout", false],
-    "doc-compare": [2, "f8-scout", false],
+    "doc-compare": [2, "f8-analyst", false],
     "git-trace": [2, "f8-scout", false],
     "explore": [2, "f8-scout", false],
     "implement": [2, "f8-implementer", true],
     "test": [2, "f8-implementer", true],
     "review": [5, "f8-reviewer", false],
     "blind-test": [5, "f8-visual-qa", false],
-    "root-cause": [5, "f8-reviewer", false],
-    "security": [5, "f8-reviewer", false],
-    "audit": [5, "f8-reviewer", false],
-    "ci": [5, "f8-reviewer", false],
-    "research-lead": [5, "f8-reviewer", false],
-    "design": [5, "f8-implementer", true]
+    "root-cause": [5, "f8-analyst", false],
+    "security": [5, "f8-analyst", false],
+    "audit": [5, "f8-analyst", false],
+    "ci": [5, "f8-analyst", false],
+    "research-lead": [5, "f8-analyst", false],
+    "design": [5, "f8-analyst", false]
   },
   "kind_aliases": {
     "research": "research-lead",
@@ -28,12 +28,14 @@
   },
   "params_schema": 1,
   "agent_classes": {
-    "f8-scout": "readonly", "f8-reviewer": "readonly", "f8-visual-qa": "readonly", "Explore": "readonly", "Plan": "readonly", "claude-code-guide": "readonly", "web-fetch": "readonly", "f8-implementer": "writer",
+    "f8-scout": "readonly", "f8-analyst": "readonly", "f8-reviewer": "readonly", "f8-visual-qa": "readonly", "Explore": "readonly", "Plan": "readonly", "claude-code-guide": "readonly", "web-fetch": "readonly", "f8-implementer": "writer",
     "*": "writer",
-    "_provenance": "the agent files in ~/.claude/agents (scouts, reviewers and visual-qa do not write); an unknown type, and a workflow agent without a kind, take the lower cap (design 5.3)"
+    "_provenance": "the agent files in ~/.claude/agents (scouts, analysts, reviewers and visual-qa do not write); an unknown type, and a workflow agent without a kind, take the lower cap (design 5.3)"
   },
+  "role_exempt": ["web-fetch", "claude-code-guide", "statusline-setup"],
+  "_provenance_role_exempt": "agent types that stand in for a host tool: no kind goes to them, so the role part of the brief check leaves them alone. decide rows from 2026-12-10 to 2026-12-21: 44 of 580 direct dispatches named another type than kinds, these three not counted",
   "type_effort": {
-    "f8-implementer": "medium", "f8-scout": "medium", "f8-reviewer": "high", "f8-visual-qa": "high",
+    "f8-implementer": "medium", "f8-scout": "medium", "f8-analyst": "high", "f8-reviewer": "high", "f8-visual-qa": "high",
     "_provenance": "effort: of docs/local-context/subagent/agent-f8-*.md; a drift test compares them (test 15)"
   },
   "effort_variants": {
@@ -41,7 +43,8 @@
     "f8-scout": {"high": "f8-route:f8-scout-high", "xhigh": "f8-route:f8-scout-xhigh"},
     "f8-visual-qa": {"xhigh": "f8-route:f8-visual-qa-xhigh"},
     "f8-reviewer": {},
-    "_provenance": "design 5.4: the reviewer is never rewritten (the review ledger accepts only that exact type); the variant files ship with slice B"
+    "f8-analyst": {},
+    "_provenance": "design 5.4: the reviewer is never rewritten (the review ledger accepts only that exact type); the analyst has no variant (14.12: no new variant), its caller names effort xhigh; the variant files ship with slice B"
   },
   "heavy": {
     "floor_mb": 1500, "ramp_s": 120, "wait_s": 900, "slots": 2, "info_max_age_s": 21600,
@@ -112,8 +115,16 @@
                "verify|w": {"skills": ["verification-integrity"]}
              },
              "_provenance": "apply_types: empty since 2026-12-15 (user decision). The suggestion line was a hint the worker had to act on: since 2026-12-08, 419 subagents loaded a catalog skill 10 times. f8-implementer now preloads its skills through `skills:` in its definition (core-src/claude-agents/f8-implementer.md), so no dispatch gets the line; the table stays for the ledger and for f8-route plan. Before: [f8-implementer, general-purpose, workflow-subagent], design 5.5, the population the worker bootstrap addressed. max: three names at most. table (design 14.10): the answers of agent-skills router/worker-cli.mjs of the installed plugin at commit dd852216cd6c8b3b421e800f8bd6e574a6f26200, run read-only on 2026-12-13 with {phase, writes, risk, size} and no task facts (source phase-default) for every phase of policy.kind_phase, writes true and false, risk medium and high, size single, multi and large: 72 calls. The skills varied only by phase and writes (key <phase>|w for a writer, |r for a reader); the mode only for implement|w, by risk and size: lite at medium risk and size single, else full (mode key <risk>|<size>, * for the rest). Order: verification-integrity and safe-git-ci-discipline moved first, the rest in the worker's order, so that the cut to max keeps them"},
-  "brief": {"kinds": ["implement", "test"], "hold": true, "max_holds": 2,
-            "_provenance": "E1 (evidence/session/agent-config/e1-pilot-20261205/RESULT.md): the same three tasks passed 2/9 when the brief did not state the interface and the check, 9/9 when it did; 6 of 21 implement dispatches in the ledger named neither a worktree nor a check. max_holds 2 is an assumption, not measured: it bounds how often one session is sent back in a row before the worker is told instead (fail open)"},
+  "brief": {"hold": true, "max_holds": 2,
+            "parts": {"writer": ["goal", "worktree", "scope", "interface", "check"],
+                      "judgement": ["goal", "scope", "output"],
+                      "lookup": ["goal", "output"],
+                      "review": ["sha40"]},
+            "groups": {"writer": ["implement", "test"],
+                       "judgement": ["counter-check", "doc-compare", "root-cause", "security", "audit", "ci", "research-lead", "design", "blind-test"],
+                       "lookup": ["find", "inventory", "log", "checklist", "read", "git-trace", "explore"],
+                       "review": ["review"]},
+            "_provenance": "parts and groups: 2026-12-22, the user's requirement that a brief leaves nothing to guess, not a measured failure (design 14.12); the older shape was a list of kinds asked for worktree, interface and check. To go back, write that shape again. E1 (evidence/session/agent-config/e1-pilot-20261205/RESULT.md): the same three tasks passed 2/9 when the brief did not state the interface and the check, 9/9 when it did; 6 of 21 implement dispatches in the ledger named neither a worktree nor a check. max_holds 2 is an assumption, not measured: it bounds how often one session is sent back in a row before the worker is told instead (fail open)"},
   "device_skills": {},
   "mem_tiers": [
     {"floor_mb": 4500, "readonly": 12, "writer": 5, "external": 2, "no_browser": true},
