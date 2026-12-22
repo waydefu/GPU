@@ -62,3 +62,4 @@
 | `local-bin/antigravity-hub-zh` | Antigravity 繁中介面＋用量 HUD |
 | `local-bin/cursor-gpu` | Cursor GPU 版（Turnip／Zink） |
 | `local-bin/hermes-gpu`、`hermes-browser-gpu`、`hermes-hud` | Hermes 軟體算圖版、GPU 瀏覽器、用量 HUD 版 |
+| `../f8-night/f8-night-gate`、`../f8-night/f8-night-next` | 過夜接力的關卡與判斷下一步的程式，見 `../f8-night/README.md`；兩支都在 `release.json` 的 `live-tools` 裡：`f8-deploy` 只回報差異，不會寫入 |
