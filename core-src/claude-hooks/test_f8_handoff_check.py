@@ -11,6 +11,7 @@ import sys
 import tempfile
 import time
 import unittest
+import unittest.mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 HOOK = os.path.join(HERE, "f8-handoff-check.py")
@@ -181,12 +182,65 @@ class HandoffCheck(unittest.TestCase):
             again = self.good() + [{"type": "user", "message": {"content": text}}]
             self.assertEqual(self.gaps(handoff(self.sha), again), want)
 
+    def test_the_worktree_by_another_name(self):
+        """RED: an edit after the checks is seen whichever way the brief or the call spells the path."""
+        link = self.d + "/link"
+        os.symlink(self.repo, link)
+        for path in (link, self.d + "/../repo", self.repo):
+            self.brief = f"Worktree: {path}\nCheck: `{T1}`\n"
+            for edited in (self.repo, link):
+                self.assertEqual(self.gaps(handoff(self.sha, [T1]), self.bash(T1) + self.edit(path=edited + "/a.py")), ["check-stale"])
+        self.brief = f"Worktree: {self.repo}、x\nCheck: `{T1}`\n"  # no worktree there: b is unknown, and no edit is let off
+        self.assertEqual(self.gaps(handoff(self.sha, [T1]), self.bash(T1) + self.edit(), unknown="b"), ["check-stale"])
+
+    def test_slow_git_makes_no_edit_count_that_would_not(self):
+        """RED: with git timed out, item b is unknown, but the path is still the one of the brief."""
+        later = self.good() + self.edit("Write", self.d + "/msg.txt")
+        stub = self.d + "/bin"
+        os.mkdir(stub)
+        with open(stub + "/git", "w") as fh:
+            fh.write("#!/bin/sh\nexec sleep 30\n")
+        os.chmod(stub + "/git", 0o755)
+        with unittest.mock.patch.dict(os.environ, PATH=stub + ":" + os.environ["PATH"]), \
+                unittest.mock.patch.object(HC, "GIT_TIMEOUT", 0.2):
+            path = self.d + "/t.jsonl"
+            with open(path, "w") as fh:
+                fh.write("\n".join(json.dumps(r) for r in [{"type": "user", "message": {"content": self.brief}}] + later))
+            row = HC.judge({"last_assistant_message": handoff(self.sha)}, path)
+        self.assertEqual((row["gaps"], row["unknown"]), ([], ["b"]))
+
+    def test_paths_are_resolved_once_and_may_be_odd(self):
+        many = [{"name": "Edit", "error": None, "path": f"/nowhere/{i}"} for i in range(3000)]
+        with unittest.mock.patch.object(HC.os.path, "realpath", side_effect=os.path.realpath) as real:
+            self.assertEqual(HC.last_edit(many, self.repo), -1)
+        self.assertEqual(real.call_count, 3001)
+        for odd in (self.repo + "/\ud800", self.repo + "/\0a"):
+            self.assertEqual(self.gaps(handoff(self.sha), self.good() + self.edit(path=odd)), ["check-stale"])
+
+    def test_a_run_the_host_moved_to_the_background(self):
+        """Every wording in the transcripts of 2026-12-22; most follow what the command had printed by then."""
+        tail = " Output is being written to: /tmp/x/b1.output. You will be notified."
+        host = ["Command running in background with ID: b1.", "Command was moved to the background (ID: b1) after running for 600s.",
+                "Command was moved to the background (ID: b1) after running for 600s, the maximum foreground time.",
+                "Command was moved to the background (ID: b1) so that a message can reach you; it was not interrupted.",
+                "Command did not complete within its 120s timeout and was moved to the background (ID: b1).",
+                "Command was manually backgrounded by user with ID: b1."]
+        for said in [h + tail for h in host] + ["..F..\n" + h + tail for h in host] + ["the log: " + host[1] + tail, "Command moved to the background"]:
+            for content in (said, [{"type": "text", "text": said}]):
+                run = self.bash(T1)
+                run[1]["message"]["content"][0]["content"] = content
+                want = "d" if tail in said and not said.startswith("the log") else ""
+                self.assertEqual(self.gaps(handoff(self.sha), self.edit() + run + self.bash(T2), unknown=want), [])
+
     def test_a_background_run_is_not_known_to_have_passed(self):
         run = self.edit() + self.tool("Bash", {"command": T1, "run_in_background": True}) + self.bash(T2)
         self.assertEqual(self.gaps(handoff(self.sha), run, unknown="d"), [])
 
     def test_a_check_line_in_another_form(self):
-        self.assertEqual(self.gaps(handoff(self.sha).replace("exit 0", "exit 0 (12 tests), OK")), [])
+        for end in (" (12 tests), OK", ".", "通過", "，通過", " passed"):
+            self.assertEqual(self.gaps(handoff(self.sha).replace("exit 0", "exit 0" + end)), [])
+        for end in ("x", ".5"):  # no exit code
+            self.assertEqual(self.gaps(handoff(self.sha).replace("exit 0", "exit 0" + end), unknown="d"), ["check-unlisted"])
         self.brief = f"Worktree: {self.repo}\nCheck: none: a text change\n"
         self.assertEqual(self.gaps(handoff(self.sha, [T1]).replace("=> exit 0", "passed"), unknown="cd"), [])
 
@@ -217,10 +271,10 @@ class HandoffCheck(unittest.TestCase):
         old, HC.GIT_TIMEOUT = HC.GIT_TIMEOUT, 0.2
         path, os.environ["PATH"] = os.environ["PATH"], slow + ":" + os.environ["PATH"]
         try:
-            self.assertEqual(HC.compare_commit("0" * 40, self.repo), ([], False))
+            self.assertEqual(HC.compare_commit("0" * 40, self.repo), ([], False, self.repo))
         finally:
             HC.GIT_TIMEOUT, os.environ["PATH"] = old, path
-        self.assertEqual(HC.compare_commit("0" * 40, self.repo), (["commit-missing"], True))
+        self.assertEqual(HC.compare_commit("0" * 40, self.repo), (["commit-missing"], True, self.repo))
         # no result for the call
         self.assertEqual(self.gaps(good, self.edit() + self.bash(T1, result=False) + self.bash(T2), unknown="d"), [])
         # no path, a path that is no worktree, a Check: without a command

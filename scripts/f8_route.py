@@ -75,7 +75,7 @@ BRIEF_TEMPLATE = {
 BRIEF_TEMPLATE_OLD = dict(BRIEF_TEMPLATE, check="Check: <the test file or command that must pass; or \"none: why nothing mechanical can check it\">")
 SHA40_RE = re.compile(r"(?<![0-9a-f])[0-9a-f]{40}(?![0-9a-f])")       # as f8-review-record.py reads the commits a brief names
 # `Needs: full-tools <reason>`: a general-purpose agent on purpose. The template's own <reason> is no reason.
-NEEDS_RE = re.compile(r"^[ \t>*#-]*(?:\*\*)?needs(?:\*\*)?[ \t]*[:：](?:\*\*)?[ \t]*`?full-tools`?[ \t:：,-]+(?!<[^<>\n]*>[ \t\r]*$)[^\s:：,-]", re.I | re.M)
+NEEDS_RE = re.compile(r"^[ \t>*#-]*(?:\*\*)?needs(?:\*\*)?[ \t]*[:：](?:\*\*)?[ \t]*`?full-tools`?(?![^\w\n]*<[^<>\n]*>[^\w\n]*$)[^\w\n]+\w", re.I | re.M)
 SLUG_RE = re.compile(r"[^A-Za-z0-9_.:-]")
 SKILL_ID_RE = re.compile(r"[a-z0-9-]{1,64}")
 HEX_RE = re.compile(r"[0-9a-f]{7,40}")
