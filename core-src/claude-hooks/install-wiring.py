@@ -13,8 +13,8 @@ What it does, in order (any failure stops before settings.json is touched):
      key with the manifest and sets the one "env" key CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS to the largest read-only plus
      writer cap of the memory tiers in scripts/f8_dispatch_params.json, a static backstop under f8-route
      (docs/F8-ROUTE-DESIGN-20261210.md, section 1, item 7, and section 6); an "env" that is not an object is refused; atomic rename, every other key, every other env entry and their order kept.
-Binaries (f8-redline, f8-lang-guard) and f8-review-record.py are installed by their own installers; this script
-only checks that the files the manifest runs exist.
+Binaries (f8-redline, f8-lang-guard) are installed by their own installers; this script only checks that the files
+the manifest runs exist.
 
 Rollback: copy the printed settings.json backup back over ~/.claude/settings.json, and delete
 ~/.config/rtk/pipeline.toml (or put its pipeline.toml.pre-wiring-<time> copy back): with the old wiring that file
@@ -44,6 +44,7 @@ ENV_KEY = "CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS"
 FILES = [("f8-resource-sample.sh", f"{HOOKS}/f8-resource-sample.sh", 0o700),
          ("f8-notify.py", f"{HOOKS}/f8-notify.py", 0o700),
          ("f8-handoff-check.py", f"{HOOKS}/f8-handoff-check.py", 0o700),
+         ("f8-review-record.py", f"{HOOKS}/f8-review-record.py", 0o700),
          ("f8-redline-client", f"{HOOKS}/bin/f8-redline-client", 0o755),
          ("rtk-pipeline.toml", RTK_PIPELINE, 0o600),
          ("claude-settings-hooks.json", MANIFEST, 0o600)]

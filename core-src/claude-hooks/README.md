@@ -152,10 +152,10 @@ All of Claude Code's hooks live in one file, `claude-settings-hooks.json`: it is
 of `~/.claude/settings.json`. Change the wiring there, never by hand in settings.json.
 
 `python3 -I install-wiring.py [--dry-run]` copies the hook scripts this directory owns (`f8-resource-sample.sh`,
-`f8-notify.py`, `f8-handoff-check.py`, `f8-redline-client`) and the manifest (as `~/.claude/hooks/settings-hooks.json`) into place, writes
+`f8-notify.py`, `f8-handoff-check.py`, `f8-review-record.py`, `f8-redline-client`) and the manifest (as `~/.claude/hooks/settings-hooks.json`) into place, writes
 `~/.claude/hooks/DEPLOYED.sha256`, backs up settings.json (`settings.json.pre-wiring-<time>`) and replaces only its
-`hooks` key. It stops before touching settings.json when a file the manifest runs is missing. The binaries and
-`f8-review-record.py` keep their own installers. New sessions pick up the change; rollback is copying the backup back.
+`hooks` key. It stops before touching settings.json when a file the manifest runs is missing. The binaries
+keep their own installers. New sessions pick up the change; rollback is copying the backup back.
 
 `f8-rules check` then verifies (and turns red when any of this drifts):
 
@@ -450,15 +450,14 @@ Records an `f8-reviewer` verdict in the review ledger (`~/.local/state/f8-ship/l
 - Counts only `agent_type` `f8-reviewer` (or `agentType` in the `.meta.json` next to the transcript), only for a pending or requested sha that the reviewer's own task prompt names, and only a verdict on a line of its own (markdown emphasis allowed).
 - The report is the last `SubagentHandback` message in `agent_transcript_path` (on recent Claude Code `last_assistant_message` then holds only closing text), else the last assistant text, else `last_assistant_message`. The last line per sha wins.
 - A reviewer dispatched for a pending or requested sha that stops without a verdict line is sent back once (exit 2, the format on stderr); with `stop_hook_active` it is let go and the entry stays as it was.
+- An APPROVE needs evidence in the transcript: at least 3 tool calls, one of them a look at this change (a Bash command or a `mcp__hybrid2__git_ro` call that names the sha or its base, or `gh pr diff|view <pr>`). Since 2026-12-22 only calls after the first message that names the full sha count, so a resumed reviewer cannot use the calls of its last round. The record keeps `tool_calls` (this round) and `tool_calls_total`.
+- Since 2026-12-22 the record also has `findings` and `counts`, read from the report's `F8-FINDING:` lines by `f8-ship parse-report` (`F8_SHIP_BIN`, else the one on `PATH`; one parser for both clients). When it is missing, takes over 5 s or does not print JSON, both are `null` and the verdict is recorded as before.
+- The verdict has to follow from those lines: a BLOCK without a CONFIRMED blocker or major is `no-findings`, an APPROVE beside one is `approve-with-blocker`. With `gate.mode` `"enforce"` in the sha's `requested` entry the verdict is rejected and the reviewer sent back once; otherwise it is recorded and the entry gets `would_reject`. A report with verdicts for several shas is not checked: the lines do not say whose they are.
+- A report whose first line with text is `F8-BRIEF: UNCLEAR` and that has no verdict line is let go (exit 0) and noted in `review-rejects.jsonl` with the reason `unclear`: the main agent answers the questions and dispatches again.
 - Any error (bad input, unreadable transcript, malformed ledger) is reported on stderr and exits 0: the ledger stays as it was, so the merge gate stays closed rather than open.
 - Not verified yet: whether SubagentStop fires for background subagents (the docs do not say); #99 acceptance 3 is a live run after deployment.
 
-Tests: `python3 test_f8_review_record.py` (10, with red controls; removing any check turns one red). Install (deployment, needs authorization): copy to `/root/.claude/hooks/` and add to `~/.claude/settings.json`:
-
-```json
-"SubagentStop": [{"matcher": "f8-reviewer",
-  "hooks": [{"type": "command", "command": "python3 -I /root/.claude/hooks/f8-review-record.py", "timeout": 10}]}]
-```
+Tests: `python3 test_f8_review_record.py` (with red controls). Installed by `install-wiring.py`, so by `f8-deploy apply`, since 2026-12-22 (by hand before).
 
 ## f8-handoff-check.py (SubagentStop, 2026-12-22)
 
