@@ -4,6 +4,21 @@
 
 It is a seatbelt against mistakes, not a sandbox against an adversary: it judges only the literal command text, never what a called script does.
 
+## When to change the guard (since 2026-12-22)
+
+Change the guard only for one of these, and name the event in the pull request:
+- **a real miss**: a command an agent actually ran (session transcript, `decisions.jsonl`) that crossed a redline and was allowed;
+- **a real false deny**: a denied row in `decisions.jsonl` that should have passed;
+- **a rule the user asks for** after being told in plain words whether any agent has ever run such a command, or a redline that changed. An agent's own list of possible bypasses that the user agreed to without that sentence does not count;
+- **a regression**: a form the base denies and the change allows, or a hang or crash an ordinary command can reach.
+
+A constructed bypass that no agent has run is not a reason to change the guard. Add one line to "Known limits (accepted)" right away: only this README changes, so there is nothing to deploy. A reviewer reports such a bypass as a note, not as a BLOCKER or MAJOR, when the base allows it too. Nothing the guard denies today is loosened by this section.
+
+- **Number it improves:** guard pull requests and their review rounds (7 and 29 in the week of 2026-12-15..21, about 29% of the system's own cost; roughly six tenths of it started from constructed bypasses). The version from before that week's hardening denies 81 of 81 real denied commands too, and of 47,930 distinct commands of 14 days the hardened one adds 20 denies, none of them a real event and 16 of them ordinary commands (`docs/SELF-COST-LEDGER-20261222.md`).
+- **Measured by:** merged pull requests with `redline` in the title and the verdicts of each in the release ledger; false denies with `scripts/f8_guard_report.py --days 14`.
+- **Known gap:** nothing detects a command that was allowed and should have been denied. Such a miss is found by its result: a merged pull request without an approval in the ledger, a deleted directory, a leaked secret.
+- **Withdrawn when:** one real push, merge, delete, leak or publication gets past the guard, whether or not its form is listed under "Known limits". That form is then fixed, and the user decides again about this section.
+
 **v2 (issue #153 S1, VISION principle 8): allow or deny, never ask.** Unattended runs must not stop at a confirmation dialog, so the guard blocks only clearly destructive or redline actions and lets everything else through. Every deny carries a stable id and a class:
 - `catastrophic`: irreversible or a redline. The agent must not retry; the deny is logged for the user, and the user can lift it with a pass (below) unless the id is never overridable.
 - `reroute`: the method is wrong; the message names the right way and the agent corrects itself.
