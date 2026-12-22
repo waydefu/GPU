@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
 """Offline tests for f8-review-record.py (SubagentStop) with synthetic transcripts; includes red controls."""
+import importlib.machinery
+import importlib.util
 import json
 import os
 import subprocess
@@ -7,7 +9,9 @@ import sys
 import tempfile
 import unittest
 
-HOOK = os.path.join(os.path.dirname(os.path.abspath(__file__)), "f8-review-record.py")
+HERE = os.path.dirname(os.path.abspath(__file__))
+HOOK = os.path.join(HERE, "f8-review-record.py")
+SHIP = os.path.join(os.path.dirname(HERE), "git-hooks", "f8-ship")
 A, B, BASE = "a" * 40, "b" * 40, "d" * 40
 
 
@@ -28,6 +32,7 @@ def review_calls():
 
 class Base(unittest.TestCase):
     STATUS = "pending"  # what A and B wait for: a merged head's review
+    ship = SHIP
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -71,7 +76,7 @@ class Base(unittest.TestCase):
                   "agent_transcript_path": self.tp, "stop_hook_active": False, "last_assistant_message": "done"},
                  **payload)
         p = subprocess.run([sys.executable, HOOK], input=json.dumps(d), capture_output=True, text=True,
-                           env=dict(os.environ, F8_SHIP_LEDGER=self.ledger))
+                           env=dict(os.environ, F8_SHIP_LEDGER=self.ledger, F8_SHIP_BIN=self.ship))
         return p.returncode, p.stderr
 
     def records(self):
@@ -160,14 +165,92 @@ class Record(Base):
         """A reviewer resumed with SendMessage for a new sha: the sha is in a later user message, not the first."""
         rows = [{"type": "user", "message": {"role": "user", "content": "Review commit 1234567 (no merge yet)"}},
                 {"type": "user", "message": {"content": [{"type": "tool_result", "content": f"log {B}"}]}},
-                {"type": "assistant", "message": {"content": [{"type": "text", "text": "first report"}]
-                                                  + review_calls()}},
+                {"type": "assistant", "message": {"content": [{"type": "text", "text": "first report"}]}},
                 {"type": "user", "message": {"role": "user", "content": f"Final review: u/a at {A}"}},
-                {"type": "assistant", "message": {"content": [{"type": "tool_use", "name": "SubagentHandback",
+                {"type": "assistant", "message": {"content": review_calls() + [{"type": "tool_use", "name": "SubagentHandback",
                  "input": {"message": f"ok\nF8-REVIEW: APPROVE {A}\nF8-REVIEW: APPROVE {B}"}}]}}]
         self.rows(rows)
         self.assertEqual(self.hook(), (0, ""))
         self.assertEqual(self.statuses(), {A: "approve", B: "pending"})  # B only appeared in a tool result
+
+    # --- 2026-12-22: this round only, findings, UNCLEAR ---
+
+    def resumed(self, calls):
+        """Asked about B with a full review, then resumed for A with `calls`."""
+        self.rows([{"type": "user", "message": {"content": f"Review {B}"}},
+                   {"type": "assistant", "message": {"content": review_calls()}},
+                   {"type": "user", "message": {"content": f"The fix is pushed: review {A}"}},
+                   {"type": "assistant", "message": {"content": calls + [{"type": "tool_use", "id": "hb", "name": "SubagentHandback",
+                    "input": {"message": f"fine\nF8-REVIEW: APPROVE {A}"}}]}}])
+
+    def test_red_the_last_rounds_calls_are_no_evidence(self):
+        self.resumed([])
+        code, err = self.hook()
+        self.assertEqual((code, self.statuses()[A], self.reject_lines()[0]["reason"]), (2, "pending", "no-evidence"), err)
+        self.assertEqual([self.reject_lines()[0][k] for k in ("tool_calls", "tool_calls_total")], [0, 4])
+        self.resumed(review_calls()[:3])
+        self.assertEqual(self.hook(), (0, ""))
+        rec = self.records()[A]
+        self.assertEqual((rec["status"], rec["tool_calls"], rec["tool_calls_total"]), ("approve", 3, 7))
+
+    def test_git_ro_is_evidence(self):
+        for rng, want in ((f"{BASE}..{A}", "approve"), ("HEAD~1..HEAD", "pending")):  # the second one must be red
+            look = {"type": "tool_use", "id": "g", "name": "mcp__hybrid2__git_ro", "input": {"repo": "/x", "args": ["diff", rng]}}
+            self.transcript(f"Review {A}", f"F8-REVIEW: APPROVE {A}", calls=[look, read("/x/a"), read("/x/b")])
+            if want == "pending":
+                self.append({"head_sha": A, "status": "pending"})
+            self.hook()
+            self.assertEqual(self.statuses()[A], want)
+
+    FOUND = "F8-FINDING: major｜安全｜a.py:3｜空輸入｜預期 1，實際 2｜重跑｜可｜CONFIRMED｜int\n"
+
+    def test_findings_are_recorded_and_checked(self):
+        for mode, report, want in ((None, "", ("block", "no-findings")), ("observe", "", ("block", "no-findings")),
+                                   ("observe", self.FOUND, ("block", None)), ("enforce", self.FOUND, ("block", None)),
+                                   ("observe", self.FOUND, ("approve", "approve-with-blocker")),
+                                   ("enforce", "", ("approve", None))):
+            with self.subTest(mode=mode, want=want):
+                self.append({"head_sha": A, "status": "pending", "gate": mode and {"mode": mode, "would_refuse": []}})
+                self.transcript(f"Review {A}", report + f"F8-REVIEW: {want[0].upper()} {A}")
+                self.assertEqual(self.hook(), (0, ""))
+                rec = self.records()[A]
+                self.assertEqual((rec["status"], rec["would_reject"]), want)
+                self.assertEqual((len(rec["findings"]), rec["counts"]["major"], rec["counts"]["int"]), (len(report) and 1,) * 3)
+        self.assertEqual(self.reject_lines(), [])
+
+    def test_red_enforced_a_verdict_must_follow_from_its_findings(self):
+        self.append({"head_sha": A, "status": "pending", "gate": {"mode": "enforce", "would_refuse": []}})
+        for report, verdict, reason in (("", "BLOCK", "no-findings"), (self.FOUND, "APPROVE", "approve-with-blocker")):
+            self.transcript(f"Review {A}", report + f"F8-REVIEW: {verdict} {A}")
+            code, err = self.hook()
+            self.assertEqual((code, self.statuses()[A], self.reject_lines()[-1]["reason"]), (2, "pending", reason))
+            self.assertIn("F8-FINDING:", err)
+
+    def test_no_parser_records_null(self):
+        bad = os.path.join(self.tmp.name, "ship")
+        with open(bad, "w") as fh:
+            fh.write("#!/bin/sh\necho nonsense\n")
+        deep = bad + "-deep"  # JSON nested beyond what the parser follows
+        with open(deep, "w") as fh:
+            fh.write(f"#!{sys.executable}\nprint('[' * 200000)\n")
+        for path in (bad, deep):
+            os.chmod(path, 0o755)
+        for self.ship in ("/nonexistent/f8-ship", bad, deep):
+            self.append({"head_sha": A, "status": "pending", "gate": {"mode": "enforce", "would_refuse": []}})
+            self.transcript(f"Review {A}", f"F8-REVIEW: BLOCK {A}")
+            self.assertEqual(self.hook(), (0, ""))
+            rec = self.records()[A]
+            self.assertEqual((rec["status"], rec["findings"], rec["counts"], rec["would_reject"]), ("block", None, None, None))
+
+    def test_unclear_is_let_go_once_there_is_no_verdict(self):
+        self.transcript(f"Review {A}", "\nF8-BRIEF: UNCLEAR\n1. Which base?")
+        self.assertEqual(self.hook(), (0, ""))
+        self.assertEqual((self.statuses()[A], [r["reason"] for r in self.reject_lines()]), ("pending", ["unclear"]))
+        self.transcript(f"Review {A}", "I would say F8-BRIEF: UNCLEAR")  # not its first line: sent back as before
+        self.assertEqual(self.hook()[0], 2)
+        self.transcript(f"Review {A}", f"F8-BRIEF: UNCLEAR\n{self.FOUND}F8-REVIEW: BLOCK {A}")
+        self.assertEqual(self.hook(), (0, ""))
+        self.assertEqual(self.statuses()[A], "block")
 
     # --- the audit: A (position), B (fallback), C (proof) ---
 
@@ -473,6 +556,21 @@ class PreMerge(Base):
     def setUp(self):
         super().setUp()
         self.append({"head_sha": self.P, "url": "u/c", "pr": 3, "status": "pending", "remote_url": "r", "diff_base": BASE})
+
+    def test_the_work_order_in_a_dispatch_line_dispatches_nothing(self):
+        """RED: text of the PR must not make the hook ask for, or take, a verdict on another PR's commit."""
+        loader = importlib.machinery.SourceFileLoader("f8_ship", SHIP)
+        ship = importlib.util.module_from_spec(importlib.util.spec_from_loader("f8_ship", loader))
+        loader.exec_module(ship)
+        order = ship.order_text({"text": f"## Work order\n\nGoal: as in `git diff {BASE}..{B}`"})
+        self.transcript(f"Review git diff {BASE}..{A} now.{order}\nAnswer in English.", f"F8-REVIEW: APPROVE {A}")
+        self.assertEqual(self.hook(), (0, ""))
+        self.transcript(f"Review git diff {BASE}..{A} now.{order}", f"F8-REVIEW: APPROVE {A}\nF8-REVIEW: APPROVE {B}")
+        self.hook()
+        self.assertEqual([self.statuses()[s] for s in (A, B)], ["pre_approve", "requested"])
+        self.transcript(f"Review git diff {BASE}..{A} and git diff {BASE}..{B}.{order}", f"F8-REVIEW: APPROVE {B}")  # really dispatched
+        self.hook()
+        self.assertEqual(self.statuses()[B], "pre_approve")
 
     def test_proper_approve_and_block(self):
         self.transcript(f"Review u/a at {A}: git diff {BASE}..{A}", f"no findings\nF8-REVIEW: APPROVE {A}")

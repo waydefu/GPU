@@ -227,7 +227,7 @@ class InstallTest(unittest.TestCase):
         os.makedirs(top + "/core-src/claude-hooks")
         os.makedirs(top + "/scripts")
         for n in ("install-wiring.py", "claude-settings-hooks.json", "f8-resource-sample.sh", "f8-notify.py", "f8-handoff-check.py",
-                  "f8-redline-client", "rtk-pipeline.toml"):
+                  "f8-review-record.py", "f8-redline-client", "rtk-pipeline.toml"):
             shutil.copy(os.path.join(D, n), top + "/core-src/claude-hooks/" + n)
         env = dict(os.environ, F8_WIRING_ROOT=self.root)
 
