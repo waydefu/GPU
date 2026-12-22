@@ -239,9 +239,9 @@ class Shift:
     def block(self, why):
         why = " ".join(why.split())
         self.pending(f"卡住：{why}（處理完刪掉 BLOCKED，下一棒會接著做，次數重新算）")
-        self.log("shift", "blocked", why)  # before BLOCKED: the counts start again from here
         with open(self.path("BLOCKED"), "w", encoding="utf-8") as fh:
             fh.write(why + "\n")
+        self.log("shift", "blocked", why)  # after BLOCKED: this line means that the user was asked; counts start again here
 
     # ---- git
     def head(self):
@@ -352,8 +352,10 @@ class Shift:
                 continue
             text = report_of(rec) or "\n".join(json.dumps(f, ensure_ascii=False) for f in rec.get("findings") or [])
             if text:
-                with open(self.path(f"review-{sha[:12]}.md"), "w", encoding="utf-8") as fh:
+                with open(self.path(review_file(sha)), "w", encoding="utf-8") as fh:
                     fh.write(text)
+            elif self.has(review_file(sha)):  # the report of another verdict on this commit
+                os.unlink(self.path(review_file(sha)))
             self.log("review", state, f"#{number} {sha}")
         return found
 
@@ -414,15 +416,15 @@ def blocked_review(s, number, found):
     for sha in reversed(blocked):
         if not yes("merge-base", "--is-ancestor", sha, "HEAD"):
             raise Blocked(f"被退回的 {sha[:12]} 不在分支的歷史裡，看不出有沒有修")
-        if s.changed_since(sha):
-            continue
+        answered = s.changed_since(sha)
         fails = s.count("review", "failed")
-        if fails >= FAILS:
+        if fails >= FAILS and not answered:
             raise Blocked(f"PR #{number} 的審查被退回 {fails} 次。照全域規則先做一次缺陷分類（PR 留言 ## Class analysis）再修")
         if not s.has(review_file(sha)):
             raise Blocked(f"PR #{number} 在 {sha[:12]} 的審查被退回，但找不到報告。知道問題的話，寫進 {s.path(review_file(sha))}")
-        return "fix-review", sha, fix_text(f"審查退回了 {sha}。報告：{s.path(review_file(sha))}\n"
-                                           "每一條能用程式檢查的發現，先加一個會失敗的測試再修。")
+        if not answered:
+            return "fix-review", sha, fix_text(f"審查退回了 {sha}。報告：{s.path(review_file(sha))}\n"
+                                               "每一條能用程式檢查的發現，先加一個會失敗的測試再修。")
     for sha, rec in found.items():
         if rec.get("status") != "pre_approve" or any(r[1:3] == ("shift", "blocked") and sha in r[3] for r in s.lines(every=True)):
             continue  # or the user was asked about this one already
@@ -592,7 +594,7 @@ def ship(s, pr, found):
     except (FileNotFoundError, ValueError):
         said = {}
     now = situation(s, pr, found)
-    again = "merge", short(now), f"執行 f8-night-next merge（合併只經過 f8-ship merge {number}）。"
+    again = "merge", f"{number} {short(now)}", f"執行 f8-night-next merge（合併只經過 f8-ship merge {number}）。"
     if said.get("situation") != now:
         return again
     kind, text = said["kind"], said["text"].strip()
@@ -665,7 +667,10 @@ def decide(s, since):
     if s.dirty():
         return commit_first(s)
     pr = publish(s, pr)
-    return pr if isinstance(pr, tuple) else ship(s, pr, found)
+    if isinstance(pr, tuple):
+        return pr
+    found = s.file_reviews(pr["number"])  # again: a verdict may have come while accept.sh ran
+    return blocked_review(s, pr["number"], found) or ship(s, pr, found)
 
 
 def do_merge(s, since):
@@ -673,7 +678,8 @@ def do_merge(s, since):
     todo = decide(s, since)
     if todo[0] != "merge":
         return todo
-    number, head = s.pr()["number"], s.head()
+    # Nothing slow between decide() and here: it has just read the ledger.
+    number, head = int(todo[1].split()[0]), s.head()
     rc, out, err = net(SHIP, "merge", str(number), final=(3, 4, 5, 6, 7, 9, 10, 11, 12))
     kind = ship_kind(rc, err)
     s.log("merge", "done" if not rc else "error" if kind == "other" else "deferred", f"#{number} {head} 結束碼 {rc}：{last(err) if rc else ''}")

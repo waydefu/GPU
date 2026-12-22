@@ -83,11 +83,7 @@ jobs:
           python3 -B core-src/f8-proot-fast/tests/test_autoshard_judge.py
           python3 -B core-src/f8-proot-fast/tests/test_deploy.py
 
-      - name: Run the tests of the night relay against the real f8-ship
-        timeout-minutes: 4
-        run: python3 -B core-src/f8-night/test_f8_night_next.py
-
-      # A step of its own: about half of the time of the step above, which came within 3 s of its limit.
+      # A step of its own: about half of the time of the offline tests, which came within 3 s of their limit.
       - name: Run f8-ship tests
         timeout-minutes: 4
         run: python3 -B core-src/git-hooks/test_f8_ship.py
@@ -118,3 +114,16 @@ jobs:
           COMPARE_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
           PR_HEAD: ${{ github.event.pull_request.head.sha }}
         run: python3 scripts/check-governance.py freeze
+
+  # A job of its own, beside governance, which came within a minute of its 15. Branch protection asks for governance
+  # only; f8-ship merge waits for every check of the commit, this one included.
+  night-relay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Run the tests of the night relay against the real f8-ship
+        run: python3 -B core-src/f8-night/test_f8_night_next.py

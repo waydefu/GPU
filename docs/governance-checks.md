@@ -17,7 +17,7 @@ python3 scripts/check-governance.py syntax
 
 ## CI 閘門
 
-單一 job `governance`（required status check 名稱，改名前要先改 ruleset）：
+必要檢查是 job `governance`（required status check 名稱，改名前要先改 ruleset）：
 
 | 步驟 | 擋什麼 |
 |---|---|
@@ -30,7 +30,9 @@ python3 scripts/check-governance.py syntax
 
 2026-11-26 稽核提到的「新腳本硬編 `/root/projects/` 警示」沒有實作；`core-src` 本來就記錄手機路徑，不補做。
 
-CI 只回報路徑與類別，不印出命中的值。`governance` 不對 `edited`（改標題、說明或目標分支）重跑：同一個提交出現兩個 `governance` 時，`gh pr checks --watch` 只看較晚開始的那個，另一個還在跑就回報完成（2026-12-21，#288）。改目標分支由另一個工作流程 `governance-retarget`（[設定檔](../.github/workflows/governance-retarget.yml)）只重跑 `freeze`；它不是必要檢查，`f8-ship merge` 在下指令那一刻有任何檢查還在跑或失敗就不合併；但用 `--auto` 排進自動合併後，GitHub 只等 `governance`，所以排進去之後要改目標分支，先取消自動合併。
+同一個檔裡的 job `night-relay` 只跑過夜接力的 `test_f8_night_next.py`（約 3 分鐘），和 `governance` 同時跑，讓 `governance` 離 15 分鐘上限遠一點。它不是必要檢查，但 `f8-ship merge` 會等提交上的每一個檢查，沒過就不合併。
+
+CI 只回報路徑與類別，不印出命中的值。`governance` 不對 `edited`（改標題、說明或目標分支）重跑：同一個提交出現兩個 `governance` 時，`gh pr checks --watch` 只看較晚開始的那個，另一個還在跑就回報完成（2026-12-21，#288）。改目標分支由另一個工作流程 `governance-retarget`（[設定檔](../.github/workflows/governance-retarget.yml)）只重跑 `freeze`；它不是必要檢查，`f8-ship merge` 在下指令那一刻有任何檢查還在跑或失敗就不合併；但用 `--auto` 排進自動合併後，GitHub 只等 `governance`（`night-relay` 失敗也不會擋），所以排進去之後要改目標分支，先取消自動合併。
 
 ## `freeze`：這次變更帶進什麼
 
