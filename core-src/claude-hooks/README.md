@@ -230,8 +230,8 @@ sentence of `last_assistant_message` (headings, code, tables and rules skipped, 
 characters), or `等你決定：<question>` when the reply's last line is a question; without a reply, `這一輪結束了`. The
 number of background tasks still running follows when there are any. StopFailure stays `這一輪因錯誤中斷（<error
 type>）`. The reply's first sentence therefore shows on the notification shade and the lock screen;
-`F8_NOTIFY_PLAIN=1` (in `settings.json` `env`) restores the fixed text and the folder title and reads neither the
-transcript nor the reply. A Stop
+`F8_NOTIFY_PLAIN=1` (in `settings.json` `env`) restores the fixed text and the folder title for every event and
+forwards neither the transcript, the reply nor a Notification's message (which can name a command). A Stop
 less than 15 s (`F8_NOTIFY_MIN_TURN_S`, 0 = off) after the session's last UserPromptSubmit row in the resource ledger
 is not reported, since the user is still at the screen; no such row in the last 256 KiB means a long turn. Known
 limits: the ledger row is written up to about 3 s after the prompt (the sampler reads the battery first), so the
