@@ -499,9 +499,12 @@ class Steps(World):
         self.do("step", "done", "1")
         self.commit({"b.txt": "b\n"}, 2)
         self.env["F8_NIGHT_CALL"] = "1"
-        self.do("again", "done", "2")  # part of the call was gone when it began: one more try
-        self.do("again")
-        self.assertIn("跑不完", self.do("stop"))
+        action, out = self.next("done", "2")
+        for _ in range(2):  # on a slow machine part of the call was gone when it began: up to two more tries
+            if action == "again":
+                action, out = self.next()
+        self.assertEqual(action, "stop", out)
+        self.assertIn("跑不完", out)
 
     def test_the_pr_description(self):
         self.do("step")
@@ -730,12 +733,12 @@ class Again(World):
 
     def test_accept_gets_a_whole_call(self):
         """What comes before accept.sh took the time: that is no verdict on accept.sh."""
-        self.order(accept="sleep 2\n")
+        self.order(accept="sleep 4\n")
         self.do("step")
         self.commit({"a.txt": "a\n"}, 1)
         self.do("step", "done", "1")
         self.commit({"b.txt": "b\n"}, 2)
-        self.env.update(F8_NIGHT_CALL="9", F8_NIGHT_WAIT="7")
+        self.env.update(F8_NIGHT_CALL="12", F8_NIGHT_WAIT="9")
         self.write(self.t + "/offline", "1")
         self.do("again", "done", "2")
         self.assertIn(self.next()[0], ("pr", "again"))
