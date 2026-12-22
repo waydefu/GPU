@@ -1012,7 +1012,8 @@ table, rendered from params) goes to Codex, AGY, Hermes and the roster; Claude's
 
 **Since 2026-12-22** `brief` has `parts` and `groups`, and the check looks at the kind alone (the user's requirement that a brief
 leaves nothing to guess; no fault was measured). What follows this list describes the older shape, a list of `kinds`, which
-`validate` still accepts and which behaves as it did.
+`validate` still accepts and which behaves as it did, except that an empty label straight above one of the new labels now states
+nothing, as it did above the old ones.
 
 - **Parts.** `writer` (implement, test): goal, worktree, scope, interface, check. `judgement` (counter-check, doc-compare, root-cause,
   security, audit, ci, research-lead, design, blind-test): goal, scope, output. `lookup` (find, inventory, log, checklist, read,

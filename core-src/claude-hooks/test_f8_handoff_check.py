@@ -181,12 +181,35 @@ class HandoffCheck(unittest.TestCase):
             again = self.good() + [{"type": "user", "message": {"content": text}}]
             self.assertEqual(self.gaps(handoff(self.sha), again), want)
 
+    def test_the_worktree_by_another_name(self):
+        """RED: an edit after the checks is seen whichever way the brief or the call spells the path."""
+        link = self.d + "/link"
+        os.symlink(self.repo, link)
+        for path in (link, self.d + "/../repo", self.repo):
+            self.brief = f"Worktree: {path}\nCheck: `{T1}`\n"
+            for edited in (self.repo, link):
+                self.assertEqual(self.gaps(handoff(self.sha, [T1]), self.bash(T1) + self.edit(path=edited + "/a.py")), ["check-stale"])
+        self.brief = f"Worktree: {self.repo}、x\nCheck: `{T1}`\n"  # no worktree there: b is unknown, and no edit is let off
+        self.assertEqual(self.gaps(handoff(self.sha, [T1]), self.bash(T1) + self.edit(), unknown="b"), ["check-stale"])
+
+    def test_a_run_the_host_moved_to_the_background(self):
+        for said in ("Command was moved to the background (ID: b1) so that", "Command did not complete within its 120s timeout and was "
+                     "moved to the background (ID: b1).", "the log: Command was moved to the background"):
+            for content in (said, [{"type": "text", "text": said}]):
+                run = self.bash(T1)
+                run[1]["message"]["content"][0]["content"] = content
+                want = "" if said.startswith("the log") else "d"
+                self.assertEqual(self.gaps(handoff(self.sha), self.edit() + run + self.bash(T2), unknown=want), [])
+
     def test_a_background_run_is_not_known_to_have_passed(self):
         run = self.edit() + self.tool("Bash", {"command": T1, "run_in_background": True}) + self.bash(T2)
         self.assertEqual(self.gaps(handoff(self.sha), run, unknown="d"), [])
 
     def test_a_check_line_in_another_form(self):
-        self.assertEqual(self.gaps(handoff(self.sha).replace("exit 0", "exit 0 (12 tests), OK")), [])
+        for end in (" (12 tests), OK", ".", "通過", "，通過", " passed"):
+            self.assertEqual(self.gaps(handoff(self.sha).replace("exit 0", "exit 0" + end)), [])
+        for end in ("x", ".5"):  # no exit code
+            self.assertEqual(self.gaps(handoff(self.sha).replace("exit 0", "exit 0" + end), unknown="d"), ["check-unlisted"])
         self.brief = f"Worktree: {self.repo}\nCheck: none: a text change\n"
         self.assertEqual(self.gaps(handoff(self.sha, [T1]).replace("=> exit 0", "passed"), unknown="cd"), [])
 

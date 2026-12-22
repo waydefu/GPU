@@ -46,10 +46,12 @@ LABEL_RE = re.compile(r"^[ \t>*#-]*(?:\d{1,3}[.)][ \t]*|\[[ xX]\][ \t]*)?(?:\*\*
                       re.I | re.M)
 UNCLEAR_RE = re.compile(r"(?:[ \t\r]*\n)*F8-BRIEF: UNCLEAR[ \t\r]*(?:\n|\Z)")  # as register.ts reads it
 FIELD_RE = re.compile(r"(understood|commit|check|not-run):[ \t]*(.*)")
-CHECK_RE = re.compile(r"`(.+)`[ \t]*=>[ \t]*exit[ \t]+-?\d+(?![\w.]).*")  # words after the exit code are let be
+CHECK_RE = re.compile(r"`(.+)`[ \t]*=>[ \t]*exit[ \t]+-?\d+(?!\d|\.\d|[A-Za-z_]).*")  # words after the exit code are let be
 NOT_RUN_RE = re.compile(r"`(.+)`[ \t]*\|[ \t]*\S.*")
 PATH_RE = re.compile(r"(?<![^\s`])/[^\s`（），；。]*")
 COMPACTED = "This session is being continued from a previous conversation"  # the host's summary, not a brief
+# The host moves a slow command to the background by itself; its result then says so, and is no error.
+MOVED_RE = re.compile(r"Command (?:was|did not complete within [^\n]{1,40} and was) moved to the background")
 WHY = {
     "no-handoff": "the report must end with the F8-HANDOFF section (understood:, commit:, check:, not-run:), no text after it",
     "commit-missing": "commit: must be the full 40-character sha of a commit that exists in the brief's worktree",
@@ -84,7 +86,7 @@ def read_transcript(path):
     """(user texts, last hand-back message, last assistant text, tool calls), as f8-review-record.py reads them.
 
     Tool calls in order: {"name", "command", "path", "error"}; error is None when the transcript does not hold how the call
-    ended (no result, or a command left running in the background)."""
+    ended (no result, or a command left running in the background, by the agent or by the host)."""
     prompts, handback, last, calls, by_id = [], None, None, [], {}
     with open(path, "rb") as fh:
         for raw in fh:
@@ -103,7 +105,11 @@ def read_transcript(path):
                 prompts.extend(t for t in texts if not t.lstrip().startswith(COMPACTED))
                 for b in blocks:
                     call = by_id.get(str(b.get("tool_use_id"))) if b.get("type") == "tool_result" else None
-                    if call and (b.get("is_error") is True or not call["background"]):
+                    said = b.get("content") if call else None
+                    if isinstance(said, list):
+                        said = next((x.get("text") for x in said if isinstance(x, dict)), None)
+                    moved = isinstance(said, str) and MOVED_RE.match(said)
+                    if call and (b.get("is_error") is True or not (call["background"] or moved)):
                         call["error"] = b.get("is_error") is True
             elif rec.get("type") == "assistant":
                 for b in blocks:
@@ -216,13 +222,13 @@ def compare_commit(commit, worktree):
 
 def compare_run(command, calls, worktree):
     """(row, gap or None) of item d for one check: command. calls is None when the transcript could not be read. An edit that
-    failed changed nothing, and one outside the brief's worktree (a commit message in /tmp) does not make a check stale."""
+    failed changed nothing, and one outside the brief's worktree (a commit message in /tmp) does not make a check stale. worktree None: not known, so every edit counts."""
     row = {"command": command[:120], "ran": None, "after_last_edit": None, "ok": None}
     if calls is None:
         return row, None
-    inside = (worktree or "").rstrip("/") + "/"
+    inside = os.path.realpath(worktree or "/").rstrip("/") + "/"
     edited = max((i for i, c in enumerate(calls) if c["name"] in EDITS and c["error"] is not True
-                  and (c["path"].startswith(inside) or not c["path"].startswith("/"))), default=-1)
+                  and (not c["path"].startswith("/") or os.path.realpath(c["path"].replace("\0", "")).startswith(inside))), default=-1)
     runs = [i for i, c in enumerate(calls) if c["name"] == "Bash" and command in c["command"]]
     row["ran"] = bool(runs)
     if not runs:
@@ -272,7 +278,7 @@ def judge(d, path):
     if len(said["check"]) < sum(name == "check" for name, _ in fields):
         row["unknown"].append("d")  # a check: line in another form: not compared, so not passed either
     for command in said["check"]:
-        entry, gap = compare_run(command, calls, worktree)
+        entry, gap = compare_run(command, calls, worktree if judged else None)
         row["checks"].append(entry)
         if gap and gap not in row["gaps"]:
             row["gaps"].append(gap)

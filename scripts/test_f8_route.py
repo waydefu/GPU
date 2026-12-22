@@ -1819,6 +1819,8 @@ class BriefByKind(Base):
         full = self.JUDGE + "\nNeeds: full-tools the calendar connector"
         for typ, prompt in (("web-fetch", self.JUDGE), ("claude-code-guide", self.JUDGE), ("statusline-setup", self.JUDGE),
                             ("general-purpose", full), ("general-purpose", self.JUDGE + "\n- **Needs:** `full-tools` the MCP"),
+                            ("general-purpose", self.JUDGE + "\nNeeds: full-tools，需要 MCP"),
+                            ("general-purpose", self.JUDGE + "\nNeeds：full-tools（需要 MCP）"),
                             ("wu-implementer", self.JUDGE), ("f8-route:f8-scout-high", self.JUDGE)):
             rc, d = self.go("explore", typ, prompt)
             self.assertEqual((rc, d["brief_gaps"]), (0, []), typ)
@@ -1827,6 +1829,8 @@ class BriefByKind(Base):
                             ("general-purpose", self.JUDGE + "\nNeeds: full-tools"),         # no reason
                             ("general-purpose", self.JUDGE + "\nNeeds: full-tools <reason>"),
                             ("general-purpose", self.JUDGE + "\nNeeds: full-tools - <reason>"),
+                            ("general-purpose", self.JUDGE + "\nNeeds: full-tools `<reason>`."),
+                            ("general-purpose", self.JUDGE + "\nNeeds: full-tools —\nmore"),
                             ("f8-route:f8-implementer-high", self.JUDGE)):
             rc, d = self.go("explore", typ, prompt, session=typ + str(len(prompt)))
             self.assertEqual((rc, d["brief_gaps"]), (1, ["role"]), typ + prompt[-20:])
