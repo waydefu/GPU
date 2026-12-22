@@ -98,7 +98,7 @@ def advise(kind, failed, mem_kb, browser=False, cpu_c=None, p=None):
            "limited_by": limits, "expected": p["expected"].get(f"{agent}|{model}|{effort}"),
            "may_dispatch": c["writer" if writes else "readonly"] > 0, "note": None}
     if start + failed > top:
-        out["note"] = f"level {top} already failed: hand the whole batch to fable for one final review, or report to the user"
+        out["note"] = f"level {top} already failed: take the work back into the main session, or report to the user"
     elif failed:
         out["note"] = f"escalated from level {start} after {failed} failed acceptance(s): state the failure in the report"
     return out

@@ -41,14 +41,16 @@ TAIPEI = datetime.timezone(datetime.timedelta(hours=8))
 LIMIT = 0.15
 BUILD_OUT_ENDS = "2027-01-31"
 SYSTEM = ("waydefu-GPU", "agent-skills", "-projects-gpu-")
-PRICES_AS_OF = "2026-12-15"
-# Dollars per million tokens: (input, output, cache read). Source: the claude-api reference bundled with Claude Code
-# 2.1.335 (shared/models.md), read 2026-12-15. `big` applies when the prompt (input + cache) is over 100K tokens.
+PRICES_AS_OF = "2026-12-22"
+# Dollars per million tokens: (input, output, cache read). Source: platform.claude.com/docs/en/about-claude/pricing, read
+# 2026-12-22. `big` applies when the prompt (input + cache) is over 100K tokens.
 PRICES = {
     "claude-fable-5-2": {"base": (8.0, 40.0, 0.20)},
+    "claude-mythos-5-2": {"base": (8.0, 40.0, 0.20)},
+    "claude-opus-5-6": {"base": (4.0, 20.0, 0.20)},
     "claude-opus-5-5": {"base": (4.0, 20.0, 0.20)},
+    "claude-sonnet-5-6": {"base": (2.0, 10.0, 0.10)},
     "claude-sonnet-5-5": {"base": (2.0, 10.0, 0.10)},
-    # shortcut: the reference gives no cache-read price for Haiku 5.5; 0.1x input is assumed (under 1% of spend here)
     "claude-haiku-5-5": {"base": (0.10, 0.50, 0.01), "big": (0.50, 2.50, 0.05)},
 }
 WRITE_5M, WRITE_1H = 1.25, 2.0

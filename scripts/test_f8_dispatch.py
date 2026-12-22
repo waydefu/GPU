@@ -27,8 +27,8 @@ class Dispatch(unittest.TestCase):
                           for n in (1, 2, 3)], [("sonnet", "high"), ("opus", "medium"), ("opus", "high")])
         a4 = D.advise("implement", 4, 5000 * MB)                     # level 6 (opus/xhigh) is reached after level 5 failed
         self.assertEqual((a4["level"], a4["model"], a4["effort"]), (6, "opus", "xhigh"))
-        self.assertNotIn("fable", a4["note"])
-        self.assertIn("fable", D.advise("implement", 5, 5000 * MB)["note"])
+        self.assertNotIn("take the work back", a4["note"])
+        self.assertIn("take the work back", D.advise("implement", 5, 5000 * MB)["note"])
         self.assertEqual(D.advise("find", 0, 5000 * MB)["model"], "haiku")
         r = D.advise("review", 0, 5000 * MB)
         self.assertEqual((r["model"], r["effort"], r["agent_type"]), ("opus", "high", "f8-reviewer"))

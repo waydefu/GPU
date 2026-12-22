@@ -90,8 +90,8 @@
     },
     "switch": {"auto": false, "_provenance": "design 5.6: stays false until the S5 PR shows attribution works; a parameter file with true is refused"},
     "model_epoch": {
-      "haiku": "claude-haiku-5-5", "sonnet": "claude-sonnet-5-5", "opus": "claude-opus-5-5",
-      "_provenance": "haiku and sonnet: resolved ids seen in the 2026-12-10 probe (P1a, P1c); opus: resolved id in the subagent transcripts of 2026-12-10"
+      "haiku": "claude-haiku-5-5", "sonnet": "claude-sonnet-5-6", "opus": "claude-opus-5-6",
+      "_provenance": "2026-12-22: the official model page lists Opus 5.6, Sonnet 5.6 and Haiku 5.5 as current; Claude Code 2.1.354 and later resolves the aliases opus and sonnet to them (code.claude.com/docs/en/model-config). List prices equal the 5.5 models, so type_effort.cost stays; expected still holds medians of 5.5 runs"
     },
     "touch_rules": [],
     "_touch_rules_provenance": "S4 seam: empty in S3 (design 5.5)"
