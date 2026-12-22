@@ -1,0 +1,699 @@
+#!/usr/bin/env python3
+"""f8-night-next: the one thing an overnight shift has to do now (waydefu/GPU#306).
+
+A shift runs this, does what it prints, and runs it again until it prints `DO stop`. What to do is worked out afresh
+each time from git, the pull request, f8-ship's review ledger and LOG.md, so a shift that was cut off anywhere is
+continued by the next one. This program does everything that needs no judgement: it asks f8-night-gate, takes over the
+branch, merges the base, runs accept.sh, pushes and opens the PR (through f8-ship), waits for CI, files the review
+report, counts failures and closes the shift. The model writes code, resolves conflicts and sends reviewers.
+
+Three rules hold whatever else happens:
+- A commit that a reviewer blocked is never sent to another review, and its PR is never merged, until a commit that
+  changes something follows it. Merging the base is no such commit.
+- The same thing is asked for three times at most (a review or a look at one commit: twice). Then the order is BLOCKED.
+- A network failure is tried again once, then left to the next shift; it blocks nothing and counts as no failure.
+Counts start again after the last `shift | blocked` line of LOG.md: the user who deletes BLOCKED wants another try.
+
+  f8-night-next                      what to do now
+  f8-night-next done <step>          the step is committed and its condition holds; then what to do now
+  f8-night-next failed <step> <why>  the step was tried and does not hold; then what to do now
+  f8-night-next merge                run `f8-ship merge <PR>`, only when that is the thing to do; then what to do now
+  f8-night-next pending <text>       note something the user has to do (PENDING.md)
+  f8-night-next block <why>          the order cannot go on without the user: BLOCKED, and the shift ends
+  f8-night-next finish <why>         end the shift, leave the order to the next one
+Exit 0: something was printed. Exit 2: usage, or this session holds no work order.
+"""
+import datetime
+import hashlib
+import importlib.machinery
+import importlib.util
+import json
+import os
+import re
+import signal
+import subprocess
+import sys
+import time
+
+sys.dont_write_bytecode = True  # no __pycache__ beside the installed gate
+GATE = os.path.join(os.path.dirname(os.path.realpath(__file__)), "f8-night-gate")
+_loader = importlib.machinery.SourceFileLoader("f8_night_gate", GATE)
+gate = importlib.util.module_from_spec(importlib.util.spec_from_loader("f8_night_gate", _loader))
+_loader.exec_module(gate)
+
+START = time.monotonic()
+CALL = float(os.environ.get("F8_NIGHT_CALL", "540"))  # a Bash call ends after 600 seconds
+WAIT = float(os.environ.get("F8_NIGHT_WAIT", "60"))  # before a second try after a network failure
+POLL = float(os.environ.get("F8_NIGHT_POLL", "30"))  # between two looks at the checks
+SHIP = os.environ.get("F8_NIGHT_SHIP", "f8-ship")
+GH = os.environ.get("F8_SHIP_GH", "gh")
+NETWORK = re.compile(r"could not resolve host|failed to connect|error connecting to|connection (timed out|refused|reset)|"
+                     r"network is unreachable|i/o timeout|tls handshake|unexpected eof|early eof|rpc failed|"
+                     r"could not read from remote|unable to access|http 5[0-9][0-9]|rate limit|cannot lock ref", re.I)
+GOOD_CHECK = {"SUCCESS", "NEUTRAL", "SKIPPED"}  # as in f8-ship
+FAILS = 3
+
+
+class Later(Exception):
+    """Nothing is wrong with the order, but this shift cannot go on: leave it to the next one."""
+
+
+class Blocked(Exception):
+    """The order cannot go on without the user."""
+
+
+def run(*cmd, timeout=None, **env):
+    """(exit code, stdout, stderr). Messages in English, whatever the machine speaks. A timeout ends the whole process
+    group and gives exit code None."""
+    p = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                         errors="replace", env={**os.environ, "LC_ALL": "C", **env}, start_new_session=True)
+    try:
+        out, err = p.communicate(timeout=timeout)
+        return p.returncode, out, err
+    except subprocess.TimeoutExpired:
+        os.killpg(p.pid, signal.SIGKILL)
+        out, err = p.communicate()
+        return None, out, err
+
+
+def net(*cmd, final=()):
+    """run() for a command that needs the network. `final`: exit codes that are an answer, whatever the text says."""
+    for wait in (WAIT, None):
+        rc, out, err = run(*cmd)
+        if not rc or rc in final or not NETWORK.search(err):
+            return rc, out, err
+        if wait is not None:
+            time.sleep(wait)
+    raise Later(f"網路失敗：{' '.join(cmd[:3])}：{last(err)}")
+
+
+def last(text):
+    return next((ln.strip() for ln in reversed(text.splitlines()) if ln.strip()), "沒有訊息")[:300]
+
+
+def git(*args):
+    """Output of a git command that has no reason to fail here."""
+    rc, out, err = run("git", *args)
+    if rc:
+        raise Blocked(f"git {' '.join(args[:3])} 失敗：{last(err)}")
+    return out.strip()
+
+
+def short(value):
+    return hashlib.sha256(json.dumps(value, ensure_ascii=False).encode()).hexdigest()[:16]
+
+
+def yes(*args):
+    return run("git", *args)[0] == 0
+
+
+def check_state(checks):
+    """'fail', 'none', 'run' or 'pass' for the checks of one commit, and the names of the failed ones."""
+    failed, running = [], False
+    for c in checks or []:
+        name = c.get("name") or c.get("context") or "?"
+        if c.get("__typename") == "StatusContext" or "state" in c and "status" not in c:
+            state = c.get("state")
+            running |= state in ("PENDING", "EXPECTED")
+            if state not in ("SUCCESS", "PENDING", "EXPECTED"):
+                failed.append(name)
+        elif c.get("status") != "COMPLETED":
+            running = True
+        elif c.get("conclusion") not in GOOD_CHECK:
+            failed.append(name)
+    return "fail" if failed else "none" if not checks else "run" if running else "pass", sorted(set(failed))
+
+
+def report_of(rec):
+    """The reviewer's report behind a ledger record: what it handed back, else the last thing it wrote; None when gone."""
+    try:
+        if rec.get("report"):  # f8-ship review keeps it as a text file
+            with open(rec["report"], encoding="utf-8", errors="replace") as fh:
+                return fh.read()
+        handed = wrote = None
+        with open(rec["transcript"], encoding="utf-8", errors="replace") as fh:
+            for line in fh:
+                try:
+                    msg = json.loads(line)
+                    content = msg["message"]["content"] if msg.get("type") == "assistant" else []
+                except (ValueError, KeyError, TypeError, AttributeError):
+                    continue
+                for b in content if isinstance(content, list) else []:
+                    if b.get("type") == "text" and "F8-REVIEW:" in b["text"]:
+                        wrote = b["text"]
+                    elif b.get("type") == "tool_use" and b.get("name") == "SubagentHandback":
+                        handed = (b.get("input") or {}).get("message") or handed
+        return handed or wrote
+    except (OSError, KeyError, TypeError):
+        return None
+
+
+class Shift:
+    def __init__(self, name):
+        self.name, self.dir = name, os.path.join(gate.night_dir(), name)
+        self.branch = f"night/{name}"
+        self.job = os.path.join(self.dir, "JOB.md")
+        self.base = gate.header(self.job).get("base", "main")
+        self.repo = gate.current_repo()
+
+    def path(self, name):
+        return os.path.join(self.dir, name)
+
+    def has(self, name):
+        return os.path.exists(self.path(name))
+
+    # ---- LOG.md: `time | what | state | detail`, written only here
+    def log(self, what, state, detail=""):
+        line = f"{gate.now().isoformat(timespec='seconds')} | {what} | {state} | {' '.join(str(detail).split())}\n"
+        with open(self.path("LOG.md"), "a+b") as fh:  # a line cut short by a killed shift must not swallow this one
+            if fh.seek(0, os.SEEK_END):
+                fh.seek(-1, os.SEEK_END)
+                if fh.read(1) != b"\n":
+                    fh.write(b"\n")
+            fh.write(line.encode())
+
+    def lines(self, every=False):
+        """[(time, what, state, detail)], those after the last `shift | blocked` unless `every`."""
+        try:
+            with open(self.path("LOG.md"), encoding="utf-8", errors="replace") as fh:
+                rows = [tuple((ln.rstrip("\n").split(" | ", 3) + [""])[:4]) for ln in fh if ln.count(" | ") >= 2]
+        except FileNotFoundError:
+            return []
+        cut = max((i for i, r in enumerate(rows) if r[1:3] == ("shift", "blocked")), default=-1)
+        return rows if every else rows[cut + 1:]
+
+    def count(self, what, state, word=""):
+        """How often it was noted. `word` is compared with whole words of the detail."""
+        return sum(r[1:3] == (what, state) and (not word or word in r[3].split()) for r in self.lines())
+
+    def step_state(self, n):
+        return next((r[2] for r in reversed(self.lines(every=True)) if r[1] == str(n)), None)
+
+    # ---- PENDING.md
+    def pending(self, text=None, unfinished=None):
+        """Add a line; keep exactly one line `未完成：`, or none when `unfinished` is None."""
+        try:
+            with open(self.path("PENDING.md"), encoding="utf-8", errors="replace") as fh:
+                kept = [ln.rstrip("\n") for ln in fh if not ln.startswith("未完成：")]
+        except FileNotFoundError:
+            kept = []
+        text = text and "- " + " ".join(text.split())
+        kept += [text] if text and text not in kept else []
+        kept += [f"未完成：{unfinished}"] if unfinished else []
+        with open(self.path("PENDING.md"), "w", encoding="utf-8") as fh:
+            fh.write("".join(ln + "\n" for ln in kept))
+
+    def block(self, why):
+        why = " ".join(why.split())
+        self.pending(f"卡住：{why}（處理完刪掉 BLOCKED，下一棒會接著做，次數重新算）")
+        self.log("shift", "blocked", why)  # before BLOCKED: the counts start again from here
+        with open(self.path("BLOCKED"), "w", encoding="utf-8") as fh:
+            fh.write(why + "\n")
+
+    # ---- git
+    def head(self):
+        return git("rev-parse", "HEAD")
+
+    def dirty(self):
+        return bool(git("status", "--porcelain"))
+
+    def unmerged(self):
+        return git("diff", "--name-only", "--diff-filter=U").splitlines()
+
+    def merging(self):
+        return yes("rev-parse", "-q", "--verify", "MERGE_HEAD")
+
+    def pushed(self):
+        """Is HEAD what origin has of the branch?"""
+        rc, out, _ = run("git", "rev-parse", "-q", "--verify", f"refs/remotes/origin/{self.branch}")
+        return not rc and out.strip() == self.head()
+
+    def on_branch(self):
+        return run("git", "branch", "--show-current")[1].strip() == self.branch
+
+    def fetch(self):
+        rc, _, err = net("git", "fetch", "origin")
+        if rc:
+            raise Blocked(f"git fetch 失敗：{last(err)}")
+
+    def take_branch(self):
+        """Be on night/<name> with everything origin has of it. Another worktree may still hold the branch."""
+        remote = f"refs/remotes/origin/{self.branch}"
+        if not self.on_branch():
+            if self.dirty():
+                raise Blocked("接手前工作樹就有沒 commit 的修改")
+            if yes("show-ref", "--verify", "--quiet", f"refs/heads/{self.branch}"):
+                git("switch", "--ignore-other-worktrees", self.branch)
+            elif yes("show-ref", "--verify", "--quiet", remote):
+                git("switch", "-c", self.branch, f"origin/{self.branch}")
+            else:
+                git("switch", "--no-track", "-c", self.branch, f"origin/{self.base}")
+        if yes("show-ref", "--verify", "--quiet", remote) and not yes("merge-base", "--is-ancestor", remote, "HEAD"):
+            if self.dirty() or not yes("merge", "--ff-only", remote):
+                raise Blocked(f"本機的 {self.branch} 和 GitHub 上的不一樣，不能直接接上")
+
+    def fixed_since(self, sha):
+        """Does a commit that changes a file follow `sha`, other than what came with the base?"""
+        if not yes("merge-base", "--is-ancestor", sha, "HEAD"):
+            raise Blocked(f"被退回的 {sha[:12]} 不在分支的歷史裡，看不出有沒有修")
+        return bool(git("log", "--no-merges", "--format=", "--name-only", f"{sha}..HEAD", f"^origin/{self.base}"))
+
+    def push(self):
+        """None, or what stopped it."""
+        rc, _, err = net(SHIP, "push")
+        return None if not rc else last(err) + ("" if rc not in (3, 4, 5) else "（推送前的檢查擋下）")
+
+    # ---- GitHub and the review ledger
+    def pr(self):
+        """The open PR of the branch, else a merged or closed one, else None."""
+        rc, out, err = net(GH, "pr", "list", "--head", self.branch, "--state", "all", "--json",
+                           "number,state,headRefOid,baseRefName,isDraft,statusCheckRollup")
+        if rc:
+            raise Blocked(f"讀不到 PR：{last(err)}")
+        try:
+            found = json.loads(out)
+        except ValueError:
+            raise Later("gh pr list 沒有回傳 JSON")
+        return next((p for state in ("OPEN", "MERGED", "CLOSED") for p in found if p["state"] == state), None)
+
+    def reviews(self, number):
+        """{head sha: its merged ledger record} of this PR, in the order they were asked for."""
+        state = {}
+        try:
+            with open(os.environ.get("F8_SHIP_LEDGER") or os.path.expanduser("~/.local/state/f8-ship/ledger.jsonl"),
+                      encoding="utf-8") as fh:
+                for line in filter(str.strip, fh):
+                    rec = json.loads(line)
+                    if rec["head_sha"] in state:
+                        state[rec["head_sha"]].update(rec)
+                    elif "url" in rec:
+                        state[rec["head_sha"]] = dict(rec)
+        except FileNotFoundError:
+            pass
+        except (ValueError, KeyError, TypeError) as error:
+            raise Blocked(f"f8-ship 的帳本讀不出來：{error}")
+        return {s: r for s, r in state.items() if r.get("pr") == number and gate.repo_of(r.get("remote_url")) == self.repo}
+
+    def file_reviews(self, number):
+        """Note each new verdict once and keep its report. Returns the ledger records."""
+        found = self.reviews(number)
+        noted = {w for r in self.lines(every=True) if r[1] == "review" and r[2] != "sent" for w in r[3].split()}
+        for sha, rec in found.items():
+            if rec.get("status") not in ("pre_approve", "pre_block") or sha in noted:
+                continue
+            text = report_of(rec)
+            if text:
+                with open(self.path(f"review-{sha[:12]}.md"), "w", encoding="utf-8") as fh:
+                    fh.write(text)
+            self.log("review", "done" if rec["status"] == "pre_approve" else "failed", f"#{number} {sha}")
+        return found
+
+
+# ---- what to do now. Each function returns (action, key, text) or raises Later or Blocked.
+# `key` says what the thing depends on: the same action with the same key means that nothing has moved.
+
+def commit_first(s):
+    if s.unmerged():
+        files = ", ".join(s.unmerged())
+        return "conflict", f"{s.head()} {files}", (
+            f"併入 origin/{s.base} 時有衝突：{files}\n解開衝突，兩邊的改動都要留下；git add 這些檔案，再 git commit --no-edit。"
+            f"判斷不出該留哪一邊：git merge --abort，再執行 f8-night-next block '衝突：<檔案>：<分不出來的地方>'。")
+    if s.merging():
+        return "commit", s.head(), "合併的衝突已經解開，還沒 commit：執行 git commit --no-edit。"
+    if s.dirty():
+        return "commit", s.head(), (
+            "工作樹有沒 commit 的修改。屬於正在做的步驟或修正，而且做完了：commit，訊息最後一行寫 Night-Step: <對應的步驟號碼>。"
+            "還沒做完就做完再 commit；不該留的檔案就還原。")
+    return None
+
+
+def next_step(s, since):
+    """The first step that is not both committed and confirmed, or None."""
+    listed = gate.steps(s.job)
+    committed = set(re.findall(r"[0-9]+", git("log", "--format=%(trailers:key=Night-Step,valueonly)",
+                                              f"origin/{s.base}..HEAD")))
+    stop_after = gate.header(s.job).get("handoff_after")
+    for n, text in listed.items():
+        state = s.step_state(n)
+        if state == "done" and str(n) in committed:
+            continue
+        if stop_after and n > int(stop_after) and any(
+                r[1:3] == (stop_after, "done") and datetime.datetime.fromisoformat(r[0]) >= since for r in s.lines()):
+            raise Later(f"JOB.md 要求做完步驟 {stop_after} 就交棒")
+        fails = s.count(str(n), "failed")
+        if fails >= FAILS:
+            raise Blocked(f"步驟 {n} 失敗了 {fails} 次，原因在 LOG.md")
+        key = f"{n} {s.head()} {fails}"
+        end = f"通過：f8-night-next done {n}。沒通過：f8-night-next failed {n} '<原因>'。"
+        if str(n) in committed and state != "failed":
+            return "check", key, (f"步驟 {n} 已經有 commit，但沒有人確認過。執行這一步「完成條件」的指令，自己看結果。{end}\n\n{text}")
+        return "step", key, (
+            f"做步驟 {n}，照說明的「做一個步驟」一節。做完 commit 一次，訊息最後一行寫 Night-Step: {n}，再自己執行「完成條件」的指令。"
+            f"{end}\n\n{text}")
+    return None
+
+
+def fix_text(what):
+    return (f"{what}\n修正後 commit，訊息最後一行寫 Night-Step: <對應的步驟號碼>，再執行 f8-night-next。"
+            "修不了、或要改 JOB.md 沒列的檔案：f8-night-next block '<原因>'。")
+
+
+def blocked_review(s, number, found):
+    """A BLOCK that no real commit has answered comes before everything else: merging the base would hide it."""
+    for sha in reversed([k for k, r in found.items() if r.get("status") == "pre_block"]):
+        if s.fixed_since(sha):
+            return None  # it answers the later rounds, so the earlier ones too
+        fails = s.count("review", "failed")
+        if fails >= FAILS:
+            raise Blocked(f"PR #{number} 的審查被退回 {fails} 次。照全域規則先做一次缺陷分類（PR 留言 ## Class analysis）再修")
+        report = f"review-{sha[:12]}.md"
+        findings = found[sha].get("findings")
+        if not s.has(report) and not findings:
+            raise Blocked(f"PR #{number} 在 {sha[:12]} 的審查被退回，但找不到報告")
+        where = s.path(report) if s.has(report) else "報告沒有留下來，帳本裡的發現：" + json.dumps(findings, ensure_ascii=False)
+        return "fix-review", sha, fix_text(f"審查退回了 {sha}。報告：{where}\n每一條能用程式檢查的發現，先加一個會失敗的測試再修。")
+    return None
+
+
+def merge_base(s):
+    if yes("merge-base", "--is-ancestor", f"origin/{s.base}", "HEAD"):
+        return None
+    rc, _, err = run("git", "merge", "--no-edit", f"origin/{s.base}")
+    if not rc:
+        return None
+    if s.unmerged():
+        return commit_first(s)
+    run("git", "merge", "--abort")
+    raise Blocked(f"併入 origin/{s.base} 失敗，不是衝突：{last(err)}")
+
+
+def accept(s):
+    head = s.head()
+    if s.count("accept", "done", head):
+        return None
+    rc, out, err = run("bash", s.path("accept.sh"), timeout=max(CALL - (time.monotonic() - START), 1),
+                       F8_JUDGE_WORKTREE=os.getcwd(), LC_ALL=os.environ.get("LC_ALL", ""))
+    if not rc:
+        if rc is None:
+            raise Blocked("accept.sh 在一次呼叫的時間內跑不完")
+        s.log("accept", "done", head)
+        return None
+    s.log("accept", "failed", head)
+    if s.count("accept", "failed") >= FAILS:
+        raise Blocked(f"accept.sh 失敗了 {FAILS} 次：{last(out + err)}")
+    return "fix-accept", head, fix_text(f"accept.sh 沒過（結束碼 {rc}）：\n{(out + err).strip()[-2000:]}")
+
+
+def pr_text(s):
+    """(title, body) of pr.md, or None."""
+    try:
+        with open(s.path("pr.md"), encoding="utf-8") as fh:
+            title, _, body = fh.read().strip().partition("\n")
+        return (title.lstrip("# ").strip(), body.strip() + "\n") if title.lstrip("# ").strip() and body.strip() else None
+    except FileNotFoundError:
+        return None
+
+
+def ask_pr(s, why):
+    return "pr", f"{s.head()} {why}", (
+        f"{why}\n把 PR 的標題與內文寫進 {s.path('pr.md')}：第一行是標題，空一行，之後是內文，照 JOB.md 的「PR」一節。"
+        "內文要有這一節，每一行都填好：\n## Work order\nID: W-<YYYYMMDD>-<1 到 5 個小寫英數詞，用 - 連接>\nGoal: <一句話>\n"
+        "Scope: <這個 PR 可以改的路徑>\nAcceptance:\n- <審查者可以執行的指令，或讀得出對錯的一句話>\nOut of scope: <刻意不做的事，或 none>\n"
+        "寫完執行 f8-night-next，PR 由它開或更新。")
+
+
+def publish(s, pr):
+    """Push and have an open PR with the current description. Returns the PR, or an action."""
+    if not s.pushed():
+        why = s.push()
+        if why:
+            return "fix-push", s.head(), fix_text(f"f8-ship push 沒成功：{why}")
+    text = pr_text(s)
+    digest = text and short(text)
+    if pr is None or text and not any(r[1:3] == ("pr", "done") and digest in r[3].split() for r in s.lines(every=True)):
+        if not text:
+            return ask_pr(s, "還沒有 PR。")
+        with open(s.path("pr-body.md"), "w", encoding="utf-8") as fh:
+            fh.write(text[1])
+        if pr is None:
+            rc, _, err = net(SHIP, "pr", "--base", s.base, "--head", s.branch, "--title", text[0], "--body-file",
+                             s.path("pr-body.md"))
+        else:
+            rc, _, err = net(GH, "api", "-X", "PATCH", f"repos/{{owner}}/{{repo}}/pulls/{pr['number']}", "-f",
+                             f"title={text[0]}", "-F", f"body=@{s.path('pr-body.md')}")
+        if rc:
+            return ask_pr(s, f"開 PR 或更新說明失敗：{last(err)}")
+        pr = s.pr()
+        if not pr or pr["state"] != "OPEN":
+            raise Later("PR 開好了，GitHub 還沒列出來")
+        s.log("pr", "done", f"#{pr['number']} {digest}")
+    for _ in range(5):  # GitHub shows a push a few seconds later
+        if pr["headRefOid"] == s.head():
+            break
+        time.sleep(POLL / 10)
+        pr = s.pr()
+    else:
+        raise Later("推送了，GitHub 上的 PR 還沒跟上")
+    if pr["isDraft"] or pr["baseRefName"] != s.base:
+        raise Blocked(f"PR #{pr['number']} 是草稿，或基底不是 {s.base}")
+    return pr
+
+
+def failed_checks(s, pr, names):
+    """CI failed on this commit: fix it before a reviewer reads it."""
+    head = s.head()
+    for name in names:
+        word = re.sub(r"\s+", "_", name)
+        if not any(r[1:3] == ("ci", "failed") and r[3].split() == [word, head] for r in s.lines()):
+            s.log("ci", "failed", f"{word} {head}")
+        if s.count("ci", "failed", word) >= FAILS:
+            raise Blocked(f"PR #{pr['number']} 的檢查 {name} 失敗了 {FAILS} 次")
+    return "fix-ci", head, fix_text(
+        f"PR #{pr['number']} 的檢查沒過：{', '.join(names)}。用 gh pr checks {pr['number']} 找到那一次執行，看紀錄找出原因。"
+        "原因不在這個分支（例如執行機器斷線）：gh run rerun <執行編號> --failed，再執行 f8-night-next。")
+
+
+def wait_checks(s, pr):
+    """Wait for CI as long as this call may take. Returns the state it ends in."""
+    while True:
+        state, _ = check_state(pr["statusCheckRollup"])
+        if state in ("pass", "fail") or time.monotonic() - START + POLL > CALL:
+            return state
+        time.sleep(POLL)
+        pr = s.pr() or pr
+
+
+def ship_kind(rc, err):
+    """What a refusal of `f8-ship merge` is about. Only stderr: stdout may quote the PR's own text."""
+    if rc == 7:
+        return "owed" if "review owed" in err else "review" if "f8-ship: not merged:" in err else "other"
+    if rc == 6 and ("is not successful" in err or "no checks reported" in err):
+        return "checks"
+    return {9: "look", 10: "body", 11: "user", 12: "user"}.get(rc, "other")
+
+
+def situation(s, pr, found):
+    """Everything outside this program that `f8-ship merge` judges by. While it stays the same, so does the answer."""
+    head = s.head()
+    return [pr["number"], head, git("rev-parse", f"origin/{s.base}"), found.get(head, {}).get("status"),
+            check_state(pr["statusCheckRollup"])[0], s.count("next", "look", head), short(pr_text(s))]
+
+
+def ship(s, pr, found):
+    """The PR is up to date and accepted: merge it, or do what the last `f8-ship merge` asked for."""
+    head, number = s.head(), pr["number"]
+    state, names = check_state(pr["statusCheckRollup"])
+    if state == "fail":
+        return failed_checks(s, pr, names)
+    try:
+        with open(s.path("ship.json"), encoding="utf-8") as fh:
+            said = json.load(fh)
+    except (FileNotFoundError, ValueError):
+        said = {}
+    now = situation(s, pr, found)
+    again = "merge", short(now), f"執行 f8-night-next merge（它只執行 f8-ship merge {number}）。"
+    if said.get("situation") != now:
+        return again
+    kind, text = said["kind"], said["text"].strip()
+    if kind == "owed":
+        raise Blocked(f"別的 PR 欠審查，要先處理：{last(text)}")
+    if kind == "user":
+        raise Blocked(f"f8-ship 要先有缺陷分類或使用者同意：{last(text)}")
+    if kind == "body":
+        return ask_pr(s, "PR 說明沒有合格的 Work order。")
+    if kind == "review":
+        return "review", head, (
+            "派 f8-reviewer 審查，照下面 f8-ship 印的指示；只有一處不同：用 run_in_background: false。description 以 review: 開頭"
+            "（印的指示有寫 review+N: 就照它）。說明裡要有完整的 40 碼 sha 和每一條 git diff 指令。"
+            f"它交件後直接執行 f8-night-next：判決和報告由它讀，不用抄。\n\n{text}")
+    if kind == "look":
+        if "failed (" in text:
+            return "fix-look", head, fix_text(f"看畫面沒過：{text}")
+        if "install it" in text:
+            raise Blocked(f"要裝到手機上才看得到畫面：{last(text)}")
+        return "look", head, (f"派 f8-visual-qa 看這一版的畫面（run_in_background: false），照下面的指令登記結果，再執行 f8-night-next。\n\n{text}")
+    if kind == "checks" and state in ("run", "none"):
+        after = wait_checks(s, pr)
+        if after == "none":
+            raise Blocked(f"PR #{number} 等了一次呼叫的時間，CI 沒有啟動")
+        return "again", head, "CI 還在跑。再執行一次 f8-night-next。" if after == "run" else "CI 跑完了。再執行一次 f8-night-next。"
+    if s.count("merge", "deferred", head) >= FAILS and kind == "other":
+        raise Blocked(f"f8-ship merge {number} 一直不成功：{last(text)}")
+    return again
+
+
+def merged(s, pr):
+    s.log("merge", "done", f"#{pr['number']}")
+    s.pending(f"PR #{pr['number']} 已合併。執行 f8-deploy status，看有沒有要裝到手機上的")
+    open(s.path("DONE"), "w").close()
+    raise Later("已合併")
+
+
+def decide(s, since):
+    """(action, key, text)."""
+    pr = s.pr()
+    if pr and pr["state"] == "MERGED":
+        merged(s, pr)
+    if pr and pr["state"] == "CLOSED":
+        raise Blocked(f"PR #{pr['number']} 被關掉了，沒有合併")
+    todo = commit_first(s) if s.on_branch() else None
+    if todo:
+        return todo
+    s.fetch()
+    s.take_branch()
+    found = s.file_reviews(pr["number"]) if pr else {}
+    todo = pr and blocked_review(s, pr["number"], found)
+    if todo:
+        return todo
+    todo = next_step(s, since)
+    if todo:
+        if s.head() != git("rev-parse", f"origin/{s.base}") and not s.pushed():
+            why = s.push()  # so that the work is not only on this phone
+            if why:
+                return "fix-push", s.head(), fix_text(f"f8-ship push 沒成功：{why}")
+        return todo
+    todo = merge_base(s) or accept(s)
+    if todo:
+        return todo
+    if s.dirty():
+        return commit_first(s)
+    pr = publish(s, pr)
+    return pr if isinstance(pr, tuple) else ship(s, pr, found)
+
+
+def do_merge(s, since):
+    """Run f8-ship merge, if that is what comes next; keep its answer for the next look."""
+    todo = decide(s, since)
+    if todo[0] != "merge":
+        return todo
+    number, head = s.pr()["number"], s.head()
+    rc, out, err = net(SHIP, "merge", str(number), final=(6, 7, 9, 10, 11, 12))
+    s.log("merge", "deferred" if rc else "done", f"#{number} {head} 結束碼 {rc}：{last(err) if rc else ''}")
+    pr = s.pr()
+    if pr and pr["state"] == "OPEN":
+        with open(s.path("ship.json"), "w", encoding="utf-8") as fh:
+            json.dump({"situation": situation(s, pr, s.reviews(number)), "kind": ship_kind(rc, err), "rc": rc,
+                       "text": out + err}, fh, ensure_ascii=False)
+    return decide(s, since)
+
+
+def close(s, why):
+    """End the shift: push what is committed, say where it stopped."""
+    extra = ""
+    if not s.has("DONE") and s.on_branch():
+        if s.dirty():
+            extra = "；工作樹還有沒 commit 的修改，下一棒看不到"
+        elif s.head() != git("rev-parse", f"origin/{s.base}") and not s.pushed():
+            rc, _, err = run(SHIP, "push")
+            extra = f"；最後一次推送沒成功：{last(err)}" if rc else ""
+    noted = (s.lines(every=True) or [("", "", "", "")])[-1][1] == "shift"  # asked again after the end
+    if s.has("BLOCKED"):
+        s.pending()
+        state = "卡住，等使用者"
+    elif s.has("DONE"):
+        s.pending()
+        if not noted:
+            s.log("shift", "done", why)
+        state = "完成"
+    else:
+        doing = next((f"{r[2]} {r[3][:60]}" for r in reversed(s.lines(every=True)) if r[1] == "next"), "還沒開始")
+        if not noted:
+            s.log("shift", "handoff", f"{why}{extra}；做到：{doing}")
+        s.pending(unfinished=f"{gate.now().strftime('%m-%d %H:%M')}，{why}{extra}；做到：{doing}")
+        state = "交給下一棒"
+    print(f"DO stop\n工作單 {s.name}：{state}。{why}{extra}\n用三句以內回報做了什麼、PR 的狀態、有沒有等使用者的事，然後結束這個對話。")
+
+
+def ask_gate():
+    """(may work, what it said)."""
+    p = subprocess.run([sys.executable, "-B", GATE], text=True, capture_output=True)
+    return p.returncode == 0, (p.stdout + p.stderr).strip()
+
+
+def taken():
+    session = os.environ.get("CLAUDE_CODE_SESSION_ID", "")
+    return gate.taken(os.path.join(gate.night_dir(), "relay.jsonl"), session) if session else None
+
+
+def main(argv):
+    verb, args = (argv[0], argv[1:]) if argv else ("next", [])
+    if {"next": 0, "merge": 0, "done": 1, "failed": 2, "pending": 1, "block": 1, "finish": 1}.get(verb) != len(args) \
+            or verb in ("done", "failed") and not args[0].isdigit() or args and not args[-1].strip():
+        print(__doc__.strip())
+        return 0 if argv in (["-h"], ["--help"]) else 2
+    if verb not in ("next", "merge") and not taken():
+        print("f8-night-next: this session holds no work order", file=sys.stderr)
+        return 2
+    may, said = ask_gate() if verb in ("next", "merge", "done", "failed") else (True, "")
+    mine = taken()
+    if not mine:
+        print(f"DO stop\n{said}\n沒有工作單可做。不讀任何檔、不改任何東西，用一句話回報上面的原因，結束這個對話。")
+        return 0
+    s, since = Shift(mine[0]), mine[1]
+    try:
+        if verb == "pending":
+            s.pending(args[0])
+            print("記下了。繼續做原本的事。")
+            return 0
+        if verb == "finish":
+            raise Later(args[0])
+        if verb == "block":
+            raise Blocked(args[0])
+        if verb == "done":
+            if not s.on_branch() or s.dirty() or args[0] not in re.findall(
+                    r"[0-9]+", git("log", "--format=%(trailers:key=Night-Step,valueonly)", f"origin/{s.base}..HEAD")):
+                print(f"沒有記成完成：要在 {s.branch} 上，沒有未 commit 的修改，而且有一個 commit 的最後一行是 Night-Step: {args[0]}。"
+                      "補好再執行一次。")
+                return 0
+            s.log(args[0], "done", s.head())
+        if verb == "failed":
+            s.log(args[0], "failed", args[1])
+        if not may:
+            todo = commit_first(s) if s.on_branch() and not s.has("DONE") and not s.has("BLOCKED") else None
+            if not todo or s.count("next", "last-commit"):
+                raise Later(last(said))
+            s.log("next", "last-commit", s.head())
+            print(f"DO commit\n不能再開始新的事了（{last(said)}）。{todo[2]}\n來不及做完就留著。接著執行 f8-night-next，它會收尾。")
+            return 0
+        action, key, text = (do_merge if verb == "merge" else decide)(s, since)
+        if action != "again":
+            limit = 2 if action in ("review", "look") else FAILS
+            if s.count("next", action) and sum(r[1:] == ("next", action, " ".join(key.split())) for r in s.lines()) >= limit:
+                raise Blocked({"review": f"{key[:12]} 審查了 {limit} 次，判決都沒有被記下來"}.get(
+                    action, f"同一件事（{action}）要求了 {limit} 次，沒有進展：{last(text.splitlines()[0])}"))
+            s.log("next", action, key)
+        print(f"DO {action}\n{text}")
+    except Later as why:
+        close(s, str(why))
+    except Blocked as why:
+        s.block(str(why))
+        close(s, str(why))
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main(sys.argv[1:]))
+    except Exception as error:  # noqa: BLE001  nobody is there to read a traceback: end the shift, keep the order
+        print(f"DO stop\nf8-night-next: {type(error).__name__}: {error}\n用一句話回報上面的錯誤，結束這個對話。")
+        sys.exit(2)

@@ -2,13 +2,14 @@
 """f8-night-gate: may this overnight shift work now, and on which work order? (waydefu/GPU#306)
 
 A shift is one session started by the desktop app's local schedule. It runs this in its own worktree before it does
-anything and again before every step. Exit 0 prints GO and the work order; exit 3 prints STOP and why; exit 2 is an
+anything and again before every step (f8-night-next does that for it). Exit 0 prints GO and the work order; exit 3 prints STOP and why; exit 2 is an
 error (also when the current directory is no linked worktree, or the session has no id to hold its limits to), which a
 shift treats as STOP.
 
 A work order is a folder $F8_NIGHT_DIR/<YYYYMMDD>-<name>/ (default ~/.local/state/f8-night) whose JOB.md starts with
 a `---` header (JOB.template.md). It can be taken when all of these hold:
-- its `repo` is the repository of the current directory (a session may only write its own worktree);
+- its `repo` is the repository of the current directory (a session may only write its own worktree), `base` (default
+  main) is a branch of its origin as last fetched, and its steps are headed `### 步驟 1：`, `### 步驟 2：` and so on;
 - it has neither a DONE file (finished) nor a BLOCKED file (waits for the user);
 - `expires` has not passed, and the time in Taiwan is inside `window` (default 00:00-08:00);
 - accept.sh still has the sha256 written in the header, so an accept.sh changed on its own is noticed.
@@ -33,7 +34,7 @@ import sys
 TAIPEI = datetime.timezone(datetime.timedelta(hours=8))  # no daylight saving time
 SHIFT = datetime.timedelta(minutes=60)
 NAME = re.compile(r"[0-9]{8}-[a-z0-9]+(-[a-z0-9]+)*")  # also the branch name night/<name>
-KEYS = ("repo", "base", "expires", "window", "accept_sha256")
+KEYS = ("repo", "base", "expires", "window", "accept_sha256", "handoff_after")
 WINDOW = re.compile(r"([01][0-9]|2[0-3]):([0-5][0-9])-(?:([01][0-9]|2[0-3]):([0-5][0-9])|24:00)")
 GO, ERROR, STOP = 0, 2, 3
 
@@ -47,12 +48,33 @@ def now():
     return (datetime.datetime.fromisoformat(fixed) if fixed else datetime.datetime.now(TAIPEI)).astimezone(TAIPEI)
 
 
+def repo_of(url):
+    """owner/name of a remote URL, in lower case, or None."""
+    m = re.search(r"[:/]([^/:]+/[^/]+?)(?:\.git)?/?$", (url or "").strip())
+    return m[1].lower() if m else None
+
+
 def current_repo():
     p = subprocess.run(["git", "remote", "get-url", "origin"], text=True, capture_output=True)
-    m = re.search(r"[:/]([^/:]+/[^/]+?)(?:\.git)?/?$", p.stdout.strip())
-    if p.returncode or not m:
+    repo = repo_of(p.stdout)
+    if p.returncode or not repo:
         raise OSError("the current directory is not a clone with an origin remote")
-    return m[1].lower()
+    return repo
+
+
+def has_base(base):
+    p = subprocess.run(["git", "show-ref", "--verify", "--quiet", f"refs/remotes/origin/{base}"], capture_output=True)
+    return p.returncode == 0
+
+
+def steps(path):
+    """{step number: its section} of a JOB.md whose steps are numbered 1, 2, 3 and so on, else {}."""
+    with open(path, encoding="utf-8-sig") as fh:
+        text = fh.read()
+    parts = re.split(r"^### 步驟 ([0-9]+)[：:]", text, flags=re.M)
+    found = {int(n): f"步驟 {n}：" + re.split(r"^##? ", body, maxsplit=1, flags=re.M)[0].strip()
+             for n, body in zip(parts[1::2], parts[2::2])}
+    return found if found and [int(n) for n in parts[1::2]] == list(range(1, len(found) + 1)) else {}
 
 
 def in_linked_worktree():
@@ -100,6 +122,14 @@ def judge(folder, repo, at):
         return "JOB.md header lacks " + ", ".join(missing)
     if head["repo"].lower() != repo:
         return f"for {head['repo']}, not {repo}"
+    base = head.get("base", "main")
+    if not has_base(base):
+        return f"base: origin has no branch {base!r} (as last fetched)"
+    listed = steps(os.path.join(folder, "JOB.md"))
+    if not listed:
+        return "JOB.md needs its steps headed ### 步驟 1：, ### 步驟 2： and so on, in order"
+    if "handoff_after" in head and head["handoff_after"] not in map(str, listed):
+        return "handoff_after is not the number of a step"
     for name in ("DONE", "BLOCKED"):
         if os.path.exists(os.path.join(folder, name)):
             return name
@@ -130,7 +160,7 @@ def judge(folder, repo, at):
     if not start <= at < end:
         opens = start if at < start else start + datetime.timedelta(days=1)
         return f"outside {window}" + (", and it expires before that opens" if expires <= opens else "")
-    return min(end, expires), head.get("base") or "main"
+    return min(end, expires), base
 
 
 def taken(log, session):

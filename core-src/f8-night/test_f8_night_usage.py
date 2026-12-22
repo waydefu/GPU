@@ -133,6 +133,31 @@ class Usage(unittest.TestCase):
         self.assertEqual(rc, 0, out)
         self.assertIn("主對話呼叫 1，平均上下文 100，總 token 220（12-23 08:30 起有人在裡面說話，之後的不算）\n", out)
 
+    def test_a_person_who_speaks_while_the_shift_still_works(self):
+        at = lambda rec, ts: {**rec, "timestamp": f"2026-12-22T{ts}:00.000Z"}
+        self.write(self.log("s1.jsonl"), at({"type": "user", "turnOrigin": "scheduled"}, "17:00"), at(call("m1", 90), "17:01"),
+                   at({"type": "user", "turnOrigin": "human"}, "17:20"), at(call("m2", 90), "17:21"))
+        self.write(self.relay, {"ts": f"{DAY}T01:19:00+08:00", "session": "s1", "job": "a"})
+        self.assertEqual(self.usage()[0], 0)
+        self.write(self.relay, {"ts": f"{DAY}T01:30:00+08:00", "session": "s1", "job": "a"})
+        rc, out = self.usage()
+        self.assertEqual(rc, 1, out)
+        self.assertIn("總 token 110（12-23 01:20 起有人在裡面說話，之後的不算；那時這一棒還在做事，數字可能少算）", out)
+
+    def test_turns_of_the_app_itself_are_no_person(self):
+        at = lambda rec, m: {**rec, "timestamp": f"2026-12-22T17:0{m}:00.000Z"}
+        self.write(self.log("s1.jsonl"), *(at({"type": "user", "turnOrigin": origin}, m) for m, origin in
+                                           enumerate(("scheduled", "auto_continuation", "task_notification"))), at(call("m1", 90), 5))
+        self.shift("s1", "a")
+        rc, out = self.usage()
+        self.assertEqual((rc, "有人在裡面說話" in out, "總 token 110" in out), (0, False, True), out)
+
+    def test_a_call_without_a_time_is_counted(self):
+        self.write(self.log("s1.jsonl"), *({"type": "user", "turnOrigin": o, "timestamp": f"2026-12-22T17:{m}:00.000Z"}
+                                           for o, m in (("scheduled", "00"), ("human", "30"))), call("m1", 90))
+        self.shift("s1", "a")
+        self.assertIn("總 token 110", self.usage()[1])
+
     def test_only_the_day_asked_for(self):
         self.shift("s1", "a", call("m1", 90), day="2026-12-22")
         self.assertEqual(self.usage(), (1, f"{DAY} 沒有過夜接力的紀錄\n"))

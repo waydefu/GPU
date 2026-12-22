@@ -24,6 +24,7 @@ class Gate(unittest.TestCase):
         self.clone = os.path.join(self.tmp.name, "worktree")
         for cmd in (["init", "-q"], ["remote", "add", "origin", "https://github.com/Waydefu/GPU.git"],
                     ["-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "--allow-empty", "-m", "x"],
+                    ["update-ref", "refs/remotes/origin/main", "HEAD"], ["update-ref", "refs/remotes/origin/release/2.0", "HEAD"],
                     ["worktree", "add", "-q", "--detach", self.clone]):
             os.makedirs(self.main, exist_ok=True)
             subprocess.run(["git", *cmd], cwd=self.main, check=True, capture_output=True)
@@ -33,7 +34,7 @@ class Gate(unittest.TestCase):
         path = os.path.join(self.root, name)
         os.makedirs(path)
         with open(os.path.join(path, "JOB.md"), "w") as f:
-            f.write("---\n" + "".join(f"{k}: {v}\n" for k, v in head.items() if v is not None) + "---\n# order\n")
+            f.write("---\n" + "".join(f"{k}: {v}\n" for k, v in head.items() if v is not None) + "---\n# order\n\n### 步驟 1：x\n")
         if accept is not None:
             with open(os.path.join(path, "accept.sh"), "w") as f:
                 f.write(accept)
@@ -99,6 +100,34 @@ class Gate(unittest.TestCase):
     def test_the_base_is_the_one_in_the_order(self):
         self.order(base="release/2.0")
         self.assertIn("\nbase=release/2.0\n", self.goes("20261223-a"))
+
+    def test_a_base_that_origin_does_not_have(self):
+        for name, base in (("20261223-a", "mian"), ("20261223-b", '"main"'), ("20261223-c", "main  # default"),
+                           ("20261223-d", ""), ("20261223-e", "release")):
+            self.order(name, base=base)
+            self.assertIn(f"{name}: base: origin has no branch {base!r}", self.gate("--list")[1])
+        self.stops("base: origin has no branch")
+
+    def test_the_steps_must_be_numbered(self):
+        for name, text in (("20261223-a", "## 步驟\n"), ("20261223-b", "### 步驟 1：a\n### 步驟 3：b\n"),
+                           ("20261223-c", "### 步驟 2：a\n### 步驟 1：b\n"), ("20261223-d", "### 步驟 1：a\n### 步驟 1：b\n")):
+            self.rewrite(self.order(name), lambda t: t.replace("### 步驟 1：x\n", text))
+            self.assertIn(f"{name}: JOB.md needs its steps headed", self.gate("--list")[1])
+        self.order("20261223-e", handoff_after="2")
+        self.assertIn("20261223-e: handoff_after is not the number of a step", self.gate("--list")[1])
+        self.order("20261223-f", handoff_after="1")
+        self.goes("20261223-f")
+
+    def test_the_first_order_by_name_wins(self):
+        names = [f"20261223-{c}" for c in "qazwsxedcrfvtgb"]
+        for name in names:
+            self.order(name)
+        self.assertEqual([ln.split(":")[0] for ln in self.gate("--list")[1].splitlines()], sorted(names))
+        self.goes("20261223-a")
+
+    def test_the_hours_of_today_have_yet_to_open(self):
+        self.order(window="08:00-24:00", expires="2026-12-23T12:00+08:00")
+        self.assertEqual(self.gate("--list", at="2026-12-23T07:00:00+08:00")[1], "20261223-a: outside 08:00-24:00\n")
 
     def test_the_deadline_is_told_in_taiwan_time(self):
         self.order(expires="2026-12-22T18:00+00:00")

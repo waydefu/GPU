@@ -6,7 +6,8 @@ usage: python3 core-src/f8-night/f8_night_usage.py YYYY-MM-DD     the day in Tai
 It takes the sessions of that day from $F8_NIGHT_DIR/relay.jsonl and adds up every model call in their transcripts. The
 fields and the count are those of scripts/f8_task_ledger.py (avg_ctx_main of f8_scoreboard.py), but not its turns: a turn
 there starts with a message from a person, and a session that a schedule opened has none.
-Calls after a person first spoke in a session that a schedule opened are left out: they are not the night's.
+Calls after a person first spoke in a session that a schedule opened are left out: they are not the night's. When that
+shift asked the gate again later, it was still at work, and the sums are too low.
 A session without a model call to read is printed as not measured, never as 0. Exit 1: something the relay noted was not
 measured, so the sums are too low; also when the day has no session. Exit 2: usage. A shift that never reached the gate
 left no note: compare the number of sessions with the History of the schedule.
@@ -23,7 +24,8 @@ import f8_task_ledger as ledger  # noqa: E402
 
 
 def sessions(log, day):
-    """({session: work order or None}, lines of that day, or of no known day, that name no session)."""
+    """({session: (work order or None, time of its last line)}, lines of that day, or of no known day, that name no
+    session)."""
     found, lost = {}, 0
     with open(log, encoding="utf-8", errors="replace") as fh:
         for line in fh:
@@ -32,7 +34,8 @@ def sessions(log, day):
                 if not rec["ts"].startswith(day):
                     continue
                 if rec["session"]:
-                    found[rec["session"]] = found.get(rec["session"]) or rec["job"]
+                    job, last = found.get(rec["session"], (None, ""))
+                    found[rec["session"]] = job or rec["job"], max(last, rec["ts"])
                 else:
                     lost += 1
             except (ValueError, KeyError, TypeError, AttributeError):  # a line cut short by a killed shift
@@ -64,9 +67,12 @@ def context(usage):
     return usage["input"] + usage["cache_write"] + usage["cache_read"]
 
 
+def moment(ts):
+    return datetime.datetime.fromisoformat(ts.replace("Z", "+00:00"))
+
+
 def clock(ts):
-    at = datetime.datetime.fromisoformat(ts.replace("Z", "+00:00"))
-    return at.astimezone(datetime.timezone(datetime.timedelta(hours=8))).strftime("%m-%d %H:%M")
+    return moment(ts).astimezone(datetime.timezone(datetime.timedelta(hours=8))).strftime("%m-%d %H:%M")
 
 
 def main(argv):
@@ -85,20 +91,23 @@ def main(argv):
         print(f"{day} 沒有過夜接力的紀錄")
         return 1
     print(f"{day}：{len(found)} 個對話")
-    calls = read = missing = 0
+    calls = read = missing = cut = 0
     jobs = {}
-    for session, job in found.items():
+    for session, (job, asked) in found.items():
         name = job or "空跑"
         main_use, sub_use, spoke = measure(os.path.expanduser("~/.claude/projects"), session)
         if not main_use["api_calls"]:
             missing += 1
             print(f"{session[:8]} {name}：量不到（找不到對話紀錄，或紀錄裡沒有模型呼叫）")
             continue
+        working = spoke and moment(asked) > moment(spoke)
+        cut += bool(working)
         total = sum(context(u) + u["output"] for u in (main_use, sub_use))
         jobs[name] = jobs.get(name, 0) + total
         print(f"{session[:8]} {name}：主對話呼叫 {main_use['api_calls']}，平均上下文 "
               f"{round(context(main_use) / main_use['api_calls'])}，總 token {total}"
-              + (f"（{clock(spoke)} 起有人在裡面說話，之後的不算）" if spoke else ""))
+              + (f"（{clock(spoke)} 起有人在裡面說話，之後的不算" + ("；那時這一棒還在做事，數字可能少算" if working else "") + "）"
+                 if spoke else ""))
         if job:
             calls, read = calls + main_use["api_calls"], read + context(main_use)
     for name, total in jobs.items():
@@ -106,7 +115,7 @@ def main(argv):
     print(f"整晚：主對話平均上下文 {round(read / calls) if calls else '量不到'}，"
           f"總 token {sum(jobs.values()) if jobs else '量不到'}"
           + (f"（少算了 {missing} 個量不到的對話）" if missing else ""))
-    return 1 if missing or lost else 0
+    return 1 if missing or lost or cut else 0
 
 
 if __name__ == "__main__":
