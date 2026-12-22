@@ -41,6 +41,12 @@ class Cost(unittest.TestCase):
         self.assertAlmostEqual(C.cost("claude-fable-5-2", {"cache_read_input_tokens": m}), 0.20)
         self.assertAlmostEqual(C.cost("claude-opus-5-5", {"output_tokens": m}), 20.0)
 
+    def test_the_5_6_models_and_mythos_have_a_price(self):
+        m = 1_000_000
+        each = {"input_tokens": m, "output_tokens": m, "cache_read_input_tokens": m}
+        for model, dollars in (("claude-opus-5-6", 24.20), ("claude-sonnet-5-6", 12.10), ("claude-mythos-5-2", 48.20)):
+            self.assertAlmostEqual(C.cost(model, each), dollars, msg=model)
+
     def test_cache_writes_by_lifetime(self):
         m = 1_000_000
         hour = {"cache_creation_input_tokens": m, "cache_creation": {"ephemeral_1h_input_tokens": m}}

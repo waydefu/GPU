@@ -191,7 +191,7 @@ class Decide(Base):
         self.assertEqual((got[1]["model"], got[1]["effort_target"], got[1]["level"]), ("sonnet", "high", 3))
         self.assertEqual((got[4]["model"], got[4]["effort_target"], got[4]["level"], got[4]["note"]), ("opus", "xhigh", 6, None))
         self.assertEqual(got[9]["level"], 6)
-        self.assertIn("fable", got[9]["note"])
+        self.assertIn("take the work back", got[9]["note"])
 
     def test_03_explicit_model_is_left_alone(self):
         rc, d, _ = self.decide("find: x", model="opus")
@@ -873,7 +873,11 @@ class Learn(Base):
     def setup_fixture(self):
         os.makedirs(os.path.dirname(self.ledger))
         with open(FIXTURE) as f, open(self.ledger, "w") as g:          # the fixture says CURRENT where a row must match today's parameters
-            g.write(f.read().replace('"policy_rev":"CURRENT"', f'"policy_rev":"{self.rev}"'))
+            text = f.read().replace('"policy_rev":"CURRENT"', f'"policy_rev":"{self.rev}"')
+            epoch = self.base["policy"]["model_epoch"]                 # and it was written in the 5.5 epoch: those ids stand for today's
+            for fam in ("sonnet", "opus"):
+                text = text.replace(f'"model_resolved":"claude-{fam}-5-5"', f'"model_resolved":"{epoch[fam]}"')
+            g.write(text)
         return self.pf
 
     def test_27_learn_on_fixture(self):
@@ -1303,11 +1307,11 @@ class ReviewMajor(Base):
         self.finish(self.decide("review: x", typ="f8-reviewer", prompt=BRIEF, session="b")[1]["id"], "BLOCK", "b")       # and one at the top
         d = self.decide("implement: x", prompt=RISK_BRIEF, session="b")[1]
         self.assertEqual((d["level"], d["failed_level"]), (6, 6))
-        self.assertIn("fable", d["note"])
+        self.assertIn("take the work back", d["note"])
         d = self.decide("review: x", typ="f8-reviewer", prompt=BRIEF, session="b")[1]
         self.assertEqual((d["level"], d["note"], d["failed_level"]), (5, None, None))  # no review failed
         notes = [self.decide(f"implement+{n}: x", prompt=RISK_BRIEF, session="c")[1]["note"] for n in (1, 2)]
-        self.assertEqual((notes[0], "fable" in (notes[1] or "")), (None, True))         # from the raised start, not from the table
+        self.assertEqual((notes[0], "take the work back" in (notes[1] or "")), (None, True))         # from the raised start, not from the table
         self.assertTrue(all("failed_level" in r for r in self.rows() if r["ev"] == "decide"))
 
     def test_m6_red_a_failed_explicit_model_counts_as_what_ran(self):

@@ -892,7 +892,7 @@ def policy(req, c, g):
 
     note = None
     if level and (start + failed > top or (failed_level or 0) >= top):
-        note = f"level {top} already failed: hand the whole batch to fable for one final review, or report to the user"
+        note = f"level {top} already failed: take the work back into the main session, or report to the user"
     resp, drow = answer(req, c, g, feat, failed_level, fa, floor, start, level, effort_target, model, model_source, type_out,
                         effort_gap, skills, line, note, hold, gaps, limited)
     rows.insert(0, drow)
