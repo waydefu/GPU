@@ -14,12 +14,14 @@ line instead (docs/F8-ROUTE-DESIGN-20261210.md 8.4).
 check also asks `f8-deploy status --json` about the deployed set and reads the dispatch ledger (section 11, slice D).
 Output: PASS, WARN (worth a look, not a failure) or FAIL (exit 1).
 """
+import filecmp
 import hashlib
 import json
 import os
 import re
 import shlex
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -675,10 +677,15 @@ def run_checks(groups):
     return all(ok for ok, _, _ in results)
 
 
+def on_sigterm(*_):  # as an exception, so that sync puts the files back
+    sys.exit("f8-rules: stopped by SIGTERM")
+
+
 def write_all(new):
     """Replace every file of {path: text}, or none: the new and the old contents are first written next to the targets, then
-    swapped in with os.replace; whatever stops it half way puts the old contents back."""
-    ready, swapped, temps = [], [], []
+    swapped in with os.replace; whatever stops it half way puts the old contents back. An old content that cannot be put
+    back stays next to its target, and the message names both."""
+    ready, swapped, temps, lost = [], [], [], []
 
     def temp(target, data, mode):
         fd, name = tempfile.mkstemp(prefix=".f8-rules-", dir=os.path.dirname(target))
@@ -703,17 +710,28 @@ def write_all(new):
             os.replace(name, target)
     except BaseException as e:
         for target, old in swapped:
-            if old:
-                os.replace(old, target)
-            elif os.path.exists(target):
-                os.unlink(target)
+            try:
+                if old:
+                    os.replace(old, target)
+                elif os.path.exists(target):
+                    os.unlink(target)
+            except OSError:
+                if not old:
+                    lost.append(f"{target} is new")
+                elif not filecmp.cmp(old, target, shallow=False):  # equal: this one was never swapped
+                    temps.remove(old)
+                    lost.append(f"{target} (its old text: {old})")
+        if lost:
+            sys.exit(f"f8-rules: stopped half way ({e.__class__.__name__}: {e}) and not put back: {'; '.join(lost)}")
         if isinstance(e, OSError):
             sys.exit(f"f8-rules: nothing written, every file is as it was ({e.__class__.__name__}: {e})")
         raise
     finally:
         for name in temps:
-            if os.path.exists(name):
+            try:
                 os.unlink(name)
+            except OSError:  # swapped in already, or a file system that refuses everything: the message above matters more
+                pass
 
 
 def sync():
@@ -724,7 +742,7 @@ def sync():
         if not ROOT:  # a copied tree has no parameters
             print(f"f8-rules: dispatch-table not rendered, the deployed parameters are unreadable ({e.__class__.__name__})")
     canon_table = f"{SHARED_DIR}/dispatch-table.md"
-    new, done = {}, []
+    new, done, canon = {}, [], {}
     if table is not None and (not os.path.isfile(p(canon_table)) or read(canon_table) != table):
         new[canon_table] = table
         done.append(f"rendered dispatch-table -> {canon_table}")
@@ -732,15 +750,22 @@ def sync():
         source = f"{SHARED_DIR}/{name}.md"
         if source not in new and not os.path.isfile(p(source)):
             sys.exit(f"f8-rules: {source} is missing; nothing written")
-        canon = new.get(source) or read(source)
+        canon[name] = new.get(source) or read(source)
+        if not canon[name].endswith("\n"):  # the end marker would join the last line; for compact that is the import of RTK.md
+            sys.exit(f"f8-rules: {source} does not end with a newline; nothing written")
         for f in files:
             text = new.get(f) or read(f)
             span = block_span(text, name)
             if span is None:
                 sys.exit(f"f8-rules: {f} has no single {name} marker pair; add the markers by hand first (nothing written)")
-            if text[span[0]:span[1]] != canon:
-                new[f] = text[:span[0]] + canon + text[span[1]:]
+            if text[span[0]:span[1]] != canon[name]:
+                new[f] = text[:span[0]] + canon[name] + text[span[1]:]
                 done.append(f"synced {name} -> {f}")
+    for name, files in BLOCKS.items():  # a block inside another one is gone once the outer one is rewritten
+        for f in (f for f in files if f in new):
+            span = block_span(new[f], name)
+            if span is None or new[f][span[0]:span[1]] != canon[name]:
+                sys.exit(f"f8-rules: the {name} block of {f} overlaps another block; nothing written")
     write_all(new)
     print("".join(x + "\n" for x in done), end="")
     if ROOT:  # a copied tree holds only rule files
@@ -930,10 +955,10 @@ def selftest_rules(root):
     def state():
         return {os.path.join(d, n): open(os.path.join(d, n), "rb").read() for d, _, ns in os.walk(root) for n in ns}
 
-    def stopped(what):
+    def stopped(what, run=sync):
         before = state()
         try:
-            sync()
+            run()
         except SystemExit as e:
             assert e.code and "written" in str(e.code), f"selftest ({what}): exit {e.code!r}"
         else:
@@ -961,8 +986,67 @@ def selftest_rules(root):
             stopped(f"replacement {nth} fails")
         finally:
             os.replace = real
+    red += 3
+
+    language = block_text("language")
+    build(after=dict(drift, **{CLAUDE: lambda x: x.replace(language, "").replace(markers("header")[1], language + markers("header")[1])}))
+    stopped("a block inside another block")
+    build(canon={"compact": "@RTK.md"}, after=drift)
+    stopped("a canonical file without its last newline")
+
+    # write_all by itself: a link stays a link, a file made for the first time goes away again, and what a file system that
+    # stops working leaves behind is named. `act` runs at the nth replacement and every later one.
+    def failing(nth, act, run):
+        calls = []
+
+        def replace(a, b):
+            calls.append(b)
+            return act() if len(calls) >= nth else real(a, b)
+        os.replace = replace
+        try:
+            run()
+        finally:
+            os.replace = real
+
+    def refuse():
+        raise OSError("made up")
+
+    def once():
+        os.replace = real
+        refuse()
+
+    def terminate():
+        os.replace = real
+        os.kill(os.getpid(), signal.SIGTERM)
+        signal.sigtimedwait([], 0)  # the handler runs before the next line does
+    build(after=drift)
+    os.rename(p(CODEX), p(CODEX) + ".real")
+    os.symlink(p(CODEX) + ".real", p(CODEX))
+    sync()
+    assert seen() == [] and os.path.islink(p(CODEX)), "selftest: sync replaced a link"
+    first = {SHARED_DIR + "/first.md": "x\n", CODEX: "y\n", HERMES: "z\n"}
+    stopped("a new file, then a failure", lambda: failing(3, once, lambda: write_all(first)))
+    build(after=drift)
+    before = state()
+    signal.signal(signal.SIGTERM, on_sigterm)
+    try:
+        failing(3, terminate, sync)
+    except SystemExit as e:
+        assert "SIGTERM" in str(e.code) and state() == before, f"selftest (SIGTERM): {e.code!r}, or files changed"
+    else:
+        raise AssertionError("selftest (SIGTERM): sync went on")
+    try:
+        failing(3, refuse, sync)
+    except SystemExit as e:
+        now = state()
+        changed = [x for x in before if now[x] != before[x]]
+        kept = {x: now[x] for x in now if x not in before}
+        assert len(changed) == 2 and sorted(kept.values()) == sorted(before[x] for x in changed) and all(x in str(e.code) for x in [*changed, *kept]), \
+            f"selftest (nothing can be replaced any more): {e.code!r}, changed {changed}, kept {list(kept)}"
+    else:
+        raise AssertionError("selftest (nothing can be replaced any more): sync did not stop")
     shutil.rmtree(root, ignore_errors=True)
-    return red + 3
+    return red + 5
 
 
 def selftest_route(root):
@@ -1189,6 +1273,7 @@ if __name__ == "__main__":
     if cmd not in ("check", "sync") or options not in ([], ["--rules-only"]):
         sys.exit(__doc__)
     if cmd == "sync":
+        signal.signal(signal.SIGTERM, on_sigterm)
         sync()
     sys.exit(0 if run_checks(RULE_CHECKS if options else [c for c in RULE_CHECKS if c is not route_rule] + [
         check_facts, check_mcp, check_hint_hook, check_hook_wiring, check_hook_files, check_runtime, check_skills, check_route, check_deploy]) else 1)
