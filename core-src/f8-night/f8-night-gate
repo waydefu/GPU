@@ -75,7 +75,8 @@ def steps(path):
     numbers, texts, fence, inside = [], [], None, False
     with open(path, encoding="utf-8-sig") as fh:
         for line in fh:
-            mark = re.match(r"\s*(`{3,}|~{3,})(.*)", line)
+            item = "" if fence else r"(?:(?:[-*+]|[0-9]+[.)])\s+)*"  # a block may open on the line of a list item
+            mark = re.match(r"\s*" + item + r"(`{3,}|~{3,})(.*)", line)
             if fence:
                 if mark and mark[1].startswith(fence) and not mark[2].strip():
                     fence = None

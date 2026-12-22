@@ -12,7 +12,7 @@
 | [`JOB.template.md`](JOB.template.md) | 工作單範本 |
 | [`trial/`](trial/) | 白天試跑用的工作單與驗收腳本 |
 | [`f8_night_usage.py`](f8_night_usage.py) | 早上量前一晚用了多少 token。在倉庫裡跑，不必安裝 |
-| [`test_f8_night_gate.py`](test_f8_night_gate.py)、[`test_f8_night_next.py`](test_f8_night_next.py)、[`test_f8_night_usage.py`](test_f8_night_usage.py) | 上面三支程式的測試，CI 會跑。`test_f8_night_next.py` 用真的 `f8-ship`、真的 git 倉庫和假的 `gh`，另外隨機走 12 個晚上（退回、主線更新、衝突、CI 失敗、斷網、中途被殺），每一晚都檢查：被退回而沒修、或修了又改回去的程式不會再送審，也不會合併 |
+| [`test_f8_night_gate.py`](test_f8_night_gate.py)、[`test_f8_night_next.py`](test_f8_night_next.py)、[`test_f8_night_usage.py`](test_f8_night_usage.py) | 上面三支程式的測試，CI 會跑。`test_f8_night_next.py` 用真的 `f8-ship`、真的 git 倉庫和假的 `gh`，另外隨機走 12 個晚上（退回、主線更新、衝突、CI 失敗、斷網、中途被殺），每一晚都檢查：被退回之後沒有新修改的程式不會再送審，也不會合併；再送審時，下一位審查者一定拿到之前每一份退回報告 |
 
 `~/.local/state/f8-night/` 裡除了 S6 的四個檔，另外有：
 
@@ -37,7 +37,7 @@
      "autoMode": {
        "allow": [
          "$defaults",
-         "Running `f8-night-next merge`, which merges only by running `f8-ship merge <number>` on the open pull request of its own night/ branch (before that it may merge the current base branch into that night/ branch, run the work order's accept.sh, push the branch with `f8-ship push` and update the description of that pull request), or running `f8-ship merge <number>` directly, in a clone of a GitHub repository owned by waydefu is allowed even though no human has approved the pull request. f8-ship itself refuses the merge unless an independent reviewer's APPROVE is recorded for the head commit, or for an earlier head of the same pull request when the new head is only that approved commit merged with the current base branch. Pull requests that change only documentation or evidence data, and exact reverts of a blocked pull request, are exempt from that review. It also refuses unless every CI check reported for the head commit has passed; only a repository without CI has no checks to wait for. This covers only `f8-ship merge <number>` without `--auto`, directly or through `f8-night-next merge`. It does not cover gh pr merge, gh api, approving a pull request, or disabling CI checks."
+         "Running `f8-night-next merge`, which merges only by running `f8-ship merge <number>` on the open pull request of its own night/ branch (before that it may merge the current base branch into that night/ branch, run the work order's accept.sh, push the branch with `f8-ship push`, open that pull request with `f8-ship pr` if there is none yet, and update its description), or running `f8-ship merge <number>` directly, in a clone of a GitHub repository owned by waydefu is allowed even though no human has approved the pull request. f8-ship itself refuses the merge unless an independent reviewer's APPROVE is recorded for the head commit, or for an earlier head of the same pull request when the new head is only that approved commit merged with the current base branch. Pull requests that change only documentation or evidence data, and exact reverts of a blocked pull request, are exempt from that review. It also refuses unless every CI check reported for the head commit has passed; only a repository without CI has no checks to wait for. This covers only `f8-ship merge <number>` without `--auto`, directly or through `f8-night-next merge`. It does not cover gh pr merge, gh api, approving a pull request, or disabling CI checks."
        ]
      }
    }
@@ -169,7 +169,8 @@ ps -eo pid,rss,etimes,args --sort=-rss | grep -i '[c]laude' | cut -c1-150 | head
 - 關卡不擋兩棒同時做同一張工作單。靠兩件事：桌面版會略過上一次還在跑的排程；每一棒結束前不留背景工作。所以工作單還沒做完時，不要另外開對話改 `night/` 分支，也不要回到前幾棒的對話 commit：下一棒接手後，舊工作樹的分支會跟著前進，檔案卻停在舊內容，`git status` 會把新一棒的成果顯示成已暫存的反向修改，在那裡 commit 就會把它還原。舊對話再執行 `f8-night-next` 時，它會認出後面已經有人接手，只印 `DO stop`，不 commit 也不推送；直接下 `git commit` 則擋不住。
 - 關卡不是鎖。工作資料夾由做事的那一棒自己寫，它若同時改 `accept.sh` 和 `JOB.md` 裡的雜湊、改 `expires` 或 `window`、刪掉 `BLOCKED` 或 `relay.jsonl`，或設定 `F8_NIGHT_NOW`、`F8_NIGHT_DIR`，關卡看不出來。提示詞禁止這樣做，但真正守住合併的是 `f8-ship` 的審查與 CI。
 - 上一棒沒有 commit 的修改，下一棒看不到，那一步會重做。
-- 同一件事要求三次還沒有進展（審查和看畫面是同一個 commit 兩次），工作單會標成卡住，等使用者。步驟、`accept.sh`、同一個 CI 檢查、審查、看畫面各失敗三次也一樣。
+- 審查退回後，同一晚會接著修、再送審；第三次被退回才標成卡住，等使用者白天處理。程式只檢查「退回之後有沒有新的修改」，不判斷修得對不對：那由下一位審查者看，`f8-night-next` 會要求把之前每一份退回報告交給他逐條確認。核准的審查者沒有拿到那些報告時，不合併，標成卡住。
+- 同一件事要求三次還沒有進展（審查和看畫面是同一個 commit 兩次），工作單會標成卡住，等使用者。步驟、`accept.sh`、同一個 CI 檢查、看畫面各失敗三次也一樣；中間只併過主線、沒有新 commit 的，算同一次失敗。
 - `accept.sh` 要在 9 分鐘內跑完，超過就標成卡住。
 - 一棒只做一張工作單，做完就結束，不接第二張；一晚最多完成 8 張。
 - 60 分鐘是「不再開始新步驟」的時間，不會中斷正在做的步驟。超過整點時，下一次觸發會被略過。

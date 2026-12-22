@@ -78,7 +78,7 @@ class World(unittest.TestCase):
         self.t, self.night, self.clone, self.ledger = t, t + "/night", t + "/clone", t + "/ledger.jsonl"
         self.job = self.night + "/20261223-a"
         self.at = datetime.datetime.fromisoformat("2026-12-23T00:00:00+08:00")
-        self.shift = 0
+        self.shift, self.brief = 0, ""  # brief: what the last reviewer was told
         self.env = {k: v for k, v in os.environ.items() if not k.startswith(("GIT_", "F8_"))}
         self.env.update(GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@example.invalid", GIT_COMMITTER_NAME="t",
                         GIT_COMMITTER_EMAIL="t@example.invalid", GIT_CONFIG_NOSYSTEM="1", HOME=t, FAKE=t,
@@ -154,6 +154,8 @@ class World(unittest.TestCase):
                            env={**self.env, "F8_NIGHT_NOW": self.at.isoformat()})
         self.assertEqual((p.returncode, p.stderr), (0, ""), p.stdout)
         first = p.stdout.split("\n", 1)[0]
+        if first == "DO review":
+            self.brief = p.stdout
         return first[3:] if first.startswith("DO ") else first, p.stdout
 
     def do(self, action, *args):
@@ -182,9 +184,10 @@ class World(unittest.TestCase):
         """What the SubagentStop hook writes, and the reviewer's transcript: the report is in the hand-back only."""
         sha = sha or self.head()
         path = f"{self.t}/reviewer-{sha[:12]}.jsonl"
+        task = json.dumps({"type": "user", "message": {"content": self.brief}}) + "\n"
         blocks = [{"type": "tool_use", "name": "SubagentHandback", "input": {"message": f"{report}\nF8-REVIEW: X {sha}"}},
                   {"type": "text", "text": "handed back"}] if report else []
-        self.write(path, "".join(json.dumps({"type": "assistant", "message": {"content": [b]}}) + "\n" for b in blocks))
+        self.write(path, task + "".join(json.dumps({"type": "assistant", "message": {"content": [b]}}) + "\n" for b in blocks))
         with open(self.ledger, "a") as fh:
             fh.write(json.dumps({"head_sha": sha, "status": status, "transcript": path}) + "\n")
 
@@ -290,7 +293,8 @@ class Night(World):
         self.verdict("pre_block", report=None)
         with open(self.ledger, "a") as fh:
             fh.write(json.dumps({"head_sha": self.head(), "findings": [{"sev": "major", "loc": "a.txt:1"}]}) + "\n")
-        self.assertIn("a.txt:1", self.do("fix-review"))
+        self.do("fix-review")
+        self.assertIn("a.txt:1", self.read(f"{self.job}/review-{self.head()[:12]}.md"))
 
     def test_a_verdict_that_is_never_recorded(self):
         self.to_review()
@@ -369,7 +373,9 @@ class Night(World):
         self.verdict("pre_approve")
         self.do("merge")
         self.env["F8_NIGHT_CALL"] = "0"
-        self.assertIn("CI 沒有啟動", self.do("stop", "merge"))
+        self.do("again", "merge")
+        self.at += datetime.timedelta(minutes=16)
+        self.assertIn("CI 沒有啟動", self.do("stop"))
 
     def test_a_network_failure_is_tried_again_then_left_to_the_next_shift(self):
         self.to_review()
@@ -602,45 +608,145 @@ class Steps(World):
 class Again(World):
     """What the fourth review of waydefu/GPU#307 found, and what was found next to it."""
 
-    def test_a_fix_that_is_taken_back_is_no_fix(self):
+    def test_the_next_reviewer_gets_every_earlier_report(self):
+        """Whether a fix is one is for a reviewer to say, who has to know what was wrong: also when it was taken back."""
         self.to_review()
-        blocked = self.head()
-        self.verdict("pre_block")
-        self.do("fix-review")
-        self.commit({"a.txt": "a fixed\n"})
-        self.git("revert", "--no-edit", "HEAD")
-        self.assertIn("和被退回的一樣", self.do("fix-review"))
-        self.base_commit({"other.txt": "1\n"})
-        self.git("fetch", "-q")
-        self.git("merge", "-q", "--no-edit", "origin/main")
-        self.do("fix-review", "merge")
-        self.assertEqual(self.requested(), [blocked])
+        self.assertNotIn("之前被退回過", self.brief)
+        blocked = []
+        for n in range(2):
+            blocked.append(self.head())
+            self.verdict("pre_block", report=f"finding {n}")
+            self.do("fix-review")
+            self.commit({"a.txt": f"fixed {n}\n"})
+            if n:
+                self.git("revert", "--no-edit", "HEAD")
+            self.do("merge")
+            out = self.do("review", "merge")
+            for sha in blocked:
+                self.assertIn(f"\n| - {self.job}/review-{sha[:12]}.md", out)
+                self.assertIn("finding", self.read(f"{self.job}/review-{sha[:12]}.md"))
+            self.assertIn("每一條發現", out)
+        self.verdict("pre_approve")
+        self.do("merge")
+        self.do("stop", "merge")
+        self.assertEqual(self.pr()["state"], "MERGED")
 
-    def test_a_fix_that_brings_an_earlier_block_back(self):
+    def test_an_approval_without_the_earlier_reports_waits_for_the_user(self):
         self.to_review()
-        blocked = self.head()
         self.verdict("pre_block")
         self.do("fix-review")
-        self.commit({"a.txt": "a fixed\n"})
+        self.commit({"a.txt": "fixed\n"})
+        self.do("merge")
+        self.do("review", "merge")
+        self.brief = "review it"
+        self.verdict("pre_approve")
+        self.assertIn("沒有拿到先前的退回報告", self.do("stop", "merge"))
+        self.assertEqual(self.pr()["state"], "OPEN")
+        os.unlink(self.job + "/BLOCKED")  # the user looked at it
+        self.new_shift()
+        self.do("merge")
+
+    def test_an_approval_from_before_the_block_is_no_question(self):
+        """Its reviewer could not have had a report that did not exist."""
+        self.to_review()
+        self.verdict("pre_approve")
+        self.base_commit({"a.txt": "theirs\n"})
+        self.do("conflict")
+        self.write(self.work + "/a.txt", "both\n")
+        self.git("add", "-A")
+        self.git("commit", "-q", "--no-edit")
         self.do("merge")
         self.do("review", "merge")
         self.verdict("pre_block")
-        self.commit({"a.txt": "a\n"})  # answers the second round with what the first one blocked
-        self.assertIn(blocked, self.do("fix-review"))
-
-    def test_a_fix_taken_back_after_a_conflict(self):
-        self.to_review()
-        self.verdict("pre_block")
-        self.base_commit({"a.txt": "theirs\n"})
         self.do("fix-review")
-        self.git("fetch", "-q")
-        subprocess.run(["git", "merge", "-q", "origin/main"], cwd=self.work, env=self.env, capture_output=True)
-        self.write(self.work + "/a.txt", "a\ntheirs\n")
-        self.git("add", "a.txt")
-        self.git("commit", "-q", "--no-edit")
         self.commit({"a.txt": "fixed\n"})
-        self.commit({"a.txt": "a\ntheirs\n"})
-        self.do("fix-review")
+        self.do("merge")
+        self.do("review", "merge")
+        self.verdict("pre_approve")
+        self.do("merge")
+        self.do("stop", "merge")
+        self.assertEqual(self.pr()["state"], "MERGED")
+
+    def test_a_failure_counts_once_however_often_the_base_moves(self):
+        """Nothing was tried in between: the same failure of the same change."""
+        self.ci("FAILURE")
+        self.do("step")
+        self.commit({"a.txt": "a\n"}, 1)
+        self.do("step", "done", "1")
+        self.commit({"b.txt": "b\n"}, 2)
+        self.write(self.job + "/pr.md", BODY)
+        self.do("fix-ci", "done", "2")
+        for n in range(3):
+            self.base_commit({f"other{n}.txt": "1\n"})
+            self.do("fix-ci")
+
+    def test_a_failed_look_counts_once_however_often_the_base_moves(self):
+        self.base_commit({".f8-ship.json": '{"visual": {"pre": ["*.txt"]}}\n'})
+        self.to_review()
+        self.verdict("pre_approve")
+        self.do("merge")
+        self.do("look", "merge")
+        self.look_fails(0)
+        self.do("merge")
+        self.do("fix-look", "merge")
+        for n in range(3):
+            self.base_commit({f"other{n}.txt": "1\n"})
+            self.do("merge")
+            self.do("look", "merge")
+            self.look_fails(n + 1)
+            self.do("merge")
+            self.do("fix-look", "merge")
+
+    def test_a_failed_accept_counts_once_however_often_the_base_moves(self):
+        self.do("step")
+        self.commit({"a.txt": "broken\n"}, 1)
+        self.do("step", "done", "1")
+        self.commit({"b.txt": "b\n"}, 2)
+        self.do("fix-accept", "done", "2")
+        for n in range(3):
+            self.base_commit({f"other{n}.txt": "1\n"})
+            self.do("fix-accept")
+
+    def test_ci_that_has_had_no_time_to_start(self):
+        """What is left of this call says nothing about how long CI had."""
+        self.to_review()
+        self.verdict("pre_approve")
+        self.ci("NONE")
+        self.do("merge")
+        self.env["F8_NIGHT_CALL"] = "0"
+        for _ in range(4):
+            self.do("again", "merge")
+        self.at += datetime.timedelta(minutes=16)
+        self.assertIn("CI 沒有啟動", self.do("stop"))
+
+    def test_an_odd_error_of_a_merge_is_tried_three_times(self):
+        """Waiting for the review and for CI before it were no failures."""
+        self.to_review()
+        self.verdict("pre_approve")
+        self.ci("RUN")
+        self.do("merge")
+        self.env["F8_NIGHT_CALL"] = "0"
+        self.do("again", "merge")
+        self.env["F8_NIGHT_CALL"] = "60"
+        self.ci("SUCCESS")
+        self.do("merge")
+        real = self.read(self.t + "/f8-ship")
+        self.write(self.t + "/f8-ship", "#!/bin/sh\necho 'something odd' >&2\nexit 1\n", 0o755)
+        self.do("merge", "merge")
+        self.do("merge", "merge")
+        self.write(self.t + "/f8-ship", real, 0o755)
+        self.do("stop", "merge")
+        self.assertEqual(self.pr()["state"], "MERGED")
+
+    def test_an_error_of_github_that_nobody_knows(self):
+        """Left to the next shift, twice; the third time it needs the user."""
+        self.do("step")
+        self.write(self.t + "/offline", "99")
+        self.write(self.t + "/offline-says", "GraphQL: some new words")
+        for n in range(3):
+            self.assertIn("some new words", self.do("stop"))
+            self.assertEqual(os.path.exists(self.job + "/BLOCKED"), n == 2)
+            self.new_shift()
 
     def test_from_any_folder(self):
         self.do("step")
@@ -794,7 +900,8 @@ class Again(World):
         self.write(self.t + "/offline", "99")
         for says in ('Post "https://api.github.com/graphql": read tcp 192.0.2.1:4->192.0.2.2:443: read: software caused connection abort',
                      "dial tcp 192.0.2.2:443: connect: no route to host", "dial tcp: lookup api.github.com: no such host",
-                     "ssh: connect to host github.com port 22: Operation timed out", "write tcp: broken pipe", "unexpected EOF"):
+                     "ssh: connect to host github.com port 22: Operation timed out", "write tcp: broken pipe", "unexpected EOF",
+                     "GraphQL: Something went wrong while executing your query.", "HTTP 502: Bad Gateway"):
             with self.subTest(says):
                 self.write(self.t + "/offline-says", says)
                 self.assertIn("網路失敗", self.do("stop"))
@@ -910,6 +1017,9 @@ class Walks(World):
             if rng.random() < 0.9:
                 sha = self.head()
                 self.assertFalse(self.unanswered(), "a blocked change was sent to another reviewer")
+                for b in self.blocked:
+                    self.assertIn(f"| - {self.job}/review-{b[:12]}.md", out)
+                    self.assertTrue(self.read(f"{self.job}/review-{b[:12]}.md"))
                 bad = rng.random() < self.bad
                 self.verdict("pre_block" if bad else "pre_approve", sha)
                 if bad:
@@ -922,17 +1032,11 @@ class Walks(World):
         return subprocess.run(["git", "rev-parse", "-q", "--verify", "MERGE_HEAD"], cwd=self.work, env=self.env,
                               capture_output=True).returncode == 0
 
-    def change(self, at, base):
-        """The change a commit brings, whatever base it stands on."""
-        diff = self.git("diff", self.git("merge-base", at, base), at)
-        return subprocess.run(["git", "patch-id", "--stable"], input=diff + "\n", cwd=self.work, env=self.env, text=True,
-                              check=True, capture_output=True).stdout.split()[:1]
-
     def unanswered(self, at="HEAD", base="origin/main"):
-        """Blocked commits with the same change in `at`, or with nothing but merges and empty commits since."""
+        """Blocked commits with nothing but merges and empty commits since."""
         self.git("fetch", "-q")
-        return [b for b in self.blocked if self.change(b, base) == self.change(at, base) or not self.git(
-            "log", "--no-merges", "--format=", "--name-only", f"{b}..{at}", f"^{base}")]
+        return [b for b in self.blocked if not self.git("log", "--no-merges", "--format=", "--name-only", f"{b}..{at}",
+                                                        f"^{base}")]
 
     def test_random_nights(self):
         ends = []

@@ -136,6 +136,16 @@ class Gate(unittest.TestCase):
         self.rewrite(os.path.dirname(path), lambda t: t.replace("```\n- 完成", "- 完成"))
         self.assertIn("every ``` block closed", self.gate("--list")[1])
 
+    def test_a_block_that_opens_on_the_line_of_a_list(self):
+        step = "### 步驟 1：x\n\n- ```bash\n  # a\n  ```\n1. ~~~\n   ### 步驟 7：no\n   ~~~\n### 步驟 2：z\n\n- ```\n  - ```\n### 步驟 8：no\n  ```\n"
+        path = self.order("20261223-a")
+        self.rewrite(path, lambda t: t.replace("### 步驟 1：x\n", step + "### 步驟 3：w\n"))
+        self.goes("20261223-a")
+        loader = importlib.machinery.SourceFileLoader("gate", TOOL)
+        gate = importlib.util.module_from_spec(importlib.util.spec_from_loader("gate", loader))
+        loader.exec_module(gate)
+        self.assertEqual(list(gate.steps(os.path.join(path, "JOB.md"))), [1, 2, 3])
+
     def test_an_order_that_a_later_session_took_is_no_longer_ours(self):
         self.order()
         self.goes("20261223-a", session="s1")
