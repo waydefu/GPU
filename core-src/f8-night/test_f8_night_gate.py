@@ -1,0 +1,183 @@
+#!/usr/bin/env python3
+"""Tests for f8-night-gate: a temporary folder of work orders, a throw-away clone and a fixed clock."""
+import hashlib
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+TOOL = os.path.join(HERE, "f8-night-gate")
+ACCEPT = "#!/bin/sh\nexit 1\n"
+SHA = hashlib.sha256(ACCEPT.encode()).hexdigest()
+NIGHT = "2026-12-23T01:30:00+08:00"
+
+
+class Gate(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = os.path.join(self.tmp.name, "night")
+        self.main = os.path.join(self.tmp.name, "main")
+        self.clone = os.path.join(self.tmp.name, "worktree")
+        for cmd in (["init", "-q"], ["remote", "add", "origin", "https://github.com/Waydefu/GPU.git"],
+                    ["-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "--allow-empty", "-m", "x"],
+                    ["worktree", "add", "-q", "--detach", self.clone]):
+            os.makedirs(self.main, exist_ok=True)
+            subprocess.run(["git", *cmd], cwd=self.main, check=True, capture_output=True)
+
+    def order(self, name="20261223-a", accept=ACCEPT, files=(), **head):
+        head = {"repo": "waydefu/GPU", "expires": "2026-12-23T08:00+08:00", "accept_sha256": SHA, **head}
+        path = os.path.join(self.root, name)
+        os.makedirs(path)
+        with open(os.path.join(path, "JOB.md"), "w") as f:
+            f.write("---\n" + "".join(f"{k}: {v}\n" for k, v in head.items() if v is not None) + "---\n# order\n")
+        if accept is not None:
+            with open(os.path.join(path, "accept.sh"), "w") as f:
+                f.write(accept)
+        for n in files:
+            open(os.path.join(path, n), "w").close()
+        return path
+
+    def gate(self, *args, at=NIGHT, session="s1", cwd=None):
+        env = {**os.environ, "F8_NIGHT_DIR": self.root, "F8_NIGHT_NOW": at, "CLAUDE_CODE_SESSION_ID": session}
+        p = subprocess.run([sys.executable, TOOL, *args], cwd=cwd or self.clone, env=env, text=True, capture_output=True)
+        return p.returncode, p.stdout + p.stderr
+
+    def log(self):
+        with open(os.path.join(self.root, "relay.jsonl")) as f:
+            return [json.loads(line) for line in f]
+
+    def stops(self, word, **kw):
+        rc, out = self.gate(**kw)
+        self.assertEqual(rc, 3, out)
+        self.assertTrue(out.startswith("STOP "), out)
+        self.assertIn(word, out)
+        self.assertEqual(self.log()[-1]["verdict"], "STOP")
+
+    def goes(self, name, **kw):
+        rc, out = self.gate(**kw)
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(out.splitlines()[0], f"GO {name}")
+        return out
+
+    def test_go_names_the_order(self):
+        path = self.order()
+        out = self.goes("20261223-a")
+        self.assertIn(f"job={path}\nbranch=night/20261223-a\nbase=main\nno-new-step-after=2026-12-23 02:30 (Taiwan)\n", out)
+        rec = self.log()[0]
+        self.assertEqual((rec["verdict"], rec["job"], rec["session"], rec["why"]), ("GO", "20261223-a", "s1", None))
+
+    def test_window_edges(self):
+        self.order(expires="2026-12-25T00:00+08:00")
+        self.goes("20261223-a", at="2026-12-23T00:00:00+08:00", session="a")
+        out = self.goes("20261223-a", at="2026-12-22T23:59:59+00:00", session="b")  # 07:59:59 in Taiwan
+        self.assertIn("no-new-step-after=2026-12-23 08:00", out)
+        self.stops("outside 00:00-08:00", at="2026-12-23T08:00:00+08:00", session="c")
+        self.stops("outside 00:00-08:00", at="2026-12-23T14:00:00+08:00", session="d")
+
+    def test_a_daytime_window_for_a_trial(self):
+        self.order(window="10:00-24:00", expires="2026-12-24T00:00+08:00")
+        self.goes("20261223-a", at="2026-12-23T23:59:00+08:00", session="a")
+        self.stops("outside 10:00-24:00", at="2026-12-23T09:59:00+08:00", session="b")
+
+    def test_nothing_to_do(self):
+        self.stops("no work order")
+        os.makedirs(os.path.join(self.root, "20261211-old"))  # a folder from before the relay: no header
+        with open(os.path.join(self.root, "20261211-old", "JOB.md"), "w") as f:
+            f.write("# old order\n")
+        self.stops("no work order")
+
+    def test_expired(self):
+        self.order(expires="2026-12-23T01:30+08:00")
+        self.stops("expired at 2026-12-23T01:30+08:00")
+
+    def test_finished_and_blocked_orders_give_way_to_the_next(self):
+        self.order("20261223-a", files=["DONE"])
+        self.order("20261223-b", files=["BLOCKED"])
+        self.order("20261223-c")
+        self.goes("20261223-c")
+
+    def test_a_changed_judge_is_not_taken(self):
+        self.order(accept="#!/bin/sh\nexit 0\n")
+        self.stops("accept.sh is not the one named in JOB.md")
+
+    def test_mistakes_in_an_order_are_named(self):
+        for name, head, word in (("20261223-a", {"expires": None}, "lacks expires"),
+                                 ("20261223-b", {"expires": "2026-12-23T08:00"}, "with an offset"),
+                                 ("20261223-c", {"expires": "tomorrow"}, "with an offset"),
+                                 ("20261223-d", {"window": "23:00-07:00"}, "start before it ends"),
+                                 ("20261223-e", {"window": "0-8"}, "HH:MM-HH:MM"),
+                                 ("20261223-f", {"repo": "waydefu/other"}, "for waydefu/other"),
+                                 ("night one", {}, "folder name")):
+            self.order(name, **head)
+            rc, out = self.gate("--list")
+            self.assertEqual(rc, 0)
+            self.assertRegex(out, f"(?m)^{name}: .*{word}")
+        self.order("20261223-g", accept=None)
+        self.stops("20261223-g: no accept.sh")
+
+    def test_one_order_a_shift(self):
+        a = self.order("20261223-a")
+        self.order("20261223-b")
+        self.goes("20261223-a")
+        open(os.path.join(a, "DONE"), "w").close()
+        self.stops("20261223-a: DONE", at="2026-12-23T01:40:00+08:00")
+        self.goes("20261223-b", session="s2", at="2026-12-23T02:00:00+08:00")
+
+    def test_an_hour_a_shift_and_the_next_one_goes_on(self):
+        self.order()
+        self.goes("20261223-a")
+        out = self.goes("20261223-a", at="2026-12-23T02:29:00+08:00")
+        self.assertIn("no-new-step-after=2026-12-23 02:30", out)
+        self.stops("60 minutes", at="2026-12-23T02:30:00+08:00")
+        self.goes("20261223-a", session="s2", at="2026-12-23T02:30:00+08:00")
+
+    def test_a_cut_log_line_is_skipped(self):
+        self.order()
+        with open(os.path.join(self.root, "relay.jsonl"), "w") as f:
+            f.write('{"ts": "2026-12-23T00:\n[]\n')
+        self.goes("20261223-a")
+
+    def test_list_writes_nothing(self):
+        self.order()
+        self.assertEqual(self.gate("--list"), (0, "20261223-a: can be taken now\n"))
+        self.assertFalse(os.path.exists(os.path.join(self.root, "relay.jsonl")))
+
+    def test_errors_are_not_go(self):
+        rc, out = self.gate(cwd=self.tmp.name)
+        self.assertEqual(rc, 2, out)
+        self.assertIn("not a clone", out)
+        self.assertEqual(self.gate("--go")[0], 2)
+
+    def test_the_shared_clone_is_not_a_place_to_work(self):
+        self.order()
+        rc, out = self.gate(cwd=self.main)
+        self.assertEqual(rc, 2, out)
+        self.assertIn("turn on Worktree", out)
+        self.assertEqual(self.gate("--list", cwd=self.main)[0], 0)
+
+    def test_the_trial_order_names_its_judge(self):
+        with open(os.path.join(HERE, "trial", "JOB.md"), encoding="utf-8") as f:
+            text = f.read()
+        with open(os.path.join(HERE, "trial", "accept.sh"), encoding="utf-8") as f:
+            path = self.order(accept=f.read())
+        with open(os.path.join(path, "JOB.md"), "w", encoding="utf-8") as f:
+            f.write(text.replace("<試跑當天的日期>", "2026-12-23"))
+        self.goes("20261223-a", at="2026-12-23T14:00:00+08:00")
+
+    def test_the_template_header_is_complete(self):
+        """JOB.template.md filled in as it says is an order the gate takes."""
+        with open(os.path.join(HERE, "JOB.template.md"), encoding="utf-8") as f:
+            text = f.read()
+        path = self.order()
+        filled = text.replace("<倉庫擁有者>/<倉庫名>", "waydefu/GPU").replace("<到期日>", "2026-12-23").replace("<sha256>", SHA)
+        with open(os.path.join(path, "JOB.md"), "w", encoding="utf-8") as f:
+            f.write(filled)
+        self.goes("20261223-a")
+
+
+if __name__ == "__main__":
+    unittest.main()

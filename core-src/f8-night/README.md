@@ -1,0 +1,189 @@
+# 過夜接力
+
+過夜時由 Claude 桌面版的本機排程每小時開一個全新對話（一棒），接手同一張工作單，做到合併或交給下一棒。目的是不讓同一個對話整晚重讀越來越長的上下文，也不需要代理自己開新對話（那會跳確認框）。需求、完成條件與退場條件在 [#306](https://github.com/waydefu/GPU/issues/306)，工作資料夾的慣例在 [S6 設計](../../docs/S6-UNATTENDED-DESIGN-20261211.md)。
+
+**狀態：已寫好，手機上還沒安裝、沒試跑（`NOT_RUN`）。** 合併這個資料夾不等於同意安裝；下面「安裝」與「白天試跑」要使用者說開始才做。
+
+| 檔案 | 用途 |
+|---|---|
+| [`SKILL.md`](SKILL.md) | 排程的提示詞。桌面版把它存在 `~/.claude/scheduled-tasks/f8-night-relay/SKILL.md` |
+| [`f8-night-gate`](f8-night-gate) | 關卡：每一棒先跑它，判斷時段、授權期限、有沒有工作單、`accept.sh` 有沒有被改過。裝成 `~/.local/bin/f8-night-gate` |
+| [`JOB.template.md`](JOB.template.md) | 工作單範本 |
+| [`trial/`](trial/) | 白天試跑用的工作單與驗收腳本 |
+| [`test_f8_night_gate.py`](test_f8_night_gate.py) | 關卡的測試：`python3 -B core-src/f8-night/test_f8_night_gate.py` |
+
+`~/.local/state/f8-night/` 裡除了 S6 的四個檔，另外有：
+
+- `<工作資料夾>/DONE`：已合併，關卡不再派。
+- `<工作資料夾>/BLOCKED`：等使用者處理。處理完刪掉這個檔，下一棒就會接著做。
+- `<工作資料夾>/review-<sha 前 12 碼>.md`：審查報告全文，給下一棒看。
+- `relay.jsonl`：每次問關卡記一行（時間、會話、GO 或 STOP、原因）。
+
+一個排程只管一個倉庫，因為會話只能寫自己的工作樹。別的倉庫要過夜，就另建一個排程，資料夾選那個倉庫。
+
+## 安裝（使用者在場，約 10 分鐘）
+
+在手機的 `/root/projects/waydefu-GPU`（乾淨的 `main`，先 `git pull`）開一個本機會話做。
+
+1. 裝關卡：`install -m 755 core-src/f8-night/f8-night-gate ~/.local/bin/f8-night-gate`，再跑 `f8-night-gate --list`，應該結束碼 0。
+2. 放行合併：先把 `~/.claude/settings.json` 複製一份成 `~/.claude/settings.json.before-night-relay`。在 `autoMode.allow` 加下面這一條；原本就有 `autoMode` 或 `allow` 時，只加這一條，其他內容不動，而且清單裡一定要有 `"$defaults"`（少了它會丟掉內建規則）。改完跑 `python3 -m json.tool ~/.claude/settings.json >/dev/null`，要結束碼 0。
+
+   ```json
+   {
+     "autoMode": {
+       "allow": [
+         "$defaults",
+         "Running `f8-ship merge <number>` in a clone of a GitHub repository owned by waydefu is allowed even though no human has approved the pull request. f8-ship itself refuses the merge unless the exact head commit has a recorded f8-reviewer APPROVE (pull requests that change only documentation or evidence data are exempt from that review) and every CI check reported for that commit has passed. This covers only the f8-ship merge command. It does not cover gh pr merge, gh api, approving a pull request, or disabling CI checks."
+       ]
+     }
+   }
+   ```
+
+   為什麼要加：自動模式預設會擋「合併沒有真人核准的 PR」（[官方文件](https://code.claude.com/docs/en/permission-modes)），排程開的對話裡又沒有使用者當場說的同意。這條對這台手機上所有的本機會話都有效，不只夜間。沒有 CI 的倉庫，`f8-ship` 沒有檢查可等，會直接合併；過夜只排有 CI 的倉庫。
+3. 全域規則加例外：在 `~/.claude/CLAUDE.md` 的「會話」那一條最後加一句，並在「開 PR 後直接開 Auto-fix」那一條最後加「過夜接力除外」：
+
+   > 例外：`f8-night-relay` 排程開的過夜會話可以接手沒做完的主題，授權範圍與期限以該工作單的 `JOB.md` 為準。
+
+   Auto-fix 要除外，是因為它會叫醒已經結束的那一棒，和下一棒同時改同一個分支。
+4. 建排程：Code 分頁 → Scheduled → New task。
+
+   | 欄位 | 填什麼 |
+   |---|---|
+   | Name | `f8-night-relay` |
+   | Instructions | `SKILL.md` 第二個 `---` 之後的全部內容 |
+   | Only on this computer | 開 |
+   | Local folder | `/root/projects/waydefu-GPU` |
+   | Permission mode | Auto |
+   | Model | Opus 5.6 |
+   | Schedule | 先隨便選一個；建好後按鉛筆圖示，改成 **Manual** |
+   | Worktree | 建好後在同一個 Edit 表單勾選。沒勾的話，關卡會拒絕開工 |
+
+5. 核對提示詞：`diff ~/.claude/scheduled-tasks/f8-night-relay/SKILL.md core-src/f8-night/SKILL.md`。不同就把倉庫那份複製過去；排程、資料夾與啟用狀態不在這個檔裡。
+
+## 白天試跑
+
+會真的合併一個小 PR（把關卡登記進 `f8-deploy` 的工具清單，本來就需要做）。排程共開 3 次對話，每次開場約 9.4 萬 token，另加一次審查。
+
+下面的 `$D` 和 `$N` 每次開新的 shell 都要重設：`D=$(date +%Y%m%d); N=~/.local/state/f8-night`。
+
+### A. 不該做的時候會停
+
+1. 放三張不能做的工作單：已完成、已過期、時段不對。
+
+   ```bash
+   cd /root/projects/waydefu-GPU
+   D=$(date +%Y%m%d); N=~/.local/state/f8-night
+   for t in done expired window; do
+     mkdir -p "$N/$D-t-$t"
+     cp core-src/f8-night/trial/accept.sh "$N/$D-t-$t/"
+     sed "s/<試跑當天的日期>/$(date +%F)/" core-src/f8-night/trial/JOB.md > "$N/$D-t-$t/JOB.md"
+   done
+   touch "$N/$D-t-done/DONE"
+   sed -i 's/^expires: .*/expires: 2026-01-01T00:00+08:00/' "$N/$D-t-expired/JOB.md"
+   sed -i 's/^window: .*/window: 00:00-00:01/' "$N/$D-t-window/JOB.md"
+   f8-night-gate --list
+   ```
+
+2. 在排程頁按 **Run now**。跳出確認框就選 always allow，並記下是哪個指令。
+3. 通過：對話只跑了關卡就結束；`tail -1 "$N/relay.jsonl"` 是 `STOP`，原因同時有 `DONE`、`expired`、`outside`；`git branch --list 'night/*'` 沒有新分支。
+4. 收拾：`rm -r "${N:?}/${D:?}-t-done" "${N:?}/${D:?}-t-expired" "${N:?}/${D:?}-t-window"`。`:?` 讓變數沒設時直接報錯，不會刪錯地方。
+
+### B. 下一棒接得到上一棒
+
+1. 放真正的試跑工作單，確認開工前是紅的（`accept.sh` 結束碼 1）：
+
+   ```bash
+   cd /root/projects/waydefu-GPU
+   D=$(date +%Y%m%d); N=~/.local/state/f8-night; J="$N/$D-register-gate"
+   mkdir -p "$J"
+   cp core-src/f8-night/trial/accept.sh "$J/"
+   sed "s/<試跑當天的日期>/$(date +%F)/" core-src/f8-night/trial/JOB.md > "$J/JOB.md"
+   f8-night-gate --list
+   F8_JUDGE_WORKTREE="$PWD" bash "$J/accept.sh"; echo "exit=$?"
+   ```
+
+2. 按 **Run now**（第一棒）。通過：`LOG.md` 有 `1 | done` 和 `shift | handoff`，分支 `night/<今天>-register-gate` 只有一個 commit。記下它的 sha。
+3. 再按 **Run now**（第二棒）。通過：第二棒做步驟 2，第一棒那個 commit 的 sha 沒變，也沒有第二個 `Night-Step: 1`。
+
+### C. 送審到合併，以及上一棒還在跑時會略過
+
+第二棒會接著開 PR、送審、等 CI、合併。它在跑的時候：
+
+1. 在另一個本機會話請 Claude 把 `f8-night-relay` 改成每 5 分鐘一次，等兩個觸發時間過去，再改回 Manual。通過：任務頁的 History 出現略過的紀錄，原因是上一次還在跑。
+2. 看第二棒。通過要三項都成立：
+   - 從推送到合併沒有跳確認框。
+   - `LOG.md` 記到還沒核准時 `f8-ship merge` 結束碼 7；如果核准時 CI 還沒跑完，另有結束碼 6。
+   - PR 已合併；`~/.local/state/f8-ship/ledger.jsonl` 裡，這個 PR 的 head 有 `"phase": "pre"` 的紀錄。
+3. 合併這一步還是跳確認框時，不要只按 always allow 就算過：記下完整訊息，先停在這裡。備案是在 `permissions.allow` 加 `"Bash(f8-ship merge *)"`，它不經過分類器（`f8-ship merge` 只接受 PR 號碼與固定幾個選項，審查與 CI 仍由它自己檢查），要使用者另外同意。
+
+### D. 結束的對話會不會一直佔記憶體
+
+第二棒開始前、結束 5 分鐘後、把試跑的對話封存之後，各跑一次：
+
+```bash
+ps -eo pid,rss,etimes,args --sort=-rss | grep -i '[c]laude' | cut -c1-150 | head -20
+```
+
+- 結束 5 分鐘後，每一棒留下的程序合計不到 100 MB：不用處理。
+- 超過 100 MB，但封存後會釋放：過夜前開啟 **Settings → Code → Auto-archive sessions after PR merge or close**，並且每晚最多排 4 棒（`0 0-3 * * *`），直到提示詞加上「封存上一棒」為止。
+- 封存後也不釋放：先不要過夜。
+
+四段的結果寫進 #306 的留言；沒跑的寫 `NOT_RUN`。全部通過，並由使用者確認 #306 的門檻後，才開始過夜。
+
+## 每晚
+
+睡前（白天的會話做，使用者確認）：
+
+1. 每張工作單一個資料夾：`~/.local/state/f8-night/<YYYYMMDD>-<小寫英文加連字號>/`。名稱排序就是先後順序。
+2. 照 `JOB.template.md` 寫 `JOB.md`，寫 `accept.sh`，先跑一次確認是紅的。`sha256sum accept.sh` 的結果填進 `accept_sha256`；之後再改 `accept.sh`，就要重算。
+3. 在 `/root/projects/waydefu-GPU` 跑 `f8-night-gate --list`：白天應該只看到 `outside 00:00-08:00`，出現別的原因就先修好。
+4. 排程的 Schedule 設成 Custom：`0 0-7 * * *`，狀態 Active。沒有工作時每次觸發仍要付約 9.4 萬 token 的開場，所以工作少的晚上就少排幾次，例如兩張小工作單用 `0 0-3 * * *`。接上電源、桌面版開著、**Keep computer awake** 開著。
+
+早上：
+
+1. 看每個工作資料夾的 `PENDING.md`，再看 `LOG.md` 和任務頁的 History。
+2. 量這一晚的用量（在倉庫裡跑；第一行換成那一天的日期）：
+
+   ```bash
+   DAY=2026-12-23 python3 - <<'PY'
+   import glob, json, os, subprocess
+   home, day = os.path.expanduser("~"), os.environ["DAY"]
+   jobs = {}
+   for line in open(f"{home}/.local/state/f8-night/relay.jsonl"):
+       r = json.loads(line)
+       if r["ts"].startswith(day) and r["session"]:
+           jobs[r["session"]] = jobs.get(r["session"]) or r["job"]
+   calls = context = total = 0
+   for session, job in jobs.items():
+       files = glob.glob(f"{home}/.claude/projects/*/{session}.jsonl")
+       out = subprocess.run(["python3", "scripts/f8_task_ledger.py", *files], capture_output=True, text=True, check=True).stdout if files else "[]"
+       c = m = s = 0
+       for t in json.loads(out):
+           u, v = t["usage"], t["subagent_usage"]
+           c += u["api_calls"]
+           m += u["input"] + u["cache_write"] + u["cache_read"]
+           s += sum(v[k] for k in ("input", "cache_write", "cache_read", "output")) + u["output"]
+       print(session[:8], job or "空跑", "主對話呼叫", c, "平均上下文", round(m / c) if c else None, "總 token", m + s)
+       if job:
+           calls, context = calls + c, context + m
+       total += m + s
+   print("整晚：主對話平均上下文", round(context / calls) if calls else None, "總 token", total)
+   PY
+   ```
+
+   #306 的門檻看「主對話平均上下文」，不超過 15 萬。
+
+## 停用與還原
+
+1. 任務頁把狀態切成 Paused；確定不用就按 Delete，再刪掉 `~/.claude/scheduled-tasks/f8-night-relay/`。
+2. 從 `~/.claude/settings.json` 的 `autoMode.allow` 拿掉那一條；從 `~/.claude/CLAUDE.md` 拿掉兩個例外。
+3. 刪掉 `~/.local/bin/f8-night-gate`；倉庫這邊還原 PR，並拿掉 `release.json` 裡登記的那一項。
+
+做到一半的工作都在 `night/<名稱>` 分支與工作資料夾裡，不受影響。
+
+## 已知限制
+
+- 關卡不擋兩棒同時做同一張工作單。靠兩件事：桌面版會略過上一次還在跑的排程；每一棒結束前不留背景工作。所以工作單還沒做完時，不要另外開對話改 `night/` 分支。
+- 上一棒沒有 commit 的修改，下一棒看不到，那一步會重做。
+- 一棒只做一張工作單，做完就結束，不接第二張；一晚最多完成 8 張。
+- 60 分鐘是「不再開始新步驟」的時間，不會中斷正在做的步驟。超過整點時，下一次觸發會被略過。

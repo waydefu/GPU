@@ -1,0 +1,177 @@
+#!/usr/bin/env python3
+"""f8-night-gate: may this overnight shift work now, and on which work order? (waydefu/GPU#306)
+
+A shift is one session started by the desktop app's local schedule. It runs this in its own worktree before it does
+anything and again before every step. Exit 0 prints GO and the work order; exit 3 prints STOP and why; exit 2 is an
+error (also when the current directory is no linked worktree), which a shift treats as STOP.
+
+A work order is a folder $F8_NIGHT_DIR/<YYYYMMDD>-<name>/ (default ~/.local/state/f8-night) whose JOB.md starts with
+a `---` header (JOB.template.md). It can be taken when all of these hold:
+- its `repo` is the repository of the current directory (a session may only write its own worktree);
+- it has neither a DONE file (finished) nor a BLOCKED file (waits for the user);
+- `expires` has not passed, and the time in Taiwan is inside `window` (default 00:00-08:00);
+- accept.sh still has the sha256 written in the header: whoever does the work must not change its judge.
+The first such folder by name wins. A session keeps the order it took, takes no second one, and stops after 60 minutes.
+
+  f8-night-gate          judge now and append the answer to relay.jsonl
+  f8-night-gate --list   show every work order and what keeps it from being taken now; writes nothing
+"""
+import datetime
+import hashlib
+import json
+import os
+import re
+import subprocess
+import sys
+
+TAIPEI = datetime.timezone(datetime.timedelta(hours=8))  # no daylight saving time
+SHIFT = datetime.timedelta(minutes=60)
+NAME = re.compile(r"[0-9]{8}-[a-z0-9]+(-[a-z0-9]+)*")  # also the branch name night/<name>
+WINDOW = re.compile(r"([01][0-9]|2[0-3]):([0-5][0-9])-(?:([01][0-9]|2[0-3]):([0-5][0-9])|24:00)")
+GO, ERROR, STOP = 0, 2, 3
+
+
+def night_dir():
+    return os.environ.get("F8_NIGHT_DIR") or os.path.expanduser("~/.local/state/f8-night")
+
+
+def now():
+    fixed = os.environ.get("F8_NIGHT_NOW")  # tests
+    return (datetime.datetime.fromisoformat(fixed) if fixed else datetime.datetime.now(TAIPEI)).astimezone(TAIPEI)
+
+
+def current_repo():
+    p = subprocess.run(["git", "remote", "get-url", "origin"], text=True, capture_output=True)
+    m = re.search(r"[:/]([^/:]+/[^/]+?)(?:\.git)?/?$", p.stdout.strip())
+    if p.returncode or not m:
+        raise OSError("the current directory is not a clone with an origin remote")
+    return m[1].lower()
+
+
+def in_linked_worktree():
+    p = subprocess.run(["git", "rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir"], text=True,
+                       capture_output=True)
+    return p.returncode == 0 and len(set(p.stdout.split("\n")[:2])) == 2
+
+
+def header(path):
+    """The `key: value` lines between the two `---` lines that open JOB.md; None when it has no such header."""
+    with open(path, encoding="utf-8") as fh:
+        lines = fh.read().splitlines()
+    if not lines or lines[0].strip() != "---" or "---" not in [line.strip() for line in lines[1:]]:
+        return None
+    head = {}
+    for line in lines[1:]:
+        if line.strip() == "---":
+            return head
+        key, colon, value = line.partition(":")
+        if colon:
+            head[key.strip()] = value.strip()
+
+
+def judge(folder, repo, at):
+    """(deadline, base) when the order can be taken at this time, else a string: why not. None: not a relay order."""
+    try:
+        head = header(os.path.join(folder, "JOB.md"))
+    except FileNotFoundError:
+        return None
+    if head is None:
+        return None
+    if not NAME.fullmatch(os.path.basename(folder)):
+        return "folder name is not <YYYYMMDD>-<lower-case words joined by ->"
+    missing = [k for k in ("repo", "expires", "accept_sha256") if not head.get(k)]
+    if missing:
+        return "JOB.md header lacks " + ", ".join(missing)
+    if head["repo"].lower() != repo:
+        return f"for {head['repo']}, not {repo}"
+    for name in ("DONE", "BLOCKED"):
+        if os.path.exists(os.path.join(folder, name)):
+            return name
+    try:
+        expires = datetime.datetime.fromisoformat(head["expires"])
+        if expires.tzinfo is None:
+            raise ValueError
+    except ValueError:
+        return "expires is not a time with an offset, such as 2026-12-23T08:00+08:00"
+    if at >= expires:
+        return f"expired at {head['expires']}"
+    window = head.get("window") or "00:00-08:00"
+    m = WINDOW.fullmatch(window)
+    if not m:
+        return "window is not HH:MM-HH:MM"
+    midnight = at.replace(hour=0, minute=0, second=0, microsecond=0)
+    start = midnight + datetime.timedelta(hours=int(m[1]), minutes=int(m[2]))
+    end = midnight + (datetime.timedelta(hours=int(m[3]), minutes=int(m[4])) if m[3] else datetime.timedelta(days=1))
+    if start >= end:
+        return "window must start before it ends, on one day"
+    if not start <= at < end:
+        return f"outside {window}"
+    try:
+        with open(os.path.join(folder, "accept.sh"), "rb") as fh:
+            same = hashlib.sha256(fh.read()).hexdigest() == head["accept_sha256"].lower()
+    except FileNotFoundError:
+        return "no accept.sh"
+    if not same:
+        return "accept.sh is not the one named in JOB.md"
+    return min(end, expires), head.get("base") or "main"
+
+
+def taken(log, session):
+    """(folder name, time) of the first GO this session got, or None."""
+    if not session or not os.path.exists(log):
+        return None
+    with open(log, encoding="utf-8") as fh:
+        for line in fh:
+            try:
+                rec = json.loads(line)
+                if rec["session"] == session and rec["verdict"] == "GO":
+                    return rec["job"], datetime.datetime.fromisoformat(rec["ts"])
+            except (ValueError, KeyError, TypeError):  # a line cut short by a killed shift
+                continue
+    return None
+
+
+def main(argv):
+    if argv not in ([], ["--list"]):
+        print(__doc__.strip())
+        return GO if argv in (["-h"], ["--help"]) else ERROR
+    root, at, repo = night_dir(), now(), current_repo()
+    names = sorted(n for n in (os.listdir(root) if os.path.isdir(root) else []) if os.path.isdir(os.path.join(root, n)))
+    answers = [(n, judge(os.path.join(root, n), repo, at)) for n in names]
+    answers = [(n, a) for n, a in answers if a is not None]
+    if argv:
+        for n, a in answers:
+            print(f"{n}: {a if isinstance(a, str) else 'can be taken now'}")
+        return GO
+    if not in_linked_worktree():  # the schedule's folder is the shared clone, which stays on a clean main
+        raise OSError("this is not a linked worktree: turn on Worktree in the schedule's Edit form")
+    log, session = os.path.join(root, "relay.jsonl"), os.environ.get("CLAUDE_CODE_SESSION_ID", "")
+    mine = taken(log, session)
+    if mine:
+        answers = [(n, a) for n, a in answers if n == mine[0]]
+        if at - mine[1] >= SHIFT:
+            answers = [(mine[0], "this shift has run for 60 minutes")]
+    go = next(((n, a) for n, a in answers if not isinstance(a, str)), None)
+    why = "; ".join(f"{n}: {a}" for n, a in answers if isinstance(a, str)) or "no work order"
+    rec = {"ts": at.isoformat(timespec="seconds"), "session": session, "repo": repo,
+           "verdict": "GO" if go else "STOP", "job": go[0] if go else None, "why": None if go else why}
+    os.makedirs(root, mode=0o700, exist_ok=True)
+    with open(log, "a", encoding="utf-8") as fh:
+        fh.write(json.dumps(rec, ensure_ascii=False) + "\n")
+    if not go:
+        print(f"STOP {why}")
+        return STOP
+    name, (deadline, base) = go
+    if session:
+        deadline = min(deadline, (mine[1] if mine else at) + SHIFT)
+    print(f"GO {name}\njob={os.path.join(root, name)}\nbranch=night/{name}\nbase={base}\n"
+          f"no-new-step-after={deadline.astimezone(TAIPEI).strftime('%Y-%m-%d %H:%M')} (Taiwan)")
+    return GO
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main(sys.argv[1:]))
+    except (OSError, UnicodeDecodeError) as error:
+        print(f"f8-night-gate: {error}", file=sys.stderr)
+        sys.exit(ERROR)
