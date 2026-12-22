@@ -2,19 +2,22 @@
 """Keep the agent rule files of every desktop client consistent (governance check).
 
   f8-rules check      report drift; exit 1 on any FAIL
-  f8-rules sync       rewrite every marker block from its canonical file, then check
+  f8-rules sync       rewrite every marker block from its canonical file (all files or none), then check
   f8-rules selftest   prove the check turns red on real drift (temp copy, live files untouched)
+  --rules-only        with check or sync: only the checks of the rule texts, for a copied tree (F8_RULES_ROOT)
 
 Shared blocks live once in /root/.serena/memories/global/shared-rules/<name>.md and are copied
-between `<!-- f8-shared:<name>:begin -->` / `:end -->` markers. Hand-written sections (hybrid2)
-are checked for their key facts instead of copied. The block dispatch-table is rendered by `sync` from the
-deployed f8-route parameters; Claude Code gets the f8-route rule line instead (docs/F8-ROUTE-DESIGN-20261210.md 8.4).
+between `<!-- f8-shared:<name>:begin -->` / `:end -->` markers. A file in STRICT holds nothing else; the
+hand-written sections of the others (hybrid2) are checked for their key facts instead of copied. The block
+dispatch-table is rendered by `sync` from the deployed f8-route parameters; Claude Code gets the f8-route rule
+line instead (docs/F8-ROUTE-DESIGN-20261210.md 8.4).
 check also asks `f8-deploy status --json` about the deployed set and reads the dispatch ledger (section 11, slice D).
 Output: PASS, WARN (worth a look, not a failure) or FAIL (exit 1).
 """
 import hashlib
 import json
 import os
+import re
 import shlex
 import shutil
 import subprocess
@@ -23,18 +26,24 @@ import tempfile
 import time
 import tomllib
 
-ROOT = os.environ.get("F8_RULES_ROOT", "")  # path prefix; only selftest sets it
+ROOT = os.environ.get("F8_RULES_ROOT", "")  # path prefix: a copied tree to work on instead of the live files
 TERMUX_HOME = "/data/data/com.termux/files/home"
 LAUNCHER = f"{TERMUX_HOME}/build/proot-fast/tools/hybrid2/f8_hybrid2_launch.py"
 DEPLOY_DIR = f"{TERMUX_HOME}/build/proot-fast/tools/hybrid2"
-SHARED_DIR = "/root/.serena/memories/global/shared-rules"
+GLOBAL_DIR = "/root/.serena/memories/global"  # the canonical rule texts and the notes they name; a git repository
+SHARED_DIR, PROCEDURES = f"{GLOBAL_DIR}/shared-rules", f"{GLOBAL_DIR}/procedures"
 CLAUDE, CODEX, AGY = "/root/.claude/CLAUDE.md", "/root/.codex/AGENTS.md", "/root/.gemini/GEMINI.md"
 AGY_OLD, HERMES = "/root/.gemini/config/GEMINI.md", "/root/.hermes/SOUL.md"
-ROSTER = "/root/.serena/memories/global/dispatch-roster.md"
+ROSTER = f"{GLOBAL_DIR}/dispatch-roster.md"
 CLIENT_RULES = [CLAUDE, CODEX, AGY, AGY_OLD, HERMES]
-BLOCKS = {"language": CLIENT_RULES, "ship": [CODEX, AGY, AGY_OLD, HERMES],  # Claude Code: its own CLAUDE.md line
-           "completion-gate": CLIENT_RULES, "dispatch-limits": CLIENT_RULES + [ROSTER], "skills-source": CLIENT_RULES,
-           "dispatch-table": [CODEX, AGY, AGY_OLD, HERMES, ROSTER]}  # Claude Code: f8-route applies the table at spawn
+OTHERS = [CODEX, AGY, AGY_OLD, HERMES]
+BLOCKS = {"language": CLIENT_RULES, "clear-handoff": CLIENT_RULES, "ship": OTHERS,  # Claude Code: ship-claude
+          "completion-gate": CLIENT_RULES, "dispatch-limits": CLIENT_RULES + [ROSTER], "skills-source": OTHERS,  # skills-claude
+          "dispatch-table": OTHERS + [ROSTER],  # Claude Code: f8-route applies the table at spawn
+          **{name: [CLAUDE] for name in ("header", "interaction", "human-gates", "dispatch-claude", "research-ultracode", "session",
+                                         "ship-claude", "redline-blocked", "machine-facts", "skills-claude", "claude-tools", "compact")}}
+WARN = "warn"  # a third state of a check: printed, never a failure
+STRICT = [CLAUDE]  # nothing outside the marker blocks: every rule in it has one canonical file
 # One pinned agent-skills export; ~/.agents/skills serves Codex and AGY, the other two serve Claude and Hermes.
 PIN = "/root/.local/share/agent-skills"
 ROUTER_DIRS = ["/root/.claude/skills", "/root/.agents/skills", "/root/.hermes/skills"]
@@ -96,6 +105,91 @@ def check_blocks():
             else:
                 ok = read(f)[span[0]:span[1]] == canon
                 out.append((ok, f"block {name} {f}", "" if ok else "differs from canonical (run: f8-rules sync)"))
+    return out
+
+
+def check_strict():
+    """A STRICT file is its blocks and blank space; a block BLOCKS does not give to the file counts as hand-written text."""
+    out = []
+    for f in STRICT:
+        text = read(f)
+        spans = []
+        for name in (n for n, files in BLOCKS.items() if f in files):
+            span = block_span(text, name)
+            if span:
+                begin, end = markers(name)
+                spans.append((span[0] - len(begin), span[1] + len(end)))
+        at, why = 0, ""
+        for a, b in sorted(spans) + [(len(text), len(text))]:
+            stray = re.search(r"\S.*", text[at:max(at, a)])
+            if stray:
+                line = text.count("\n", 0, at + stray.start()) + 1
+                why = f"line {line} is outside every shared block: {stray.group()[:60]!r} (move it into a file of {SHARED_DIR})"
+                break
+            at = max(at, b)
+        out.append((not why, f"strict {f}", why))
+    return out
+
+
+# Rule texts carry the rule only: who decided it, when and in which words belongs in rules-meta/DECISIONS.md.
+PROVENANCE = re.compile(r"使用者\s*(20\d{2}-)?\d{1,2}-\d{1,2}|20\d{2}-\d{2}-\d{2}\s*(實測|決定|放寬|放行|確認有效)|使用者原話[:：]|（使用者[^）]*「")
+NOTE_REF = re.compile(r"mem:global/([A-Za-z0-9_/-]+)")
+WORDING = {"vague words": re.compile(r"盡量|儘量|盡可能|儘可能|適當|適時|必要時|視情況|原則上|合理(?!的?解讀)|妥善"),
+           "emphasis words": re.compile(r"務必|絕對(?!路徑)|鐵律|非常重要"),
+           "model versions": re.compile(r"(Opus|Sonnet|Haiku|Fable|Mythos) ?\d|claude-[a-z]+-\d"),
+           "override sentences": re.compile(r"以本條為準|取代"),
+           "bare dates": re.compile(r"20\d{2}-\d{2}-\d{2}")}
+
+
+def rule_lines():
+    """(file:line, text) of every canonical block and procedure; dispatch-table is rendered, so not a text to judge."""
+    out = []
+    for d in (SHARED_DIR, PROCEDURES):
+        names = sorted(os.listdir(p(d))) if os.path.isdir(p(d)) else []
+        for n in names:
+            if n.endswith(".md") and n != "dispatch-table.md":
+                out += [(f"{os.path.basename(d)}/{n}:{i}", x) for i, x in enumerate(read(f"{d}/{n}").splitlines(), 1)]
+    return out
+
+
+def hits(found):
+    return "; ".join(found[:5]) + (f"; and {len(found) - 5} more" if len(found) > 5 else "")
+
+
+def check_provenance():
+    found = [f"{at} {m.group()!r}" for at, x in rule_lines() for m in [PROVENANCE.search(x)] if m]
+    return [(not found, "rule texts without provenance notes", hits(found) + " (move it to rules-meta/DECISIONS.md)")]
+
+
+def check_refs():
+    found = [f"{at} mem:global/{name}" for at, x in rule_lines() for name in NOTE_REF.findall(x) if not os.path.isfile(p(f"{GLOBAL_DIR}/{name}.md"))]
+    return [(not found, "mem:global references resolve", hits(found) + ": no such note")]
+
+
+def check_wording():
+    out = []
+    for what, rx in WORDING.items():
+        found = [f"{at} {m.group()!r}" for at, x in rule_lines() for m in [rx.search(x)] if m]
+        out.append((WARN if found else True, f"rule texts without {what}", hits(found)))
+    return out
+
+
+BACKUP_TAG, BACKUP_LAG = "drive-backup", 5  # the tag marks the commit whose bundle was last uploaded
+
+
+def check_canon_repo():
+    if not os.path.exists(p(f"{GLOBAL_DIR}/.git")):  # a copied tree, or a machine without the repository
+        return []
+
+    def git(*args):
+        env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}  # a hook's GIT_DIR would name another repository
+        r = subprocess.run(["git", "-C", p(GLOBAL_DIR), *args], capture_output=True, text=True, timeout=60, env=env)
+        return r.returncode, r.stdout.strip(), (r.stderr.strip().splitlines() or [""])[-1]
+    rc, changed, err = git("status", "--porcelain")
+    out = [(WARN if rc or changed else True, "rules repository has nothing uncommitted", err if rc else hits(changed.splitlines()))]
+    rc, ahead, err = git("rev-list", "--count", f"refs/tags/{BACKUP_TAG}..HEAD")
+    out.append((WARN if rc or int(ahead) >= BACKUP_LAG else True, "rules repository backed up to the cloud",
+                f"tag {BACKUP_TAG}: {err}" if rc else f"{ahead} commits since tag {BACKUP_TAG}: upload a new bundle and move the tag"))
     return out
 
 
@@ -239,7 +333,6 @@ def check_skills():
 
 
 # ---- f8-route (docs/F8-ROUTE-DESIGN-20261210.md, section 11, slice D)
-WARN = "warn"  # a third state: printed, never a failure
 ROUTE_CURRENT = "/root/.local/share/f8-route/current"
 PARAMS = f"{ROUTE_CURRENT}/f8_dispatch_params.json"
 LEDGER = "/root/.local/share/f8-ledger/dispatch.jsonl"
@@ -582,33 +675,75 @@ def run_checks(groups):
     return all(ok for ok, _, _ in results)
 
 
+def write_all(new):
+    """Replace every file of {path: text}, or none: the new and the old contents are first written next to the targets, then
+    swapped in with os.replace; whatever stops it half way puts the old contents back."""
+    ready, swapped, temps = [], [], []
+
+    def temp(target, data, mode):
+        fd, name = tempfile.mkstemp(prefix=".f8-rules-", dir=os.path.dirname(target))
+        temps.append(name)
+        with os.fdopen(fd, "wb") as fh:
+            fh.write(data)
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.chmod(name, mode)
+        return name
+    try:
+        for path, text in new.items():
+            target = os.path.realpath(p(path))
+            old = None
+            if os.path.exists(target):  # only a dispatch-table rendered for the first time has no file yet
+                mode = os.stat(target).st_mode & 0o7777
+                with open(target, "rb") as fh:
+                    old = temp(target, fh.read(), mode)
+            ready.append((target, temp(target, text.encode(), mode if old else 0o644), old))
+        for target, name, old in ready:
+            swapped.append((target, old))
+            os.replace(name, target)
+    except BaseException as e:
+        for target, old in swapped:
+            if old:
+                os.replace(old, target)
+            elif os.path.exists(target):
+                os.unlink(target)
+        if isinstance(e, OSError):
+            sys.exit(f"f8-rules: nothing written, every file is as it was ({e.__class__.__name__}: {e})")
+        raise
+    finally:
+        for name in temps:
+            if os.path.exists(name):
+                os.unlink(name)
+
+
 def sync():
     try:
         table = render_table(load_params())
     except (OSError, ValueError, KeyError, TypeError) as e:
         table = None
-        if not ROOT:  # the selftest's copy has no parameters
+        if not ROOT:  # a copied tree has no parameters
             print(f"f8-rules: dispatch-table not rendered, the deployed parameters are unreadable ({e.__class__.__name__})")
     canon_table = f"{SHARED_DIR}/dispatch-table.md"
+    new, done = {}, []
     if table is not None and (not os.path.isfile(p(canon_table)) or read(canon_table) != table):
-        with open(p(canon_table), "w", encoding="utf-8") as fh:
-            fh.write(table)
-        print(f"rendered dispatch-table -> {canon_table}")
+        new[canon_table] = table
+        done.append(f"rendered dispatch-table -> {canon_table}")
     for name, files in BLOCKS.items():
-        if not os.path.isfile(p(f"{SHARED_DIR}/{name}.md")):
-            sys.exit(f"f8-rules: {SHARED_DIR}/{name}.md is missing")
-        canon = read(f"{SHARED_DIR}/{name}.md")
+        source = f"{SHARED_DIR}/{name}.md"
+        if source not in new and not os.path.isfile(p(source)):
+            sys.exit(f"f8-rules: {source} is missing; nothing written")
+        canon = new.get(source) or read(source)
         for f in files:
-            text = read(f)
+            text = new.get(f) or read(f)
             span = block_span(text, name)
             if span is None:
-                sys.exit(f"f8-rules: {f} has no single {name} marker pair; add the markers by hand first")
-            new = text[:span[0]] + canon + text[span[1]:]
-            if new != text:
-                with open(p(f), "w", encoding="utf-8") as fh:
-                    fh.write(new)
-                print(f"synced {name} -> {f}")
-    if ROOT:  # selftest copies only rule files
+                sys.exit(f"f8-rules: {f} has no single {name} marker pair; add the markers by hand first (nothing written)")
+            if text[span[0]:span[1]] != canon:
+                new[f] = text[:span[0]] + canon + text[span[1]:]
+                done.append(f"synced {name} -> {f}")
+    write_all(new)
+    print("".join(x + "\n" for x in done), end="")
+    if ROOT:  # a copied tree holds only rule files
         return
     for d in router_dirs():
         f = f"{d}/agent-router/SKILL.md"
@@ -627,6 +762,41 @@ SELF_PARAMS = {"mem_tiers": [{"floor_mb": 4500, "readonly": 12, "writer": 5, "ex
                                           "_provenance": "made up"}}}
 
 
+# Blocks of the made-up tree. The hand-off and dispatch rules are in full: they are the longest texts the checks must leave alone.
+SELF_TEXT = {"claude-tools": "## claude-tools\n\n- hybrid2：選用，不必優先。\n",
+             "clear-handoff": """## 寫給別人的東西：接手的人不用猜
+
+適用：派工說明、工作單、交接檔、給其他會話或代理的訊息、規則檔、角色定義、程序檔。
+
+- 標準：對方沒看過原本的對話，只看這份東西，就能做對。
+- 使用者的訊息很短時，收到的代理先展開成完整的內容，再往下交；不把短訊息原樣轉交。
+- 依工作的種類寫：
+  - 查找（找檔、盤點、讀懂一段程式）：要回答什麼、回報的格式。
+  - 研究與分析（根因、稽核、比對、設計方案）：要回答什麼、要看與不要看的範圍、回報的格式、已經查過與排除掉的事（證據寫到檔案與行號）。
+  - 改檔的工作：目的（做完之後什麼會不一樣）、要動與不要動的路徑、介面（名稱、函式簽名、格式、錯誤訊息的關鍵字，沒有就寫「無」）、驗收（可以直接執行的指令，或看得出對錯的條件）。
+  - 要送審的交付：上一項的全部，再加這次不做的範圍。
+  - 跨會話的交接：使用者的原話與之後的修訂、待驗收的項目、證據位置、授權範圍與期限、沒決定的事（由誰決定、決定之前怎麼做）。
+- 不用代稱：不寫「那個檔」「上次的做法」「照之前說的」。寫完整路徑、commit、PR 編號、指令。
+- 送出前自查一題：把這份東西交給一個剛開的新會話，它要回頭問哪一句？有就補上再送。
+- 收到的東西有兩種以上合理的解讀、而且結果會不同：不猜。子代理先不動手，回報的第一行寫 `F8-BRIEF: UNCLEAR`，下面列出問題，最多 3 題；主會話問使用者，影響小的在回覆第一句寫出採用的解讀再動手。
+""",
+             "dispatch-claude": "## dispatch-claude\n\n- " + ROUTE_RULE + """
+- 什麼時候派：只有三種情況派給子代理：(1) 需要獨立把關：合併前審查、視覺驗收；(2) 估計超過 10 次工具呼叫的唯讀查找或分析；(3) 兩件以上、改的檔案不重疊、可以同時做的工作。其餘由主會話自己做。
+- 派工說明的必填行：
+  - 改檔的工作（`implement:`、`test:`）：`Goal:`（做完之後什麼會不一樣）、`Worktree:`、`Scope:`（要動與不要動的路徑）、`Interface:`、`Check:`（可以直接執行的指令，每條用反引號包起來；這一行裡只有指令用反引號）。
+  - 判斷類的唯讀工作（`root-cause:`、`audit:`、`security:`、`ci:`、`design:`、`research-lead:`、`counter-check:`、`doc-compare:`）與視覺驗收（`blind-test:`）：`Goal:`（要回答什麼）、`Scope:`（要讀與不要讀的）、`Output:`（回報格式）。
+  - 查找類的唯讀工作（`find:`、`inventory:`、`log:`、`checklist:`、`read:`、`git-trace:`、`explore:`）：`Goal:`、`Output:`。
+- 把使用者的短訊息展開成工作時，有兩種以上合理解讀、而且會做出不同結果的地方：影響大的先問使用者；影響小的在回覆第一句寫出採用的解讀與完成標準，然後動手。
+- 子代理回報第一行是 `F8-BRIEF: UNCLEAR` 時：回答它的問題、補進派工說明後重派，`description` 不加 `+N`（這不是它做失敗）。
+- 審查被退時：每一條可以用程式檢查的發現，先加一個在被退的 commit 上會失敗的測試，再修。同一件工作（換 PR 重開也算）被退第 3 次：停止逐條修，先在 PR 留言寫 `## Class analysis`（哪一類缺陷、同類的所有位置、涵蓋整類的檢查），再送審。被退第 5 次：停下來向使用者報告，等使用者決定。
+- 模型只寫別名（`opus`、`sonnet`、`haiku`），版本由派工參數檔決定。`fable` 暫停使用，只有使用者當次指定才派。
+- 角色照種類決定，寫錯會被 f8-route 退回：`f8-scout`（`find`、`inventory`、`log`、`checklist`、`read`、`git-trace`、`explore`）；`f8-analyst`（`counter-check`、`doc-compare`、`root-cause`、`security`、`audit`、`ci`、`research-lead`、`design`）；`f8-implementer`（`implement`、`test`）；`f8-reviewer`（`review`）；`f8-visual-qa`（`blind-test`）。Workflow 腳本裡的每個代理也要寫角色（f8-route 不檢查 Workflow）。需要 MCP 或全部工具時才用 `general-purpose`，派工說明加一行 `Needs: full-tools <原因>`。
+- `review:` 只用在 `f8-ship` 送審的合併前審查；其他判斷類的工作由分析師做，報告不寫判決行。
+- 工作單：會開成需審 PR 的工作，動手前先寫 ID（工作編號 `W-<YYYYMMDD>-<1 到 5 個小寫英數詞，用 - 連接>`）、Goal、Scope、Acceptance、Out of scope，開 PR 時放進說明的 `## Work order` 一節。主會話自己做也要寫。換 PR 重開沿用同一個編號。
+- 被退第 5 次：停下來向使用者報告；使用者決定繼續時，把 `f8-ship user-ok <工作編號>` 放在單獨的程式碼區塊請他在終端機執行，不自己繞過。
+"""}
+
+
 SELF_OLD = dict(SELF_PARAMS, mem_tiers=[dict(t, readonly=t["readonly"] // 2) for t in SELF_PARAMS["mem_tiers"]])
 
 
@@ -636,17 +806,163 @@ def put(path, data):
         fh.write(data if isinstance(data, str) else json.dumps(data, ensure_ascii=False))
 
 
-def seed_table():
-    """Before step 4 of section 12 the machine has no dispatch-table block: give the selftest's copy one."""
-    canon = f"{SHARED_DIR}/dispatch-table.md"
-    if os.path.isfile(p(canon)):
-        return
-    put(canon, render_table(SELF_PARAMS))
-    begin, end = markers("dispatch-table")
-    for f in BLOCKS["dispatch-table"]:
+def seed_blocks():
+    """The tree under test may be older than BLOCKS (the live one before a switch, a copy of old rule files): give the selftest's
+    copy the canonical files and markers it lacks. A STRICT file with anything missing is rebuilt from its blocks."""
+    for name in BLOCKS:
+        if not os.path.isfile(p(f"{SHARED_DIR}/{name}.md")):
+            put(f"{SHARED_DIR}/{name}.md", render_table(SELF_PARAMS) if name == "dispatch-table" else SELF_TEXT.get(name, f"## {name}\n"))
+    for f in CLIENT_RULES + [ROSTER]:
+        mine = [n for n, files in BLOCKS.items() if f in files]
         text = read(f)
-        if block_span(text, "dispatch-table") is None:
-            put(f, text + ("" if text.endswith("\n") else "\n") + "\n" + begin + read(canon) + end)
+        lacks = [n for n in mine if block_span(text, n) is None]
+        if lacks:
+            text, lacks = ("", mine) if f in STRICT else (text.rstrip("\n") + "\n", lacks)
+            put(f, text + "".join("\n" + block_text(n) for n in lacks))
+
+
+def block_text(name):
+    begin, end = markers(name)
+    return begin + read(f"{SHARED_DIR}/{name}.md") + end
+
+
+def selftest_rules(root):
+    """The checks of the rule texts and sync's all-or-nothing on a made-up tree. Returns the number of red cases."""
+    global ROOT
+    ROOT = root
+    names = [n for n in BLOCKS if n != "dispatch-table"]
+    tree = CLIENT_RULES + [ROSTER]
+
+    def build(canon=None, note="known", procedure=None, after=None):
+        """canon: {block: text to add to its canonical file}; after: {file: function of its text}, applied last."""
+        shutil.rmtree(root, ignore_errors=True)
+        put(f"{GLOBAL_DIR}/{note}.md", "x\n")
+        put(f"{SHARED_DIR}/dispatch-table.md", render_table(SELF_PARAMS) + (canon or {}).get("dispatch-table", ""))
+        for n in names:
+            put(f"{SHARED_DIR}/{n}.md", SELF_TEXT.get(n, f"## {n}\n") + (canon or {}).get(n, ""))
+        if procedure:
+            put(f"{PROCEDURES}/steps.md", procedure)
+        for f in tree:
+            put(f, ("" if f in STRICT else "# hand-written\n\n") + "\n".join(block_text(n) for n, files in BLOCKS.items() if f in files))
+        for f, change in (after or {}).items():
+            put(f, change(read(f)))
+
+    def seen():
+        return sorted((n, "FAIL" if ok is False else "WARN") for ok, n, _ in guarded(*RULE_CHECKS) if ok is not True)
+
+    strict, prov, refs = (f"strict {CLAUDE}", "FAIL"), ("rule texts without provenance notes", "FAIL"), ("mem:global references resolve", "FAIL")
+    word = {k: (f"rule texts without {k}", "WARN") for k in WORDING}
+    add = "- {}\n".format
+    cases = [
+        ("green", {}, []),  # with the dispatch and hand-off rules in full: their 使用者的原話與之後的修訂 is no provenance note
+        ("green: hand-written text in a file that is not strict", dict(after={CODEX: lambda x: "# more\n" + x}), []),
+        ("green: blank space between blocks", dict(after={CLAUDE: lambda x: "\n \n" + x + "\n\n"}), []),
+        ("a line after the blocks", dict(after={CLAUDE: lambda x: x + "- a new rule\n"}), [strict]),
+        ("a line before the blocks", dict(after={CLAUDE: lambda x: "# title\n" + x}), [strict]),
+        ("a block that is not the file's", dict(after={CLAUDE: lambda x: x + block_text("skills-source")}), [strict]),
+        ("a marker pair missing", dict(after={HERMES: lambda x: x.replace(block_text("clear-handoff"), "")}), [(f"block clear-handoff {HERMES}", "FAIL")]),
+        ("provenance: a decision date", dict(canon={"session": add("一律先問（使用者 2031-01-02）")}), [prov, word["bare dates"]]),
+        ("provenance: a short date", dict(canon={"session": add("一律先問（使用者 1-02 決定）")}), [prov]),
+        ("provenance: a measurement date", dict(canon={"session": add("會失敗（2031-01-02 實測）")}), [prov, word["bare dates"]]),
+        ("provenance: a quotation", dict(canon={"session": add("使用者原話：x")}), [prov]),
+        ("provenance: a quotation in brackets", dict(canon={"session": add("先問（使用者說過：「x」）")}), [prov]),
+        ("provenance: in a procedure", dict(procedure=add("先問（使用者 1-02）")), [prov]),
+        ("green: the rendered table is not judged", dict(canon={"dispatch-table": add("使用者 2031-01-02 決定，合理")}), []),
+        ("green: a reference to a note", dict(canon={"session": add("細節 `mem:global/known`。")}), []),
+        ("a broken reference", dict(canon={"session": add("細節 `mem:global/gone`。")}), [refs]),
+        ("a broken reference in a procedure", dict(procedure=add("`mem:global/known`、`mem:global/gone-too`")), [refs]),
+        ("green: words that only look vague or loud", dict(canon={"session": add("兩種合理的解讀、一種合理解讀、完整絕對路徑")}), []),
+        ("a vague word", dict(canon={"session": add("適當處理")}), [word["vague words"]]),
+        ("a vague word next to an allowed one", dict(canon={"session": add("合理解讀之外，用合理的做法")}), [word["vague words"]]),
+        ("an emphasis word", dict(canon={"session": add("這是鐵律")}), [word["emphasis words"]]),
+        ("a model version", dict(canon={"session": add("用 Opus 9.9")}), [word["model versions"]]),
+        ("a model id", dict(procedure=add("用 claude-opus-9")), [word["model versions"]]),
+        ("green: a model alias", dict(canon={"session": add("用 `opus`")}), []),
+        ("an override sentence", dict(canon={"session": add("衝突時以本條為準")}), [word["override sentences"]]),
+        ("a bare date", dict(canon={"session": add("2031-01-02 之後不用")}), [word["bare dates"]]),
+        ("the dispatch rule changed", dict(after={CLAUDE: lambda x: x.replace("派工說明寫明工作樹", "派工說明寫工作樹")}),
+         [(f"block dispatch-claude {CLAUDE}", "FAIL"), (f"claude rule line, no dispatch tables {CLAUDE}", "FAIL")]),
+    ]
+    for name, kw, want in cases:
+        build(**kw)
+        got = seen()
+        assert got == sorted(want), f"selftest ({name}): expected {sorted(want)}, got {got}"
+    red = sum(1 for _, _, want in cases if want)
+
+    # The finding names the line, so that it can be found.
+    build(after={CLAUDE: lambda x: x + "\n- a new rule\n"})
+    where = read(CLAUDE).splitlines().index("- a new rule") + 1
+    assert f"line {where} " in check_strict()[0][2] and "- a new rule" in check_strict()[0][2], check_strict()
+
+    # The command itself: the option leaves out the checks a copied tree cannot pass, and still fails on a finding.
+    def cli(*args):
+        return subprocess.run([sys.executable, os.path.abspath(__file__), *args], capture_output=True, text=True,
+                              env=dict(os.environ, F8_RULES_ROOT=root))
+    r = cli("check", "--rules-only")
+    assert r.returncode == 1 and f"FAIL strict {CLAUDE}" in r.stdout and "mcp" not in r.stdout, r
+    build()
+    r = cli("check", "--rules-only")
+    assert r.returncode == 0 and "FAIL" not in r.stdout, r
+    assert cli("check", "--rule-only").returncode, "selftest: an unknown option was accepted"
+    red += 2
+
+    # The rules repository: uncommitted text, and a cloud backup five commits old.
+    dirty, backup = ("rules repository has nothing uncommitted", "WARN"), ("rules repository backed up to the cloud", "WARN")
+
+    def git(*args):
+        env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+        subprocess.run(["git", "-C", p(GLOBAL_DIR), "-c", "user.name=t", "-c", "user.email=t@localhost", "-c", "commit.gpgsign=false",
+                        "-c", "core.hooksPath=/dev/null", *args], check=True, capture_output=True, env=env)
+    git("init", "-q")
+    git("add", "-A")
+    git("commit", "-qm", "0")
+    assert seen() == [backup], f"selftest: no backup tag, got {seen()}"
+    git("tag", BACKUP_TAG)
+    for i in range(1, BACKUP_LAG + 1):
+        assert seen() == [], f"selftest: {i - 1} commits after the backup, got {seen()}"
+        git("commit", "-q", "--allow-empty", "-m", str(i))
+    assert seen() == [backup], f"selftest: {BACKUP_LAG} commits after the backup, got {seen()}"
+    put(f"{GLOBAL_DIR}/known.md", "y\n")
+    assert seen() == [backup, dirty], f"selftest: uncommitted text, got {seen()}"
+    red += 3
+
+    # sync writes every file or none, and leaves no temporary file behind.
+    def state():
+        return {os.path.join(d, n): open(os.path.join(d, n), "rb").read() for d, _, ns in os.walk(root) for n in ns}
+
+    def stopped(what):
+        before = state()
+        try:
+            sync()
+        except SystemExit as e:
+            assert e.code and "written" in str(e.code), f"selftest ({what}): exit {e.code!r}"
+        else:
+            raise AssertionError(f"selftest ({what}): sync did not stop")
+        assert state() == before, f"selftest ({what}): sync changed or left files"
+    drift = {f: lambda x: x.replace("## language", "## old") for f in tree}
+    build(after=drift)
+    os.chmod(p(CODEX), 0o600)
+    sync()
+    assert seen() == [] and os.stat(p(CODEX)).st_mode & 0o777 == 0o600, "selftest: sync did not repair the tree, or changed a mode"
+    build(after=dict(drift, **{CLIENT_RULES[2]: lambda x: x.replace(markers("language")[1], "")}))
+    stopped("the third file lacks a marker")
+    real = os.replace
+    for nth in (1, 3):
+        build(after=drift)
+        calls = []
+
+        def broken(a, b):
+            calls.append(b)
+            if len(calls) == nth:
+                raise OSError("made up")
+            real(a, b)
+        os.replace = broken
+        try:
+            stopped(f"replacement {nth} fails")
+        finally:
+            os.replace = real
+    shutil.rmtree(root, ignore_errors=True)
+    return red + 3
 
 
 def selftest_route(root):
@@ -792,6 +1108,7 @@ def selftest_route(root):
 
 def selftest():
     global ROOT
+    tree = ROOT  # a copied tree under test; what it lacks comes from the live machine
     tmp = tempfile.mkdtemp(prefix="f8-rules-selftest-")
     try:
         files = CLIENT_RULES + [ROSTER] + [f"{SHARED_DIR}/{n}.md" for n in BLOCKS] + ["/root/.config/Claude/claude_desktop_config.json",
@@ -799,11 +1116,12 @@ def selftest():
                                 "/root/.hermes/config.yaml", "/root/.claude/settings.json", HOOK_MANIFEST]
         for f in files:
             os.makedirs(os.path.dirname(tmp + f), exist_ok=True)
-            if os.path.exists(f) or not f.endswith("/dispatch-table.md"):
-                shutil.copyfile(f, tmp + f)
+            src = tree + f if os.path.exists(tree + f) else f
+            if os.path.exists(src) or not f.startswith(SHARED_DIR):  # seed_blocks makes up a missing block
+                shutil.copyfile(src, tmp + f)
         ROOT = tmp
-        seed_table()
-        groups = [check_blocks, check_facts, check_mcp, check_hint_hook, check_hook_wiring]
+        seed_blocks()
+        groups = [check_blocks, check_strict, check_facts, check_mcp, check_hint_hook, check_hook_wiring]
         assert run_checks(groups), "selftest: live copy should be green first"
 
         def mutate(f, old, new):
@@ -812,15 +1130,15 @@ def selftest():
             with open(p(f), "w", encoding="utf-8") as fh:
                 fh.write(t.replace(old, new, 1))
 
-        cases = [(HERMES, "1. 使用者的原始要求", "1. 使用者的要求", "block completion-gate " + HERMES),
-                 (AGY, "記憶體不足時 lmkd 會殺掉", "記憶體不足時 lmkd 殺掉", "block dispatch-limits " + AGY),
-                 (AGY, "這三個客戶端自己的子代理", "這些客戶端自己的子代理", "block dispatch-table " + AGY),
-                 ("/root/.codex/config.toml", "f8_hybrid2_launch.py", "f8_hybrid2_relay.py", "mcp codex"),
-                 (CLAUDE, "選用", "選-用", "hybrid2-rule " + CLAUDE)]
+        cases = [(HERMES, "1. 使用者的原始要求", "1. 使用者的要求", ["block completion-gate " + HERMES]),
+                 (AGY, "記憶體不足時 lmkd 會殺掉", "記憶體不足時 lmkd 殺掉", ["block dispatch-limits " + AGY]),
+                 (AGY, "這三個客戶端自己的子代理", "這些客戶端自己的子代理", ["block dispatch-table " + AGY]),
+                 ("/root/.codex/config.toml", "f8_hybrid2_launch.py", "f8_hybrid2_relay.py", ["mcp codex"]),
+                 (CLAUDE, "選用，不必優先", "選-用，不必優先", ["block claude-tools " + CLAUDE, "hybrid2-rule " + CLAUDE])]
         for f, old, new, expect in cases:
             mutate(f, old, new)
             red = [n for g in groups for ok, n, _ in g() if not ok]
-            assert red == [expect], f"selftest: expected only {expect!r} red, got {red}"
+            assert red == expect, f"selftest: expected only {expect} red, got {red}"
             mutate(f, new, old)
         # a hint hook registered under any event (here Stop) turns the check red
         settings = json.loads(read("/root/.claude/settings.json"))
@@ -852,21 +1170,25 @@ def selftest():
         mutate(CODEX, "3. 該在本機跑的測試", "3. 測試")
         sync()
         assert all(ok for ok, _, _ in check_blocks()), "selftest: sync did not repair the block"
-        n = selftest_route(tmp + "/route")
+        n = selftest_route(tmp + "/route") + selftest_rules(tmp + "/rules")
         print(f"selftest OK: {8 + n} red cases detected, sync repaired drift")
     finally:
-        ROOT = ""
+        ROOT = tree
         shutil.rmtree(tmp)
 
 
+# What a tree of rule files alone can be judged by; the full check adds the settings, plugins, ledger and deployment.
+RULE_CHECKS = [check_blocks, check_strict, check_provenance, check_refs, route_rule, check_wording, check_canon_repo]
+
+
 if __name__ == "__main__":
-    cmd = sys.argv[1] if len(sys.argv) > 1 else "check"
-    if cmd == "selftest":
+    cmd, options = sys.argv[1] if len(sys.argv) > 1 else "check", sys.argv[2:]
+    if cmd == "selftest" and not options:
         selftest()
         sys.exit(0)
+    if cmd not in ("check", "sync") or options not in ([], ["--rules-only"]):
+        sys.exit(__doc__)
     if cmd == "sync":
         sync()
-    elif cmd != "check":
-        sys.exit(__doc__)
-    sys.exit(0 if run_checks([check_blocks, check_facts, check_mcp, check_hint_hook, check_hook_wiring, check_hook_files,
-                         check_runtime, check_skills, check_route, check_deploy]) else 1)
+    sys.exit(0 if run_checks(RULE_CHECKS if options else [c for c in RULE_CHECKS if c is not route_rule] + [
+        check_facts, check_mcp, check_hint_hook, check_hook_wiring, check_hook_files, check_runtime, check_skills, check_route, check_deploy]) else 1)
