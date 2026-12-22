@@ -234,6 +234,22 @@ class NotifyTest(unittest.TestCase):
         self.assertEqual(a, ["--id", "f8-claude-abc123def", "--group", "f8-claude", "--title",
                              "Claude Code · waydefu-GPU", "--content", "Claude needs your permission to use Bash"])
 
+    def test_plain_mode_never_forwards_a_notification_message(self):
+        want = {"permission_prompt": "等你同意一個動作", "idle_prompt": "在等你回覆", "elicitation_dialog": "等你回答一個問題",
+                "agent_needs_input": "在等你回覆", "agent_completed": "背景工作結束了",
+                "some_new_type": "有事要你看一下", "": "有事要你看一下"}
+        p = self.transcript(self.titled("SECRET chat"))
+        for kind, text in want.items():
+            d = {"hook_event_name": "Notification", "notification_type": kind, "message": "SECRET rm -rf x",
+                 "transcript_path": p, "cwd": "/r/GPU"}
+            a = self.run_hook(d, F8_NOTIFY_PLAIN="1")
+            self.assertEqual((self.title(a), self.content(a)), ("Claude Code · GPU", text), kind)
+            self.assertNotIn("SECRET", " ".join(a))
+            self.assertIn("SECRET rm -rf x", self.run_hook(d))  # without it the message is forwarded as before
+        self.assertIsNone(self.run_hook({"notification_type": "auth_success", "message": "m"}, F8_NOTIFY_PLAIN="1"))
+        a = self.run_hook({"notification_type": 5, "message": "SECRET"}, F8_NOTIFY_PLAIN="1")
+        self.assertEqual(self.content(a), "有事要你看一下")
+
     def test_untrusted_message_is_one_argv_element(self):
         a = self.run_hook({"notification_type": "idle_prompt", "message": "a; rm -rf ~ $(x) `y`\n\nz"})
         self.assertEqual(a[a.index("--content") + 1], "a; rm -rf ~ $(x) `y` z")
