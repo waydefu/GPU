@@ -563,12 +563,19 @@ class PreMerge(Base):
         ship = importlib.util.module_from_spec(importlib.util.spec_from_loader("f8_ship", loader))
         loader.exec_module(ship)
         order = ship.order_text({"text": f"## Work order\n\nGoal: as in `git diff {BASE}..{B}`"})
-        self.transcript(f"Review git diff {BASE}..{A} now.{order}\nAnswer in English.", f"F8-REVIEW: APPROVE {A}")
-        self.assertEqual(self.hook(), (0, ""))
+        quoted = "\n".join("> " + ln for ln in order.split("\n"))
+        for form in (order, order.replace("\nThe work", "\n- The work"), order.replace("\nThe work", "\n**The work"), quoted):
+            self.append({"head_sha": A, "status": "requested"})
+            self.transcript(f"Review git diff {BASE}..{A} now.{form}\nAnswer in English.", f"F8-REVIEW: APPROVE {A}")
+            self.assertEqual(self.hook(), (0, ""), form)
         self.transcript(f"Review git diff {BASE}..{A} now.{order}", f"F8-REVIEW: APPROVE {A}\nF8-REVIEW: APPROVE {B}")
         self.hook()
         self.assertEqual([self.statuses()[s] for s in (A, B)], ["pre_approve", "requested"])
         self.transcript(f"Review git diff {BASE}..{A} and git diff {BASE}..{B}.{order}", f"F8-REVIEW: APPROVE {B}")  # really dispatched
+        self.hook()
+        self.assertEqual(self.statuses()[B], "pre_approve")
+        self.append({"head_sha": B, "status": "requested"})  # the sentence with the dispatch on its own line is none of f8-ship's
+        self.transcript(f"{order.strip().splitlines()[0]} git diff {BASE}..{B}", f"F8-REVIEW: APPROVE {B}")
         self.hook()
         self.assertEqual(self.statuses()[B], "pre_approve")
 

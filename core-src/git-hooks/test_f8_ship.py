@@ -129,8 +129,10 @@ class ParseReport(unittest.TestCase):
         line = "F8-FINDING: " + self.F
         for quote in ("```\n%s\n```", "~~~ text\n%s\n```\n~~~~", "```sh\n%s\n ```  "):
             got = self.parse(quote % line + "\ntext")
-            self.assertEqual((got["findings"], got["malformed"]), ([], []), quote)
+            self.assertEqual((got["findings"], len(got["malformed"])), ([], 1), quote)
             self.assertEqual(len(self.parse(quote % line + "\n" + line)["findings"]), 1)
+        between = "\n".join(("- ```sh", "  cmd", "    ```", line, "1. ```", "out", "   ```", line))  # evidence in a list
+        self.assertEqual(len(self.parse(between)["findings"]), 2)
         for text in ("```\n" + line, "```x``` inline\n" + line, "```\na\n```\n" + line + "\n```\nb\n```"):
             self.assertEqual(len(self.parse(text)["findings"]), 1, text)
 
@@ -2385,9 +2387,16 @@ print("F8-REVIEW: APPROVE " + re.search(r"the commit ([0-9a-f]{40})", text).grou
             self.assertEqual(self.ship(command, "7")[0], code)
         rec = self.status_of(head)
         self.assertEqual((rec["work"], rec["gate"]["would_refuse"], rec["pr"], len(self.ledger_lines())), ("W-20261222-a-b", [], 7, 2))
+        self.assertNotIn("status", json.loads(self.ledger_lines()[-1]))  # RED: it must not cover a verdict recorded meanwhile
+        self.git("push", "-q", "origin", f"{head}:refs/pull/8/head")
+        self.write_view(head, number=8, body=self.order("W-20261222-other"))  # another PR with the same head
+        self.ship("review-request", "8")
+        self.write_view(head, body=None)  # the work order taken out again
+        self.ship("review-request", "7")
+        self.assertEqual(self.status_of(head)["work"], "W-20261222-a-b")
         self.verdict(head, "pre_block")
         other = self.push_head({"x.py": "2\n"})
-        self.git("push", "-q", "origin", f"{other}:refs/pull/8/head")
+        self.git("push", "-qf", "origin", f"{other}:refs/pull/8/head")
         self.write_view(other, number=8, body=self.order())
         self.assertIn('"review+1:"', self.ship("review-request", "8")[1])
 
@@ -2476,6 +2485,7 @@ print("F8-REVIEW: APPROVE " + re.search(r"the commit ([0-9a-f]{40})", text).grou
         found = "F8-FINDING: major | security | x.py:1 | a | b | c | yes | CONFIRMED | int\\n"
         for mode, said, want in (("observe", "F8-REVIEW: BLOCK %s", (7, "pre_block", "no-findings")),
                                  ("observe", found + "F8-REVIEW: BLOCK %s", (7, "pre_block", None)),
+                                 ("observe", found.replace("| a |", "| a\\ra |") + "F8-REVIEW: BLOCK %s", (7, "pre_block", None)),
                                  ("observe", found + "F8-REVIEW: APPROVE %s", (0, "pre_approve", "approve-with-blocker")),
                                  ("enforce", "F8-REVIEW: BLOCK %s", (8, "requested", None)),
                                  ("enforce", found + "F8-REVIEW: APPROVE %s", (8, "requested", None)),
