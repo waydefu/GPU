@@ -47,6 +47,11 @@ class ManifestTest(unittest.TestCase):
                          ["Stop", "StopFailure", "Notification"])
         # the reviewer ledger hook stays scoped to f8-reviewer
         self.assertIn("f8-reviewer", [g.get("matcher") for g in MANIFEST["SubagentStop"]])
+        # the hand-off check runs for the implementer and its variants only, and only records (no --enforce yet)
+        self.assertEqual([(g["matcher"], h["command"], h["timeout"]) for g in MANIFEST["SubagentStop"] for h in g["hooks"]
+                          if "f8-handoff-check.py" in h["command"]],
+                         [("f8-implementer|f8-route:f8-implementer-high|f8-route:f8-implementer-xhigh",
+                           "python3 -I /root/.claude/hooks/f8-handoff-check.py", 20)])
 
     def test_every_hook_has_a_timeout_and_no_hint_hook(self):
         for ev in MANIFEST:
@@ -221,8 +226,8 @@ class InstallTest(unittest.TestCase):
         self.addCleanup(shutil.rmtree, top, True)
         os.makedirs(top + "/core-src/claude-hooks")
         os.makedirs(top + "/scripts")
-        for n in ("install-wiring.py", "claude-settings-hooks.json", "f8-resource-sample.sh", "f8-notify.py", "f8-redline-client",
-                  "rtk-pipeline.toml"):
+        for n in ("install-wiring.py", "claude-settings-hooks.json", "f8-resource-sample.sh", "f8-notify.py", "f8-handoff-check.py",
+                  "f8-redline-client", "rtk-pipeline.toml"):
             shutil.copy(os.path.join(D, n), top + "/core-src/claude-hooks/" + n)
         env = dict(os.environ, F8_WIRING_ROOT=self.root)
 

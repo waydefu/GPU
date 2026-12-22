@@ -95,9 +95,10 @@ class Scoreboard(unittest.TestCase):
         v = S.ladder_verdict
         self.assertEqual([v("f8-reviewer", "opus", "high"), v("f8-reviewer", "opus", "medium"),   # 2nd must be red
                           v("f8-implementer", "sonnet", "medium"), v("f8-implementer", "opus", "high"),
+                          v("f8-analyst", "haiku", "high"), v("f8-analyst", "opus", "high"), v("f8-analyst", "opus", "medium"),
                           v("f8-scout", "opus", "medium"), v("f8-scout", "haiku", "xhigh"),
                           v("general-purpose", "sonnet", "medium"), v("f8-scout", "haiku", None), v("Explore", "haiku", "medium")],
-                         ["ok", "under", "ok", "escalated", "over", "over", "full_tools", "unknown", "unknown"])
+                         ["ok", "under", "ok", "escalated", "ok", "ok", "under", "over", "over", "full_tools", "unknown", "unknown"])
         sub = os.path.join(self.root, "p", "b", "subagents")
         os.makedirs(sub)
         for i, (kind, model, effort) in enumerate([("f8-reviewer", "claude-opus-5-5", "medium"),
