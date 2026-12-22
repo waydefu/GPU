@@ -4,6 +4,20 @@
 
 It is a seatbelt against mistakes, not a sandbox against an adversary: it judges only the literal command text, never what a called script does.
 
+## When to change the guard (since 2026-12-22)
+
+Change the guard only for one of these, and name the event in the pull request:
+- **a real miss**: a command an agent actually ran (session transcript, `decisions.jsonl`) that crossed a redline and was allowed;
+- **a real false deny**: a denied row in `decisions.jsonl` that should have passed;
+- **a rule the user asks for**, or a redline that changed;
+- **a regression**: a form the base denies and the change allows, or a hang or crash an ordinary command can reach.
+
+A constructed bypass that no agent has written is not a reason for a pull request. Add one line to "Known limits (accepted)" the next time the guard changes. A reviewer reports such a bypass as a note, not as a BLOCKER or MAJOR, when the base allows it too. Nothing the guard denies today is loosened by this section.
+
+- **Number it improves:** the guard was about 29% of the system's own cost in the week of 2026-12-15..21 (target: under 10%), while 81 of 81 real denied commands of 14 days are denied by the version from before that week's hardening too (`docs/SELF-COST-LEDGER-20261222.md`).
+- **Measured by:** `scripts/f8_guard_report.py --days 14` and the number of guard pull requests and review rounds.
+- **Withdrawn when:** one real push, merge, delete, leak or publication gets past the guard through a form listed under "Known limits". That form is then fixed, and the user decides again about this section.
+
 **v2 (issue #153 S1, VISION principle 8): allow or deny, never ask.** Unattended runs must not stop at a confirmation dialog, so the guard blocks only clearly destructive or redline actions and lets everything else through. Every deny carries a stable id and a class:
 - `catastrophic`: irreversible or a redline. The agent must not retry; the deny is logged for the user, and the user can lift it with a pass (below) unless the id is never overridable.
 - `reroute`: the method is wrong; the message names the right way and the agent corrects itself.

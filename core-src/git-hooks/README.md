@@ -40,6 +40,7 @@ git `pre-push` 掃描器：推送前檢查「這次會新增到遠端的物件�
   - 審查者的結論由 SubagentStop hook（或 `f8-ship review`）記成 `pre_approve`／`pre_block`，證明條件與合併後審查相同。這三個狀態都不算欠債：不擋同 repo 其他 PR、不擋部署、`owed` 不列。
   - `merge <n>`：先照舊檢查欠債；然後 head sha 有 `pre_approve` 且通過基底重疊檢查→跑原本所有檢查後合併，帳本記 `{"status": "approve", "phase": "pre", method, "auto": false, base, diff_base}`，印 `f8-ship: merged with the pre-merge review of <sha>`，不產生 `pending`。
   - 沿用（設計 4.1.1）：head 變成 H2、沒有自己的核准，但同 repo 同 PR 有另一個 sha H1 的 `pre_approve`，而且 `git merge-tree --write-tree H1 <目前基底 tip>` 結束碼 0、印出的樹等於 `H2^{tree}`（H2 就是 H1 併入最新基底，位元組與模式都相同），H1 也通過基底重疊檢查→照上面合併，記錄多 `carried_from: H1`。算不出來（讀不到 commit、衝突）一律不沿用；只差空白也不沿用。
+  - **核准過之後只併了主線**：推送後直接跑 `f8-ship merge <n>`，不要先跑 `review-request`。`merge` 在看 CI 之前就判斷能不能沿用：能沿用就只會說 CI 還沒過（退出 6），不必重審，等 CI 綠再跑一次；不能沿用才會退出 7 並印派審查者的指示。`review-request` 不檢查沿用，會為這個 head 多要一次審查（12/15 起 18 次，一次都沒退回）。怎麼量：帳本裡 `carried_from` 的筆數。撤回條件：沿用的核准在合併後被發現漏掉問題一次。
   - 基底重疊檢查：請求後基底改過的檔（`git diff --name-only <記下的 base_sha> <目前基底 tip>`）與 PR 改的檔（`git diff --name-only <diff_base> <核准的 sha>`）有交集，或算不出來→核准不算，新的 `requested` 紀錄記 `voided: "<sha>: base changed <第一個重疊路徑>"`。head 沒變也一樣。
   - 沒有可用的核准→不合併、不呼叫 `gh pr merge`，退出 7：這個 sha 是 `pre_block`→`f8-ship: pre-merge review BLOCK on <sha>: push a fix, then run f8-ship merge <n> again (the new commit gets its own review)`；是 `requested`→說還沒記到結論，再印一次派審查者的指示；都不是→追加 `requested` 並印指示（同一個 sha 不重複寫）。
   - 合併前的 BLOCK 不需要 revert：`revert <n>` 對只有 `pre_block` 的 PR 拒絕（3），說明它沒合併過。

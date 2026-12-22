@@ -10,6 +10,7 @@
 
 ## 研究與工程報告
 
+- [系統自耗的帳：哪些機制留、改、刪（12-22）](SELF-COST-LEDGER-20261222.md)
 - [F8-X Experimental Runtime Research（12-01，雲端研究與架構裁決；非部署授權、無手機實測）](f8-x-runtime-research-20261201/README.md)
 - [全域原始碼深度研究（11-29）](F8-FULL-SOURCE-RESEARCH-20261129.md)
 - [PRoot P00/P01 與 Hybrid 2.0 隔離工程驗收（11-29）](HYBRID2-STANDALONE-ENGINEERING-20261129.md)
