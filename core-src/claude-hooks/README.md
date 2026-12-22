@@ -15,7 +15,7 @@ Change the guard only for one of these, and name the event in the pull request:
 A constructed bypass that no agent has run is not a reason to change the guard. Add one line to "Known limits (accepted)" right away: only this README changes, so there is nothing to deploy. A reviewer reports such a bypass as a note, not as a BLOCKER or MAJOR, when the base allows it too. Nothing the guard denies today is loosened by this section.
 
 - **Number it improves:** guard pull requests and their review rounds (7 and 29 in the week of 2026-12-15..21, about 29% of the system's own cost; roughly six tenths of it started from constructed bypasses). The version from before that week's hardening denies 81 of 81 real denied commands too, and of 47,930 distinct commands of 14 days the hardened one adds 20 denies, none of them a real event and 16 of them ordinary commands (`docs/SELF-COST-LEDGER-20261222.md`).
-- **Measured by:** merged pull requests with `redline` in the title and the verdicts of each in the release ledger; false denies with `scripts/f8_guard_report.py --days 14`.
+- **Measured by:** merged pull requests that have `redline` in the title and change the rules in `f8-redline.py` or `f8-redline-rs/`, and the verdicts of each in the release ledger; false denies with `scripts/f8_guard_report.py --days 14`.
 - **Known gap:** nothing detects a command that was allowed and should have been denied. Such a miss is found by its result: a merged pull request without an approval in the ledger, a deleted directory, a leaked secret.
 - **Withdrawn when:** one real push, merge, delete, leak or publication gets past the guard, whether or not its form is listed under "Known limits". That form is then fixed, and the user decides again about this section.
 
