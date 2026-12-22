@@ -160,7 +160,7 @@ ps -eo pid,rss,etimes,args --sort=-rss | grep -i '[c]laude' | cut -c1-150 | head
 
 1. 任務頁把狀態切成 Paused；確定不用就按 Delete，再刪掉 `~/.claude/scheduled-tasks/f8-night-relay/`。
 2. 從 `~/.claude/settings.json` 的 `autoMode.allow` 拿掉那一條；從 `~/.claude/CLAUDE.md` 拿掉兩個例外。
-3. 刪掉 `~/.local/bin/f8-night-gate` 和 `~/.local/bin/f8-night-next`；倉庫這邊還原 PR，並拿掉 `release.json` 裡登記的那一項。
+3. 刪掉 `~/.local/bin/f8-night-gate` 和 `~/.local/bin/f8-night-next`；倉庫這邊還原 PR，並拿掉 `release.json` 裡登記的那兩項。
 
 做到一半的工作都在 `night/<名稱>` 分支與工作資料夾裡，不受影響。
 
