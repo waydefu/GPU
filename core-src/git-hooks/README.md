@@ -48,6 +48,7 @@ git `pre-push` 掃描器：推送前檢查「這次會新增到遠端的物件�
     - 怎麼量：帳本裡 `carried_from` 的筆數（12/15 到 12/21 是 18），與「只併主線」的重審次數。撤回條件：沿用的核准在合併後被發現漏掉問題一次。
   - 基底重疊檢查：請求後基底改過的檔（`git diff --name-only <記下的 base_sha> <目前基底 tip>`）與 PR 改的檔（`git diff --name-only <diff_base> <核准的 sha>`）有交集，或算不出來→核准不算，新的 `requested` 紀錄記 `voided: "<sha>: base changed <第一個重疊路徑>"`。head 沒變也一樣。
   - 沒有可用的核准→不合併、不呼叫 `gh pr merge`，退出 7：這個 sha 是 `pre_block`→`f8-ship: pre-merge review BLOCK on <sha>: push a fix, then run f8-ship merge <n> again (the new commit gets its own review)`；是 `requested`→說還沒記到結論，再印一次派審查者的指示；都不是→追加 `requested` 並印指示（同一個 sha 不重複寫）。
+  - BLOCK 跟著併主線走（`standing_block()`）：head 是被 BLOCK 的 commit 的後代，而且之後只有空 commit，或樹等於 `git merge-tree` 結果的合併（只是併入基底）→ `merge` 退出 7、`review-request` 印同一句：`f8-ship: pre-merge review BLOCK on <被退的 sha>: <head> adds only the base or nothing to it: push a fix`，不寫 `requested`，也不派審查。合併時改過內容或解過衝突、或 git 算不出來的，照舊送審。原因：[#307](https://github.com/waydefu/GPU/pull/307) 第三次審查重現過，退回後只併主線就會換一位審查者，核准就能合併沒修的程式。認為 BLOCK 判錯了，也要用一個 commit 回答（例如證明它不成立的測試）。
   - 合併前的 BLOCK 不需要 revert：`revert <n>` 對只有 `pre_block` 的 PR 拒絕（3），說明它沒合併過。
   - `requested` 只寫給帳本裡沒有紀錄的 head，或最新狀態是 `requested`／`pre_approve`／`pre_block` 的 head（帳本每個 sha 以最後一筆為準，寫下去會蓋掉原本的狀態）。最新是 `pending`／`block`（舊流程合併或排隊過的）→`review-request` 和 `merge` 都不寫，印那筆欠債，退出 7；最新是 `approve`、`reverted` 等已合併的紀錄→不寫，退出 3，要推新 commit 才能重新審。hook 也一樣：帳本上曾經是 `pending` 的 sha，結論只記 `approve`／`block`。
   - 自己的 `pre_approve` 只在紀錄的 `pr`、repo、`diff_base` 都和現在相同時才算；同一個 head 開在別的 PR 或別的基底，記 `voided: "<sha>: approved as <那個 PR 的網址> against another base"` 並重新請求。

@@ -701,6 +701,27 @@ def same_tree(top, approved, base_tip, head):
     return bool(got) and got == want
 
 
+def standing_block(top, state, number, repo, sha, base_sha):
+    """The BLOCKed head of this PR that `sha` answers with nothing: since then only empty commits and merges whose tree is
+    what git makes of their two parents. Else None. Without this the base merge that a PR needs before it can merge would
+    hand a blocked change to another reviewer. A merge that was edited, or whose conflicts somebody resolved, is new content
+    and gets its review; so does a head for which git cannot tell."""
+    for e in reversed(list(state.values())):
+        old = e["head_sha"]
+        if e.get("status") != "pre_block" or e.get("pr") != number or same_repo(e.get("remote_url")) != repo or old == sha \
+                or run(["git", "merge-base", "--is-ancestor", old, sha], cwd=top).returncode:
+            continue
+        since = [f"{old}..{sha}", f"^{base_sha}"]
+        own = run(["git", "log", "--no-merges", "--format=", "--name-only", *since], cwd=top)
+        merges = run(["git", "log", "--merges", "--format=%H %P", *since], cwd=top)
+        if own.returncode or own.stdout.strip() or merges.returncode:
+            continue
+        rows = [line.split() for line in merges.stdout.splitlines()]
+        if all(len(r) == 3 and same_tree(top, r[1], r[2], r[0]) for r in rows):
+            return old
+    return None
+
+
 def pr_diff(top, number, sha, base_sha, reverting):
     """(merge-base, paths, review needed, triggering paths, exact revert) of the PR's head as fetched now."""
     git("fetch", "origin", f"refs/pull/{number}/head", cwd=top)
@@ -1071,6 +1092,10 @@ def pre_review(gh, top, pr, sha, base_sha, mb, hits, reverting, remote_url):
                 return sha, None
             voided, lapse = f"{sha}: {why}", lapse_command(mine, base_sha, paths)
     else:  # design 4.1.1: an approval of an earlier head carries only to that head merged with the current base
+        blocked = standing_block(top, state, number, want, sha, base_sha)
+        if blocked:
+            raise Exit(7, f"f8-ship: pre-merge review BLOCK on {blocked}: {sha} adds only the base or nothing to it: push a "
+                          f"fix, then run f8-ship merge {number} again (the new commit gets its own review)")
         for e in reversed(list(state.values())):
             if e.get("status") != "pre_approve" or e.get("pr") != number or e["head_sha"] == sha \
                     or same_repo(e.get("remote_url")) != want or not same_tree(top, e["head_sha"], base_sha, sha):
@@ -1136,6 +1161,11 @@ def do_review_request(args):
         return 0
     if status == "pre_block":
         print(f"f8-ship: {sha} has a pre-merge review BLOCK: push a fix (the new commit gets its own review)")
+        return 0
+    blocked = standing_block(top, state, pr["number"], same_repo(remote_url), sha, base_sha)
+    if blocked:
+        print(f"f8-ship: pre-merge review BLOCK on {blocked}: {sha} adds only the base or nothing to it: push a fix (the "
+              "new commit gets its own review)")
         return 0
     gate, more = gate_check(gh, top, pr, base_sha, remote_url)
     if status == "requested":

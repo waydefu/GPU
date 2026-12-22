@@ -2076,7 +2076,7 @@ print("F8-REVIEW: APPROVE " + re.search(r"the commit ([0-9a-f]{40})", text).grou
             self.git("commit", "-q", "-m", "merge main")
             head = self.git("rev-parse", "HEAD")
         else:
-            head = self.commit(files)
+            head = self.commit(files) if files else self.git("rev-parse", "HEAD")
         self.git("push", "-q", "-f", "origin", "feat", "feat:refs/pull/7/head")
         self.git("checkout", "-q", "main")
         self.write_view(head)
@@ -2226,6 +2226,55 @@ print("F8-REVIEW: APPROVE " + re.search(r"the commit ([0-9a-f]{40})", text).grou
         code, out, err = self.ship("merge", "9")
         self.assertEqual(code, 0, err)
         self.assertIn(f"merged with the pre-merge review of {h9}", out)
+
+    def test_red_a_block_stands_when_only_the_base_was_merged(self):
+        """waydefu/GPU#307, third review: merging the base gave a blocked change a new sha, and a second reviewer."""
+        h1 = self.pr_setup({"x.py": "1\n"})
+        self.assertEqual(self.ship("review-request", "7")[0], 0)
+        self.verdict(h1, "pre_block")
+        self.base_change({"other.txt": "o\n"})
+        h2 = self.push_head(merge_base=True)
+        before = self.ledger_lines()
+        code, out, err = self.ship("merge", "7")
+        self.assertEqual((code, out), (7, ""), err)
+        self.assertIn(f"f8-ship: pre-merge review BLOCK on {h1}: {h2} adds only the base or nothing to it: push a fix", err)
+        code, out, _ = self.ship("review-request", "7")
+        self.assertEqual(code, 0)
+        self.assertIn(f"pre-merge review BLOCK on {h1}", out)
+        self.assertNotIn("dispatch", out)
+        self.base_change({"other2.txt": "o\n"})  # the base moved on again and the PR did not follow
+        self.assertIn(f"BLOCK on {h1}", self.ship("merge", "7")[2])
+        self.git("checkout", "-q", "feat")
+        self.git("commit", "-q", "--allow-empty", "-m", "nothing")
+        self.push_head()
+        self.assertIn(f"BLOCK on {h1}", self.ship("merge", "7")[2])
+        self.assertEqual((self.ledger_lines(), self.merge_calls()), (before, []))
+        h3 = self.push_head({"x.py": "2\n"})
+        code, out, err = self.ship("merge", "7")
+        self.assertEqual(code, 7, err)
+        self.assertIn("dispatch f8-reviewer", out)
+        self.assertEqual(self.status_of(h3)["status"], "requested")
+
+    def test_a_merge_that_changes_something_answers_a_block(self):
+        """The fix may be in the merge commit itself: that is for a reviewer to judge."""
+        h1 = self.pr_setup({"x.py": "1\n"})
+        self.assertEqual(self.ship("review-request", "7")[0], 0)
+        self.verdict(h1, "pre_block")
+        self.base_change({"other.txt": "o\n"})
+        head = self.push_head(merge_base=True, edit={"x.py": "fixed\n"})
+        self.assertEqual(self.ship("merge", "7")[0], 7)
+        self.assertEqual(self.status_of(head)["status"], "requested")
+
+    def test_a_block_of_another_pr_does_not_stand_here(self):
+        h1 = self.pr_setup({"x.py": "1\n"})
+        self.assertEqual(self.ship("review-request", "7")[0], 0)
+        self.verdict(h1, "pre_block")
+        self.base_change({"other.txt": "o\n"})
+        h2 = self.push_head(merge_base=True)
+        self.git("push", "-q", "origin", f"{h2}:refs/pull/9/head")
+        self.write_view(h2, number=9)
+        self.assertEqual(self.ship("review-request", "9")[0], 0)
+        self.assertEqual(self.status_of(h2)["status"], "requested")
 
     def early(self, sha, verdict, age=60, diff_base=None):
         """What f8-review-record.py keeps when a reviewer reports before the request (review-early.jsonl); diff_base:
