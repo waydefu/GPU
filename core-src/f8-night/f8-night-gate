@@ -14,12 +14,14 @@ a `---` header (JOB.template.md). It can be taken when all of these hold:
 - `expires` has not passed, and the time in Taiwan is inside `window` (default 00:00-08:00);
 - accept.sh still has the sha256 written in the header, so an accept.sh changed on its own is noticed.
 What is wrong with an order itself is said before the time of day, so that --list shows it in the evening.
-The first such folder by name wins. A session keeps the order it took, takes no second one, and stops after 60 minutes.
+The first such folder by name wins. A session keeps the order it took, takes no second one, and stops after 60 minutes
+or when a later session has taken the order over.
 
 This keeps an honest shift inside its limits. It is no lock: the shift can write everything read here (JOB.md with the
 hash, expires and window, the DONE and BLOCKED files, relay.jsonl, the environment). What guards a merge is f8-ship.
 
-  f8-night-gate          judge now and append the answer (GO, STOP or ERROR) to relay.jsonl
+  f8-night-gate          judge now and append the answer (GO, STOP or ERROR) to relay.jsonl, where f8-night-next
+                         also notes the END of a shift
   f8-night-gate --list   show every work order and what keeps it from being taken now, then the folders skipped because
                          their JOB.md does not open with a header; writes nothing
 """
@@ -68,13 +70,35 @@ def has_base(base):
 
 
 def steps(path):
-    """{step number: its section} of a JOB.md whose steps are numbered 1, 2, 3 and so on, else {}."""
+    """{step number: its section} of a JOB.md whose steps are numbered 1, 2, 3 and so on, else {}. A heading inside a
+    fenced block is text; a fence that is never closed gives {}, since it hides what follows."""
+    numbers, texts, fence, inside = [], [], None, False
     with open(path, encoding="utf-8-sig") as fh:
-        text = fh.read()
-    parts = re.split(r"^### 步驟 ([0-9]+)[：:]", text, flags=re.M)
-    found = {int(n): f"步驟 {n}：" + re.split(r"^##? ", body, maxsplit=1, flags=re.M)[0].strip()
-             for n, body in zip(parts[1::2], parts[2::2])}
-    return found if found and [int(n) for n in parts[1::2]] == list(range(1, len(found) + 1)) else {}
+        for line in fh:
+            mark = re.match(r"\s*(`{3,}|~{3,})(.*)", line)
+            if fence:
+                if mark and mark[1].startswith(fence) and not mark[2].strip():
+                    fence = None
+            elif mark and not (mark[1][0] == "`" and "`" in mark[2]):  # ```x``` on one line is no block
+                fence = mark[1]
+            else:
+                step = re.match(r"### 步驟 ([0-9]+)[：:](.*)", line)
+                if step:
+                    numbers.append(int(step[1]))
+                    texts.append(f"步驟 {step[1]}：")
+                    inside, line = True, step[2] + "\n"
+                elif re.match(r"##? ", line):
+                    inside = False
+            if inside:
+                texts[-1] += line
+    if fence or numbers != list(range(1, len(numbers) + 1)):
+        return {}
+    return {n: text.strip() for n, text in zip(numbers, texts)}
+
+
+def worktree():
+    p = subprocess.run(["git", "rev-parse", "--show-toplevel"], text=True, capture_output=True)
+    return p.stdout.strip() or None
 
 
 def in_linked_worktree():
@@ -127,7 +151,7 @@ def judge(folder, repo, at):
         return f"base: origin has no branch {base!r} (as last fetched)"
     listed = steps(os.path.join(folder, "JOB.md"))
     if not listed:
-        return "JOB.md needs its steps headed ### 步驟 1：, ### 步驟 2： and so on, in order"
+        return "JOB.md needs its steps headed ### 步驟 1：, ### 步驟 2： and so on, in order, and every ``` block closed"
     if "handoff_after" in head and head["handoff_after"] not in map(str, listed):
         return "handoff_after is not the number of a step"
     for name in ("DONE", "BLOCKED"):
@@ -163,19 +187,32 @@ def judge(folder, repo, at):
     return min(end, expires), base
 
 
+def goes(log):
+    """[(session, folder name, time, worktree)]: the first GO of each session, in order."""
+    found = {}
+    if os.path.exists(log):
+        with open(log, encoding="utf-8", errors="replace") as fh:
+            for line in fh:
+                try:
+                    rec = json.loads(line)
+                    if rec["verdict"] == "GO" and rec["session"] not in found:
+                        found[rec["session"]] = (rec["session"], rec["job"], datetime.datetime.fromisoformat(rec["ts"]),
+                                                 rec.get("worktree"))
+                except (ValueError, KeyError, TypeError):  # a line cut short by a killed shift
+                    continue
+    return list(found.values())
+
+
 def taken(log, session):
-    """(folder name, time) of the first GO this session got, or None."""
-    if not os.path.exists(log):
-        return None
-    with open(log, encoding="utf-8", errors="replace") as fh:
-        for line in fh:
-            try:
-                rec = json.loads(line)
-                if rec["session"] == session and rec["verdict"] == "GO":
-                    return rec["job"], datetime.datetime.fromisoformat(rec["ts"])
-            except (ValueError, KeyError, TypeError):  # a line cut short by a killed shift
-                continue
-    return None
+    """(folder name, time, worktree) of the first GO this session got, or None."""
+    return next((g[1:] for g in goes(log) if g[0] == session), None)
+
+
+def passed_on(log, session):
+    """Has a later session taken the work order of this one? Then this worktree shows the order as it was before."""
+    all_goes = goes(log)
+    job = next((g[1] for g in all_goes if g[0] == session), None)
+    return job is not None and [g[0] for g in all_goes if g[1] == job][-1] != session
 
 
 def append(log, rec):
@@ -190,7 +227,7 @@ def append(log, rec):
 
 def record(verdict, job, why, session, repo):
     rec = {"ts": now().isoformat(timespec="seconds"), "session": session, "repo": repo, "verdict": verdict, "job": job,
-           "why": why}
+           "why": why, "worktree": worktree()}
     os.makedirs(night_dir(), mode=0o700, exist_ok=True)
     append(os.path.join(night_dir(), "relay.jsonl"), rec)
 
@@ -218,7 +255,9 @@ def main(argv):
     mine = taken(log, session)
     if mine:
         answers = [(n, a) for n, a in answers if n == mine[0]]
-        if at - mine[1] >= SHIFT:
+        if passed_on(log, session):
+            answers = [(mine[0], "a later session has taken this order over")]
+        elif at - mine[1] >= SHIFT:
             answers = [(mine[0], "this shift has run for 60 minutes")]
     go = next(((n, a) for n, a in answers if not isinstance(a, str)), None)
     why = "; ".join(f"{n}: {a}" for n, a in answers if isinstance(a, str)) or "no work order"

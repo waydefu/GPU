@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Tests for f8-night-gate: a temporary folder of work orders, a throw-away clone and a fixed clock."""
 import hashlib
+import importlib.machinery
+import importlib.util
 import json
 import os
 import subprocess
@@ -117,6 +119,32 @@ class Gate(unittest.TestCase):
         self.assertIn("20261223-e: handoff_after is not the number of a step", self.gate("--list")[1])
         self.order("20261223-f", handoff_after="1")
         self.goes("20261223-f")
+
+    def test_a_step_is_read_to_its_end(self):
+        """A comment or a heading in a fenced block is text; a block that is never closed hides the rest."""
+        step = "### 步驟 1：x\n\n```bash\n# a comment\n### 步驟 9：no\n```\n- 完成條件：y\n### 步驟 2：z\n```one line```\n\n## PR\n\nt\n"
+        path = os.path.join(self.order("20261223-a"), "JOB.md")
+        self.rewrite(os.path.dirname(path), lambda t: t.replace("### 步驟 1：x\n", step))
+        loader = importlib.machinery.SourceFileLoader("gate", TOOL)
+        gate = importlib.util.module_from_spec(importlib.util.spec_from_loader("gate", loader))
+        loader.exec_module(gate)
+        found = gate.steps(path)
+        self.assertEqual(list(found), [1, 2])
+        self.assertTrue(found[1].startswith("步驟 1：x\n") and found[1].endswith("- 完成條件：y"), found[1])
+        self.assertIn("# a comment", found[1])
+        self.assertEqual(found[2], "步驟 2：z\n```one line```")
+        self.rewrite(os.path.dirname(path), lambda t: t.replace("```\n- 完成", "- 完成"))
+        self.assertIn("every ``` block closed", self.gate("--list")[1])
+
+    def test_an_order_that_a_later_session_took_is_no_longer_ours(self):
+        self.order()
+        self.goes("20261223-a", session="s1")
+        self.goes("20261223-a", session="s2")
+        self.goes("20261223-a", session="s2")
+        rc, out = self.gate(session="s1")
+        self.assertEqual(rc, 3)
+        self.assertIn("a later session has taken this order over", out)
+        self.goes("20261223-a", session="s2")
 
     def test_the_first_order_by_name_wins(self):
         names = [f"20261223-{c}" for c in "qazwsxedcrfvtgb"]

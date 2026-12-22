@@ -7,7 +7,7 @@ It takes the sessions of that day from $F8_NIGHT_DIR/relay.jsonl and adds up eve
 fields and the count are those of scripts/f8_task_ledger.py (avg_ctx_main of f8_scoreboard.py), but not its turns: a turn
 there starts with a message from a person, and a session that a schedule opened has none.
 Calls after a person first spoke in a session that a schedule opened are left out: they are not the night's. When that
-shift asked the gate again later, it was still at work, and the sums are too low.
+shift ended only later (its END line, or its last line when it has none), it was still at work: the sums are too low.
 A session without a model call to read is printed as not measured, never as 0. Exit 1: something the relay noted was not
 measured, so the sums are too low; also when the day has no session. Exit 2: usage. A shift that never reached the gate
 left no note: compare the number of sessions with the History of the schedule.
@@ -24,9 +24,9 @@ import f8_task_ledger as ledger  # noqa: E402
 
 
 def sessions(log, day):
-    """({session: (work order or None, time of its last line)}, lines of that day, or of no known day, that name no
-    session)."""
-    found, lost = {}, 0
+    """({session: (work order or None, time it ended: of its first END line, else of its last line)}, lines of that
+    day, or of no known day, that name no session)."""
+    found, ended, lost = {}, {}, 0
     with open(log, encoding="utf-8", errors="replace") as fh:
         for line in fh:
             try:
@@ -36,12 +36,14 @@ def sessions(log, day):
                 if rec["session"]:
                     job, last = found.get(rec["session"], (None, ""))
                     found[rec["session"]] = job or rec["job"], max(last, rec["ts"])
+                    if rec.get("verdict") == "END":
+                        ended.setdefault(rec["session"], rec["ts"])
                 else:
                     lost += 1
             except (ValueError, KeyError, TypeError, AttributeError):  # a line cut short by a killed shift
                 ts = re.search(r'"ts": "([0-9]{4}-[0-9]{2}-[0-9]{2})', line)
                 lost += not ts or ts[1] == day
-    return found, lost
+    return {s: (job, ended.get(s, last)) for s, (job, last) in found.items()}, lost
 
 
 def measure(projects, session):
@@ -93,14 +95,14 @@ def main(argv):
     print(f"{day}：{len(found)} 個對話")
     calls = read = missing = cut = 0
     jobs = {}
-    for session, (job, asked) in found.items():
+    for session, (job, end) in found.items():
         name = job or "空跑"
         main_use, sub_use, spoke = measure(os.path.expanduser("~/.claude/projects"), session)
         if not main_use["api_calls"]:
             missing += 1
             print(f"{session[:8]} {name}：量不到（找不到對話紀錄，或紀錄裡沒有模型呼叫）")
             continue
-        working = spoke and moment(asked) > moment(spoke)
+        working = spoke and moment(end) > moment(spoke)
         cut += bool(working)
         total = sum(context(u) + u["output"] for u in (main_use, sub_use))
         jobs[name] = jobs.get(name, 0) + total

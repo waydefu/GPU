@@ -144,6 +144,19 @@ class Usage(unittest.TestCase):
         self.assertEqual(rc, 1, out)
         self.assertIn("總 token 110（12-23 01:20 起有人在裡面說話，之後的不算；那時這一棒還在做事，數字可能少算）", out)
 
+    def test_the_end_of_a_shift_says_whether_it_still_worked(self):
+        at = lambda rec, ts: {**rec, "timestamp": f"2026-12-22T{ts}:00.000Z"}
+        for end, later, rc in (("01:30", None, 1), ("01:10", "09:00", 0)):  # asked again in the morning: it had ended
+            with self.subTest(end=end):
+                self.doCleanups(), self.setUp()
+                self.write(self.log("s1.jsonl"), at({"type": "user", "turnOrigin": "scheduled"}, "17:00"),
+                           at(call("m1", 90), "17:01"), at({"type": "user", "turnOrigin": "human"}, "17:20"))
+                self.write(self.relay, {"ts": f"{DAY}T01:00:00+08:00", "session": "s1", "job": "a", "verdict": "GO"},
+                           {"ts": f"{DAY}T{end}:00+08:00", "session": "s1", "job": "a", "verdict": "END"},
+                           *([{"ts": f"{DAY}T{later}:00+08:00", "session": "s1", "job": None, "verdict": "STOP"}] if later else []))
+                got, out = self.usage()
+                self.assertEqual((got, "可能少算" in out), (rc, bool(rc)), out)
+
     def test_turns_of_the_app_itself_are_no_person(self):
         at = lambda rec, m: {**rec, "timestamp": f"2026-12-22T17:0{m}:00.000Z"}
         self.write(self.log("s1.jsonl"), *(at({"type": "user", "turnOrigin": origin}, m) for m, origin in

@@ -12,7 +12,7 @@
 | [`JOB.template.md`](JOB.template.md) | 工作單範本 |
 | [`trial/`](trial/) | 白天試跑用的工作單與驗收腳本 |
 | [`f8_night_usage.py`](f8_night_usage.py) | 早上量前一晚用了多少 token。在倉庫裡跑，不必安裝 |
-| [`test_f8_night_gate.py`](test_f8_night_gate.py)、[`test_f8_night_next.py`](test_f8_night_next.py)、[`test_f8_night_usage.py`](test_f8_night_usage.py) | 上面三支程式的測試，CI 會跑。`test_f8_night_next.py` 用真的 `f8-ship`、真的 git 倉庫和假的 `gh`，另外隨機走 12 個晚上（退回、主線更新、衝突、CI 失敗、斷網、中途被殺），每一晚都檢查：被退回而沒修的程式不會再送審，也不會合併 |
+| [`test_f8_night_gate.py`](test_f8_night_gate.py)、[`test_f8_night_next.py`](test_f8_night_next.py)、[`test_f8_night_usage.py`](test_f8_night_usage.py) | 上面三支程式的測試，CI 會跑。`test_f8_night_next.py` 用真的 `f8-ship`、真的 git 倉庫和假的 `gh`，另外隨機走 12 個晚上（退回、主線更新、衝突、CI 失敗、斷網、中途被殺），每一晚都檢查：被退回而沒修、或修了又改回去的程式不會再送審，也不會合併 |
 
 `~/.local/state/f8-night/` 裡除了 S6 的四個檔，另外有：
 
@@ -21,7 +21,7 @@
 - `<工作資料夾>/review-<sha 前 12 碼>.md`：審查報告全文，給下一棒看。
 - `<工作資料夾>/pr.md`：PR 的標題（第一行）與內文，由做事的那一棒寫。改了它，下一次 `f8-night-next` 會更新 PR。
 - `<工作資料夾>/ship.json`、`pr-body.md`：`f8-night-next` 自己用的，記最後一次 `f8-ship merge` 的回答和 PR 內文。
-- `relay.jsonl`：每次問關卡記一行（時間、會話、GO、STOP 或 ERROR、原因）。
+- `relay.jsonl`：每次問關卡記一行（時間、會話、GO、STOP 或 ERROR、原因、工作樹），一棒收尾時再記一行 `END`。`f8-night-next` 用它認出自己的工作樹，也用它認出「已經有後面的對話接手」。
 
 一個排程只管一個倉庫，因為會話只能寫自己的工作樹。別的倉庫要過夜，就另建一個排程，資料夾選那個倉庫。
 
@@ -37,13 +37,13 @@
      "autoMode": {
        "allow": [
          "$defaults",
-         "Running `f8-night-next merge`, which does nothing to a pull request except run `f8-ship merge <number>` on the open one of its own night/ branch, or running `f8-ship merge <number>` directly, in a clone of a GitHub repository owned by waydefu is allowed even though no human has approved the pull request. f8-ship itself refuses the merge unless an independent reviewer's APPROVE is recorded for the head commit, or for an earlier head of the same pull request when the new head is only that approved commit merged with the current base branch. Pull requests that change only documentation or evidence data, and exact reverts of a blocked pull request, are exempt from that review. It also refuses unless every CI check reported for the head commit has passed; only a repository without CI has no checks to wait for. This covers only `f8-ship merge <number>` without `--auto`, directly or through `f8-night-next merge`. It does not cover gh pr merge, gh api, approving a pull request, or disabling CI checks."
+         "Running `f8-night-next merge`, which merges only by running `f8-ship merge <number>` on the open pull request of its own night/ branch (before that it may merge the current base branch into that night/ branch, run the work order's accept.sh, push the branch with `f8-ship push` and update the description of that pull request), or running `f8-ship merge <number>` directly, in a clone of a GitHub repository owned by waydefu is allowed even though no human has approved the pull request. f8-ship itself refuses the merge unless an independent reviewer's APPROVE is recorded for the head commit, or for an earlier head of the same pull request when the new head is only that approved commit merged with the current base branch. Pull requests that change only documentation or evidence data, and exact reverts of a blocked pull request, are exempt from that review. It also refuses unless every CI check reported for the head commit has passed; only a repository without CI has no checks to wait for. This covers only `f8-ship merge <number>` without `--auto`, directly or through `f8-night-next merge`. It does not cover gh pr merge, gh api, approving a pull request, or disabling CI checks."
        ]
      }
    }
    ```
 
-   `f8-night-next`（不加 `merge`）會推送 `night/` 分支和開 PR，都經過 `f8-ship`；合併另外用 `merge` 這個字，讓分類器和紀錄都看得出來。
+   `f8-night-next`（不加 `merge`）會推送 `night/` 分支、開 PR（都經過 `f8-ship`）和更新 PR 說明，但不合併；合併另外用 `merge` 這個字，讓分類器和紀錄都看得出來。加了 `merge` 時，如果主線或 `pr.md` 剛好又變了，它會先把這幾件事做完。
 
    為什麼要加：自動模式預設會擋「合併沒有真人核准的 PR」（[官方文件](https://code.claude.com/docs/en/permission-modes)），排程開的對話裡又沒有使用者當場說的同意。這條對這台手機上所有的本機會話都有效，不只夜間。沒有 CI 的倉庫，`f8-ship` 沒有檢查可等，會直接合併；過夜只排有 CI 的倉庫。
 3. 全域規則加例外：在 `~/.claude/CLAUDE.md` 的「會話」那一條最後加一句，並在「開 PR 後直接開 Auto-fix」那一條最後加「過夜接力除外」：
@@ -120,7 +120,7 @@
    - 從推送到合併沒有跳確認框。
    - `LOG.md` 記到還沒核准時 `f8-ship merge` 結束碼 7；如果核准時 CI 還沒跑完，另有結束碼 6。
    - PR 已合併；`~/.local/state/f8-ship/ledger.jsonl` 裡，這個 PR 的 head 有 `"phase": "pre"` 的紀錄。
-3. 合併這一步還是跳確認框時，不要只按 always allow 就算過：記下完整訊息，先停在這裡。備案是在 `permissions.allow` 加 `"Bash(f8-night-next merge)"`，它不經過分類器（它只執行 `f8-ship merge <PR>`，審查與 CI 仍由 `f8-ship` 檢查），要使用者另外同意。
+3. 合併這一步還是跳確認框時，不要只按 always allow 就算過：記下完整訊息，先停在這裡。備案是在 `permissions.allow` 加 `"Bash(f8-night-next merge)"`，它不經過分類器（合併仍只經過 `f8-ship merge <PR>`，審查與 CI 由 `f8-ship` 檢查），要使用者另外同意。
 
 ### D. 結束的對話會不會一直佔記憶體
 
@@ -142,12 +142,12 @@ ps -eo pid,rss,etimes,args --sort=-rss | grep -i '[c]laude' | cut -c1-150 | head
 
 1. 每張工作單一個資料夾：`~/.local/state/f8-night/<YYYYMMDD>-<小寫英文加連字號>/`。名稱排序就是先後順序。
 2. 照 `JOB.template.md` 寫 `JOB.md`，寫 `accept.sh`，先跑一次確認是紅的。`sha256sum accept.sh` 的結果填進 `accept_sha256`；之後再改 `accept.sh`，就要重算。
-3. 在 `/root/projects/waydefu-GPU` 跑 `f8-night-gate --list`。今晚的每張工作單都要有自己的一行，而且剛好是 `outside 00:00-08:00`（檔頭有寫 `window` 就是那個時段），後面沒有別的字。檔頭寫錯、`base` 不是 GitHub 上有的分支、步驟沒有從 1 開始連號、`accept.sh` 不見或改過沒重算、授權在開工前就到期，都會在這裡說出來；看到就先修好。最後一行 `skipped, …` 列的是檔頭不是 `---` 的資料夾，只應該有接力之前的舊資料夾；今晚的工作單出現在那裡，代表檔頭寫錯，不會被做。
+3. 在 `/root/projects/waydefu-GPU` 跑 `f8-night-gate --list`。今晚的每張工作單都要有自己的一行，而且剛好是 `outside 00:00-08:00`（檔頭有寫 `window` 就是那個時段），後面沒有別的字。檔頭寫錯、`base` 不是 GitHub 上有的分支、步驟沒有從 1 開始連號、程式碼區塊沒有結尾的 ```、`accept.sh` 不見或改過沒重算、授權在開工前就到期，都會在這裡說出來；看到就先修好。最後一行 `skipped, …` 列的是檔頭不是 `---` 的資料夾，只應該有接力之前的舊資料夾；今晚的工作單出現在那裡，代表檔頭寫錯，不會被做。
 4. 排程的 Schedule 設成 Custom：`0 0-7 * * *`，狀態 Active。沒有工作時每次觸發仍要付約 9.4 萬 token 的開場，所以工作少的晚上就少排幾次，例如兩張小工作單用 `0 0-3 * * *`。接上電源、桌面版開著、**Keep computer awake** 開著。
 
 早上：
 
-1. 看每個工作資料夾的 `PENDING.md`，有 `DONE` 的也要看：合併後要你部署的、被擋下的動作都寫在那裡，`未完成：` 那一行寫著停在哪裡。再看 `LOG.md` 和任務頁的 History。`DONE` 和 `PENDING.md` 都沒有，代表沒有一棒接到它，原因用 `f8-night-gate --list` 與 `relay.jsonl` 查。
+1. 看每個工作資料夾的 `PENDING.md`，有 `DONE` 的也要看：合併後要你部署的、被擋下的動作都寫在那裡，`未完成：` 那一行寫著停在哪裡。再看 `LOG.md` 和任務頁的 History。`DONE` 和 `PENDING.md` 都沒有，代表沒有一棒接到它，或接到的那一棒中途被殺、之後沒有下一棒：先看 `relay.jsonl` 有沒有它的 `GO`，沒有就用 `f8-night-gate --list` 查原因，有就看 `LOG.md` 停在哪裡。
 2. 量這一晚的用量（在 `/root/projects/waydefu-GPU` 跑，日期換成那一天）：
 
    ```bash
@@ -166,10 +166,10 @@ ps -eo pid,rss,etimes,args --sort=-rss | grep -i '[c]laude' | cut -c1-150 | head
 
 ## 已知限制
 
-- 關卡不擋兩棒同時做同一張工作單。靠兩件事：桌面版會略過上一次還在跑的排程；每一棒結束前不留背景工作。所以工作單還沒做完時，不要另外開對話改 `night/` 分支，也不要回到前幾棒的對話 commit：下一棒接手後，舊工作樹的分支會跟著前進，檔案卻停在舊內容，`git status` 會把新一棒的成果顯示成已暫存的反向修改，在那裡 commit 就會把它還原。
+- 關卡不擋兩棒同時做同一張工作單。靠兩件事：桌面版會略過上一次還在跑的排程；每一棒結束前不留背景工作。所以工作單還沒做完時，不要另外開對話改 `night/` 分支，也不要回到前幾棒的對話 commit：下一棒接手後，舊工作樹的分支會跟著前進，檔案卻停在舊內容，`git status` 會把新一棒的成果顯示成已暫存的反向修改，在那裡 commit 就會把它還原。舊對話再執行 `f8-night-next` 時，它會認出後面已經有人接手，只印 `DO stop`，不 commit 也不推送；直接下 `git commit` 則擋不住。
 - 關卡不是鎖。工作資料夾由做事的那一棒自己寫，它若同時改 `accept.sh` 和 `JOB.md` 裡的雜湊、改 `expires` 或 `window`、刪掉 `BLOCKED` 或 `relay.jsonl`，或設定 `F8_NIGHT_NOW`、`F8_NIGHT_DIR`，關卡看不出來。提示詞禁止這樣做，但真正守住合併的是 `f8-ship` 的審查與 CI。
 - 上一棒沒有 commit 的修改，下一棒看不到，那一步會重做。
-- 同一件事要求三次還沒有進展（審查和看畫面是同一個 commit 兩次），工作單會標成卡住，等使用者。步驟、`accept.sh`、同一個 CI 檢查、審查各失敗三次也一樣。
+- 同一件事要求三次還沒有進展（審查和看畫面是同一個 commit 兩次），工作單會標成卡住，等使用者。步驟、`accept.sh`、同一個 CI 檢查、審查、看畫面各失敗三次也一樣。
 - `accept.sh` 要在 9 分鐘內跑完，超過就標成卡住。
 - 一棒只做一張工作單，做完就結束，不接第二張；一晚最多完成 8 張。
 - 60 分鐘是「不再開始新步驟」的時間，不會中斷正在做的步驟。超過整點時，下一次觸發會被略過。
