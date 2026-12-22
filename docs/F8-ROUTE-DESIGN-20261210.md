@@ -294,8 +294,8 @@ What each line is for:
   only on a first attempt.
 - **Escalation.** One level above the level that failed, or `start + N` if the caller declared more. A
   failed `sonnet`/`medium` run therefore never sends a kind that starts at level 5 to level 6: that
-  needs a failure at level 5. A failure at the top level, or `start + N > top`, keeps the top level and sets the existing note ("hand
-  the batch to fable or report"). Level 6 is `opus`/`xhigh`. No kind starts there: the 13 past
+  needs a failure at level 5. A failure at the top level, or `start + N > top`, keeps the top level and sets the existing note ("take
+  the work back into the main session, or report to the user"). Level 6 is `opus`/`xhigh`. No kind starts there: the 13 past
   implementer runs at `xhigh` cost a median 64 times a `sonnet`/`medium` run and 5 of 9 labelled ones
   still failed their first review **[M]**, so it is reached only after `opus`/`high` failed, or when
   the caller names it.
@@ -392,7 +392,7 @@ at `high`. So `decide` returns `type` when the policy's effort differs from the 
 `max` are never chosen by the core. Applied as follows:
 
 - The ladder gains level 6, `opus`/`xhigh`, reached only after `opus`/`high` failed an acceptance; the
-  fable-or-report note moves behind it. No kind starts at level 6: `xhigh` has no measured gain here yet.
+  note to take the work back or report moves behind it. No kind starts at level 6: `xhigh` has no measured gain here yet.
 - The caller may pass `effort: "xhigh"` itself for the hardest root-cause, security or design piece.
 - `sonnet`/`xhigh` is not a rung: nothing measured here supports it. (The earlier reason, a median
   wall time of 2338 s for `sonnet`/`high`, is withdrawn: 9 of those 10 runs are one session and 7 are
@@ -640,8 +640,8 @@ F8-ROUTE on. Dispatch with Agent or Workflow; start description with <kind>: (af
 Kinds: find inventory log checklist counter-check read doc-compare git-trace explore implement test review
 blind-test root-cause security audit ci research-lead design. Model, effort, skills and caps are applied at spawn: do not
 pass model or effort unless the user named one (effort xhigh: allowed for the hardest root-cause, security, design;
-required on f8-reviewer after +1). An implement or test brief needs the lines Worktree:, Interface: and Check:, or it is held.
-Do not read MemAvailable; a HOLD states the fallback.
+required on f8-reviewer after +1). A brief is held without Goal: (all), Output: (readers), Scope: (judges, writers), Worktree:, Interface:, Check: (writers).
+A HOLD states the fallback.
 ```
 
 The sentence about the brief is there because the specification was the largest measured effect
@@ -944,8 +944,8 @@ never change the exit code. Stderr keywords (prefix `f8-route:`): `bad parameter
 ```
 
 `hold` when set: `{"reason":"cap|mem_floor|thermal_hard","text":"…","retry_after_s":120,"max_retries":7}`, or a brief hold
-(`"reason":"brief"`, 8.5). `brief_gaps` (since 2026-12-13, schema 2 only) lists what an implement or test brief does not state, or is
-`null` when the brief was not checked.
+(`"reason":"brief"`, 8.5). `brief_gaps` (since 2026-12-13, schema 2 only) lists what a brief does not state (since 2026-12-22 of every kind, with
+`"role"` when the call names another agent type than the kind's), or is `null` when the brief was not checked.
 An entry of `running` or `pending` is a type name, or `{type, class}` with the class an earlier answer gave that agent; a variant
 type counts as its base. `model: null`, `type: null` and `skills_line: null` mean "do not set". Unknown request keys are ignored.
 The CLI accepts the current schema and the one before it (a schema-1 request has `prompt_head` instead
@@ -1008,7 +1008,24 @@ Shared rules: `dispatch-limits` is split as v2 specified. A new block `dispatch-
 table, rendered from params) goes to Codex, AGY, Hermes and the roster; Claude's file does not get it.
 `f8-rules check` compares the rendered table with the deployed params.
 
-### 8.5 Brief check (2026-12-13)
+### 8.5 Brief check (2026-12-13; every kind since 2026-12-22)
+
+**Since 2026-12-22** `brief` has `parts` and `groups`, and the check looks at the kind alone (the user's requirement that a brief
+leaves nothing to guess; no fault was measured). What follows this list describes the older shape, a list of `kinds`, which
+`validate` still accepts and which behaves as it did.
+
+- **Parts.** `writer` (implement, test): goal, worktree, scope, interface, check. `judgement` (counter-check, doc-compare, root-cause,
+  security, audit, ci, research-lead, design, blind-test): goal, scope, output. `lookup` (find, inventory, log, checklist, read,
+  git-trace, explore): goal, output. `review`: a full 40-character commit anywhere in the brief, without which the review hook records
+  no verdict. New labels: `Goal` / `目的`, `Scope` / `範圍`, `Output` / `輸出`; what counts as a label is unchanged.
+- **Role.** A call that names another type than the kind's (a variant counts as its base) lacks one more part; the hold says which
+  type to use, in the same message as the missing lines. Not checked: `role_exempt` (stand-ins for host tools), `general-purpose`
+  with a line `Needs: full-tools <reason>`, a type that a project defines itself (not in `agent_classes`), and a workflow agent.
+- **Holds** are counted per session and kind, so a reader's run of holds ends too. Past `max_holds` the dispatch runs as the caller
+  wrote it, and `type_mismatch` stays in the row: the type is never rewritten here.
+- **The note** goes to implement and test only.
+- **`F8-BRIEF: UNCLEAR`** as the first line with text of a report means that the agent asked instead of working. The finish row has
+  `unclear: true`; it is no failure and writes no outcome row.
 
 E1 measured 2/9 passes when the brief did not state the interface and the check, 9/9 when it did, and
 6 of 21 implement dispatches in the ledger named neither a worktree nor a check. So `decide` checks the brief
@@ -1035,8 +1052,8 @@ in `scripts/f8_route.py` returns the parts missing.
   `agent()` throw and loses the piece.
 - **Note.** Parts missing but not held (a workflow agent, `brief.hold` false, `max_holds` reached, or a ledger
   that cannot be read): the worker gets one sentence through `skills_line`, telling it to take the missing
-  parts from the tests and the callers, state them in its report and stop with `NEEDS_SPEC` rather than
-  guess. With a skills line it is appended to that line when both fit in the mod's 400 characters; otherwise
+  parts from the tests and the callers, state them in its report and answer with `F8-BRIEF: UNCLEAR` and its questions rather
+  than guess. With a skills line it is appended to that line when both fit in the mod's 400 characters; otherwise
   the note replaces it and `skills.applied` is false. A prompt that already holds `[f8-route]` gets no note.
 - **Fail open.** At most `brief.max_holds` (2) holds in a row per session, then the dispatch goes through with
   the note. The count lives in the ledger, so an unreadable ledger holds nothing for the brief. A ledger that
@@ -1046,8 +1063,7 @@ in `scripts/f8_route.py` returns the parts missing.
   `params_schema` stays 1; a change under `brief` is outside the reviewed-safe set of `params-diff --safe`.
 - **Ledger.** The `decide` row records `brief_gaps` and `hold_reason: "brief"`; no brief text. Schema 1 requests
   are not checked and their answer and row are unchanged.
-- The status line (5.8) says that an implement or test brief needs the three lines. Its sentence is shorter
-  than the one first proposed, which took the text past the 700 characters of test 17.
+- The status line (5.8) says which lines a brief needs. Its sentence is short because of the 700 characters of test 17.
 
 ## 9. Probe results (2026-12-10)
 
@@ -1790,7 +1806,7 @@ retirement condition and an end of the building phase. 14.10 removed two of them
 
 | Mechanism | State | Frozen until |
 |---|---|---|
-| Kind → start level, risk floor, caps and holds, brief check, ledger | kept | tier numbers and label grammar change only on a measured fault |
+| Kind → start level, risk floor, caps and holds, brief check, ledger | kept | tier numbers and label grammar change only on a measured fault. Exception, 2026-12-22: the labels `Goal`, `Scope` and `Output`, the parts per kind and the role check (8.5) came from the user's requirement, not from a measured fault |
 | Failure counting (`standing_failures`, `+N`, `failed_auto`, `redispatched`) | frozen | 30 escalation events checked by hand against what really ran. The next defect a review finds here makes `failed_auto` record-only instead of being fixed |
 | Verdict → outcome rows (`cmd_note`) | frozen | 30 review verdicts recorded on first-attempt writers (2 on 2026-12-13) |
 | `learn`, `switch`, `prior`, `cost`, model epochs | report only | never a source for a parameter change before the row above is met; `switch.auto` stays false |

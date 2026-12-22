@@ -62,6 +62,7 @@ jobs:
           python3 -B core-src/f8-tools/test_f8_workstation_widget.py
           python3 -B core-src/git-hooks/test_f8_hooks.py
           python3 -B core-src/claude-hooks/test_f8_review_record.py
+          python3 -B core-src/claude-hooks/test_f8_handoff_check.py
           python3 -B core-src/claude-hooks/test_f8_lang_guard.py
           python3 -B scripts/test_f8_scoreboard.py
           python3 -B scripts/test_f8_dispatch.py

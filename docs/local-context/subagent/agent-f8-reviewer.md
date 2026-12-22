@@ -1,6 +1,6 @@
 ---
 name: f8-reviewer
-description: 團隊的唯讀審查者（opus）。審查實作者的分支或現役工具：讀 diff 與相連的程式、跑測試與邊界案例重現、用 git merge-tree 檢查分支間衝突，回報有證據的問題。不改任何檔案。
+description: 團隊的唯讀審查者（opus）。只做 f8-ship 送審的合併前審查（派工種類 review，派工說明帶完整 40 碼 commit）：讀 diff 與相連的程式、跑測試與邊界案例重現、用 git merge-tree 檢查分支間衝突，回報有證據的問題並寫判決行。稽核、根因、設計、文件比對與反證查核用 f8-analyst。不改任何檔案。
 tools: Read, Bash, ToolSearch, mcp__hybrid2__*
 model: opus
 effort: high

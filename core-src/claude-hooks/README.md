@@ -152,7 +152,7 @@ All of Claude Code's hooks live in one file, `claude-settings-hooks.json`: it is
 of `~/.claude/settings.json`. Change the wiring there, never by hand in settings.json.
 
 `python3 -I install-wiring.py [--dry-run]` copies the hook scripts this directory owns (`f8-resource-sample.sh`,
-`f8-notify.py`, `f8-redline-client`) and the manifest (as `~/.claude/hooks/settings-hooks.json`) into place, writes
+`f8-notify.py`, `f8-handoff-check.py`, `f8-redline-client`) and the manifest (as `~/.claude/hooks/settings-hooks.json`) into place, writes
 `~/.claude/hooks/DEPLOYED.sha256`, backs up settings.json (`settings.json.pre-wiring-<time>`) and replaces only its
 `hooks` key. It stops before touching settings.json when a file the manifest runs is missing. The binaries and
 `f8-review-record.py` keep their own installers. New sessions pick up the change; rollback is copying the backup back.
@@ -177,7 +177,7 @@ What the manifest wires (S2 changes marked):
 | PostToolUse (`Bash`) | `rtk hook claude` (third party; timeout 10 s, failure passes); moved here from PreToolUse on 2026-12-10, see "rtk" below |
 | UserPromptSubmit, Stop | resource sample; f8-lang-guard; Stop also **`f8-notify.py`** |
 | **SubagentStart** | resource sample (`agent_type`, `agent_id`) |
-| SubagentStop | f8-review-record.py (`f8-reviewer` only); **resource sample** |
+| SubagentStop | f8-review-record.py (`f8-reviewer` only); f8-handoff-check.py (`f8-implementer` and its two variants only); **resource sample** |
 | **StopFailure** | resource sample (`detail` = the API error, e.g. `rate_limit`); **`f8-notify.py`** |
 | **PermissionDenied** | resource sample (`detail` = tool name; the reason text is not stored) |
 | **Notification** | resource sample (`detail` = notification type); **`f8-notify.py`** |
@@ -460,6 +460,27 @@ Tests: `python3 test_f8_review_record.py` (10, with red controls; removing any c
   "hooks": [{"type": "command", "command": "python3 -I /root/.claude/hooks/f8-review-record.py", "timeout": 10}]}]
 ```
 
+## f8-handoff-check.py (SubagentStop, 2026-12-22)
+
+Compares the `F8-HANDOFF` section that ends an implementer's report (`core-src/claude-agents/f8-implementer.md`) with git and with the implementer's own transcript. It catches "said it ran, did not run it"; whether the code is right is for CI and the review.
+
+| Item | Compared | Gap |
+|---|---|---|
+| a | the report ends with the section, or its first line with text is `F8-BRIEF: UNCLEAR` (then nothing else is compared) | `no-handoff` |
+| b | `commit:` is a full sha that exists in the brief's `Worktree:`, and `git status --porcelain` there is empty; `none` is right only in a clean worktree | `commit-missing`, `worktree-dirty` |
+| c | every command of the brief's `Check:` (inline code, or a line of a code block, up to the next label line) is on a `check:` or `not-run:` line | `check-unlisted` |
+| d | every `check:` command is part of a Bash call after the last `Edit` or `Write`, and that call's result is no error | `check-not-run`, `check-stale`, `check-failed` |
+
+- Each hand-off is one row of `handoffs.jsonl` next to the `f8-ship` ledger: `ts`, `agent_id`, `commit`, `checks` (`command`, first 120 characters; `ran`, `after_last_edit`, `ok`), `gaps`, `unknown` (the items that could not be judged: git timed out, no transcript, no path, no command in `Check:`; never a gap) and `unclear`.
+- **It only records now:** exit 0, no output. With `--enforce` in the wired command a gap sends the implementer back once (exit 2, the gaps on stderr); with `stop_hook_active` it is let go. Turn it on after the first 10 real hand-offs show no wrong gap and every gap code has fired correctly at least once; turn it off by removing the flag.
+- Skipped: every other agent type, and a workflow agent (`inWorkflowRun` in the `.meta.json`), which hands in structured output.
+- The report and the brief are read as `f8-review-record.py` reads them; the two files are installed alone, so neither imports the other. `LABEL_RE` is a copy of the one in `scripts/f8_route.py`; a test compares them.
+- Known limits: a file changed through Bash (`sed -i`) is no edit here; an exit code hidden in the command (`cmd; echo $?`, `cmd | tail`) reads as no error; prose in backticks inside `Check:` counts as a command, which is why the brief rules allow only commands there.
+- Any exception is one line on stderr and exit 0.
+
+The matcher `f8-implementer|f8-route:f8-implementer-high|f8-route:f8-implementer-xhigh` is a regular expression, because it has a `:` (Claude Code hooks reference). Checked with a real dispatch on Claude Code 2.1.337: it fired for `f8-route:f8-implementer-high` and not for `f8-scout`. The script compares the type again.
+
+Tests: `python3 -B test_f8_handoff_check.py`. Installed and wired by `install-wiring.py`.
 
 ## f8-lang-guard (Stop hook): replies to the user in Traditional Chinese
 
