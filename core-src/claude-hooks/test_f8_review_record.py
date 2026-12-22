@@ -228,8 +228,12 @@ class Record(Base):
         bad = os.path.join(self.tmp.name, "ship")
         with open(bad, "w") as fh:
             fh.write("#!/bin/sh\necho nonsense\n")
-        os.chmod(bad, 0o755)
-        for self.ship in ("/nonexistent/f8-ship", bad):
+        deep = bad + "-deep"  # JSON nested beyond what the parser follows
+        with open(deep, "w") as fh:
+            fh.write(f"#!{sys.executable}\nprint('[' * 200000)\n")
+        for path in (bad, deep):
+            os.chmod(path, 0o755)
+        for self.ship in ("/nonexistent/f8-ship", bad, deep):
             self.append({"head_sha": A, "status": "pending", "gate": {"mode": "enforce", "would_refuse": []}})
             self.transcript(f"Review {A}", f"F8-REVIEW: BLOCK {A}")
             self.assertEqual(self.hook(), (0, ""))

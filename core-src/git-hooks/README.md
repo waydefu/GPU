@@ -59,9 +59,9 @@ git `pre-push` 掃描器：推送前檢查「這次會新增到遠端的物件�
   - `needs-user`（12）：被 BLOCK 5 次以上，要使用者自己在終端機跑過 `f8-ship user-ok <工作編號>`（晚於最近一次 BLOCK）。不是從終端機執行就拒絕（2）。同意記在帳本同目錄的 `user-ok.jsonl`，不進 `ledger.jsonl`（那裡每一列都要有 `head_sha`）。這是防止代理順手跑，不是防偽：能開虛擬終端機的程式仍跑得動。
   - 「這件工作」＝同一個 repo 裡同一個 PR，加上工作編號相同的其他 PR；關掉重開 PR 沿用編號，次數就會累計。
   - `requested` 多兩欄：`work`（工作編號或 null）、`gate`（`{"mode": "observe"|"enforce", "would_refuse": [原因…]}`；只記錄而且查不出來時 `would_refuse` 是 null）。
-  - 派審查者的指示多帶工作單全文（最多 2000 字）；這件工作被 BLOCK 過 N 次時，加一句 `Dispatch it as "review+N:" with effort "xhigh".`。
+  - 派審查者的指示多帶工作單全文（最多 2000 字，每行前面加 `| `，審查者照抄也不會被讀成判決或發現）；這件工作被 BLOCK 過 N 次時，加一句 `Dispatch it as "review+N:" with effort "xhigh".`。
   - `findings <n>`（唯讀）：印這件工作先前各輪的發現，每條一行 `round <n> <sha7> | <嚴重度> | <類別> | <位置> | <成因>`，沒有就印 `none`；有判決但沒記到發現的輪次在 stderr 說明。審查者最後一步才看。
-  - 轉強制與撤回的條件：見 `docs/WORKSTATION-PLAN-20261219.md`。
+  - 轉成強制的條件：這個倉庫連續 10 次送審沒有誤判（出現一筆就先修程式、從頭數），這 10 次都有工作單，而且每一種原因代號都至少正確觸發過一次；其他倉庫在那之後由使用者決定。撤回：拿掉 `gates` 鍵。
 - 報告的發現行（2026-12-22）：每條發現第一行是 `F8-FINDING:` 加九欄，分隔符是 `｜` 或 ` | `。解析只有一套：`f8-ship parse-report`（報告從 stdin 進，JSON 從 stdout 出），`f8-ship review` 與 `f8-review-record.py` 都用它。只取前三欄與後三欄（中間是自由文字，可能含分隔符）；不到九欄、嚴重度或狀態不認得、行首有別的字的，放進 `malformed`，不算發現。`counts` 的成因只計 CONFIRMED 的 blocker 與 major；`wrong_fact` 由行裡看不出來，一律 null。
   - 判決要和發現一致：BLOCK 但沒有 CONFIRMED 的 blocker／major 是 `no-findings`，APPROVE 但有的是 `approve-with-blocker`。那個 sha 的 `requested` 是 `enforce` 時不採用這個判決（`f8-ship review` 退出 8）；其他情況照記，加 `would_reject`。
 - 上線順序（Rollout）：先裝 `core-src/claude-hooks/f8-review-record.py`，再裝 `f8-ship`。反過來裝會卡住而不會放行：舊 hook 不認 `requested`，結論記不進去，需審 PR 一直合併不了。安裝前 `f8-ship owed --all` 必須是空的，也不能還有舊流程用 `--auto` 排隊、尚未合併的 PR。

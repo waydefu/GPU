@@ -157,7 +157,7 @@ def parse_report(report):
         p = subprocess.run([ship, "parse-report"], input=report.encode("utf-8", "replace"), capture_output=True, timeout=5)
         said = json.loads(p.stdout) if p.returncode == 0 else {}
         return said if isinstance(said, dict) else {}
-    except (OSError, ValueError, subprocess.TimeoutExpired):
+    except (OSError, ValueError, RecursionError, subprocess.TimeoutExpired):
         return {}
 
 
