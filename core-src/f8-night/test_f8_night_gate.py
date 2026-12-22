@@ -43,6 +43,8 @@ class Gate(unittest.TestCase):
 
     def gate(self, *args, at=NIGHT, session="s1", cwd=None):
         env = {**os.environ, "F8_NIGHT_DIR": self.root, "F8_NIGHT_NOW": at, "CLAUDE_CODE_SESSION_ID": session}
+        if session is None:
+            del env["CLAUDE_CODE_SESSION_ID"]
         p = subprocess.run([sys.executable, TOOL, *args], cwd=cwd or self.clone, env=env, text=True, capture_output=True)
         return p.returncode, p.stdout + p.stderr
 
@@ -89,6 +91,14 @@ class Gate(unittest.TestCase):
         with open(os.path.join(self.root, "20261211-old", "JOB.md"), "w") as f:
             f.write("# old order\n")
         self.stops("no work order")
+
+    def test_the_deadline_is_the_first_limit_reached(self):
+        self.order(expires="2026-12-23T02:00+08:00")
+        self.assertIn("no-new-step-after=2026-12-23 02:00", self.goes("20261223-a"))
+
+    def test_the_base_is_the_one_in_the_order(self):
+        self.order(base="release/2.0")
+        self.assertIn("\nbase=release/2.0\n", self.goes("20261223-a"))
 
     def test_expired(self):
         self.order(expires="2026-12-23T01:30+08:00")
@@ -140,6 +150,49 @@ class Gate(unittest.TestCase):
         with open(os.path.join(self.root, "relay.jsonl"), "w") as f:
             f.write('{"ts": "2026-12-23T00:\n[]\n')
         self.goes("20261223-a")
+
+    def test_a_cut_last_line_does_not_swallow_the_next(self):
+        """The 60 minutes run from the first GO, also when a killed shift left half a line (here half a character too)."""
+        self.order()
+        with open(os.path.join(self.root, "relay.jsonl"), "wb") as f:
+            f.write('{"ts": "2026-12-23T00:00:00+08:00", "why": "等'.encode()[:-1])
+        self.goes("20261223-a")
+        self.goes("20261223-a", at="2026-12-23T02:25:00+08:00")
+        rc, out = self.gate(at="2026-12-23T02:30:00+08:00")
+        self.assertEqual((rc, out), (3, "STOP 20261223-a: this shift has run for 60 minutes\n"))
+        with open(os.path.join(self.root, "relay.jsonl"), "rb") as f:
+            self.assertEqual([json.loads(line)["verdict"] for line in f.read().splitlines()[1:]], ["GO", "GO", "STOP"])
+
+    def test_no_session_id_is_an_error(self):
+        self.order()
+        for session in (None, ""):
+            rc, out = self.gate(session=session)
+            self.assertEqual(rc, 2, out)
+            self.assertIn("CLAUDE_CODE_SESSION_ID is not set", out)
+        self.assertEqual(self.gate("--list", session=None), (0, "20261223-a: can be taken now\n"))
+
+    def rewrite(self, path, change):
+        with open(os.path.join(path, "JOB.md"), encoding="utf-8") as f:
+            text = change(f.read())
+        with open(os.path.join(path, "JOB.md"), "w", encoding="utf-8") as f:
+            f.write(text)
+
+    def test_a_header_that_is_not_closed_is_named(self):
+        self.rewrite(self.order(), lambda text: text.replace("---\n# order", "# order"))
+        self.assertIn("20261223-a: the header of JOB.md is empty or has no closing ---", self.gate("--list")[1])
+        self.stops("no closing ---")
+
+    def test_a_byte_order_mark_or_blank_line_before_the_header(self):
+        self.rewrite(self.order("20261223-a"), lambda text: "\ufeff" + text)
+        self.rewrite(self.order("20261223-b"), lambda text: "\n" + text)
+        self.assertEqual(self.gate("--list")[1], "20261223-a: can be taken now\n20261223-b: can be taken now\n")
+
+    def test_list_names_the_folders_it_skips(self):
+        self.order()
+        self.rewrite(self.order("20261211-old"), lambda text: "# old order\n")
+        os.makedirs(os.path.join(self.root, "20261224-empty"))
+        self.assertEqual(self.gate("--list")[1], "20261223-a: can be taken now\n"
+                         "skipped, no JOB.md that opens with ---: 20261211-old, 20261224-empty\n")
 
     def test_list_writes_nothing(self):
         self.order()

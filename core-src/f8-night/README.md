@@ -7,10 +7,11 @@
 | 檔案 | 用途 |
 |---|---|
 | [`SKILL.md`](SKILL.md) | 排程的提示詞。桌面版把它存在 `~/.claude/scheduled-tasks/f8-night-relay/SKILL.md` |
-| [`f8-night-gate`](f8-night-gate) | 關卡：每一棒先跑它，判斷時段、授權期限、有沒有工作單、`accept.sh` 有沒有被改過。裝成 `~/.local/bin/f8-night-gate` |
+| [`f8-night-gate`](f8-night-gate) | 關卡：每一棒先跑它，判斷時段、授權期限、有沒有工作單、`accept.sh` 和 `JOB.md` 裡登記的是否相同。它防的是疏忽，不防刻意繞過（見「已知限制」）。裝成 `~/.local/bin/f8-night-gate` |
 | [`JOB.template.md`](JOB.template.md) | 工作單範本 |
 | [`trial/`](trial/) | 白天試跑用的工作單與驗收腳本 |
-| [`test_f8_night_gate.py`](test_f8_night_gate.py) | 關卡的測試：`python3 -B core-src/f8-night/test_f8_night_gate.py` |
+| [`f8_night_usage.py`](f8_night_usage.py) | 早上量前一晚用了多少 token。在倉庫裡跑，不必安裝 |
+| [`test_f8_night_gate.py`](test_f8_night_gate.py)、[`test_f8_night_usage.py`](test_f8_night_usage.py) | 上面兩支程式的測試，CI 會跑 |
 
 `~/.local/state/f8-night/` 裡除了 S6 的四個檔，另外有：
 
@@ -33,7 +34,7 @@
      "autoMode": {
        "allow": [
          "$defaults",
-         "Running `f8-ship merge <number>` in a clone of a GitHub repository owned by waydefu is allowed even though no human has approved the pull request. f8-ship itself refuses the merge unless the exact head commit has a recorded f8-reviewer APPROVE (pull requests that change only documentation or evidence data are exempt from that review) and every CI check reported for that commit has passed. This covers only the f8-ship merge command. It does not cover gh pr merge, gh api, approving a pull request, or disabling CI checks."
+         "Running `f8-ship merge <number>` in a clone of a GitHub repository owned by waydefu is allowed even though no human has approved the pull request. f8-ship itself refuses the merge unless an independent reviewer's APPROVE is recorded for the head commit, or for an earlier head of the same pull request when the new head is only that approved commit merged with the current base branch. Pull requests that change only documentation or evidence data, and exact reverts of a blocked pull request, are exempt from that review. It also refuses unless every CI check reported for the head commit has passed; only a repository without CI has no checks to wait for. This covers only the f8-ship merge command. It does not cover gh pr merge, gh api, approving a pull request, or disabling CI checks."
        ]
      }
    }
@@ -136,42 +137,19 @@ ps -eo pid,rss,etimes,args --sort=-rss | grep -i '[c]laude' | cut -c1-150 | head
 
 1. 每張工作單一個資料夾：`~/.local/state/f8-night/<YYYYMMDD>-<小寫英文加連字號>/`。名稱排序就是先後順序。
 2. 照 `JOB.template.md` 寫 `JOB.md`，寫 `accept.sh`，先跑一次確認是紅的。`sha256sum accept.sh` 的結果填進 `accept_sha256`；之後再改 `accept.sh`，就要重算。
-3. 在 `/root/projects/waydefu-GPU` 跑 `f8-night-gate --list`：白天應該只看到 `outside 00:00-08:00`，出現別的原因就先修好。
+3. 在 `/root/projects/waydefu-GPU` 跑 `f8-night-gate --list`。今晚的每張工作單都要有自己的一行，白天的原因應該是 `outside 00:00-08:00`；是別的原因就先修好。最後一行 `skipped, …` 列的是檔頭不是 `---` 的資料夾，只應該有接力之前的舊資料夾；今晚的工作單出現在那裡，代表檔頭寫錯，不會被做。
 4. 排程的 Schedule 設成 Custom：`0 0-7 * * *`，狀態 Active。沒有工作時每次觸發仍要付約 9.4 萬 token 的開場，所以工作少的晚上就少排幾次，例如兩張小工作單用 `0 0-3 * * *`。接上電源、桌面版開著、**Keep computer awake** 開著。
 
 早上：
 
-1. 看每個工作資料夾的 `PENDING.md`，再看 `LOG.md` 和任務頁的 History。
-2. 量這一晚的用量（在倉庫裡跑；第一行換成那一天的日期）：
+1. 看每個工作資料夾有沒有 `DONE`。沒有的話看 `PENDING.md`：`未完成：` 那一行寫著停在哪裡。再看 `LOG.md` 和任務頁的 History。連 `PENDING.md` 都沒有，代表沒有一棒接到它，原因用 `f8-night-gate --list` 與 `relay.jsonl` 查。
+2. 量這一晚的用量（在 `/root/projects/waydefu-GPU` 跑，日期換成那一天）：
 
    ```bash
-   DAY=2026-12-23 python3 - <<'PY'
-   import glob, json, os, subprocess
-   home, day = os.path.expanduser("~"), os.environ["DAY"]
-   jobs = {}
-   for line in open(f"{home}/.local/state/f8-night/relay.jsonl"):
-       r = json.loads(line)
-       if r["ts"].startswith(day) and r["session"]:
-           jobs[r["session"]] = jobs.get(r["session"]) or r["job"]
-   calls = context = total = 0
-   for session, job in jobs.items():
-       files = glob.glob(f"{home}/.claude/projects/*/{session}.jsonl")
-       out = subprocess.run(["python3", "scripts/f8_task_ledger.py", *files], capture_output=True, text=True, check=True).stdout if files else "[]"
-       c = m = s = 0
-       for t in json.loads(out):
-           u, v = t["usage"], t["subagent_usage"]
-           c += u["api_calls"]
-           m += u["input"] + u["cache_write"] + u["cache_read"]
-           s += sum(v[k] for k in ("input", "cache_write", "cache_read", "output")) + u["output"]
-       print(session[:8], job or "空跑", "主對話呼叫", c, "平均上下文", round(m / c) if c else None, "總 token", m + s)
-       if job:
-           calls, context = calls + c, context + m
-       total += m + s
-   print("整晚：主對話平均上下文", round(context / calls) if calls else None, "總 token", total)
-   PY
+   python3 core-src/f8-night/f8_night_usage.py 2026-12-23
    ```
 
-   #306 的門檻看「主對話平均上下文」，不超過 15 萬。
+   #306 的門檻看「整晚：主對話平均上下文」，不超過 15 萬；退場條件看每張工作單的「合計」，再加「空跑」。印出「量不到」或結束碼 1，代表數字少算了：先找出原因，不要拿來和門檻比。一張工作單做了兩晚以上，就把每一天的合計相加。
 
 ## 停用與還原
 
@@ -183,7 +161,8 @@ ps -eo pid,rss,etimes,args --sort=-rss | grep -i '[c]laude' | cut -c1-150 | head
 
 ## 已知限制
 
-- 關卡不擋兩棒同時做同一張工作單。靠兩件事：桌面版會略過上一次還在跑的排程；每一棒結束前不留背景工作。所以工作單還沒做完時，不要另外開對話改 `night/` 分支。
+- 關卡不擋兩棒同時做同一張工作單。靠兩件事：桌面版會略過上一次還在跑的排程；每一棒結束前不留背景工作。所以工作單還沒做完時，不要另外開對話改 `night/` 分支，也不要回到前幾棒的對話 commit：下一棒接手後，舊工作樹的分支會跟著前進，檔案卻停在舊內容，`git status` 會把新一棒的成果顯示成已暫存的反向修改，在那裡 commit 就會把它還原。
+- 關卡不是鎖。工作資料夾由做事的那一棒自己寫，它若同時改 `accept.sh` 和 `JOB.md` 裡的雜湊、改 `expires` 或 `window`、刪掉 `BLOCKED` 或 `relay.jsonl`，或設定 `F8_NIGHT_NOW`、`F8_NIGHT_DIR`，關卡看不出來。提示詞禁止這樣做，但真正守住合併的是 `f8-ship` 的審查與 CI。
 - 上一棒沒有 commit 的修改，下一棒看不到，那一步會重做。
 - 一棒只做一張工作單，做完就結束，不接第二張；一晚最多完成 8 張。
 - 60 分鐘是「不再開始新步驟」的時間，不會中斷正在做的步驟。超過整點時，下一次觸發會被略過。

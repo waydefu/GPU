@@ -3,18 +3,23 @@
 
 A shift is one session started by the desktop app's local schedule. It runs this in its own worktree before it does
 anything and again before every step. Exit 0 prints GO and the work order; exit 3 prints STOP and why; exit 2 is an
-error (also when the current directory is no linked worktree), which a shift treats as STOP.
+error (also when the current directory is no linked worktree, or the session has no id to hold its limits to), which a
+shift treats as STOP.
 
 A work order is a folder $F8_NIGHT_DIR/<YYYYMMDD>-<name>/ (default ~/.local/state/f8-night) whose JOB.md starts with
 a `---` header (JOB.template.md). It can be taken when all of these hold:
 - its `repo` is the repository of the current directory (a session may only write its own worktree);
 - it has neither a DONE file (finished) nor a BLOCKED file (waits for the user);
 - `expires` has not passed, and the time in Taiwan is inside `window` (default 00:00-08:00);
-- accept.sh still has the sha256 written in the header: whoever does the work must not change its judge.
+- accept.sh still has the sha256 written in the header, so an accept.sh changed on its own is noticed.
 The first such folder by name wins. A session keeps the order it took, takes no second one, and stops after 60 minutes.
 
+This keeps an honest shift inside its limits. It is no lock: the shift can write everything read here (JOB.md with the
+hash, expires and window, the DONE and BLOCKED files, relay.jsonl, the environment). What guards a merge is f8-ship.
+
   f8-night-gate          judge now and append the answer to relay.jsonl
-  f8-night-gate --list   show every work order and what keeps it from being taken now; writes nothing
+  f8-night-gate --list   show every work order and what keeps it from being taken now, then the folders skipped because
+                         their JOB.md does not open with a header; writes nothing
 """
 import datetime
 import hashlib
@@ -55,10 +60,11 @@ def in_linked_worktree():
 
 
 def header(path):
-    """The `key: value` lines between the two `---` lines that open JOB.md; None when it has no such header."""
-    with open(path, encoding="utf-8") as fh:
-        lines = fh.read().splitlines()
-    if not lines or lines[0].strip() != "---" or "---" not in [line.strip() for line in lines[1:]]:
+    """The `key: value` lines between the two `---` lines that open JOB.md; None when it does not open with one, {} when
+    the second one is missing."""
+    with open(path, encoding="utf-8-sig") as fh:  # an editor may have put a byte order mark first
+        lines = fh.read().lstrip().splitlines()
+    if not lines or lines[0].strip() != "---":
         return None
     head = {}
     for line in lines[1:]:
@@ -67,6 +73,7 @@ def header(path):
         key, colon, value = line.partition(":")
         if colon:
             head[key.strip()] = value.strip()
+    return {}
 
 
 def judge(folder, repo, at):
@@ -77,6 +84,8 @@ def judge(folder, repo, at):
         return None
     if head is None:
         return None
+    if not head:
+        return "the header of JOB.md is empty or has no closing ---"
     if not NAME.fullmatch(os.path.basename(folder)):
         return "folder name is not <YYYYMMDD>-<lower-case words joined by ->"
     missing = [k for k in ("repo", "expires", "accept_sha256") if not head.get(k)]
@@ -118,9 +127,9 @@ def judge(folder, repo, at):
 
 def taken(log, session):
     """(folder name, time) of the first GO this session got, or None."""
-    if not session or not os.path.exists(log):
+    if not os.path.exists(log):
         return None
-    with open(log, encoding="utf-8") as fh:
+    with open(log, encoding="utf-8", errors="replace") as fh:
         for line in fh:
             try:
                 rec = json.loads(line)
@@ -131,6 +140,16 @@ def taken(log, session):
     return None
 
 
+def append(log, rec):
+    """Add one line. A line that a killed shift left without its newline is closed first: it must not swallow this one."""
+    with open(log, "a+b") as fh:
+        if fh.seek(0, os.SEEK_END):
+            fh.seek(-1, os.SEEK_END)
+            if fh.read(1) != b"\n":
+                fh.write(b"\n")
+        fh.write((json.dumps(rec, ensure_ascii=False) + "\n").encode())
+
+
 def main(argv):
     if argv not in ([], ["--list"]):
         print(__doc__.strip())
@@ -138,14 +157,19 @@ def main(argv):
     root, at, repo = night_dir(), now(), current_repo()
     names = sorted(n for n in (os.listdir(root) if os.path.isdir(root) else []) if os.path.isdir(os.path.join(root, n)))
     answers = [(n, judge(os.path.join(root, n), repo, at)) for n in names]
+    skipped = [n for n, a in answers if a is None]
     answers = [(n, a) for n, a in answers if a is not None]
     if argv:
         for n, a in answers:
             print(f"{n}: {a if isinstance(a, str) else 'can be taken now'}")
+        if skipped:
+            print("skipped, no JOB.md that opens with ---: " + ", ".join(skipped))
         return GO
     if not in_linked_worktree():  # the schedule's folder is the shared clone, which stays on a clean main
         raise OSError("this is not a linked worktree: turn on Worktree in the schedule's Edit form")
     log, session = os.path.join(root, "relay.jsonl"), os.environ.get("CLAUDE_CODE_SESSION_ID", "")
+    if not session:  # without it neither the 60 minutes nor the one order a shift can be held
+        raise OSError("CLAUDE_CODE_SESSION_ID is not set: this shift cannot be told from the others")
     mine = taken(log, session)
     if mine:
         answers = [(n, a) for n, a in answers if n == mine[0]]
@@ -156,14 +180,12 @@ def main(argv):
     rec = {"ts": at.isoformat(timespec="seconds"), "session": session, "repo": repo,
            "verdict": "GO" if go else "STOP", "job": go[0] if go else None, "why": None if go else why}
     os.makedirs(root, mode=0o700, exist_ok=True)
-    with open(log, "a", encoding="utf-8") as fh:
-        fh.write(json.dumps(rec, ensure_ascii=False) + "\n")
+    append(log, rec)
     if not go:
         print(f"STOP {why}")
         return STOP
     name, (deadline, base) = go
-    if session:
-        deadline = min(deadline, (mine[1] if mine else at) + SHIFT)
+    deadline = min(deadline, (mine[1] if mine else at) + SHIFT)
     print(f"GO {name}\njob={os.path.join(root, name)}\nbranch=night/{name}\nbase={base}\n"
           f"no-new-step-after={deadline.astimezone(TAIPEI).strftime('%Y-%m-%d %H:%M')} (Taiwan)")
     return GO
