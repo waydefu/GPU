@@ -900,16 +900,16 @@ def parse_report(text):
     """{"findings", "counts", "malformed"} of the lines `F8-FINDING: severity | category | file:line | trigger | expected and
     actual | what would refute it | checkable | CONFIRMED or PLAUSIBLE | cause`, separated by a full-width bar or " | ". The
     middle fields are free text and may hold a separator, so only the first three and the last three are read. The counts of the
-    causes cover CONFIRMED blockers and majors only; wrong_fact cannot be told from a line: null. A closed code block is a quote,
-    not a finding. Only \\n ends a line, as in f8-review-record.py: free text may hold U+2028 or a form feed."""
+    causes cover CONFIRMED blockers and majors only; wrong_fact cannot be told from a line: null. In a closed code block such a line
+    is a quote: malformed, not a finding. Only \\n ends a line, as in f8-review-record.py: free text may hold U+2028 or a form feed."""
     findings, malformed = [], []
-    for line in outside_fences(text.split("\n")):
+    for line, quoted in with_fences(text.split("\n")):
         m = re.match(r"([ \t>*`-]*)(F8-FINDING[ \t]*[:\uff1a])(.*)$", line, re.I)
         if not m:
             continue
         cells = [c.strip(" \t\r`*") for c in re.split(r"｜| \| ", m.group(3))]
         sev, status, cause = cells[0].lower(), cells[-2].upper() if len(cells) > 1 else "", cells[-1].lower()
-        if m.group(1) or m.group(2) != "F8-FINDING:" or len(cells) < 9 or sev not in SEVERITIES or status not in ("CONFIRMED", "PLAUSIBLE"):
+        if quoted or m.group(1) or m.group(2) != "F8-FINDING:" or len(cells) < 9 or sev not in SEVERITIES or status not in ("CONFIRMED", "PLAUSIBLE"):
             malformed.append(line[:200])
             continue
         findings.append({"sev": sev, "cat": cells[1], "loc": cells[2], "testable": cells[-3], "status": status,
@@ -919,20 +919,19 @@ def parse_report(text):
     return {"findings": findings, "counts": counts, "malformed": malformed}
 
 
-def outside_fences(lines):
-    """The lines that are in no code block. A fence that is never closed hides nothing."""
-    out, fence, held = [], None, []
-    for line in lines:
-        m = re.match(r" {0,3}(`{3,}|~{3,})(.*)$", line)
-        if fence is None and m and not (m.group(1)[0] == "`" and "`" in m.group(2)):
-            fence, held = m.group(1), [line]
-        elif fence is None:
-            out.append(line)
-        elif m and m.group(1)[0] == fence[0] and len(m.group(1)) >= len(fence) and not m.group(2).strip():
-            fence, held = None, []
-        else:
-            held.append(line)
-    return out + held
+def with_fences(lines):
+    """[(line, is it in a code block)]. A block may open on a list item and close at any indent; one that never closes is none."""
+    out, fence, start = [], None, 0
+    for i, line in enumerate(lines):
+        m = re.match(r"([ \t]*(?:(?:[-*+]|[0-9]+[.)])[ \t]+)?)(`{3,}|~{3,})(.*)$", line)
+        if fence is None and m and not (m.group(2)[0] == "`" and "`" in m.group(3)):
+            fence, start = m.group(2), i
+        elif fence and m and not m.group(1).strip() and m.group(2)[0] == fence[0] and len(m.group(2)) >= len(fence) \
+                and not m.group(3).strip():
+            out[start:] = [(ln, True) for ln, _ in out[start:]]
+            fence = None
+        out.append((line, False))
+    return out
 
 
 def serious(finding):
@@ -1043,10 +1042,13 @@ def request_record(remote_url, pr, sha, base_sha, mb, hits, reverting, gate, voi
     return early["verdict"]
 
 
-def renew_request(sha, mine, gate):
-    """A work order added after the request belongs to the head too: else its BLOCK would count for this PR alone."""
-    if any(mine.get(k) != v for k, v in gate.items()):
-        append_ledger({"head_sha": sha, "status": "requested", "pr": mine.get("pr"), "remote_url": mine.get("remote_url"), **gate})
+def renew_request(sha, mine, number, gate):
+    """A work order added after the request belongs to the head too: else its BLOCK would count for this PR alone. The row has no
+    status: a verdict recorded since the ledger was read stays. Another PR with this head changes nothing, and an id stays when
+    the work order is taken out again."""
+    new = {k: v for k, v in gate.items() if v is not None and mine.get(k) != v}
+    if new and mine.get("pr") == number:
+        append_ledger({"head_sha": sha, **new})
 
 
 def pre_review(gh, top, pr, sha, base_sha, mb, hits, reverting, remote_url):
@@ -1080,7 +1082,7 @@ def pre_review(gh, top, pr, sha, base_sha, mb, hits, reverting, remote_url):
                 voided, lapse = f"{e['head_sha']}: {why}", lapse_command(e, base_sha, paths)
     gate, more = gate_check(gh, top, pr, base_sha, remote_url)
     if status == "requested":  # asking again writes nothing, unless the work order or what is missing has changed
-        renew_request(sha, mine, gate)
+        renew_request(sha, mine, number, gate)
         print(dispatch_line(pr, sha, mine.get("diff_base") or mb, top, reverting, voided or mine.get("voided"),
                             lapse if voided else mine.get("lapse"), more), flush=True)
         raise Exit(7, f"f8-ship: not merged: the review of {pr['url']} at {sha} is requested and not recorded yet"
@@ -1137,7 +1139,7 @@ def do_review_request(args):
         return 0
     gate, more = gate_check(gh, top, pr, base_sha, remote_url)
     if status == "requested":
-        renew_request(sha, mine, gate)
+        renew_request(sha, mine, pr["number"], gate)
         print(f"f8-ship: the review of {pr['url']} at {sha} is already requested")
         mb = mine.get("diff_base") or mb
     else:
@@ -1402,8 +1404,8 @@ def do_review(args):
     print(f"f8-ship: reviewing {e['url']} at {sha} with {cmd[0]} (minutes; report: {report_path})", flush=True)
     # output goes to files, not pipes: a process that left the group and kept the pipe open cannot hold f8-ship
     try:
-        with open(report_path + ".out", "w+", encoding="utf-8", errors="replace") as out_fh, \
-                open(report_path + ".err", "w+", encoding="utf-8", errors="replace") as err_fh:
+        with open(report_path + ".out", "w+", encoding="utf-8", errors="replace", newline="") as out_fh, \
+                open(report_path + ".err", "w+", encoding="utf-8", errors="replace", newline="") as err_fh:
             # a caller whose tool timeout is shorter stops f8-ship with a signal: take the reviewer down with it, or
             # it runs on unrecorded while the lock is gone and a rerun starts a second one. Installed before the
             # reviewer starts; a signal the caller ignores (nohup: SIGHUP) stays ignored; restored afterwards.

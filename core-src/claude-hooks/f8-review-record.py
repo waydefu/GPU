@@ -224,8 +224,8 @@ WHY = {"not-last-line": "a verdict counts only in the plain 'F8-REVIEW: APPROVE|
 
 
 # f8-ship prints a PR's work order after its dispatch sentence, every line behind a bar. It is the PR's text: a sha or a
-# `git diff` in it dispatches nothing.
-WORK_ORDER = re.compile(r"^The work order it must satisfy \(from the PR description[^\n]*(?:\n[ \t]*\|[^\n]*)*", re.M)
+# `git diff` in it dispatches nothing. The sentence may be quoted or a list item; its line ends with a colon.
+WORK_ORDER = re.compile(r"^[ \t>*-]*The work order it must satisfy \(from the PR description[^\n]*:[ \t*\r]*$(?:\n[ \t>]*\|[^\n]*)*", re.M)
 
 
 def write_rows(name, rows):
