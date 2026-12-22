@@ -50,8 +50,9 @@ CHECK_RE = re.compile(r"`(.+)`[ \t]*=>[ \t]*exit[ \t]+-?\d+(?!\d|\.\d|[A-Za-z_])
 NOT_RUN_RE = re.compile(r"`(.+)`[ \t]*\|[ \t]*\S.*")
 PATH_RE = re.compile(r"(?<![^\s`])/[^\s`（），；。]*")
 COMPACTED = "This session is being continued from a previous conversation"  # the host's summary, not a brief
-# The host moves a slow command to the background by itself; its result then says so, and is no error.
-MOVED_RE = re.compile(r"Command (?:was|did not complete within [^\n]{1,40} and was) moved to the background")
+# The host's line about a command that still runs in the background, whoever sent it there: after a timeout, for a message, by the
+# user. What the command had printed by then stands above it, and the result is no error.
+MOVED_RE = re.compile(r"^Command (?=[^\n]*background)[^\n]*Output is being written to: ", re.M)
 WHY = {
     "no-handoff": "the report must end with the F8-HANDOFF section (understood:, commit:, check:, not-run:), no text after it",
     "commit-missing": "commit: must be the full 40-character sha of a commit that exists in the brief's worktree",
@@ -107,8 +108,8 @@ def read_transcript(path):
                     call = by_id.get(str(b.get("tool_use_id"))) if b.get("type") == "tool_result" else None
                     said = b.get("content") if call else None
                     if isinstance(said, list):
-                        said = next((x.get("text") for x in said if isinstance(x, dict)), None)
-                    moved = isinstance(said, str) and MOVED_RE.match(said)
+                        said = "\n".join(x["text"] for x in said if isinstance(x, dict) and isinstance(x.get("text"), str))
+                    moved = isinstance(said, str) and MOVED_RE.search(said)
                     if call and (b.get("is_error") is True or not (call["background"] or moved)):
                         call["error"] = b.get("is_error") is True
             elif rec.get("type") == "assistant":
@@ -201,12 +202,12 @@ def git(worktree, *args):
 
 
 def compare_commit(commit, worktree):
-    """(gaps, could everything be judged) of item b."""
+    """(gaps, could everything be judged, the worktree or None when there is none at that path) of item b."""
     if not worktree:
-        return [], False
+        return [], False, None
     status = git(worktree, "status", "--porcelain")
-    if status is None or status[0] != 0:  # timed out, or not a git worktree
-        return [], False
+    if status is None or status[0] != 0:  # timed out, which says nothing about the path; or not a git worktree
+        return [], False, worktree if status is None else None
     gaps, judged = ["worktree-dirty"] if status[1].strip() else [], True
     if commit != "none":
         if not re.fullmatch(r"[0-9a-f]{40}", commit or ""):
@@ -217,18 +218,30 @@ def compare_commit(commit, worktree):
                 judged = False
             elif there[0] != 0:
                 gaps.insert(0, "commit-missing")
-    return gaps, judged
+    return gaps, judged, worktree
 
 
-def compare_run(command, calls, worktree):
-    """(row, gap or None) of item d for one check: command. calls is None when the transcript could not be read. An edit that
-    failed changed nothing, and one outside the brief's worktree (a commit message in /tmp) does not make a check stale. worktree None: not known, so every edit counts."""
+def last_edit(calls, worktree):
+    """Index of the last edit that can make a check stale, or -1. An edit that failed changed nothing, and one outside the brief's
+    worktree (a commit message in /tmp) does not count. worktree None: not known, so every edit counts."""
+    inside = os.path.realpath(worktree or "/").rstrip("/") + "/"
+    for i in range(len(calls) - 1, -1, -1):
+        if calls[i]["name"] not in EDITS or calls[i]["error"] is True:
+            continue
+        try:
+            if not calls[i]["path"].startswith("/") or os.path.realpath(calls[i]["path"]).startswith(inside):
+                return i
+        except ValueError:  # a path no file system has (NUL, a lone surrogate)
+            return i
+    return -1
+
+
+def compare_run(command, calls, edited):
+    """(row, gap or None) of item d for one check: command. calls is None when the transcript could not be read; edited is the
+    index of the last edit."""
     row = {"command": command[:120], "ran": None, "after_last_edit": None, "ok": None}
     if calls is None:
         return row, None
-    inside = os.path.realpath(worktree or "/").rstrip("/") + "/"
-    edited = max((i for i, c in enumerate(calls) if c["name"] in EDITS and c["error"] is not True
-                  and (not c["path"].startswith("/") or os.path.realpath(c["path"].replace("\0", "")).startswith(inside))), default=-1)
     runs = [i for i, c in enumerate(calls) if c["name"] == "Bash" and command in c["command"]]
     row["ran"] = bool(runs)
     if not runs:
@@ -263,8 +276,7 @@ def judge(d, path):
         return row
     commits = [v.strip(" \t`") for k, v in fields if k == "commit"]
     row["commit"] = commits[-1][:40] if commits else None
-    worktree = brief_worktree(prompts)
-    gaps, judged = compare_commit(commits[-1] if commits else None, worktree)
+    gaps, judged, worktree = compare_commit(commits[-1] if commits else None, brief_worktree(prompts))
     row["gaps"] += gaps
     if not judged:
         row["unknown"].append("b")
@@ -277,8 +289,9 @@ def judge(d, path):
         row["gaps"].append("check-unlisted")
     if len(said["check"]) < sum(name == "check" for name, _ in fields):
         row["unknown"].append("d")  # a check: line in another form: not compared, so not passed either
+    edited = last_edit(calls or [], worktree)
     for command in said["check"]:
-        entry, gap = compare_run(command, calls, worktree if judged else None)
+        entry, gap = compare_run(command, calls, edited)
         row["checks"].append(entry)
         if gap and gap not in row["gaps"]:
             row["gaps"].append(gap)

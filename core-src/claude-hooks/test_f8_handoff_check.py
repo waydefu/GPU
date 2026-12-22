@@ -11,6 +11,7 @@ import sys
 import tempfile
 import time
 import unittest
+import unittest.mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 HOOK = os.path.join(HERE, "f8-handoff-check.py")
@@ -192,13 +193,43 @@ class HandoffCheck(unittest.TestCase):
         self.brief = f"Worktree: {self.repo}、x\nCheck: `{T1}`\n"  # no worktree there: b is unknown, and no edit is let off
         self.assertEqual(self.gaps(handoff(self.sha, [T1]), self.bash(T1) + self.edit(), unknown="b"), ["check-stale"])
 
+    def test_slow_git_makes_no_edit_count_that_would_not(self):
+        """RED: with git timed out, item b is unknown, but the path is still the one of the brief."""
+        later = self.good() + self.edit("Write", self.d + "/msg.txt")
+        stub = self.d + "/bin"
+        os.mkdir(stub)
+        with open(stub + "/git", "w") as fh:
+            fh.write("#!/bin/sh\nexec sleep 30\n")
+        os.chmod(stub + "/git", 0o755)
+        with unittest.mock.patch.dict(os.environ, PATH=stub + ":" + os.environ["PATH"]), \
+                unittest.mock.patch.object(HC, "GIT_TIMEOUT", 0.2):
+            path = self.d + "/t.jsonl"
+            with open(path, "w") as fh:
+                fh.write("\n".join(json.dumps(r) for r in [{"type": "user", "message": {"content": self.brief}}] + later))
+            row = HC.judge({"last_assistant_message": handoff(self.sha)}, path)
+        self.assertEqual((row["gaps"], row["unknown"]), ([], ["b"]))
+
+    def test_paths_are_resolved_once_and_may_be_odd(self):
+        many = [{"name": "Edit", "error": None, "path": f"/nowhere/{i}"} for i in range(3000)]
+        with unittest.mock.patch.object(HC.os.path, "realpath", side_effect=os.path.realpath) as real:
+            self.assertEqual(HC.last_edit(many, self.repo), -1)
+        self.assertEqual(real.call_count, 3001)
+        for odd in (self.repo + "/\ud800", self.repo + "/\0a"):
+            self.assertEqual(self.gaps(handoff(self.sha), self.good() + self.edit(path=odd)), ["check-stale"])
+
     def test_a_run_the_host_moved_to_the_background(self):
-        for said in ("Command was moved to the background (ID: b1) so that", "Command did not complete within its 120s timeout and was "
-                     "moved to the background (ID: b1).", "the log: Command was moved to the background"):
+        """Every wording in the transcripts of 2026-12-22; most follow what the command had printed by then."""
+        tail = " Output is being written to: /tmp/x/b1.output. You will be notified."
+        host = ["Command running in background with ID: b1.", "Command was moved to the background (ID: b1) after running for 600s.",
+                "Command was moved to the background (ID: b1) after running for 600s, the maximum foreground time.",
+                "Command was moved to the background (ID: b1) so that a message can reach you; it was not interrupted.",
+                "Command did not complete within its 120s timeout and was moved to the background (ID: b1).",
+                "Command was manually backgrounded by user with ID: b1."]
+        for said in [h + tail for h in host] + ["..F..\n" + h + tail for h in host] + ["the log: " + host[1] + tail, "Command moved to the background"]:
             for content in (said, [{"type": "text", "text": said}]):
                 run = self.bash(T1)
                 run[1]["message"]["content"][0]["content"] = content
-                want = "" if said.startswith("the log") else "d"
+                want = "d" if tail in said and not said.startswith("the log") else ""
                 self.assertEqual(self.gaps(handoff(self.sha), self.edit() + run + self.bash(T2), unknown=want), [])
 
     def test_a_background_run_is_not_known_to_have_passed(self):
@@ -240,10 +271,10 @@ class HandoffCheck(unittest.TestCase):
         old, HC.GIT_TIMEOUT = HC.GIT_TIMEOUT, 0.2
         path, os.environ["PATH"] = os.environ["PATH"], slow + ":" + os.environ["PATH"]
         try:
-            self.assertEqual(HC.compare_commit("0" * 40, self.repo), ([], False))
+            self.assertEqual(HC.compare_commit("0" * 40, self.repo), ([], False, self.repo))
         finally:
             HC.GIT_TIMEOUT, os.environ["PATH"] = old, path
-        self.assertEqual(HC.compare_commit("0" * 40, self.repo), (["commit-missing"], True))
+        self.assertEqual(HC.compare_commit("0" * 40, self.repo), (["commit-missing"], True, self.repo))
         # no result for the call
         self.assertEqual(self.gaps(good, self.edit() + self.bash(T1, result=False) + self.bash(T2), unknown="d"), [])
         # no path, a path that is no worktree, a Check: without a command
