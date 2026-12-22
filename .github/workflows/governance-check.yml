@@ -77,9 +77,15 @@ jobs:
           python3 -B core-src/f8-tools/test_f8_restore.py
           python3 -B core-src/f8-tools/test_f8_ffmpeg.py
           python3 -B core-src/f8-tools/test_f8_memwatch.py
+          python3 -B core-src/f8-night/test_f8_night_gate.py
+          python3 -B core-src/f8-night/test_f8_night_usage.py
           python3 -B scripts/test_f8_heavy_usage.py
           python3 -B core-src/f8-proot-fast/tests/test_autoshard_judge.py
           python3 -B core-src/f8-proot-fast/tests/test_deploy.py
+
+      - name: Run the tests of the night relay against the real f8-ship
+        timeout-minutes: 4
+        run: python3 -B core-src/f8-night/test_f8_night_next.py
 
       # A step of its own: about half of the time of the step above, which came within 3 s of its limit.
       - name: Run f8-ship tests
