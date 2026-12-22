@@ -15,8 +15,9 @@ What the notification says (user's request, 2026-12-15: "which chat, about what"
   content  Stop: the first sentence of the reply that ended the turn (last_assistant_message); when that reply ends
            with a question, "等你決定：" and the question instead. Without a reply, a fixed phrase. Then the number of
            background tasks still running. StopFailure: a fixed phrase and the error type.
-  The reply's first sentence therefore shows on the notification shade and the lock screen. F8_NOTIFY_PLAIN=1
-  restores the earlier behaviour: folder title, fixed phrases, nothing read from the transcript or the reply.
+  The reply's first sentence therefore shows on the notification shade and the lock screen. F8_NOTIFY_PLAIN=1 turns
+  that off for every event: folder title, fixed phrases, nothing read from the transcript, the reply or the message
+  of a Notification (it can name a command or quote a question).
 The phone shows one notification per session, replaced by the next one (--id), so a long run never stacks dozens.
 
 Prints nothing and always exits 0: a notice that cannot be shown must never change what the session does.
@@ -48,6 +49,10 @@ LEDGER_DIR = "/root/.local/share/f8-ledger"
 TAIL = 256 << 10  # bytes searched at the end of the ledger (about 1000 rows) and of the transcript
 CLIPPED = re.compile(r"\s*…\s*\[\+\d+ chars\]\s*$")  # how Claude Code marks a clipped hook value (not seen on this field)
 SENTENCE_END = "。！？!?"
+# What a Notification says in plain mode, by notification_type; any other type gets PLAIN_OTHER.
+PLAIN_TEXT = {"permission_prompt": "等你同意一個動作", "idle_prompt": "在等你回覆", "elicitation_dialog": "等你回答一個問題",
+              "agent_needs_input": "在等你回覆", "agent_completed": "背景工作結束了"}
+PLAIN_OTHER = "有事要你看一下"
 
 
 def tail_lines(path):
@@ -195,6 +200,8 @@ def main():
                 return
         msg = d.get("message") if isinstance(d.get("message"), str) else ""
         msg = " ".join(msg.split())[:MAX] or "(no message)"  # never empty: an empty --content makes it wait 3 s on stdin
+        if plain:
+            msg = PLAIN_TEXT.get(kind, PLAIN_OTHER)
     cwd = d.get("cwd") if isinstance(d.get("cwd"), str) else ""
     path = d.get("transcript_path") if isinstance(d.get("transcript_path"), str) else ""
     name = ("" if plain else chat_title(path)) or (folder_name(cwd) if cwd.strip("/") else "")
