@@ -256,7 +256,14 @@ const decide = async ($: EngineInterface, e: AgentSpawnInput, earlier: Slot[], n
   }
 }
 
-/** Exactly one row per report: status, usage, and the review verdict if the text ends with one; nothing else of the text. */
+// The brief could be read two ways, so the agent asked and did nothing: the first line with text is exactly this. The rule of
+// f8-handoff-check.py, which reads the same reports.
+const UNCLEAR_RE = /^(?:[ \t\r]*\n)*F8-BRIEF: UNCLEAR[ \t\r]*(?:\n|$)/
+
+/**
+ * Exactly one row per report: status, usage, whether it only asks about its brief, and the review verdict if the text ends with
+ * one; nothing else of the text.
+ */
 const finish = async ($: EngineInterface, agentId: string, report: string, row: Record<string, unknown>) => {
   const verdict = /(?:^|\n)F8-REVIEW: (APPROVE|BLOCK) ([0-9a-f]{7,40})\s*$/.exec(report)
   const agent = agents.get(agentId) // a resumed agent keeps its id, so its second report has the dispatch of the first
@@ -268,6 +275,7 @@ const finish = async ($: EngineInterface, agentId: string, report: string, row: 
     ...row,
     verdict: verdict?.[1] ?? null,
     verdict_sha: verdict?.[2] ?? null,
+    unclear: UNCLEAR_RE.test(report),
   })
 }
 

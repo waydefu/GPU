@@ -121,7 +121,7 @@ class Static(unittest.TestCase):
 
     def test_every_agent_run_is_bounded(self):
         names = [n for n in sorted(os.listdir(BASES)) if n.startswith("agent-f8-")]  # the copies the installer stages
-        self.assertEqual(len(names), 4)
+        self.assertEqual(len(names), 5)
         for name in names:
             head = read(BASES, name).split("\n---\n", 1)[0]
             self.assertRegex(head, r"(?m)^maxTurns: [1-9][0-9]+$", name)

@@ -53,13 +53,29 @@ NO_KEY = ("", "main", "master", "and/or")
 ACCEPT_RE = re.compile(r"\btest_[A-Za-z0-9_]+\.py|\.test\.(?:py|ts|tsx|js|mjs)\b|\b(?:pytest|vitest|unittest|playwright)\b"
                        r"|\b(?:npm|pnpm|yarn|cargo|go) (?:run )?test\b")
 # A label line of a brief: optional spaces and markdown marks (> * # -), the word, optional `**`, then `:` or the full-width colon.
-LABEL_RE = re.compile(r"^[ \t>*#-]*(?:\d{1,3}[.)][ \t]*|\[[ xX]\][ \t]*)?(?:\*\*)?(worktree|工作樹|interface|介面|check|acceptance|驗收)(?:\*\*)?[ \t]*[:：](.*)$",
+LABEL_RE = re.compile(r"^[ \t>*#-]*(?:\d{1,3}[.)][ \t]*|\[[ xX]\][ \t]*)?(?:\*\*)?(worktree|工作樹|interface|介面|check|acceptance|驗收"
+                      r"|goal|目的|scope|範圍|output|輸出)(?:\*\*)?[ \t]*[:：](.*)$",
                       re.I | re.M)                          # also a numbered item (`1. Check:`) and a task box (`- [ ] Check:`)
 PLACEHOLDER_RE = re.compile(r"<[^<>\n]*>")                  # the hold text's own template, pasted back unfilled
 LABELS = {"worktree": "worktree", "工作樹": "worktree", "interface": "interface", "介面": "interface", "check": "check",
-          "acceptance": "check", "驗收": "check"}
-BRIEF_PARTS = ("worktree", "interface", "check")
+          "acceptance": "check", "驗收": "check", "goal": "goal", "目的": "goal", "scope": "scope", "範圍": "scope",
+          "output": "output", "輸出": "output"}
+BRIEF_PARTS = ("worktree", "interface", "check")            # what the older shape of `brief` (a list of kinds) asks for
 BRIEF_DEFAULT = {"kinds": ["implement", "test"], "hold": True, "max_holds": 2}     # an older parameter file has no `brief`
+# What each part looks like in the hold text. No bracket inside a bracket: the template pasted back unfilled must read as a placeholder.
+BRIEF_TEMPLATE = {
+    "goal": "Goal: <one sentence: what is different when it is done, or the question to answer>",
+    "worktree": "Worktree: <the linked worktree the agent works in>",
+    "scope": "Scope: <the paths to change or to read, and what to leave alone>",
+    "interface": "Interface: <files, exported names, signatures, error-message keywords the work must produce; or \"unchanged\">",
+    "check": "Check: <each command that must pass, in backticks, and nothing else in backticks; or \"none: why nothing mechanical can check it\">",
+    "output": "Output: <the form of the report: fields, whether each claim needs file:line, the length limit>",
+    "sha40": "<the full 40-character commit under review: paste the dispatch line that f8-ship review-request prints>",
+}
+BRIEF_TEMPLATE_OLD = dict(BRIEF_TEMPLATE, check="Check: <the test file or command that must pass; or \"none: why nothing mechanical can check it\">")
+SHA40_RE = re.compile(r"(?<![0-9a-f])[0-9a-f]{40}(?![0-9a-f])")       # as f8-review-record.py reads the commits a brief names
+# `Needs: full-tools <reason>`: a general-purpose agent on purpose. The template's own <reason> is no reason.
+NEEDS_RE = re.compile(r"^[ \t>*#-]*(?:\*\*)?needs(?:\*\*)?[ \t]*[:：](?:\*\*)?[ \t]*`?full-tools`?[ \t:：,-]+(?!<[^<>\n]*>[ \t\r]*$)[^\s:：,-]", re.I | re.M)
 SLUG_RE = re.compile(r"[^A-Za-z0-9_.:-]")
 SKILL_ID_RE = re.compile(r"[a-z0-9-]{1,64}")
 HEX_RE = re.compile(r"[0-9a-f]{7,40}")
@@ -189,12 +205,26 @@ def validate(p):
             raise ValueError(name + " must be a positive number")
     if "brief" in p:
         b = p["brief"]
-        if not (isinstance(b, dict) and isinstance(b.get("kinds"), list) and all(isinstance(k, str) and k in kinds for k in b["kinds"])):
+        if isinstance(b, dict) and "parts" in b:
+            parts, groups = b["parts"], b.get("groups")
+            if not (isinstance(parts, dict) and all(isinstance(v, list) and v and all(isinstance(x, str) and x in BRIEF_TEMPLATE for x in v)
+                                                    for v in parts.values())):
+                raise ValueError("brief.parts needs a list of known parts per group")
+            if not (isinstance(groups, dict) and set(groups) == set(parts) and all(isinstance(v, list) and all(isinstance(k, str) for k in v)
+                                                                                   for v in groups.values())):
+                raise ValueError("brief.groups needs a list of kinds for each group of brief.parts")
+            named = [k for v in groups.values() for k in v]
+            if len(named) != len(set(named)) or set(named) != set(kinds):
+                raise ValueError("brief.groups must name every kind exactly once")
+        elif not (isinstance(b, dict) and isinstance(b.get("kinds"), list) and all(isinstance(k, str) and k in kinds for k in b["kinds"])):
             raise ValueError("brief.kinds must be a list of known kinds")
         if not isinstance(b.get("hold"), bool):
             raise ValueError("brief.hold must be true or false")
         if not (is_int(b.get("max_holds")) and 0 <= b["max_holds"] <= 5):
             raise ValueError("brief.max_holds must be an integer from 0 to 5")
+    ex = p.get("role_exempt", [])
+    if not (isinstance(ex, list) and all(isinstance(t, str) and t for t in ex)):
+        raise ValueError("role_exempt must be a list of agent types")
     return p
 
 
@@ -244,6 +274,7 @@ def append_rows(rows):
 ROW_TEXT = ("session", "id", "ref", "by", "task_key", "kind", "kind_alias", "outcome", "family", "what", "effort_call", "class", "decision",
             "model_resolved", "model_call", "model_applied", "model_expected", "policy_rev", "agent_id", "type")
 ROW_INT = ("level", "failed", "failed_auto", "failed_level", "feat_v")
+ROW_BOOL = ("unclear",)
 
 
 def row_problem(r):
@@ -256,7 +287,8 @@ def row_problem(r):
     ts, feat, ev = r.get("ts"), r.get("feat"), r.get("ev")
     ok = isinstance(ev, str) and isinstance(ts, (int, float)) and not isinstance(ts, bool) and math.isfinite(ts) \
         and all(r.get(k) is None or isinstance(r[k], str) for k in ROW_TEXT) \
-        and all(r.get(k) is None or is_int(r[k]) for k in ROW_INT) and isinstance(r.get("to"), (str, int, type(None))) \
+        and all(r.get(k) is None or is_int(r[k]) for k in ROW_INT) \
+        and all(r.get(k) is None or isinstance(r[k], bool) for k in ROW_BOOL) and isinstance(r.get("to"), (str, int, type(None))) \
         and (feat is None or isinstance(feat, dict)
              and all(feat.get(k) is None or isinstance(feat[k], str) for k in ("task_key", "scope"))) \
         and (ev != "decide" or bool(r.get("id"))) and (ev != "outcome" or bool(r.get("ref")))
@@ -497,11 +529,12 @@ def features(p, desc, prompt):
             "task_key": hashlib.sha256(salt + b"\0" + name.encode()).hexdigest()[:12] if salt else None, "touches": []}
 
 
-def brief_gaps(prompt, desc, task_key):
-    """Which of worktree, interface and check the brief does not state (E1: 2/9 passed without them, 9/9 with them). A part is
+def brief_gaps(prompt, desc, task_key, parts=BRIEF_PARTS):
+    """Which of `parts` the brief does not state (E1: 2/9 passed without worktree, interface and check, 9/9 with them). A part is
     stated by a label line with text after the colon, on that line or on the next line that has text; a worktree also by the task
-    key, a check also by ACCEPT_RE. Labels count in the prompt only: the description is a one-line title. Only these spellings are
-    labels (no plural, no heading without a colon, no table): the hold text shows the three lines, so a miss costs one round."""
+    key, a check also by ACCEPT_RE; sha40 is a full commit anywhere. Labels count in the prompt only: the description is a one-line
+    title. Only these spellings are labels (no plural, no heading without a colon, no table): the hold text shows the missing
+    lines, so a miss costs one round."""
     lines, said = prompt.split("\n"), set()
     for m in LABEL_RE.finditer(prompt):
         value = m.group(2).strip(" \t\r*")                 # `**Check:**` closes the bold: that is not a value
@@ -517,15 +550,33 @@ def brief_gaps(prompt, desc, task_key):
         said.add("worktree")
     if ACCEPT_RE.search(prompt):
         said.add("check")
-    return [k for k in BRIEF_PARTS if k not in said]
+    if SHA40_RE.search(prompt):
+        said.add("sha40")
+    return [k for k in parts if k not in said]
 
 
-def brief_holds(tail, session):
-    """How many brief holds of this session stand: those since its last writer that proceeded. A resource hold in between does
-    not end the run: with it the same bare brief was held six times in a row, never past max_holds."""
+def brief_parts(p, kind):
+    """The parts a brief of this kind must state, or None when its kind is not checked. Only for the shape with `parts`."""
+    bp = p["brief"]
+    return next((bp["parts"][g] for g, ks in bp["groups"].items() if kind in ks), None)
+
+
+def role_gap(p, kind, typ, prompt):
+    """The agent type this kind goes to when the caller named another one, else None. Not checked: the stand-ins for host tools
+    (role_exempt), a general-purpose agent whose brief says why it needs every tool, and a project's own agent types."""
+    want, base = p["kinds"][kind][1], base_of(p, typ)
+    if base == want or typ in p.get("role_exempt", []) or typ == "general-purpose" and NEEDS_RE.search(prompt):
+        return None
+    return want if listed_class(p, typ) or typ in ("claude", "general-purpose") else None
+
+
+def brief_holds(tail, session, kind=None):
+    """How many brief holds of this session stand: those of this kind since its last dispatch that proceeded, or, without a kind
+    (the older parameters), those of every writer. A resource hold in between does not end the run: with it the same bare brief
+    was held six times in a row, never past max_holds."""
     n = 0
     for r in reversed(tail):
-        if r["ev"] == "decide" and r.get("session") == session and r.get("class") == "writer":
+        if r["ev"] == "decide" and r.get("session") == session and (r.get("kind") == kind if kind else r.get("class") == "writer"):
             if r.get("decision") == "proceed":
                 break
             n += r.get("hold_reason") == "brief"
@@ -860,28 +911,38 @@ def policy(req, c, g):
     # A type without a known effort is a gap too: `learn` compares effort_target with the effort the finish row reports.
     effort_gap = effort_target if effort_target != base_effort and type_out is None and not effort_call else None
 
-    # A writer brief without where, what and how it is checked is sent back before it starts. Only from the main loop: a workflow
-    # agent that is refused throws and loses its piece. The run of holds is bounded by max_holds, counted in the ledger, so an
-    # unreadable ledger holds nothing; past the bound, and for a workflow agent, the worker is told instead.
+    # A brief that does not say what its kind needs, or names the wrong agent type, is sent back before anything starts. Only from
+    # the main loop: a workflow agent that is refused throws and loses its piece. The run of holds is bounded by max_holds,
+    # counted in the ledger, so an unreadable ledger holds nothing. Past the bound the dispatch runs as the caller wrote it: the
+    # type is never rewritten here, so a reader's dispatch cannot become a writer's. The older shape of `brief` asks writers only.
+    # All of it stays in policy(): decide() catches a fault here, and the memory, thermal and count protection of gate() stands.
     bp = p.get("brief", BRIEF_DEFAULT)
-    gaps = brief_gaps(prompt, desc, feat["task_key"]) if not s1 and kind in bp["kinds"] and cls == "writer" else None
-    missing = ", ".join(x.capitalize() for x in gaps or [])
-    if gaps and not hold and bp["hold"] and not workflow and ok and brief_holds(tail, session) < bp["max_holds"]:
+    by_kind, gaps, role = "parts" in bp, None, None
+    if not s1 and by_kind and kind:
+        gaps = brief_gaps(prompt, desc, feat["task_key"], brief_parts(p, kind))
+        role = None if workflow else role_gap(p, kind, typ, prompt)
+    elif not s1 and not by_kind and kind in bp["kinds"] and cls == "writer":
+        gaps = brief_gaps(prompt, desc, feat["task_key"])
+    lines = list(gaps or [])
+    missing = ", ".join("40-character commit" if x == "sha40" else x.capitalize() for x in lines)
+    if role:
+        gaps = lines + ["role"]
+    if gaps and not hold and bp["hold"] and not workflow and ok and brief_holds(tail, session, kind if by_kind else None) < bp["max_holds"]:
+        said = [f"this {kind} brief has no {missing}" + ("" if lines == ["sha40"] else " line")] if lines else []
+        if role:
+            said.append(f'kind {kind} goes to {role}: send it again with subagent_type "{role}"')
+        todo = "Add what is missing and dispatch again:\n" + "".join(f"  {t}\n" for t in (
+            [BRIEF_TEMPLATE[x] for x in lines] if by_kind else [BRIEF_TEMPLATE_OLD[x] for x in BRIEF_PARTS])) if lines else ""
         hold = {"reason": "brief", "retry_after_s": 0, "max_retries": bp["max_holds"],
-                "text": (f"f8-route HOLD brief: this {kind} brief has no {missing} line. Nothing was started. "
-                         "Add what is missing and dispatch again:\n"
-                         "  Worktree: <the linked worktree the agent works in>\n"
-                         "  Interface: <files, exported names, signatures, error-message keywords the work must produce; or \"unchanged\">\n"
-                         # No bracket inside a bracket: the template pasted back unfilled must read as a placeholder.
-                         "  Check: <the test file or command that must pass; or \"none: why nothing mechanical can check it\">\n"
-                         f"[{did}]")}
+                "text": f"f8-route HOLD brief: {'; '.join(said)}. Nothing was started. {todo}".rstrip() + f"\n[{did}]"}
 
     skills, line = no_skills(), None
     if not hold and not s1:
         skills, line = skills_for(c, kind, typ, cls, feat, prompt)
-    if gaps and not hold and "[f8-route]" not in prompt:
+    # Only a writer is told: a reader cannot take a goal or a report form from the tests, and a wrong type is in the ledger row.
+    if lines and not hold and kinds[kind][2] and "[f8-route]" not in prompt:
         sentence = (f"This brief names no {missing}. Take them from the tests and the callers and state them in your report; "
-                    "never guess a name. If they cannot be found, stop and report NEEDS_SPEC.")
+                    "never guess a name. If they cannot be found, stop and answer with F8-BRIEF: UNCLEAR and your questions.")
         if line and len(line) + 1 + len(sentence) <= 400:      # the mod refuses a line over 400 characters
             line = line + " " + sentence
         else:
@@ -963,9 +1024,11 @@ def cmd_note(a, c):
         verdict = obj.get("verdict") if obj.get("verdict") in ("APPROVE", "BLOCK") else None
         sha = obj.get("verdict_sha") if isinstance(obj.get("verdict_sha"), str) and HEX_RE.fullmatch(obj["verdict_sha"]) else None
         tok = obj.get("tokens")
+        # unclear: the agent asked instead of working (`F8-BRIEF: UNCLEAR`). No failure: it writes no outcome row.
+        unclear = obj.get("unclear") if isinstance(obj.get("unclear"), bool) else None
         out = [row(c, "finish", session=sid, agent_id=clean(obj.get("agent_id")), id=did, type=clean(obj.get("type"), 60),
                    status=clean(obj.get("status"), 20), model=clean(obj.get("model"), 60), effort=clean(obj.get("effort"), 10),
-                   tokens=tok if is_int(tok) else None, verdict=verdict, verdict_sha=sha)]
+                   tokens=tok if is_int(tok) else None, verdict=verdict, verdict_sha=sha, unclear=unclear)]
         tail = read_rows()[0] if verdict and did else []
         # The same verdict on the same commit is one report that arrived twice, not a new look at later work.
         if verdict and did and not any(r["ev"] == "finish" and (r.get("id"), r.get("verdict"), r.get("verdict_sha")) == (did, verdict, sha)
@@ -1140,8 +1203,9 @@ def cmd_status_line(a, c):
             "pass model or effort unless the user named one (effort xhigh: allowed for the hardest root-cause, security, design;\n"
             # Test 17 caps the text at 700 characters, owed clause included: the brief rule stays one short sentence, and the
             # brief hold spells out what each line holds.
-            "required on f8-reviewer after +1). An implement or test brief needs the lines Worktree:, Interface: and Check:, or it is held.\n"
-            "Do not read MemAvailable; a HOLD states the fallback.")
+            "required on f8-reviewer/f8-analyst after +1). A brief is held without Goal: (all), Output: (readers), Scope: (judges, writers), "
+            "Worktree:, Interface:, Check: (writers).\n"
+            "A HOLD states the fallback.")
     n = owed_count()
     if n:
         text += f" Deploy owed: {n} (f8-deploy status)."

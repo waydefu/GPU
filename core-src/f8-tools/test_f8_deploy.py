@@ -27,6 +27,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))
 TOOL = os.environ.get("F8_DEPLOY_PY") or os.path.join(HERE, "f8-deploy")
 HOOKS = "core-src/claude-hooks"
+HANDOFF = "f8-handoff-check.py"
 MOD = "core-src/claude-mods/f8-route"
 SKILLS_A, SKILLS_B = "a" * 40, "b" * 40
 
@@ -184,11 +185,21 @@ class Deploy(unittest.TestCase):
             files[f"{HOOKS}/{n}"] = (f"{n} A\n", 0o755)
         files[HOOKS + "/f8-redline-rs/install.sh"] = (REDLINE_INSTALLER, 0o755)
         files["core-src/claude-mods/install-claude.sh"] = (MOD_INSTALLER, 0o755)
-        cls.agents = {f"f8-{n}": f"agent {n}\n" for n in ("implementer", "reviewer", "scout", "visual-qa")}
+        # Commit A is a release from before the hand-off check: its installer, manifest and release file do not name it, so
+        # every apply of B in these tests installs a hook file the machine never had, and every rollback must remove it.
+        wiring = files[HOOKS + "/install-wiring.py"][0]
+        line = f'         ("{HANDOFF}", f"{{HOOKS}}/{HANDOFF}", 0o700),\n'
+        assert wiring.count(line) == 1
+        files[HOOKS + "/install-wiring.py"] = (wiring.replace(line, ""), 0o755)
+        old = json.loads(files[HOOKS + "/claude-settings-hooks.json"][0])
+        old["SubagentStop"] = [g for g in old["SubagentStop"] if HANDOFF not in json.dumps(g)]
+        files[HOOKS + "/claude-settings-hooks.json"] = (old, 0o644)
+        cls.manifest_a = old
+        cls.agents = {f"f8-{n}": f"agent {n}\n" for n in ("analyst", "implementer", "reviewer", "scout", "visual-qa")}
         for n, text in cls.agents.items():
             files[f"docs/local-context/subagent/agent-{n}.md"] = (text, 0o644)
             files[f"core-src/claude-agents/{n}.md"] = (text, 0o644)  # repository-owned since 2026-12-10 (design 14.5)
-        bases = {n: hashlib.sha256(text.encode()).hexdigest() for n, text in cls.agents.items() if n != "f8-reviewer"}
+        bases = {n: hashlib.sha256(text.encode()).hexdigest() for n, text in cls.agents.items() if n not in ("f8-reviewer", "f8-analyst")}
         files[MOD + "/agents/variants.json"] = ({"bases": bases}, 0o644)
         files[MOD + "/hooks/register.ts"] = ("mod A\n", 0o644)
         files[".claude-plugin/marketplace.json"] = ("{}\n", 0o644)
@@ -197,7 +208,11 @@ class Deploy(unittest.TestCase):
         for n in ("core-src/f8-tools/local-bin/f8-rules", "core-src/f8-tools/local-bin/f8-heavy", "core-src/git-hooks/f8-ship",
                   "core-src/f8-tools/f8-deploy"):
             files[n] = (f"#!/bin/sh\n# {n} A\n", 0o755)
-        files["core-src/f8-tools/release.json"] = (cls.release(agent_skills_commit=SKILLS_A), 0o644)
+        before = cls.release(agent_skills_commit=SKILLS_A)
+        art = next(a for a in before["artefacts"] if a["id"] == "wiring")
+        art["src"].remove(f"{HOOKS}/{HANDOFF}")
+        del art["files"]["~/.claude/hooks/" + HANDOFF]
+        files["core-src/f8-tools/release.json"] = (before, 0o644)
         files["core-src/f8-tools/agent-skills.commit"] = (SKILLS_A + "\n", 0o644)
         cls.A = cls.commit(files)
         params = read(REPO + "/scripts/f8_dispatch_params.json")
@@ -206,6 +221,7 @@ class Deploy(unittest.TestCase):
         cls.B = cls.commit({
             "scripts/f8_dispatch_params.json": (params.rstrip()[:-1].rstrip() + ',\n  "_note": "B"\n}\n', 0o755),
             HOOKS + "/claude-settings-hooks.json": (manifest, 0o644),
+            HOOKS + "/install-wiring.py": (wiring, 0o755), f"{HOOKS}/{HANDOFF}": (HANDOFF + " B\n", 0o755),
             HOOKS + "/f8-notify.py": ("f8-notify.py B\n", 0o755), HOOKS + "/f8-redline-rs/src/main.rs": ("main.rs B\n", 0o755),
             MOD + "/hooks/register.ts": ("mod B\n", 0o644), "core-src/f8-tools/f8-deploy": ("#!/bin/sh\n# B\n", 0o755),
             "core-src/f8-tools/release.json": (cls.release(agent_skills_commit=SKILLS_B), 0o644),
@@ -222,6 +238,7 @@ class Deploy(unittest.TestCase):
         put(h + "/.claude/plugins/installed_plugins.json", {"version": 2, "plugins": {}})
         for path in re.findall(r"/root/[\w./-]+", json.dumps(manifest)):
             put(cls.root + path, "old\n", 0o755)
+        os.unlink(f"{h}/.claude/hooks/{HANDOFF}")  # no machine had it before B
         for n in ("f8-redline.py", "f8-redline-client"):  # bytes the clone knows: not a local edit
             put(f"{h}/.claude/hooks/{'bin/' if 'client' in n else ''}{n}", f"{n} A\n", 0o700)
         for n in ("f8-resource-sample.sh", "f8-notify.py"):
@@ -301,7 +318,7 @@ class Deploy(unittest.TestCase):
         return os.readlink(self.home + "/.local/share/f8-route/current")
 
     def decide(self, schema):
-        req = {"schema": schema, "session": "s", "tool_use_id": "t", "type": "f8-scout", "description": "find: x", "prompt": "p", "model": None,
+        req = {"schema": schema, "session": "s", "tool_use_id": "t", "type": "f8-scout", "description": "find: x", "prompt": "Goal: p\nOutput: p", "model": None,
                "running": [], "pending": []}
         put(self.t + "/meminfo", "MemAvailable: 8000000 kB\n")  # the machine's memory and queue must not decide this
         os.makedirs(self.t + "/thermal", exist_ok=True)
@@ -446,7 +463,7 @@ class Deploy(unittest.TestCase):
         self.f8("rollback")
         self.assertFalse(any(os.path.exists(self.home + left) for left in ("/.claude/settings.json.new", "/.claude/hooks/f8-redline.py.new")))
         settings = json.loads(read(self.home + "/.claude/settings.json"))
-        self.assertEqual(settings["hooks"], json.loads(read(f"{REPO}/{HOOKS}/claude-settings-hooks.json")))  # A's hooks are back
+        self.assertEqual(settings["hooks"], self.manifest_a)  # A's hooks are back
         self.assertEqual(settings.pop("permissions"), {"allow": ["x"]})
         put(self.home + "/.claude/settings.json", settings, 0o600)
         self.same(self.tree(), self.tree_a)
@@ -734,6 +751,20 @@ class Deploy(unittest.TestCase):
         M.restore("r", "~/.claude/settings.json#hooks", {"state": "x", "json": {"Stop": []}})
         self.assertEqual(json.loads(read(self.home + "/.claude/settings.json")), {"hooks": {"Stop": []}})
         self.assertEqual(os.stat(self.home + "/.claude/settings.json").st_mode & 0o777, 0o600)
+
+    def test_06c_a_hook_file_the_last_release_did_not_have(self):
+        """The hand-off check is new in B: apply installs and wires it, status compares it, rollback removes both."""
+        path = self.home + "/.claude/hooks/" + HANDOFF
+        wired = lambda: HANDOFF in read(self.home + "/.claude/settings.json")  # noqa: E731
+        self.assertEqual((os.path.exists(path), wired()), (False, False))
+        self.f8("apply", self.B)
+        self.assertEqual((read(path), os.stat(path).st_mode & 0o777, wired()), (HANDOFF + " B\n", 0o700, True))
+        self.assertEqual(self.status()["edits"], [])
+        put(path, "mine\n", 0o700)
+        self.assertIn(HANDOFF, json.dumps(self.status()["edits"]))
+        put(path, HANDOFF + " B\n", 0o700)
+        self.f8("rollback")
+        self.assertEqual((os.path.exists(path), wired()), (False, False))
 
     def test_16_the_real_release_file(self):
         """The file f8-deploy reads, against this repository: paths exist, versions equal the code."""
