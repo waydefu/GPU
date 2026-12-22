@@ -2265,6 +2265,53 @@ print("F8-REVIEW: APPROVE " + re.search(r"the commit ([0-9a-f]{40})", text).grou
         self.assertEqual(self.ship("merge", "7")[0], 7)
         self.assertEqual(self.status_of(head)["status"], "requested")
 
+    def test_red_a_block_that_comes_after_the_next_approval_stands(self):
+        """Both heads were in review: the BLOCK of the first is recorded last. waydefu/GPU#316, first review."""
+        h1 = self.pr_setup({"x.py": "1\n"})
+        self.assertEqual(self.ship("review-request", "7")[0], 0)
+        self.base_change({"other.txt": "o\n"})
+        h2 = self.push_head(merge_base=True)
+        self.assertEqual(self.ship("review-request", "7")[0], 0)
+        for order in (((h2, "pre_approve"), (h1, "pre_block")), ((h2, "pre_approve"),)):  # and the APPROVE once more
+            for sha, status in order:
+                self.verdict(sha, status)
+            code, _, err = self.ship("merge", "7")
+            self.assertEqual((code, self.merge_calls()), (7, []), err)
+            self.assertIn(f"BLOCK on {h1}: {h2} adds only the base", err)
+            self.assertIn(f"BLOCK on {h1}", self.ship("review-request", "7")[1])
+
+    def test_a_fix_from_another_branch_still_answers_when_main_has_it(self):
+        """The fix came in by a merge, was approved, and reached main too: it was not in the base when it was reviewed."""
+        h1 = self.pr_setup({"x.py": "1\n"})
+        self.assertEqual(self.ship("review-request", "7")[0], 0)
+        self.verdict(h1, "pre_block")
+        self.git("checkout", "-q", "-b", "fix", "main")
+        self.commit({"y.py": "fix\n"})
+        self.git("checkout", "-q", "feat")
+        self.git("merge", "-q", "--no-ff", "--no-edit", "fix")
+        fixed = self.push_head()
+        self.approve_first(fixed)
+        self.git("merge", "-q", "--no-ff", "--no-edit", "fix")
+        self.git("push", "-q", "origin", "main")
+        for n in range(2):  # main changed a file of the PR: the approval lapses, and is asked for again
+            _, out, err = self.ship("merge", "7")
+            self.assertNotIn("BLOCK", err)
+            self.assertIn("dispatch f8-reviewer", out)
+        self.push_head(merge_base=True)
+        _, out, err = self.ship("merge", "7")
+        self.assertNotIn("BLOCK", err)
+
+    def test_red_a_block_reported_before_the_request_stands_too(self):
+        h1 = self.pr_setup({"x.py": "1\n"})
+        self.early(h1, "block")
+        self.base_change({"other.txt": "o\n"})
+        self.push_head(merge_base=True)
+        self.assertIn(f"BLOCK on {h1}", self.ship("review-request", "7")[1])
+        self.assertIn(f"BLOCK on {h1}", self.ship("merge", "7")[2])
+        self.assertEqual(self.ledger_lines(), [])
+        self.push_head({"x.py": "2\n"})
+        self.assertIn("dispatch f8-reviewer", self.ship("review-request", "7")[1])
+
     def test_a_block_of_another_pr_does_not_stand_here(self):
         h1 = self.pr_setup({"x.py": "1\n"})
         self.assertEqual(self.ship("review-request", "7")[0], 0)

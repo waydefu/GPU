@@ -367,7 +367,7 @@ def ledger_state():
             if sha in state:
                 state[sha].update(rec)
             elif "url" in rec:  # a verdict for a merge this ledger never recorded is ignored
-                state[sha] = dict(rec)
+                state[sha] = {**rec, "first_base_sha": rec.get("base_sha")}  # a request made again has a later base_sha
     return state
 
 
@@ -701,23 +701,33 @@ def same_tree(top, approved, base_tip, head):
     return bool(got) and got == want
 
 
+def adds_something(top, old, sha, base_sha):
+    """Whether sha has, since its ancestor old and outside base_sha, a commit that changes a file, or a merge whose tree is
+    not what git makes of its two parents (edited, or its conflicts resolved). True when git cannot tell: that gets a review."""
+    since = [f"{old}..{sha}", f"^{base_sha}"]
+    own = run(["git", "log", "--no-merges", "--format=", "--name-only", *since], cwd=top)
+    merges = run(["git", "log", "--merges", "--format=%H %P", *since], cwd=top)
+    if own.returncode or own.stdout.strip() or merges.returncode:
+        return True
+    rows = [line.split() for line in merges.stdout.splitlines()]
+    return not all(len(r) == 3 and same_tree(top, r[1], r[2], r[0]) for r in rows)
+
+
 def standing_block(top, state, number, repo, sha, base_sha):
-    """The BLOCKed head of this PR that `sha` answers with nothing: since then only empty commits and merges whose tree is
-    what git makes of their two parents. Else None. Without this the base merge that a PR needs before it can merge would
-    hand a blocked change to another reviewer. A merge that was edited, or whose conflicts somebody resolved, is new content
-    and gets its review; so does a head for which git cannot tell."""
-    for e in reversed(list(state.values())):
-        old = e["head_sha"]
-        if e.get("status") != "pre_block" or e.get("pr") != number or same_repo(e.get("remote_url")) != repo or old == sha \
-                or run(["git", "merge-base", "--is-ancestor", old, sha], cwd=top).returncode:
-            continue
-        since = [f"{old}..{sha}", f"^{base_sha}"]
-        own = run(["git", "log", "--no-merges", "--format=", "--name-only", *since], cwd=top)
-        merges = run(["git", "log", "--merges", "--format=%H %P", *since], cwd=top)
-        if own.returncode or own.stdout.strip() or merges.returncode:
-            continue
-        rows = [line.split() for line in merges.stdout.splitlines()]
-        if all(len(r) == 3 and same_tree(top, r[1], r[2], r[0]) for r in rows):
+    """The BLOCKed earlier head of this PR that nothing has answered up to `sha`, else None. Without this the base merge that
+    a PR needs before it can merge would hand a blocked change to another reviewer. The order of the records does not matter:
+    both heads may have been in review at once. Each head of the PR is judged against the base of its own first request: a fix
+    that came from another branch was the PR's own then, also when main has it by now."""
+    def before(old, new):
+        return old != new and not run(["git", "merge-base", "--is-ancestor", old, new], cwd=top).returncode
+
+    mine = [e for e in state.values() if e.get("pr") == number and same_repo(e.get("remote_url")) == repo]
+    first = {e["head_sha"]: e["first_base_sha"] for e in mine if e.get("first_base_sha")}
+    # a BLOCK reported before the request names no PR, but a head that adds nothing to its commit is the same change
+    early = [r["head_sha"] for r, _ in early_rows() if r.get("verdict") == "block" and r["head_sha"] not in state]
+    for old in [e["head_sha"] for e in reversed(mine) if e.get("status") == "pre_block"] + early:
+        if before(old, sha) and not adds_something(top, old, sha, first.get(sha, base_sha)) and not any(
+                before(old, h) and before(h, sha) and adds_something(top, old, h, b) for h, b in first.items()):
             return old
     return None
 
@@ -1011,29 +1021,35 @@ def dispatch_line(pr, sha, diff_base, top, reverting, voided=None, lapse=None, m
 EARLY_MAX = 3600  # seconds an APPROVE reported before its request still counts when the request is recorded
 
 
-def early_verdict(sha, mb):
-    """A verdict f8-review-record.py kept for sha because it came before the request (review-early.jsonl next to the
-    ledger): any BLOCK for sha (it never lapses), else the latest APPROVE at most EARLY_MAX seconds old whose diff_base
-    (the base the reviewer diffed against) is this request's merge-base mb; None if none. An unreadable file or line
-    is no verdict: the review is then simply requested as before."""
-    found = {}
+def early_rows():
+    """(row, its age in seconds) of review-early.jsonl, next to the ledger: the verdicts that f8-review-record.py kept because
+    they came before the request. An unreadable file or line is no verdict."""
     try:
         fh = open(os.path.join(os.path.dirname(os.path.abspath(ledger_path())), "review-early.jsonl"), encoding="utf-8")
     except OSError:
-        return None
+        return
     current = datetime.datetime.now(datetime.timezone.utc)
     with fh:
         for line in fh:
             try:
                 rec = json.loads(line)
                 age = (current - datetime.datetime.fromisoformat(rec["ts"])).total_seconds()
+                rec["head_sha"]
             except (ValueError, KeyError, TypeError):
                 continue
-            if rec.get("head_sha") != sha:
-                continue
-            if rec.get("verdict") == "block" or (rec.get("verdict") == "approve" and rec.get("diff_base") == mb
-                                                 and 0 <= age <= EARLY_MAX):
-                found[rec["verdict"]] = rec
+            yield rec, age
+
+
+def early_verdict(sha, mb):
+    """A verdict f8-review-record.py kept for sha because it came before the request (review-early.jsonl next to the
+    ledger): any BLOCK for sha (it never lapses), else the latest APPROVE at most EARLY_MAX seconds old whose diff_base
+    (the base the reviewer diffed against) is this request's merge-base mb; None if none. An unreadable file or line
+    is no verdict: the review is then simply requested as before."""
+    found = {}
+    for rec, age in early_rows():
+        if rec["head_sha"] == sha and (rec.get("verdict") == "block" or (
+                rec.get("verdict") == "approve" and rec.get("diff_base") == mb and 0 <= age <= EARLY_MAX)):
+            found[rec["verdict"]] = rec
     return found.get("block") or found.get("approve")
 
 
@@ -1082,6 +1098,10 @@ def pre_review(gh, top, pr, sha, base_sha, mb, hits, reverting, remote_url):
     if status == "pre_block":
         raise Exit(7, f"f8-ship: pre-merge review BLOCK on {sha}: push a fix, then run f8-ship merge {number} again "
                       "(the new commit gets its own review)")
+    blocked = standing_block(top, state, number, want, sha, base_sha)
+    if blocked:
+        raise Exit(7, f"f8-ship: pre-merge review BLOCK on {blocked}: {sha} adds only the base or nothing to it: push a "
+                      f"fix, then run f8-ship merge {number} again (the new commit gets its own review)")
     if status == "pre_approve":
         # the same head may be another PR's (or this PR against another base): that review read another diff
         if mine.get("pr") != number or same_repo(mine.get("remote_url")) != want or mine.get("diff_base") != mb:
@@ -1092,10 +1112,6 @@ def pre_review(gh, top, pr, sha, base_sha, mb, hits, reverting, remote_url):
                 return sha, None
             voided, lapse = f"{sha}: {why}", lapse_command(mine, base_sha, paths)
     else:  # design 4.1.1: an approval of an earlier head carries only to that head merged with the current base
-        blocked = standing_block(top, state, number, want, sha, base_sha)
-        if blocked:
-            raise Exit(7, f"f8-ship: pre-merge review BLOCK on {blocked}: {sha} adds only the base or nothing to it: push a "
-                          f"fix, then run f8-ship merge {number} again (the new commit gets its own review)")
         for e in reversed(list(state.values())):
             if e.get("status") != "pre_approve" or e.get("pr") != number or e["head_sha"] == sha \
                     or same_repo(e.get("remote_url")) != want or not same_tree(top, e["head_sha"], base_sha, sha):
@@ -1156,9 +1172,6 @@ def do_review_request(args):
     check_head(state, sha)
     mine = state.get(sha, {})
     status = mine.get("status")
-    if status == "pre_approve":
-        print(f"f8-ship: {sha} already has its pre-merge APPROVE: f8-ship merge {pr['number']} merges it")
-        return 0
     if status == "pre_block":
         print(f"f8-ship: {sha} has a pre-merge review BLOCK: push a fix (the new commit gets its own review)")
         return 0
@@ -1166,6 +1179,9 @@ def do_review_request(args):
     if blocked:
         print(f"f8-ship: pre-merge review BLOCK on {blocked}: {sha} adds only the base or nothing to it: push a fix (the "
               "new commit gets its own review)")
+        return 0
+    if status == "pre_approve":
+        print(f"f8-ship: {sha} already has its pre-merge APPROVE: f8-ship merge {pr['number']} merges it")
         return 0
     gate, more = gate_check(gh, top, pr, base_sha, remote_url)
     if status == "requested":
