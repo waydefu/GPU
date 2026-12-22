@@ -2141,7 +2141,7 @@ def heavy_log(rows):
 
 def block_dev(v):
     return v.startswith("/dev/") and v[5:].startswith(BLOCK_DEV)
-R_SHIP = "publish through f8-ship (f8-ship push | pr | merge): it scans for leaks, refuses force pushes and the default branch, and records merges that need review. Direct git push, gh pr merge, gh repo create --push gh alias set and gh api writes outside the governance allow-list (repo settings, branch protection, rulesets, labels, issues, PR reviews and comments, Actions config) are blocked."
+R_SHIP = "publish through f8-ship (f8-ship push | pr | merge): it scans for leaks, refuses force pushes and the default branch, and records merges that need review. Direct git push, gh pr merge, gh repo create --push gh alias set and gh api writes outside the governance allow-list (repo settings, branch protection, rulesets, labels, issues, PR reviews and comments, Actions config) are blocked. Delete merged branches with f8-ship too (f8-ship push --delete origin <branch>). In a gh api read keep $(...) off the line: x=$(...) first, then $x. A gh api write names its repository and path literally, without a variable."
 
 # rule 8 (was no-pgrep-wait.py): `while pgrep -f X; do sleep; done` matches its own command line and never ends
 R_PGREP = ("a while/until loop around `pgrep -f` matches its own command line and never exits. Run the command in "
