@@ -367,7 +367,7 @@ def ledger_state():
             if sha in state:
                 state[sha].update(rec)
             elif "url" in rec:  # a verdict for a merge this ledger never recorded is ignored
-                state[sha] = {**rec, "first_base_sha": rec.get("base_sha")}  # a request made again has a later base_sha
+                state[sha] = {**rec, "first_base": (rec.get("base"), rec.get("base_sha"))}  # a request made again changes these
     return state
 
 
@@ -713,16 +713,17 @@ def adds_something(top, old, sha, base_sha):
     return not all(len(r) == 3 and same_tree(top, r[1], r[2], r[0]) for r in rows)
 
 
-def standing_block(top, state, number, repo, sha, base_sha):
+def standing_block(top, state, number, repo, sha, base, base_sha):
     """The BLOCKed earlier head of this PR that nothing has answered up to `sha`, else None. Without this the base merge that
     a PR needs before it can merge would hand a blocked change to another reviewer. The order of the records does not matter:
     both heads may have been in review at once. Each head of the PR is judged against the base of its own first request: a fix
-    that came from another branch was the PR's own then, also when main has it by now."""
+    that came from another branch was the PR's own then, also when main has it by now. A request made while the PR had another
+    base branch says nothing about this one: such a head is judged against the base as it is now."""
     def before(old, new):
         return old != new and not run(["git", "merge-base", "--is-ancestor", old, new], cwd=top).returncode
 
     mine = [e for e in state.values() if e.get("pr") == number and same_repo(e.get("remote_url")) == repo]
-    first = {e["head_sha"]: e["first_base_sha"] for e in mine if e.get("first_base_sha")}
+    first = {e["head_sha"]: e["first_base"][1] if e["first_base"][0] == base else base_sha for e in mine if e["first_base"][1]}
     # a BLOCK reported before the request names no PR, but a head that adds nothing to its commit is the same change
     early = [r["head_sha"] for r, _ in early_rows() if r.get("verdict") == "block" and r["head_sha"] not in state]
     for old in [e["head_sha"] for e in reversed(mine) if e.get("status") == "pre_block"] + early:
@@ -1098,7 +1099,7 @@ def pre_review(gh, top, pr, sha, base_sha, mb, hits, reverting, remote_url):
     if status == "pre_block":
         raise Exit(7, f"f8-ship: pre-merge review BLOCK on {sha}: push a fix, then run f8-ship merge {number} again "
                       "(the new commit gets its own review)")
-    blocked = standing_block(top, state, number, want, sha, base_sha)
+    blocked = standing_block(top, state, number, want, sha, pr["baseRefName"], base_sha)
     if blocked:
         raise Exit(7, f"f8-ship: pre-merge review BLOCK on {blocked}: {sha} adds only the base or nothing to it: push a "
                       f"fix, then run f8-ship merge {number} again (the new commit gets its own review)")
@@ -1175,7 +1176,7 @@ def do_review_request(args):
     if status == "pre_block":
         print(f"f8-ship: {sha} has a pre-merge review BLOCK: push a fix (the new commit gets its own review)")
         return 0
-    blocked = standing_block(top, state, pr["number"], same_repo(remote_url), sha, base_sha)
+    blocked = standing_block(top, state, pr["number"], same_repo(remote_url), sha, pr["baseRefName"], base_sha)
     if blocked:
         print(f"f8-ship: pre-merge review BLOCK on {blocked}: {sha} adds only the base or nothing to it: push a fix (the "
               "new commit gets its own review)")

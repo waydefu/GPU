@@ -2312,6 +2312,79 @@ print("F8-REVIEW: APPROVE " + re.search(r"the commit ([0-9a-f]{40})", text).grou
         self.push_head({"x.py": "2\n"})
         self.assertIn("dispatch f8-reviewer", self.ship("review-request", "7")[1])
 
+    def test_an_early_approve_is_no_block(self):
+        h1 = self.pr_setup({"x.py": "1\n"})
+        self.early(h1, "approve")
+        self.base_change({"other.txt": "o\n"})
+        self.push_head(merge_base=True)
+        self.assertIn("dispatch f8-reviewer", self.ship("review-request", "7")[1])
+
+    def test_a_block_of_another_repository_does_not_stand_here(self):
+        """The PR with this number there is another PR."""
+        h1 = self.pr_setup({"x.py": "1\n"})
+        with open(self.ledger, "a") as fh:
+            fh.write(json.dumps({"remote_url": "https://example.invalid/other.git", "pr": 7, "head_sha": h1,
+                                 "url": "https://example.invalid/other/pr/7", "base": "main", "base_sha": h1,
+                                 "status": "pre_block"}) + "\n")
+        self.base_change({"other.txt": "o\n"})
+        h2 = self.push_head(merge_base=True)
+        self.assertIn("dispatch f8-reviewer", self.ship("review-request", "7")[1])
+        self.assertEqual(self.status_of(h2)["status"], "requested")
+
+    def test_a_block_that_git_cannot_judge_gets_a_review(self):
+        h1 = self.pr_setup({"x.py": "1\n"})
+        self.assertEqual(self.ship("review-request", "7")[0], 0)
+        self.verdict(h1, "pre_block")
+        self.base_change({"other.txt": "o\n"})
+        self.push_head(merge_base=True)
+        real, seat = shutil.which("git"), os.path.join(os.path.dirname(self.ledger), "broken-git")
+        os.mkdir(seat)
+        with open(os.path.join(seat, "git"), "w") as fh:  # this one question only
+            fh.write(f'#!/bin/sh\ncase "$*" in *"log --no-merges --format= --name-only"*) exit 128;; esac\nexec {real} "$@"\n')
+        os.chmod(os.path.join(seat, "git"), 0o755)
+        self.env["PATH"] = seat + os.pathsep + self.env["PATH"]
+        self.assertIn("dispatch f8-reviewer", self.ship("review-request", "7")[1])
+
+    def stacked(self, files):
+        """PR 7 on top of branch `a`, whose first commit has `files`. Returns the head."""
+        self.git("checkout", "-q", "-b", "a", "main")
+        self.commit(files)
+        self.git("push", "-q", "origin", "a")
+        h1 = self.pr_setup({"x.py": "1\n"})
+        self.write_view(h1, baseRefName="a")
+        return h1
+
+    def test_red_a_block_stands_after_the_pr_got_another_base(self):
+        """H2 was asked for while the PR was based on `a`: what main brought was the PR's own then, and is not now."""
+        h1 = self.stacked({"y.py": "a\n"})
+        self.assertEqual(self.ship("review-request", "7")[0], 0)
+        self.verdict(h1, "pre_block")
+        self.base_change({"other.txt": "o\n"})
+        h2 = self.push_head(merge_base=True)
+        self.write_view(h2, baseRefName="a")
+        self.assertEqual(self.ship("review-request", "7")[0], 0)
+        self.git("merge", "-q", "--no-ff", "--no-edit", "a")
+        self.git("push", "-q", "origin", "main")
+        self.write_view(h2)
+        code, _, err = self.ship("merge", "7")
+        self.assertEqual(code, 7, err)
+        self.assertIn(f"BLOCK on {h1}", err)
+
+    def test_what_the_old_base_brought_is_the_prs_own_for_the_new_one(self):
+        h1 = self.stacked({"y.py": "a\n"})
+        self.assertEqual(self.ship("review-request", "7")[0], 0)
+        self.git("checkout", "-q", "a")
+        self.commit({"z.py": "fix\n"})
+        self.git("push", "-q", "origin", "a")
+        self.git("checkout", "-q", "feat")
+        self.git("merge", "-q", "--no-ff", "--no-edit", "a")
+        h2 = self.push_head()
+        self.write_view(h2, baseRefName="a")
+        self.assertEqual(self.ship("review-request", "7")[0], 0)
+        self.verdict(h1, "pre_block")
+        self.write_view(h2)
+        self.assertNotIn("BLOCK", self.ship("merge", "7")[2])
+
     def test_a_block_of_another_pr_does_not_stand_here(self):
         h1 = self.pr_setup({"x.py": "1\n"})
         self.assertEqual(self.ship("review-request", "7")[0], 0)
