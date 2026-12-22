@@ -646,6 +646,101 @@ class Again(World):
         self.new_shift()
         self.do("merge")
 
+    def test_an_approval_with_only_some_of_the_earlier_reports_waits_for_the_user(self):
+        for missing in range(2):
+            with self.subTest(missing=missing):
+                self.doCleanups(), self.setUp()
+                self.to_review()
+                blocked = []
+                for n in range(2):
+                    blocked.append(self.head())
+                    self.verdict("pre_block")
+                    self.do("fix-review")
+                    self.commit({"a.txt": f"fixed {n}\n"})
+                    self.do("merge")
+                    self.do("review", "merge")
+                self.brief = self.brief.replace(f"review-{blocked[missing][:12]}.md", "")
+                self.assertIn(f"review-{blocked[1 - missing][:12]}.md", self.brief)
+                self.verdict("pre_approve")
+                self.assertIn("沒有拿到先前的退回報告", self.do("stop", "merge"))
+                self.assertEqual(self.pr()["state"], "OPEN")
+
+    def test_an_approval_that_comes_while_accept_runs(self):
+        """accept.sh takes minutes: what the ledger said before it is not what it says when the PR is merged."""
+        self.to_review()
+        self.verdict("pre_block")
+        self.do("fix-review")
+        self.commit({"a.txt": "fixed\n"})
+        self.do("merge")
+        self.do("review", "merge")
+        self.brief = "review it"
+        late = self.t + "/late.sh"
+        self.order(accept=ACCEPT + f"[ ! -f {late} ] || {{ sh {late}; rm {late}; }}\n")
+        ledger, self.ledger = self.ledger, self.t + "/late.jsonl"
+        self.verdict("pre_approve")
+        self.ledger = ledger
+        self.base_commit({"other.txt": "1\n"})
+        self.do("merge")
+        self.write(late, f"cat {self.t}/late.jsonl >> {ledger}\n")
+        self.base_commit({"other2.txt": "1\n"})
+        self.assertIn("沒有拿到先前的退回報告", self.do("stop", "merge"))
+        self.assertFalse(os.path.exists(late))
+        self.assertEqual(self.pr()["state"], "OPEN")
+
+    def test_a_fix_does_not_stand_in_for_a_lost_report(self):
+        """The next reviewer would be sent to a file that is not there."""
+        self.to_review()
+        blocked = self.head()
+        self.verdict("pre_block", report=None)
+        self.commit({"a.txt": "fixed\n"})
+        self.assertIn("找不到報告", self.do("stop"))
+        self.write(f"{self.job}/review-{blocked[:12]}.md", "line 3 is wrong")  # as it asks for
+        os.unlink(self.job + "/BLOCKED")
+        self.new_shift()
+        self.do("merge")
+        self.assertIn(f"review-{blocked[:12]}.md", self.do("review", "merge"))
+
+    def test_the_report_of_an_approval_does_not_stand_in_for_a_lost_one(self):
+        self.to_review()
+        self.verdict("pre_approve", report="all good")
+        self.do("merge")
+        self.verdict("pre_block", report=None)
+        self.assertIn("找不到報告", self.do("stop"))
+
+    def test_a_shift_killed_while_it_blocks(self):
+        """Asking the user is not done before BLOCKED is there: the next shift must not take it for an answer."""
+        for when in ("before", "after"):
+            with self.subTest(when):
+                self.doCleanups(), self.setUp()
+                self.to_review()
+                self.verdict("pre_block")
+                self.do("fix-review")
+                self.commit({"a.txt": "fixed\n"})
+                self.do("merge")
+                self.do("review", "merge")
+                self.brief = "review it"
+                self.verdict("pre_approve")
+                killed = self.t + "/killed.py"
+                self.write(killed, f"""import importlib.machinery, importlib.util, os
+loader = importlib.machinery.SourceFileLoader("tool", {TOOL!r})
+m = importlib.util.module_from_spec(importlib.util.spec_from_loader("tool", loader))
+loader.exec_module(m)
+real = m.Shift.log
+def log(s, what, state, detail=""):
+    if {when == "after"} or (what, state) != ("shift", "blocked"):
+        real(s, what, state, detail)
+    if (what, state) == ("shift", "blocked"):
+        os._exit(9)
+m.Shift.log = log
+m.main([])
+""")
+                p = subprocess.run([sys.executable, "-B", killed], cwd=self.work, capture_output=True, text=True,
+                                   env={**self.env, "F8_NIGHT_NOW": self.at.isoformat()})
+                self.assertEqual(p.returncode, 9, p.stderr)
+                self.new_shift()
+                self.do("stop", "merge")
+                self.assertEqual(self.pr()["state"], "OPEN")
+
     def test_an_approval_from_before_the_block_is_no_question(self):
         """Its reviewer could not have had a report that did not exist."""
         self.to_review()
@@ -747,6 +842,17 @@ class Again(World):
             self.assertIn("some new words", self.do("stop"))
             self.assertEqual(os.path.exists(self.job + "/BLOCKED"), n == 2)
             self.new_shift()
+
+    def test_a_login_that_lapsed_needs_the_user_at_once(self):
+        for says in ("HTTP 401: Bad credentials (https://api.github.com/graphql)",
+                     "To get started with GitHub CLI, please run:  gh auth login"):
+            with self.subTest(says):
+                self.doCleanups(), self.setUp()
+                self.do("step")
+                self.write(self.t + "/offline", "99")
+                self.write(self.t + "/offline-says", says)
+                self.assertIn("讀不到 PR", self.do("stop"))
+                self.assertTrue(os.path.exists(self.job + "/BLOCKED"))
 
     def test_from_any_folder(self):
         self.do("step")
