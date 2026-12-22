@@ -223,6 +223,11 @@ WHY = {"not-last-line": "a verdict counts only in the plain 'F8-REVIEW: APPROVE|
        "approve-with-blocker": "an APPROVE cannot stand beside a CONFIRMED blocker or major in an F8-FINDING: line"}
 
 
+# f8-ship prints a PR's work order after its dispatch sentence, every line behind a bar. It is the PR's text: a sha or a
+# `git diff` in it dispatches nothing.
+WORK_ORDER = re.compile(r"^The work order it must satisfy \(from the PR description[^\n]*(?:\n[ \t]*\|[^\n]*)*", re.M)
+
+
 def write_rows(name, rows):
     """Append rows to a file next to the ledger; no file for no rows."""
     if rows:
@@ -241,6 +246,7 @@ def main():
             return 0
         owed = pending()
         prompts, handback, last, calls, models = read_transcript(tp)
+        prompts = [(n, WORK_ORDER.sub("", text)) for n, text in prompts]
         prompt = "\n".join(text for _, text in prompts)
         named = set(SHA.findall(prompt))
         asked = {sha: e for sha, e in owed.items() if sha in named}

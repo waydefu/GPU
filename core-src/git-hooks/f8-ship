@@ -759,8 +759,9 @@ def work_order_at(lines, start):
         if m:
             last = m.group(1).lower()
             fields.setdefault(last, m.group(2).strip())
-        elif last == "acceptance" and re.match(r"[ \t]*(?:[-*+]|[0-9]+[.)])[ \t]+\S", ln):
-            items += 1
+        elif last == "acceptance":
+            m = re.match(r"[ \t]*(?:[-*+]|[0-9]+[.)])[ \t]+(\S.*)", ln)
+            items += bool(m and filled(m.group(1)))
     if not (WORK_ID.fullmatch(fields.get("id", "")) and all(filled(fields.get(k, "")) for k in ("goal", "scope")) and items):
         return None
     return {"id": fields["id"], "text": "\n".join(part).strip()}
@@ -899,9 +900,10 @@ def parse_report(text):
     """{"findings", "counts", "malformed"} of the lines `F8-FINDING: severity | category | file:line | trigger | expected and
     actual | what would refute it | checkable | CONFIRMED or PLAUSIBLE | cause`, separated by a full-width bar or " | ". The
     middle fields are free text and may hold a separator, so only the first three and the last three are read. The counts of the
-    causes cover CONFIRMED blockers and majors only; wrong_fact cannot be told from a line: null."""
+    causes cover CONFIRMED blockers and majors only; wrong_fact cannot be told from a line: null. A closed code block is a quote,
+    not a finding. Only \\n ends a line, as in f8-review-record.py: free text may hold U+2028 or a form feed."""
     findings, malformed = [], []
-    for line in text.splitlines():
+    for line in outside_fences(text.split("\n")):
         m = re.match(r"([ \t>*`-]*)(F8-FINDING[ \t]*[:\uff1a])(.*)$", line, re.I)
         if not m:
             continue
@@ -915,6 +917,22 @@ def parse_report(text):
     counts = {s: sum(f["sev"] == s for f in findings) for s in SEVERITIES}
     counts.update({c: sum(f["cause"] == c for f in findings if serious(f)) for c in CAUSES}, wrong_fact=None)
     return {"findings": findings, "counts": counts, "malformed": malformed}
+
+
+def outside_fences(lines):
+    """The lines that are in no code block. A fence that is never closed hides nothing."""
+    out, fence, held = [], None, []
+    for line in lines:
+        m = re.match(r" {0,3}(`{3,}|~{3,})(.*)$", line)
+        if fence is None and m and not (m.group(1)[0] == "`" and "`" in m.group(2)):
+            fence, held = m.group(1), [line]
+        elif fence is None:
+            out.append(line)
+        elif m and m.group(1)[0] == fence[0] and len(m.group(1)) >= len(fence) and not m.group(2).strip():
+            fence, held = None, []
+        else:
+            held.append(line)
+    return out + held
 
 
 def serious(finding):
@@ -1025,6 +1043,12 @@ def request_record(remote_url, pr, sha, base_sha, mb, hits, reverting, gate, voi
     return early["verdict"]
 
 
+def renew_request(sha, mine, gate):
+    """A work order added after the request belongs to the head too: else its BLOCK would count for this PR alone."""
+    if any(mine.get(k) != v for k, v in gate.items()):
+        append_ledger({"head_sha": sha, "status": "requested", "pr": mine.get("pr"), "remote_url": mine.get("remote_url"), **gate})
+
+
 def pre_review(gh, top, pr, sha, base_sha, mb, hits, reverting, remote_url):
     """The pre-merge review gate. Returns (approved sha, carried_from or None); raises Exit 7 with nothing merged
     when this head has no usable approval (writing a `requested` record when it has none yet)."""
@@ -1055,7 +1079,8 @@ def pre_review(gh, top, pr, sha, base_sha, mb, hits, reverting, remote_url):
             if not voided:
                 voided, lapse = f"{e['head_sha']}: {why}", lapse_command(e, base_sha, paths)
     gate, more = gate_check(gh, top, pr, base_sha, remote_url)
-    if status == "requested":  # one record per head: asking again writes nothing
+    if status == "requested":  # asking again writes nothing, unless the work order or what is missing has changed
+        renew_request(sha, mine, gate)
         print(dispatch_line(pr, sha, mine.get("diff_base") or mb, top, reverting, voided or mine.get("voided"),
                             lapse if voided else mine.get("lapse"), more), flush=True)
         raise Exit(7, f"f8-ship: not merged: the review of {pr['url']} at {sha} is requested and not recorded yet"
@@ -1112,6 +1137,7 @@ def do_review_request(args):
         return 0
     gate, more = gate_check(gh, top, pr, base_sha, remote_url)
     if status == "requested":
+        renew_request(sha, mine, gate)
         print(f"f8-ship: the review of {pr['url']} at {sha} is already requested")
         mb = mine.get("diff_base") or mb
     else:

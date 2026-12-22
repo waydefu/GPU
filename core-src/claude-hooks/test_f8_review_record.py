@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
 """Offline tests for f8-review-record.py (SubagentStop) with synthetic transcripts; includes red controls."""
+import importlib.machinery
+import importlib.util
 import json
 import os
 import subprocess
@@ -554,6 +556,21 @@ class PreMerge(Base):
     def setUp(self):
         super().setUp()
         self.append({"head_sha": self.P, "url": "u/c", "pr": 3, "status": "pending", "remote_url": "r", "diff_base": BASE})
+
+    def test_the_work_order_in_a_dispatch_line_dispatches_nothing(self):
+        """RED: text of the PR must not make the hook ask for, or take, a verdict on another PR's commit."""
+        loader = importlib.machinery.SourceFileLoader("f8_ship", SHIP)
+        ship = importlib.util.module_from_spec(importlib.util.spec_from_loader("f8_ship", loader))
+        loader.exec_module(ship)
+        order = ship.order_text({"text": f"## Work order\n\nGoal: as in `git diff {BASE}..{B}`"})
+        self.transcript(f"Review git diff {BASE}..{A} now.{order}\nAnswer in English.", f"F8-REVIEW: APPROVE {A}")
+        self.assertEqual(self.hook(), (0, ""))
+        self.transcript(f"Review git diff {BASE}..{A} now.{order}", f"F8-REVIEW: APPROVE {A}\nF8-REVIEW: APPROVE {B}")
+        self.hook()
+        self.assertEqual([self.statuses()[s] for s in (A, B)], ["pre_approve", "requested"])
+        self.transcript(f"Review git diff {BASE}..{A} and git diff {BASE}..{B}.{order}", f"F8-REVIEW: APPROVE {B}")  # really dispatched
+        self.hook()
+        self.assertEqual(self.statuses()[B], "pre_approve")
 
     def test_proper_approve_and_block(self):
         self.transcript(f"Review u/a at {A}: git diff {BASE}..{A}", f"no findings\nF8-REVIEW: APPROVE {A}")

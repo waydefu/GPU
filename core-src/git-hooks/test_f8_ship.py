@@ -120,6 +120,20 @@ class ParseReport(unittest.TestCase):
         self.assertEqual(got["problem"], {"approve": None, "block": "no-findings"})
         self.assertEqual(self.parse("")["counts"]["blocker"], 0)
 
+    def test_only_a_newline_ends_a_finding(self):
+        for odd in "\u2028\u0085\x0c\r":
+            got = self.parse("F8-FINDING: " + self.F.replace("空輸入", f"空{odd}輸入") + "\r\n")
+            self.assertEqual((len(got["findings"]), got["malformed"]), (1, []), repr(odd))
+
+    def test_a_quoted_finding_is_none_and_an_open_fence_hides_none(self):
+        line = "F8-FINDING: " + self.F
+        for quote in ("```\n%s\n```", "~~~ text\n%s\n```\n~~~~", "```sh\n%s\n ```  "):
+            got = self.parse(quote % line + "\ntext")
+            self.assertEqual((got["findings"], got["malformed"]), ([], []), quote)
+            self.assertEqual(len(self.parse(quote % line + "\n" + line)["findings"]), 1)
+        for text in ("```\n" + line, "```x``` inline\n" + line, "```\na\n```\n" + line + "\n```\nb\n```"):
+            self.assertEqual(len(self.parse(text)["findings"]), 1, text)
+
 
 class CheckState(unittest.TestCase):
     def test_the_typename_decides_a_status_context(self):
@@ -2300,6 +2314,7 @@ print("F8-REVIEW: APPROVE " + re.search(r"the commit ([0-9a-f]{40})", text).grou
         for body in (good.replace("## Work order", "##  WORK ORDER ").replace("\n", "\r\n"), good.split("\n## Notes")[0]):
             self.assertEqual(M.work_order(body)["id"], "W-20261222-a-b")
         self.assertEqual(M.work_order("```\n" + M.WORK_ORDER + "\n```\n" + good)["id"], "W-20261222-a-b")  # the template quoted first
+        self.assertIsNone(M.work_order(good.split("- `touch")[0] + "- <a command in backticks>\n"))
         self.assertIsNone(M.work_order(M.WORK_ORDER.replace("W-<YYYYMMDD>-<one to five short words joined by ->", "W-20261222-a-b")))
         self.assertIn("[cut at 2000 characters]", M.order_text({"text": "x" * 2001}))
 
@@ -2359,6 +2374,22 @@ print("F8-REVIEW: APPROVE " + re.search(r"the commit ([0-9a-f]{40})", text).grou
         self.assertEqual(self.ledger_lines(), before)
         self.assertEqual(self.ship("owed", "--all"), (0, "", ""))
         self.assertEqual(self.ship("review-request", "7")[0], 0)
+
+    def test_gates_a_work_order_added_after_the_request(self):
+        """Its BLOCK then counts for another PR of the same work, and asking a third time writes nothing."""
+        head = self.pr_setup({"x.py": "1\n"})
+        self.assertEqual(self.ship("review-request", "7")[0], 0)
+        self.assertEqual(self.status_of(head)["work"], None)
+        self.write_view(head, body=self.order())
+        for command, code in (("review-request", 0), ("merge", 7), ("review-request", 0)):
+            self.assertEqual(self.ship(command, "7")[0], code)
+        rec = self.status_of(head)
+        self.assertEqual((rec["work"], rec["gate"]["would_refuse"], rec["pr"], len(self.ledger_lines())), ("W-20261222-a-b", [], 7, 2))
+        self.verdict(head, "pre_block")
+        other = self.push_head({"x.py": "2\n"})
+        self.git("push", "-q", "origin", f"{other}:refs/pull/8/head")
+        self.write_view(other, number=8, body=self.order())
+        self.assertIn('"review+1:"', self.ship("review-request", "8")[1])
 
     def test_gates_the_review_line_stays_one_digit(self):
         """f8-route's KIND_RE reads one digit after the plus."""
