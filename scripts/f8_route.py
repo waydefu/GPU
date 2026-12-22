@@ -68,13 +68,14 @@ BRIEF_TEMPLATE = {
     "worktree": "Worktree: <the linked worktree the agent works in>",
     "scope": "Scope: <the paths to change or to read, and what to leave alone>",
     "interface": "Interface: <files, exported names, signatures, error-message keywords the work must produce; or \"unchanged\">",
-    "check": "Check: <the test file or command that must pass; or \"none: why nothing mechanical can check it\">",
+    "check": "Check: <each command that must pass, in backticks, and nothing else in backticks; or \"none: why nothing mechanical can check it\">",
     "output": "Output: <the form of the report: fields, whether each claim needs file:line, the length limit>",
     "sha40": "<the full 40-character commit under review: paste the dispatch line that f8-ship review-request prints>",
 }
+BRIEF_TEMPLATE_OLD = dict(BRIEF_TEMPLATE, check="Check: <the test file or command that must pass; or \"none: why nothing mechanical can check it\">")
 SHA40_RE = re.compile(r"(?<![0-9a-f])[0-9a-f]{40}(?![0-9a-f])")       # as f8-review-record.py reads the commits a brief names
 # `Needs: full-tools <reason>`: a general-purpose agent on purpose. The template's own <reason> is no reason.
-NEEDS_RE = re.compile(r"^[ \t>*#-]*(?:\*\*)?needs(?:\*\*)?[ \t]*[:：](?:\*\*)?[ \t]*`?full-tools`?[ \t:：,-]+(?!<[^<>\n]*>[ \t\r]*$)\S", re.I | re.M)
+NEEDS_RE = re.compile(r"^[ \t>*#-]*(?:\*\*)?needs(?:\*\*)?[ \t]*[:：](?:\*\*)?[ \t]*`?full-tools`?[ \t:：,-]+(?!<[^<>\n]*>[ \t\r]*$)[^\s:：,-]", re.I | re.M)
 SLUG_RE = re.compile(r"[^A-Za-z0-9_.:-]")
 SKILL_ID_RE = re.compile(r"[a-z0-9-]{1,64}")
 HEX_RE = re.compile(r"[0-9a-f]{7,40}")
@@ -930,7 +931,8 @@ def policy(req, c, g):
         said = [f"this {kind} brief has no {missing}" + ("" if lines == ["sha40"] else " line")] if lines else []
         if role:
             said.append(f'kind {kind} goes to {role}: send it again with subagent_type "{role}"')
-        todo = "Add what is missing and dispatch again:\n" + "".join(f"  {BRIEF_TEMPLATE[x]}\n" for x in (lines if by_kind else BRIEF_PARTS)) if lines else ""
+        todo = "Add what is missing and dispatch again:\n" + "".join(f"  {t}\n" for t in (
+            [BRIEF_TEMPLATE[x] for x in lines] if by_kind else [BRIEF_TEMPLATE_OLD[x] for x in BRIEF_PARTS])) if lines else ""
         hold = {"reason": "brief", "retry_after_s": 0, "max_retries": bp["max_holds"],
                 "text": f"f8-route HOLD brief: {'; '.join(said)}. Nothing was started. {todo}".rstrip() + f"\n[{did}]"}
 
@@ -1201,7 +1203,7 @@ def cmd_status_line(a, c):
             "pass model or effort unless the user named one (effort xhigh: allowed for the hardest root-cause, security, design;\n"
             # Test 17 caps the text at 700 characters, owed clause included: the brief rule stays one short sentence, and the
             # brief hold spells out what each line holds.
-            "required on f8-reviewer after +1). A brief is held without Goal: (all), Output: (readers), Scope: (judges, writers), "
+            "required on f8-reviewer/f8-analyst after +1). A brief is held without Goal: (all), Output: (readers), Scope: (judges, writers), "
             "Worktree:, Interface:, Check: (writers).\n"
             "A HOLD states the fallback.")
     n = owed_count()

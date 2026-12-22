@@ -469,13 +469,14 @@ Compares the `F8-HANDOFF` section that ends an implementer's report (`core-src/c
 | a | the report ends with the section, or its first line with text is `F8-BRIEF: UNCLEAR` (then nothing else is compared) | `no-handoff` |
 | b | `commit:` is a full sha that exists in the brief's `Worktree:`, and `git status --porcelain` there is empty; `none` is right only in a clean worktree | `commit-missing`, `worktree-dirty` |
 | c | every command of the brief's `Check:` (inline code, or a line of a code block, up to the next label line) is on a `check:` or `not-run:` line | `check-unlisted` |
-| d | every `check:` command is part of a Bash call after the last `Edit` or `Write`, and that call's result is no error | `check-not-run`, `check-stale`, `check-failed` |
+| d | every `check:` command is part of a Bash call after the last `Edit` or `Write` in that worktree that did not fail, and that call's result is no error | `check-not-run`, `check-stale`, `check-failed` |
 
 - Each hand-off is one row of `handoffs.jsonl` next to the `f8-ship` ledger: `ts`, `agent_id`, `commit`, `checks` (`command`, first 120 characters; `ran`, `after_last_edit`, `ok`), `gaps`, `unknown` (the items that could not be judged: git timed out, no transcript, no path, no command in `Check:`; never a gap) and `unclear`.
 - **It only records now:** exit 0, no output. With `--enforce` in the wired command a gap sends the implementer back once (exit 2, the gaps on stderr); with `stop_hook_active` it is let go. Turn it on after the first 10 real hand-offs show no wrong gap and every gap code has fired correctly at least once; turn it off by removing the flag.
 - Skipped: every other agent type, and a workflow agent (`inWorkflowRun` in the `.meta.json`), which hands in structured output.
 - The report and the brief are read as `f8-review-record.py` reads them; the two files are installed alone, so neither imports the other. `LABEL_RE` is a copy of the one in `scripts/f8_route.py`; a test compares them.
-- Known limits: a file changed through Bash (`sed -i`) is no edit here; an exit code hidden in the command (`cmd; echo $?`, `cmd | tail`) reads as no error; prose in backticks inside `Check:` counts as a command, which is why the brief rules allow only commands there.
+- A command left running in the background is `unknown`, and so is a `check:` line in another form. The summary that Claude Code writes after a compaction is not read as a brief.
+- Known limits: a file changed through Bash (`sed -i`) is no edit here; one good run after the last edit is enough, also when a later one failed; a command that is only printed (`echo`) counts as run; an exit code hidden in the command (`cmd; echo $?`, `cmd | tail`) reads as no error; prose in backticks inside `Check:` counts as a command, which is why the brief rules allow only commands there.
 - Any exception is one line on stderr and exit 0.
 
 The matcher `f8-implementer|f8-route:f8-implementer-high|f8-route:f8-implementer-xhigh` is a regular expression, because it has a `:` (Claude Code hooks reference). Checked with a real dispatch on Claude Code 2.1.337: it fired for `f8-route:f8-implementer-high` and not for `f8-scout`. The script compares the type again.

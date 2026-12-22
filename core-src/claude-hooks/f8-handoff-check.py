@@ -15,7 +15,7 @@ An implementer ends its report with this section (core-src/claude-agents/f8-impl
   b     the commit exists in the brief's worktree; the worktree is clean              commit-missing, worktree-dirty
   c     every command of the brief's `Check:` is on a check: or not-run: line         check-unlisted
   d     every check: command is part of a Bash call of the transcript, after the      check-not-run, check-stale,
-        last Edit or Write, and that call's result is no error                        check-failed
+        last Edit or Write in the worktree, and that call's result is no error        check-failed
 
 One row per hand-off goes to handoffs.jsonl next to the f8-ship ledger. An item that cannot be judged (git timed out,
 no transcript, no `Worktree:` path, no command in `Check:`) is listed in the row's `unknown` and is no gap: not measured
@@ -25,7 +25,8 @@ is not the same as passed.
   f8-handoff-check.py --enforce   a gap sends the implementer back once (exit 2, the gaps on stderr); with
                                   stop_hook_active it is let go and the gaps stay in the row
 
-Known limit: a file changed through Bash (sed -i) is not seen as an edit. This catches "said it ran, did not run it";
+Known limits: a file changed through Bash (sed -i) is not seen as an edit; one good run after the last edit is enough, also
+when a later one failed; a command that is only printed (echo) counts as run. This catches "said it ran, did not run it";
 whether the code is right is for CI and the review. Any exception: one line on stderr, exit 0.
 """
 import datetime
@@ -45,10 +46,10 @@ LABEL_RE = re.compile(r"^[ \t>*#-]*(?:\d{1,3}[.)][ \t]*|\[[ xX]\][ \t]*)?(?:\*\*
                       re.I | re.M)
 UNCLEAR_RE = re.compile(r"(?:[ \t\r]*\n)*F8-BRIEF: UNCLEAR[ \t\r]*(?:\n|\Z)")  # as register.ts reads it
 FIELD_RE = re.compile(r"(understood|commit|check|not-run):[ \t]*(.*)")
-CHECK_RE = re.compile(r"`(.+)`[ \t]*=>[ \t]*exit[ \t]+-?\d+")
+CHECK_RE = re.compile(r"`(.+)`[ \t]*=>[ \t]*exit[ \t]+-?\d+(?![\w.]).*")  # words after the exit code are let be
 NOT_RUN_RE = re.compile(r"`(.+)`[ \t]*\|[ \t]*\S.*")
-FENCE_RE = re.compile(r"^[ \t]*```[^\n`]*\n(.*?)^[ \t]*```[ \t]*$", re.S | re.M)
-PATH_RE = re.compile(r"(?<![^\s`])/[^\s`]*")
+PATH_RE = re.compile(r"(?<![^\s`])/[^\s`（），；。]*")
+COMPACTED = "This session is being continued from a previous conversation"  # the host's summary, not a brief
 WHY = {
     "no-handoff": "the report must end with the F8-HANDOFF section (understood:, commit:, check:, not-run:), no text after it",
     "commit-missing": "commit: must be the full 40-character sha of a commit that exists in the brief's worktree",
@@ -56,7 +57,7 @@ WHY = {
     "check-unlisted": "every command of the brief's Check: must be on a check: or a not-run: line, word for word",
     "check-not-run": "a check: line names a command that this session never ran: run it, or move it to not-run:",
     "check-stale": "a check: command ran before the last edit: run it again",
-    "check-failed": "a check: command ended in an error after the last edit: fix it, or say so and move it to not-run:",
+    "check-failed": "a check: command ended in an error after the last edit: fix it, or keep the line and say above why it fails",
 }
 
 
@@ -82,7 +83,8 @@ def read_meta(path):
 def read_transcript(path):
     """(user texts, last hand-back message, last assistant text, tool calls), as f8-review-record.py reads them.
 
-    Tool calls in order: {"name", "command", "error"}; error is None when the transcript holds no result for the call."""
+    Tool calls in order: {"name", "command", "path", "error"}; error is None when the transcript does not hold how the call
+    ended (no result, or a command left running in the background)."""
     prompts, handback, last, calls, by_id = [], None, None, [], {}
     with open(path, "rb") as fh:
         for raw in fh:
@@ -98,24 +100,26 @@ def read_transcript(path):
             blocks = [b for b in blocks if isinstance(b, dict)] if isinstance(blocks, list) else []
             texts = [b["text"] for b in blocks if b.get("type") == "text" and isinstance(b.get("text"), str)]
             if rec.get("type") == "user":
-                prompts.extend(texts)
+                prompts.extend(t for t in texts if not t.lstrip().startswith(COMPACTED))
                 for b in blocks:
-                    if b.get("type") == "tool_result" and b.get("tool_use_id") in by_id:
-                        by_id[b["tool_use_id"]]["error"] = b.get("is_error") is True
+                    call = by_id.get(str(b.get("tool_use_id"))) if b.get("type") == "tool_result" else None
+                    if call and (b.get("is_error") is True or not call["background"]):
+                        call["error"] = b.get("is_error") is True
             elif rec.get("type") == "assistant":
                 for b in blocks:
-                    if b.get("type") != "tool_use" or b.get("id") in by_id:
+                    if b.get("type") != "tool_use" or str(b.get("id")) in by_id:
                         continue
                     inp = b.get("input") if isinstance(b.get("input"), dict) else {}
                     if b.get("name") == HANDBACK:
                         if isinstance(inp.get("message"), str):
                             handback = inp["message"]
                         continue
-                    command = inp.get("command")
-                    call = {"name": b.get("name"), "command": squash(command) if isinstance(command, str) else "", "error": None}
+                    command, target = inp.get("command"), inp.get("file_path")
+                    call = {"name": b.get("name"), "command": squash(command) if isinstance(command, str) else "", "error": None,
+                            "path": target if isinstance(target, str) else "", "background": inp.get("run_in_background") is True}
                     calls.append(call)
-                    if isinstance(b.get("id"), str):
-                        by_id[b["id"]] = call
+                    if b.get("id") is not None:
+                        by_id[str(b["id"])] = call
                 if "".join(texts).strip():
                     last = "\n".join(texts)
     return prompts, handback, last, calls
@@ -129,6 +133,23 @@ def section(report):
     start = len(lines) - 1 - lines[::-1].index("F8-HANDOFF")
     fields = [FIELD_RE.fullmatch(ln) for ln in lines[start + 1:] if ln]
     return [(m.group(1), m.group(2)) for m in fields] if fields and all(fields) else None
+
+
+def code(body):
+    """What stands in code in a piece of markdown: every line of a closed ``` block, then every inline span."""
+    found, prose, block = [], [], None
+    for line in body.split("\n"):
+        fence = line.strip().startswith("```") and "`" not in line.strip()[3:]
+        if block is None and fence:
+            block = []
+        elif block is None:
+            prose.append(line)
+        elif fence and line.strip() == "```":
+            found += block
+            block = None
+        elif line.strip():
+            block.append(line)
+    return found + re.findall(r"`([^`\n]+)`", "\n".join(prose + (block or [])))
 
 
 def brief_worktree(prompts):
@@ -155,9 +176,7 @@ def brief_checks(prompts):
             body = text[m.start(2):nxt.start() if nxt else len(text)]
             if body.strip(" \t\r\n*").lower().startswith("none:"):
                 continue
-            for block in FENCE_RE.findall(body):
-                found += [ln for ln in block.split("\n") if ln.strip()]
-            found += re.findall(r"`([^`\n]+)`", FENCE_RE.sub("", body))
+            found += code(body)
         if seen:
             return [squash(c) for c in found] or None
     return None
@@ -195,12 +214,15 @@ def compare_commit(commit, worktree):
     return gaps, judged
 
 
-def compare_run(command, calls):
-    """(row, gap or None) of item d for one check: command. calls is None when the transcript could not be read."""
+def compare_run(command, calls, worktree):
+    """(row, gap or None) of item d for one check: command. calls is None when the transcript could not be read. An edit that
+    failed changed nothing, and one outside the brief's worktree (a commit message in /tmp) does not make a check stale."""
     row = {"command": command[:120], "ran": None, "after_last_edit": None, "ok": None}
     if calls is None:
         return row, None
-    edited = max((i for i, c in enumerate(calls) if c["name"] in EDITS), default=-1)
+    inside = (worktree or "").rstrip("/") + "/"
+    edited = max((i for i, c in enumerate(calls) if c["name"] in EDITS and c["error"] is not True
+                  and (c["path"].startswith(inside) or not c["path"].startswith("/"))), default=-1)
     runs = [i for i, c in enumerate(calls) if c["name"] == "Bash" and command in c["command"]]
     row["ran"] = bool(runs)
     if not runs:
@@ -235,7 +257,8 @@ def judge(d, path):
         return row
     commits = [v.strip(" \t`") for k, v in fields if k == "commit"]
     row["commit"] = commits[-1][:40] if commits else None
-    gaps, judged = compare_commit(commits[-1] if commits else None, brief_worktree(prompts))
+    worktree = brief_worktree(prompts)
+    gaps, judged = compare_commit(commits[-1] if commits else None, worktree)
     row["gaps"] += gaps
     if not judged:
         row["unknown"].append("b")
@@ -246,8 +269,10 @@ def judge(d, path):
         row["unknown"].append("c")
     elif not set(wanted) <= set(said["check"] + said["not-run"]):
         row["gaps"].append("check-unlisted")
+    if len(said["check"]) < sum(name == "check" for name, _ in fields):
+        row["unknown"].append("d")  # a check: line in another form: not compared, so not passed either
     for command in said["check"]:
-        entry, gap = compare_run(command, calls)
+        entry, gap = compare_run(command, calls, worktree)
         row["checks"].append(entry)
         if gap and gap not in row["gaps"]:
             row["gaps"].append(gap)
@@ -268,7 +293,7 @@ def main(argv):
         row = judge(d, path)
         os.makedirs(os.path.dirname(rows_path()), exist_ok=True)
         with open(rows_path(), "a", encoding="utf-8") as fh:
-            fh.write(json.dumps(row, ensure_ascii=False) + "\n")
+            fh.write(json.dumps(row) + "\n")
         if "--enforce" in argv and row["gaps"] and d.get("stop_hook_active") is not True:
             print("f8-handoff-check: the hand-off does not match git or this session:", file=sys.stderr)
             for gap in row["gaps"]:

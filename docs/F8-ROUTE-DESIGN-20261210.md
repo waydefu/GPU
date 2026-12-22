@@ -640,7 +640,7 @@ F8-ROUTE on. Dispatch with Agent or Workflow; start description with <kind>: (af
 Kinds: find inventory log checklist counter-check read doc-compare git-trace explore implement test review
 blind-test root-cause security audit ci research-lead design. Model, effort, skills and caps are applied at spawn: do not
 pass model or effort unless the user named one (effort xhigh: allowed for the hardest root-cause, security, design;
-required on f8-reviewer after +1). A brief is held without Goal: (all), Output: (readers), Scope: (judges, writers), Worktree:, Interface:, Check: (writers).
+required on f8-reviewer/f8-analyst after +1). A brief is held without Goal: (all), Output: (readers), Scope: (judges, writers), Worktree:, Interface:, Check: (writers).
 A HOLD states the fallback.
 ```
 

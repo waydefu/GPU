@@ -9,6 +9,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -66,8 +67,8 @@ class HandoffCheck(unittest.TestCase):
     def bash(self, command, **kw):
         return self.tool("Bash", {"command": command}, **kw)
 
-    def edit(self, name="Edit"):
-        return self.tool(name, {"file_path": self.repo + "/a.py"})
+    def edit(self, name="Edit", path=None, **kw):
+        return self.tool(name, {"file_path": path or self.repo + "/a.py"}, **kw)
 
     def good(self):
         return self.edit() + self.bash(f"cd {self.repo} && python3  -B test_a.py 2>&1 | tail -3") + self.bash(T2)
@@ -168,6 +169,35 @@ class HandoffCheck(unittest.TestCase):
         again = self.bash(T1) + self.edit() + self.bash(T2) + self.bash(T1)
         self.assertEqual(self.gaps(handoff(self.sha), again), [])
         self.assertEqual(self.gaps(handoff(self.sha), self.bash(T1) + self.bash(T2)), [])  # no edit at all
+
+    def test_an_edit_that_changed_nothing_here_makes_no_check_stale(self):
+        for later in (self.edit("Write", self.d + "/msg.txt"), self.edit(error=True), self.edit("Write", self.repo + "-other/a.py")):
+            self.assertEqual(self.gaps(handoff(self.sha), self.good() + later), [])
+        self.assertEqual(self.gaps(handoff(self.sha), self.good() + self.edit("Write", "a.py")), ["check-stale"])
+
+    def test_a_summary_after_a_compaction_is_no_brief(self):
+        for start, want in ((HC.COMPACTED + " that ran out of context.", []), ("One more thing.", ["check-unlisted"])):
+            text = start + "\nCheck: `make x`\nFiles: `a.py`"
+            again = self.good() + [{"type": "user", "message": {"content": text}}]
+            self.assertEqual(self.gaps(handoff(self.sha), again), want)
+
+    def test_a_background_run_is_not_known_to_have_passed(self):
+        run = self.edit() + self.tool("Bash", {"command": T1, "run_in_background": True}) + self.bash(T2)
+        self.assertEqual(self.gaps(handoff(self.sha), run, unknown="d"), [])
+
+    def test_a_check_line_in_another_form(self):
+        self.assertEqual(self.gaps(handoff(self.sha).replace("exit 0", "exit 0 (12 tests), OK")), [])
+        self.brief = f"Worktree: {self.repo}\nCheck: none: a text change\n"
+        self.assertEqual(self.gaps(handoff(self.sha, [T1]).replace("=> exit 0", "passed"), unknown="cd"), [])
+
+    def test_odd_and_hostile_text(self):
+        self.brief = f"Worktree: {self.repo}（branch x）\nCheck: `{T1}`\n" + "```x\n" * 40000
+        start = time.monotonic()
+        self.assertEqual(self.gaps(handoff(self.sha, [T1])), [])
+        self.assertLess(time.monotonic() - start, 5)
+        odd = self.good() + [{"type": "assistant", "message": {"content": [{"type": "tool_use", "id": ["x"], "name": "Read", "input": {}}]}}]
+        _, err, row = self.run_hook(handoff(self.sha, [T1, "x \ud800"]), odd)
+        self.assertEqual((err, row["gaps"]), ("", ["check-not-run"]))
 
     def test_check_failed(self):
         red = self.edit() + self.bash(T1, error=True) + self.bash(T2)

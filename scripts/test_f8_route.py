@@ -1826,6 +1826,7 @@ class BriefByKind(Base):
         for typ, prompt in (("general-purpose", self.JUDGE), ("claude", self.JUDGE), ("claude", full), ("Explore", self.JUDGE),
                             ("general-purpose", self.JUDGE + "\nNeeds: full-tools"),         # no reason
                             ("general-purpose", self.JUDGE + "\nNeeds: full-tools <reason>"),
+                            ("general-purpose", self.JUDGE + "\nNeeds: full-tools - <reason>"),
                             ("f8-route:f8-implementer-high", self.JUDGE)):
             rc, d = self.go("explore", typ, prompt, session=typ + str(len(prompt)))
             self.assertEqual((rc, d["brief_gaps"]), (1, ["role"]), typ + prompt[-20:])
