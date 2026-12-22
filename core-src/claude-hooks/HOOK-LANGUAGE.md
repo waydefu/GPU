@@ -86,6 +86,12 @@ Notes (judgement unless marked measured):
   6.1 ms for comparison).
 - **f8-review-record.py.** 43.7 ms (measured, early-exit path) on a rare event; its rules change often and
   are easier to review in Python.
+  Changed 2026-12-22 (this round's evidence, findings read by `f8-ship parse-report`): still once per finished reviewer. It
+  now starts one more process, because the parser has to be the one that `f8-ship review` uses; a second copy in this file or in
+  another language could read a report differently, and a verdict would then depend on which client asked for it. Untrusted
+  input: the report goes to that process on stdin, never into a command line; 5 s limit, and a failure leaves `null`. Cost on
+  copies of real reviewer transcripts of median (0.78 MB) and largest (12.9 MB) size, 20 alternating runs each, medians:
+  64.5 -> 172.1 ms and 105.4 -> 223.4 ms. After minutes of review that is not felt. Python stays.
 - **f8-handoff-check.py (2026-12-22).** Fires once per finished implementer, about 10–15 times a day, after minutes of work, so
   its time is not felt; most of the measured 0.7–0.9 s is not the interpreter (20 ms) but the work any language would start too:
   two `git` commands under PRoot. Untrusted input: JSON lines, a report and a brief written by models. They need a real JSON parser

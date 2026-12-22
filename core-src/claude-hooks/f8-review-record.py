@@ -15,11 +15,17 @@ The main agent is the party under review and writes the reviewer's prompt, so a 
   above it, each a whole plain line); a verdict quoted anywhere else is ignored, but APPROVE and BLOCK for one sha
   of the block (both in the block, or the opposite one as a whole line above it) reject it;
 - an APPROVE needs an Opus or Fable reviewer (model from the agent's .meta.json, else from its transcript) and a
-  transcript that looked at the change: a Bash command naming the sha or its diff_base (first 7 characters), or
-  `gh pr diff|view <pr>`, plus at least 3 tool calls besides the hand-back. A BLOCK needs no proof.
+  transcript that looked at the change: a Bash or hybrid2 git_ro call naming the sha or its diff_base (first 7
+  characters), or `gh pr diff|view <pr>`, plus at least 3 tool calls besides the hand-back. Only calls of this round
+  count: those after the first message that names the sha (a resumed reviewer cannot use the last round's). A BLOCK
+  needs no proof;
+- the verdict must follow from the F8-FINDING lines (since 2026-12-22; `f8-ship parse-report` reads them): a BLOCK has a
+  CONFIRMED blocker or major, an APPROVE has none. While the sha's request says gate.mode "observe", or there is no
+  request, the verdict is recorded with would_reject; with "enforce" it is rejected.
 A rejected verdict leaves the ledger alone (the sha stays pending or requested) and is appended to
 review-rejects.jsonl next to the ledger; the reviewer is sent back once (exit 2) to do the missing part, except for a
-wrong model, which only a new reviewer can fix.
+wrong model, which only a new reviewer can fix. A report that starts with F8-BRIEF: UNCLEAR and has no verdict line is
+let go: the main agent answers its questions and asks again.
 
 A verdict that comes before its request (2026-12-16: the reviewer was dispatched before f8-ship review-request, and
 the verdict was dropped, so the review was done again): a sha in the end block that has no ledger record yet and that
@@ -31,6 +37,8 @@ import datetime
 import json
 import os
 import re
+import shutil
+import subprocess
 import sys
 
 VERDICT_LINE = re.compile(r"F8-REVIEW: (APPROVE|BLOCK) ([0-9a-f]{40})[ \t\r]*")  # fullmatch: the whole line
@@ -39,6 +47,8 @@ SHA = re.compile(r"(?<![0-9a-f])[0-9a-f]{40}(?![0-9a-f])")
 REVIEWER = "f8-reviewer"
 HANDBACK = "SubagentHandback"
 MIN_TOOL_CALLS = 3
+GIT_RO = "mcp__hybrid2__git_ro"
+UNCLEAR = re.compile(r"(?:[ \t\r]*\n)*F8-BRIEF: UNCLEAR[ \t\r]*(?:\n|\Z)")  # as f8-ship reads it
 
 
 def ledger_path():
@@ -94,8 +104,8 @@ def texts(content):
 def read_transcript(path):
     """(task prompts, hand-back, last assistant text, tool calls, models).
 
-    Task prompts: every user text (a resumed reviewer gets its new sha in a later message, e.g. SendMessage; tool
-    results are not text blocks). Hand-back: the last SubagentHandback message, None if there is none. Tool calls:
+    Task prompts: (number of tool calls before it, text) of every user text (a resumed reviewer gets its new sha in a
+    later message, e.g. SendMessage; tool results are not text blocks). Hand-back: the last SubagentHandback message, None if there is none. Tool calls:
     (name, input) of every tool_use but the hand-back, once per tool_use id (a message can span several records).
     Models: the assistant entries' message.model in order of appearance. A line that does not decode as UTF-8 or
     is not JSON is skipped."""
@@ -110,7 +120,7 @@ def read_transcript(path):
             if not isinstance(msg, dict):
                 continue
             if rec.get("type") == "user":
-                prompts.extend(texts(msg.get("content")))
+                prompts.extend((len(calls), t) for t in texts(msg.get("content")))
             elif rec.get("type") == "assistant":
                 model = msg.get("model")
                 if isinstance(model, str) and model and model != "<synthetic>" and model not in models:
@@ -132,7 +142,23 @@ def read_transcript(path):
                 t = "\n".join(texts(content))
                 if t.strip():
                     last = t
-    return "\n".join(prompts), handback, last, calls, models
+    return prompts, handback, last, calls, models
+
+
+def round_calls(sha, prompts, calls):
+    """The tool calls of this round: those after the first user text that names the whole sha."""
+    return next((calls[n:] for n, text in prompts if sha in SHA.findall(text)), [])
+
+
+def parse_report(report):
+    """What `f8-ship parse-report` reads in the report's F8-FINDING lines; {} when it cannot be asked or does not answer."""
+    try:
+        ship = os.environ.get("F8_SHIP_BIN") or shutil.which("f8-ship") or os.path.expanduser("~/.local/bin/f8-ship")
+        p = subprocess.run([ship, "parse-report"], input=report.encode("utf-8", "replace"), capture_output=True, timeout=5)
+        said = json.loads(p.stdout) if p.returncode == 0 else {}
+        return said if isinstance(said, dict) else {}
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        return {}
 
 
 def read_meta(path):
@@ -172,7 +198,8 @@ def opus_or_fable(models):
 
 
 def looked_at(sha, entry, calls):
-    """A Bash command naming the sha or the recorded diff_base (first 7 characters), or gh pr diff|view of the PR."""
+    """A Bash command or git_ro call naming the sha or the recorded diff_base (first 7 characters), or gh pr diff|view of
+    the PR."""
     marks = [x[:7] for x in (sha, entry.get("diff_base")) if isinstance(x, str) and len(x) >= 7]
     pr = entry.get("pr")
     gh = None
@@ -182,6 +209,8 @@ def looked_at(sha, entry, calls):
         cmd = inp.get("command")
         if name == "Bash" and isinstance(cmd, str) and (any(m in cmd for m in marks) or (gh and gh.search(cmd))):
             return True
+        if name == GIT_RO and any(m in json.dumps(inp) for m in marks):
+            return True
     return False
 
 
@@ -189,7 +218,16 @@ WHY = {"not-last-line": "a verdict counts only in the plain 'F8-REVIEW: APPROVE|
        "conflicting": "both APPROVE and BLOCK lines for the same sha; keep only the one you mean",
        "no-evidence": "an APPROVE needs the review in the transcript: a Bash command on the change (its sha or diff "
                       "base, e.g. git diff <base>..<sha>, or gh pr diff <pr>) and at least "
-                      f"{MIN_TOOL_CALLS} tool calls besides the hand-back"}
+                      f"{MIN_TOOL_CALLS} tool calls besides the hand-back, all of them after the message that asked for it",
+       "no-findings": "a BLOCK needs at least one F8-FINDING: line of nine fields with a blocker or major that is CONFIRMED",
+       "approve-with-blocker": "an APPROVE cannot stand beside a CONFIRMED blocker or major in an F8-FINDING: line"}
+
+
+def write_rows(name, rows):
+    """Append rows to a file next to the ledger; no file for no rows."""
+    if rows:
+        with open(os.path.join(os.path.dirname(os.path.abspath(ledger_path())), name), "a", encoding="utf-8") as fh:
+            fh.write("".join(json.dumps(r) + "\n" for r in rows))
 
 
 def main():
@@ -202,7 +240,8 @@ def main():
         if (d.get("agent_type") or meta.get("agentType")) != REVIEWER:
             return 0
         owed = pending()
-        prompt, handback, last, calls, models = read_transcript(tp)
+        prompts, handback, last, calls, models = read_transcript(tp)
+        prompt = "\n".join(text for _, text in prompts)
         named = set(SHA.findall(prompt))
         asked = {sha: e for sha, e in owed.items() if sha in named}
         # the handed-back report is the report; the closing chatter counts only when nothing was handed back
@@ -229,8 +268,16 @@ def main():
 
         def reject(sha, verdict, reason):
             rejects.append({"ts": ts, "head_sha": sha, "verdict": verdict, "reason": reason, "model": model,
-                            "effort": effort, "tool_calls": len(calls), "agent_id": d.get("agent_id"),
-                            "transcript": tp})
+                            "effort": effort, "tool_calls": len(round_calls(sha, prompts, calls)),
+                            "tool_calls_total": len(calls), "agent_id": d.get("agent_id"), "transcript": tp})
+
+        if not report and any(UNCLEAR.match(r) for r in reports):
+            for sha in sorted(asked):
+                reject(sha, None, "unclear")
+            write_rows("review-rejects.jsonl", rejects)
+            return 0
+        said = parse_report(report) if report else {}
+        problems = said.get("problem") if isinstance(said.get("problem"), dict) else {}
 
         block = {}
         final, earlier = split_report(report)
@@ -240,42 +287,45 @@ def main():
         for v, sha in earlier:  # an opposite whole-line verdict above the end block: the reviewer must say which
             if sha in block:
                 block[sha].add(v.lower())
+        if len(block) > 1:
+            problems = {}  # one list of findings for several commits: whose they are is not known
+        would = {}
         for sha in sorted(targets):
             verdicts = block.get(sha)
+            mine = round_calls(sha, prompts, calls)
             if not verdicts:
                 elsewhere = [v for r in reports for v, s in QUOTED.findall(r) if s == sha]
                 if elsewhere:
                     reject(sha, elsewhere[-1].lower(), "not-last-line")
             elif len(verdicts) > 1:
                 reject(sha, "approve|block", "conflicting")
+            elif problems.get(min(verdicts)) and (targets[sha].get("gate") or {}).get("mode") == "enforce":
+                reject(sha, min(verdicts), problems[min(verdicts)])
             elif verdicts == {"block"}:
                 accepted.append(("block", sha))  # blocking needs no proof
             elif not opus_or_fable(models):
                 reject(sha, "approve", "model")
-            elif len(calls) < MIN_TOOL_CALLS or not looked_at(sha, targets[sha], calls):
+            elif len(mine) < MIN_TOOL_CALLS or not looked_at(sha, targets[sha], mine):
                 reject(sha, "approve", "no-evidence")
             else:
                 accepted.append(("approve", sha))
+            if verdicts and len(verdicts) == 1:
+                would[sha] = problems.get(min(verdicts))
 
-        info = {"agent_id": d.get("agent_id"), "transcript": tp, "source": "SubagentStop", "model": model,
-                "effort": effort, "tool_calls": len(calls)}
+        def info(sha):
+            return {"agent_id": d.get("agent_id"), "transcript": tp, "source": "SubagentStop", "model": model,
+                    "effort": effort, "tool_calls": len(round_calls(sha, prompts, calls)), "tool_calls_total": len(calls),
+                    "findings": said.get("findings"), "counts": said.get("counts"), "would_reject": would.get(sha)}
         now_rows = [(v, sha) for v, sha in accepted if sha in asked]
         if now_rows:
             with open(ledger_path(), "a", encoding="utf-8") as fh:
                 fh.write("".join(json.dumps(dict({"ts": ts, "head_sha": sha,
-                                                  "status": WAITING[asked[sha]["status"]] + v}, **info)) + "\n"
+                                                  "status": WAITING[asked[sha]["status"]] + v}, **info(sha))) + "\n"
                                  for v, sha in now_rows))
         early_rows = [(v, sha) for v, sha in accepted if sha not in asked]
-        if early_rows:
-            with open(os.path.join(os.path.dirname(os.path.abspath(ledger_path())), "review-early.jsonl"), "a",
-                      encoding="utf-8") as fh:
-                fh.write("".join(json.dumps(dict({"ts": ts, "head_sha": sha, "verdict": v,
-                                                  "diff_base": early[sha]["diff_base"]}, **info)) + "\n"
-                                 for v, sha in early_rows))
-        if rejects:
-            with open(os.path.join(os.path.dirname(os.path.abspath(ledger_path())), "review-rejects.jsonl"), "a",
-                      encoding="utf-8") as fh:
-                fh.write("".join(json.dumps(r) + "\n" for r in rejects))
+        write_rows("review-early.jsonl", [dict({"ts": ts, "head_sha": sha, "verdict": v, "diff_base": early[sha]["diff_base"]},
+                                               **info(sha)) for v, sha in early_rows])
+        write_rows("review-rejects.jsonl", rejects)
         if d.get("stop_hook_active"):
             return 0  # sent back once already: no loop
         fixable = [r for r in rejects if r["reason"] != "model"]

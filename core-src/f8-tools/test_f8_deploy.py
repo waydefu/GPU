@@ -28,6 +28,7 @@ REPO = os.path.dirname(os.path.dirname(HERE))
 TOOL = os.environ.get("F8_DEPLOY_PY") or os.path.join(HERE, "f8-deploy")
 HOOKS = "core-src/claude-hooks"
 HANDOFF = "f8-handoff-check.py"
+RECORD = "f8-review-record.py"
 MOD = "core-src/claude-mods/f8-route"
 SKILLS_A, SKILLS_B = "a" * 40, "b" * 40
 
@@ -181,16 +182,19 @@ class Deploy(unittest.TestCase):
         files = {n: (read(f"{REPO}/{n}"), 0o755) for n in (
             "scripts/f8_route.py", "scripts/f8_dispatch.py", "scripts/f8_dispatch_params.json", "core-src/f8-tools/install-f8-route.sh",
             HOOKS + "/install-wiring.py", HOOKS + "/claude-settings-hooks.json", HOOKS + "/rtk-pipeline.toml")}
-        for n in ("f8-resource-sample.sh", "f8-notify.py", "f8-redline-client", "f8-redline.py", "f8-allow", "f8-redline-rs/src/main.rs"):
+        for n in ("f8-resource-sample.sh", "f8-notify.py", "f8-redline-client", "f8-redline.py", "f8-allow", "f8-redline-rs/src/main.rs", RECORD):
             files[f"{HOOKS}/{n}"] = (f"{n} A\n", 0o755)
         files[HOOKS + "/f8-redline-rs/install.sh"] = (REDLINE_INSTALLER, 0o755)
         files["core-src/claude-mods/install-claude.sh"] = (MOD_INSTALLER, 0o755)
         # Commit A is a release from before the hand-off check: its installer, manifest and release file do not name it, so
-        # every apply of B in these tests installs a hook file the machine never had, and every rollback must remove it.
-        wiring = files[HOOKS + "/install-wiring.py"][0]
-        line = f'         ("{HANDOFF}", f"{{HOOKS}}/{HANDOFF}", 0o700),\n'
-        assert wiring.count(line) == 1
-        files[HOOKS + "/install-wiring.py"] = (wiring.replace(line, ""), 0o755)
+        # every apply of B in these tests installs a hook file the machine never had, and every rollback must remove it. It has
+        # the review recorder in the repository but does not install it: that was done by hand until 2026-12-22.
+        wiring = older = files[HOOKS + "/install-wiring.py"][0]
+        for n in (HANDOFF, RECORD):
+            line = f'         ("{n}", f"{{HOOKS}}/{n}", 0o700),\n'
+            assert older.count(line) == 1
+            older = older.replace(line, "")
+        files[HOOKS + "/install-wiring.py"] = (older, 0o755)
         old = json.loads(files[HOOKS + "/claude-settings-hooks.json"][0])
         old["SubagentStop"] = [g for g in old["SubagentStop"] if HANDOFF not in json.dumps(g)]
         files[HOOKS + "/claude-settings-hooks.json"] = (old, 0o644)
@@ -210,8 +214,9 @@ class Deploy(unittest.TestCase):
             files[n] = (f"#!/bin/sh\n# {n} A\n", 0o755)
         before = cls.release(agent_skills_commit=SKILLS_A)
         art = next(a for a in before["artefacts"] if a["id"] == "wiring")
-        art["src"].remove(f"{HOOKS}/{HANDOFF}")
-        del art["files"]["~/.claude/hooks/" + HANDOFF]
+        for n in (HANDOFF, RECORD):
+            art["src"].remove(f"{HOOKS}/{n}")
+            del art["files"]["~/.claude/hooks/" + n]
         files["core-src/f8-tools/release.json"] = (before, 0o644)
         files["core-src/f8-tools/agent-skills.commit"] = (SKILLS_A + "\n", 0o644)
         cls.A = cls.commit(files)
@@ -222,6 +227,7 @@ class Deploy(unittest.TestCase):
             "scripts/f8_dispatch_params.json": (params.rstrip()[:-1].rstrip() + ',\n  "_note": "B"\n}\n', 0o755),
             HOOKS + "/claude-settings-hooks.json": (manifest, 0o644),
             HOOKS + "/install-wiring.py": (wiring, 0o755), f"{HOOKS}/{HANDOFF}": (HANDOFF + " B\n", 0o755),
+            f"{HOOKS}/{RECORD}": (RECORD + " B\n", 0o755),
             HOOKS + "/f8-notify.py": ("f8-notify.py B\n", 0o755), HOOKS + "/f8-redline-rs/src/main.rs": ("main.rs B\n", 0o755),
             MOD + "/hooks/register.ts": ("mod B\n", 0o644), "core-src/f8-tools/f8-deploy": ("#!/bin/sh\n# B\n", 0o755),
             "core-src/f8-tools/release.json": (cls.release(agent_skills_commit=SKILLS_B), 0o644),
@@ -241,7 +247,7 @@ class Deploy(unittest.TestCase):
         os.unlink(f"{h}/.claude/hooks/{HANDOFF}")  # no machine had it before B
         for n in ("f8-redline.py", "f8-redline-client"):  # bytes the clone knows: not a local edit
             put(f"{h}/.claude/hooks/{'bin/' if 'client' in n else ''}{n}", f"{n} A\n", 0o700)
-        for n in ("f8-resource-sample.sh", "f8-notify.py"):
+        for n in ("f8-resource-sample.sh", "f8-notify.py", RECORD):
             put(f"{h}/.claude/hooks/{n}", f"{n} A\n", 0o700)
         for n, text in cls.agents.items():
             put(f"{h}/.claude/agents/{n}.md", text, 0o600)
@@ -765,6 +771,18 @@ class Deploy(unittest.TestCase):
         put(path, HANDOFF + " B\n", 0o700)
         self.f8("rollback")
         self.assertEqual((os.path.exists(path), wired()), (False, False))
+
+    def test_06d_a_hook_file_installed_by_hand_until_now(self):
+        """The review recorder joins the release in B. The copy on the machine is a committed version: replaced, and put back by
+        a rollback. RED: bytes that were never committed are somebody's edit, and the apply stops."""
+        path = self.home + "/.claude/hooks/" + RECORD
+        put(path, "mine\n", 0o700)
+        self.assertIn(RECORD, self.refused("apply", self.B, says="changed on this machine").stderr)
+        put(path, RECORD + " A\n", 0o700)
+        self.f8("apply", self.B)
+        self.assertEqual((read(path), self.status()["edits"]), (RECORD + " B\n", []))
+        self.f8("rollback")
+        self.assertEqual(read(path), RECORD + " A\n")
 
     def test_16_the_real_release_file(self):
         """The file f8-deploy reads, against this repository: paths exist, versions equal the code."""
