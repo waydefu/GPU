@@ -100,6 +100,43 @@ class Gate(unittest.TestCase):
         self.order(base="release/2.0")
         self.assertIn("\nbase=release/2.0\n", self.goes("20261223-a"))
 
+    def test_the_deadline_is_told_in_taiwan_time(self):
+        self.order(expires="2026-12-22T18:00+00:00")
+        self.assertIn("no-new-step-after=2026-12-23 02:00 (Taiwan)", self.goes("20261223-a"))
+
+    def test_the_evening_list_shows_what_would_stop_the_night(self):
+        """--list is the only check before bed: only a good order may show nothing but the hours."""
+        self.order("20261223-a")
+        self.order("20261223-b", accept="#!/bin/sh\nexit 0\n")
+        self.order("20261223-c", accept_sha256="<sha256>")
+        self.order("20261223-d", accept=None)
+        self.order("20261223-e", expires="2026-12-22T23:30+08:00")
+        self.order("20261223-f", expires="2026-12-23T00:00+08:00")
+        self.order("20261223-g", window="8:00-9:00")
+        self.assertEqual(self.gate("--list", at="2026-12-22T21:00:00+08:00")[1].splitlines(), [
+            "20261223-a: outside 00:00-08:00",
+            "20261223-b: accept.sh is not the one named in JOB.md",
+            "20261223-c: accept.sh is not the one named in JOB.md",
+            "20261223-d: no accept.sh",
+            "20261223-e: outside 00:00-08:00, and it expires before that opens",
+            "20261223-f: outside 00:00-08:00, and it expires before that opens",
+            "20261223-g: window is not HH:MM-HH:MM"])
+
+    def test_a_header_line_that_is_not_understood_is_named(self):
+        """Falling back to the default would open the pull request on main, or work outside the hours asked for."""
+        for name, line in (("20261223-a", "base\uff1arelease"), ("20261223-b", "Window: 00:00-03:00"),
+                           ("20261223-c", "windows: 00:00-03:00"), ("20261223-d", "repo: waydefu/other")):
+            self.rewrite(self.order(name), lambda text: text.replace("---\n# order", line + "\n\n---\n# order"))
+            self.assertRegex(self.gate("--list")[1], f"(?m)^{name}: JOB.md header: .* line '{line}'$")
+        self.stops("JOB.md header")
+
+    def test_a_job_that_is_not_utf8_stops_only_itself(self):
+        with open(os.path.join(self.order("20261223-a"), "JOB.md"), "ab") as f:
+            f.write(b"\xa4\xa4")
+        self.order("20261223-b")
+        self.assertIn("20261223-a: JOB.md is not UTF-8\n", self.gate("--list")[1])
+        self.goes("20261223-b")
+
     def test_expired(self):
         self.order(expires="2026-12-23T01:30+08:00")
         self.stops("expired at 2026-12-23T01:30+08:00")
@@ -145,6 +182,13 @@ class Gate(unittest.TestCase):
         self.stops("60 minutes", at="2026-12-23T02:30:00+08:00")
         self.goes("20261223-a", session="s2", at="2026-12-23T02:30:00+08:00")
 
+    def test_the_hour_starts_at_go_not_at_an_earlier_stop(self):
+        self.order()
+        self.stops("outside", at="2026-12-22T23:59:00+08:00")
+        self.goes("20261223-a", at="2026-12-23T00:30:00+08:00")
+        self.goes("20261223-a", at="2026-12-23T01:20:00+08:00")
+        self.stops("60 minutes", at="2026-12-23T01:30:00+08:00")
+
     def test_a_cut_log_line_is_skipped(self):
         self.order()
         with open(os.path.join(self.root, "relay.jsonl"), "w") as f:
@@ -169,6 +213,7 @@ class Gate(unittest.TestCase):
             rc, out = self.gate(session=session)
             self.assertEqual(rc, 2, out)
             self.assertIn("CLAUDE_CODE_SESSION_ID is not set", out)
+            self.assertEqual((self.log()[-1]["verdict"], self.log()[-1]["session"]), ("ERROR", ""))
         self.assertEqual(self.gate("--list", session=None), (0, "20261223-a: can be taken now\n"))
 
     def rewrite(self, path, change):
@@ -179,7 +224,7 @@ class Gate(unittest.TestCase):
 
     def test_a_header_that_is_not_closed_is_named(self):
         self.rewrite(self.order(), lambda text: text.replace("---\n# order", "# order"))
-        self.assertIn("20261223-a: the header of JOB.md is empty or has no closing ---", self.gate("--list")[1])
+        self.assertIn("20261223-a: the header of JOB.md has no closing ---", self.gate("--list")[1])
         self.stops("no closing ---")
 
     def test_a_byte_order_mark_or_blank_line_before_the_header(self):
@@ -203,7 +248,10 @@ class Gate(unittest.TestCase):
         rc, out = self.gate(cwd=self.tmp.name)
         self.assertEqual(rc, 2, out)
         self.assertIn("not a clone", out)
+        self.assertEqual((self.log()[0]["verdict"], self.log()[0]["session"], self.log()[0]["job"]), ("ERROR", "s1", None))
         self.assertEqual(self.gate("--go")[0], 2)
+        self.assertEqual(self.gate("--list", cwd=self.tmp.name)[0], 2)
+        self.assertEqual(len(self.log()), 1)
 
     def test_the_shared_clone_is_not_a_place_to_work(self):
         self.order()

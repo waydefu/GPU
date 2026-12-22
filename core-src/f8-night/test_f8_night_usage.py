@@ -80,14 +80,58 @@ class Usage(unittest.TestCase):
         self.assertEqual(rc, 1, out)
         self.assertIn("整晚：主對話平均上下文 量不到，總 token 量不到", out)
 
-    def test_a_cut_line_is_skipped_and_said(self):
+    def test_a_line_that_names_no_session_makes_the_sum_too_low(self):
+        for line in ('{"ts": "等'.encode()[:-1], b"[]", b'{"ts": "2026-12-23T01:00:00+08:00", "sess',
+                     b'{"ts": "2026-12-23T01:00:00+08:00", "session": "", "job": null}'):
+            with self.subTest(line=line):
+                with open(self.relay, "wb") as f:
+                    f.write(line + b"\n")
+                self.shift("s1", "a", call("m1", 90))
+                rc, out = self.usage()
+                self.assertEqual(rc, 1, out)
+                self.assertIn("relay.jsonl 有 1 行看不出是哪個對話", out)
+
+    def test_a_cut_line_of_another_day_does_not_matter(self):
         with open(self.relay, "wb") as f:
-            f.write('{"ts": "等'.encode()[:-1] + b"\n[]\n")
+            f.write(b'{"ts": "2026-12-22T01:00:00+08:00", "sess\n')
         self.shift("s1", "a", call("m1", 90))
         rc, out = self.usage()
+        self.assertEqual((rc, out.splitlines()[0]), (0, "2026-12-23：1 個對話"), out)
+
+    def test_the_stop_at_the_end_does_not_make_a_shift_idle(self):
+        self.shift("s1", "a", call("m1", 90))
+        self.shift("s1", None)
+        rc, out = self.usage()
         self.assertEqual(rc, 0, out)
-        self.assertIn("relay.jsonl 有 2 行讀不出來", out)
-        self.assertIn("總 token 110\n", out)
+        self.assertIn("合計 a：總 token 110\n", out)
+        self.assertNotIn("空跑", out)
+
+    def test_a_call_in_both_logs_counts_once(self):
+        self.shift("s1", "a", call("m1", 90))
+        self.write(self.log("s1/subagents/agent-1.jsonl"), call("m1", 90), call("m2", 90))
+        self.assertIn("合計 a：總 token 220\n", self.usage()[1])
+
+    def test_a_session_a_person_opened_is_counted_whole(self):
+        self.shift("s1", "a", {**call("m1", 90), "timestamp": "2026-12-23T00:00:05.000Z"}, origin=None)
+        self.write(self.log("s2.jsonl"), *({"type": "user", "turnOrigin": "human", "timestamp": f"2026-12-23T00:{m}:00.000Z"}
+                                           for m in ("00", "10")),
+                   {**call("m2", 90), "timestamp": "2026-12-23T00:10:05.000Z"})
+        self.shift("s2", "a")
+        rc, out = self.usage()
+        self.assertEqual(rc, 0, out)
+        self.assertIn("合計 a：總 token 220\n", out)
+
+    def test_what_a_person_asks_in_the_morning_is_left_out(self):
+        at = lambda rec, ts: {**rec, "timestamp": f"2026-12-23T{ts}Z"}
+        turn = lambda origin, ts: at({"type": "user", "turnOrigin": origin}, ts)
+        self.write(self.relay, {"ts": f"{DAY}T01:00:00+08:00", "session": "s1", "job": "a"})
+        self.write(self.log("s1.jsonl"), turn("scheduled", "00:00:00.000"), at(call("m1", 90), "00:00:05.000"),
+                   turn("human", "00:30:00.000"), at(call("m2", 9990), "00:30:05.000"))
+        self.write(self.log("s1/subagents/agent-1.jsonl"), at(call("m3", 90), "00:00:06.000"),
+                   at(call("m4", 9990), "00:31:00.000"))
+        rc, out = self.usage()
+        self.assertEqual(rc, 0, out)
+        self.assertIn("主對話呼叫 1，平均上下文 100，總 token 220（12-23 08:30 起有人在裡面說話，之後的不算）\n", out)
 
     def test_only_the_day_asked_for(self):
         self.shift("s1", "a", call("m1", 90), day="2026-12-22")

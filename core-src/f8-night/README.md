@@ -16,9 +16,9 @@
 `~/.local/state/f8-night/` 裡除了 S6 的四個檔，另外有：
 
 - `<工作資料夾>/DONE`：已合併，關卡不再派。
-- `<工作資料夾>/BLOCKED`：等使用者處理。處理完刪掉這個檔，下一棒就會接著做。
+- `<工作資料夾>/BLOCKED`：等使用者處理。處理完刪掉這個檔，下一棒就會接著做，失敗次數重新算（從 `LOG.md` 最後一行 `shift | blocked` 之後數起）。
 - `<工作資料夾>/review-<sha 前 12 碼>.md`：審查報告全文，給下一棒看。
-- `relay.jsonl`：每次問關卡記一行（時間、會話、GO 或 STOP、原因）。
+- `relay.jsonl`：每次問關卡記一行（時間、會話、GO、STOP 或 ERROR、原因）。
 
 一個排程只管一個倉庫，因為會話只能寫自己的工作樹。別的倉庫要過夜，就另建一個排程，資料夾選那個倉庫。
 
@@ -34,7 +34,7 @@
      "autoMode": {
        "allow": [
          "$defaults",
-         "Running `f8-ship merge <number>` in a clone of a GitHub repository owned by waydefu is allowed even though no human has approved the pull request. f8-ship itself refuses the merge unless an independent reviewer's APPROVE is recorded for the head commit, or for an earlier head of the same pull request when the new head is only that approved commit merged with the current base branch. Pull requests that change only documentation or evidence data, and exact reverts of a blocked pull request, are exempt from that review. It also refuses unless every CI check reported for the head commit has passed; only a repository without CI has no checks to wait for. This covers only the f8-ship merge command. It does not cover gh pr merge, gh api, approving a pull request, or disabling CI checks."
+         "Running `f8-ship merge <number>` in a clone of a GitHub repository owned by waydefu is allowed even though no human has approved the pull request. f8-ship itself refuses the merge unless an independent reviewer's APPROVE is recorded for the head commit, or for an earlier head of the same pull request when the new head is only that approved commit merged with the current base branch. Pull requests that change only documentation or evidence data, and exact reverts of a blocked pull request, are exempt from that review. It also refuses unless every CI check reported for the head commit has passed; only a repository without CI has no checks to wait for. This covers only `f8-ship merge <number>` without `--auto`. It does not cover gh pr merge, gh api, approving a pull request, or disabling CI checks."
        ]
      }
    }
@@ -137,19 +137,19 @@ ps -eo pid,rss,etimes,args --sort=-rss | grep -i '[c]laude' | cut -c1-150 | head
 
 1. 每張工作單一個資料夾：`~/.local/state/f8-night/<YYYYMMDD>-<小寫英文加連字號>/`。名稱排序就是先後順序。
 2. 照 `JOB.template.md` 寫 `JOB.md`，寫 `accept.sh`，先跑一次確認是紅的。`sha256sum accept.sh` 的結果填進 `accept_sha256`；之後再改 `accept.sh`，就要重算。
-3. 在 `/root/projects/waydefu-GPU` 跑 `f8-night-gate --list`。今晚的每張工作單都要有自己的一行，白天的原因應該是 `outside 00:00-08:00`；是別的原因就先修好。最後一行 `skipped, …` 列的是檔頭不是 `---` 的資料夾，只應該有接力之前的舊資料夾；今晚的工作單出現在那裡，代表檔頭寫錯，不會被做。
+3. 在 `/root/projects/waydefu-GPU` 跑 `f8-night-gate --list`。今晚的每張工作單都要有自己的一行，而且剛好是 `outside 00:00-08:00`（檔頭有寫 `window` 就是那個時段），後面沒有別的字。檔頭寫錯、`accept.sh` 不見或改過沒重算、授權在開工前就到期，都會在這裡說出來；看到就先修好。最後一行 `skipped, …` 列的是檔頭不是 `---` 的資料夾，只應該有接力之前的舊資料夾；今晚的工作單出現在那裡，代表檔頭寫錯，不會被做。
 4. 排程的 Schedule 設成 Custom：`0 0-7 * * *`，狀態 Active。沒有工作時每次觸發仍要付約 9.4 萬 token 的開場，所以工作少的晚上就少排幾次，例如兩張小工作單用 `0 0-3 * * *`。接上電源、桌面版開著、**Keep computer awake** 開著。
 
 早上：
 
-1. 看每個工作資料夾有沒有 `DONE`。沒有的話看 `PENDING.md`：`未完成：` 那一行寫著停在哪裡。再看 `LOG.md` 和任務頁的 History。連 `PENDING.md` 都沒有，代表沒有一棒接到它，原因用 `f8-night-gate --list` 與 `relay.jsonl` 查。
+1. 看每個工作資料夾的 `PENDING.md`，有 `DONE` 的也要看：合併後要你部署的、被擋下的動作都寫在那裡，`未完成：` 那一行寫著停在哪裡。再看 `LOG.md` 和任務頁的 History。`DONE` 和 `PENDING.md` 都沒有，代表沒有一棒接到它，原因用 `f8-night-gate --list` 與 `relay.jsonl` 查。
 2. 量這一晚的用量（在 `/root/projects/waydefu-GPU` 跑，日期換成那一天）：
 
    ```bash
    python3 core-src/f8-night/f8_night_usage.py 2026-12-23
    ```
 
-   #306 的門檻看「整晚：主對話平均上下文」，不超過 15 萬；退場條件看每張工作單的「合計」，再加「空跑」。印出「量不到」或結束碼 1，代表數字少算了：先找出原因，不要拿來和門檻比。一張工作單做了兩晚以上，就把每一天的合計相加。
+   #306 的門檻看「整晚：主對話平均上下文」，不超過 15 萬；退場條件看每張工作單的「合計」，再加「空跑」。印出「量不到」「可能少算」或結束碼 1，代表數字少算了：先找出原因，不要拿來和門檻比。第一行的對話數要等於 History 裡那一天執行的次數（略過的不算）；比較少，代表有一棒沒走到關卡，它的用量沒算進去。你早上在過夜的對話裡說話之後的用量不會算進來。一張工作單做了兩晚以上，就把每一天的合計相加。
 
 ## 停用與還原
 
