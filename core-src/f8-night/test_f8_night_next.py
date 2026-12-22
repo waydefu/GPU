@@ -789,8 +789,8 @@ class Again(World):
     def test_the_words_of_a_phone_that_lost_its_network(self):
         self.do("step")
         self.write(self.t + "/offline", "99")
-        for says in ('Post "https://api.github.com/graphql": read tcp 10.0.0.1:4->10.0.0.2:443: read: software caused connection abort',
-                     "dial tcp 10.0.0.2:443: connect: no route to host", "dial tcp: lookup api.github.com: no such host",
+        for says in ('Post "https://api.github.com/graphql": read tcp 192.0.2.1:4->192.0.2.2:443: read: software caused connection abort',
+                     "dial tcp 192.0.2.2:443: connect: no route to host", "dial tcp: lookup api.github.com: no such host",
                      "ssh: connect to host github.com port 22: Operation timed out", "write tcp: broken pipe", "unexpected EOF"):
             with self.subTest(says):
                 self.write(self.t + "/offline-says", says)
