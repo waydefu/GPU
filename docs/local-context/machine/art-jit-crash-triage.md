@@ -14,7 +14,7 @@ When an Android `app_process64` process (e.g., Termux:X11 experimental server `:
 
 ## 2. Root Cause Classification
 
-- **Mechanism**: Termux:X11 launches via `/system/bin/app_process64`. During early initialization, `CmdEntryPoint.java` creates a synthetic context via `sun.misc.Unsafe.allocateInstance(ActivityThread.class)`. On Android 16 / HyperOS, the ART runtime's JIT compiler or monitor/locking stub occasionally experiences a low-probability race condition accessing an uninitialized field during startup.
+- **Mechanism**: Termux:X11 launches via `/system/bin/app_process64`. During early initialization, `CmdEntryPoint.java` creates a synthetic context via `sun.misc.Unsafe.allocateInstance(ActivityThread.class)`. On Android 16 / HyperOS 3 (observed before the F8 moved to Android 17 / HyperOS 4 on 2026-12-14; not re-checked on Android 17), the ART runtime's JIT compiler or monitor/locking stub occasionally experiences a low-probability race condition accessing an uninitialized field during startup.
 - **Classification**: `OBSERVED / VM-JIT-CLASS / ROOT CAUSE NOT PROVEN`.
 - **Falsification**: It is **NOT** a defect in native DDX, EGL, renderer, or socket pump C/C++ code. In particular, it reproduces under `PROTO=0` where Gate A socket logic is completely inert.
 
