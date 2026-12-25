@@ -29,7 +29,7 @@
 | `termux-bin/f8-devmode`、`f8-gamemode` | 「F8 開發模式」／「F8 遊戲模式」：一鍵切換無線偵錯等設定 |
 | `termux-bin/f8-adb-port` | 找出無線偵錯（adb over TLS）的埠 |
 | `termux-bin/f8-app-launcher`、`f8-app-launcher-phone` | 在外接螢幕或手機上開 Android App（固定 adb 裝置）。`f8-app-launcher` 只列常用 App（`~/.config/f8-external-apps/favorites`，一行一個套件名；選單最後的「＋ 加入 App…」「－ 移除 App…」增減） |
-| `termux-bin/f8-fullscreen`、`f8-mouse-external` | 外接螢幕的全螢幕與滑鼠設定。Android 17 起外接螢幕不能直接開 App，`f8desk-external` 與 `f8-app-launcher` 改成先開在手機再搬過去（`am display move-stack`），`f8-fullscreen` 不再列在「F8 外接」選單（`docs/PITFALLS-LOG.md` 2026-12-14）。2026-12-18 起 `f8-app-launcher` 搬完後在手機上留一個監聽，App 被 Android 彈回手機時立即搬回；開 App 時順便綁滑鼠、確認媒體音訊不走 HDMI（`docs/PITFALLS-LOG.md` B1–B3） |
+| `termux-bin/f8-fullscreen`、`f8-mouse-external` | 外接螢幕的全螢幕與滑鼠設定。`f8-mouse-external` 把目前接著的每一支外接滑鼠都綁到外接螢幕，不認型號（測試：`python3 -B core-src/f8-tools/test_f8_mouse_external.py`）；換了新滑鼠再按一次小工具即可。Android 17 起外接螢幕不能直接開 App，`f8desk-external` 與 `f8-app-launcher` 改成先開在手機再搬過去（`am display move-stack`），`f8-fullscreen` 不再列在「F8 外接」選單（`docs/PITFALLS-LOG.md` 2026-12-14）。2026-12-18 起 `f8-app-launcher` 搬完後在手機上留一個監聽，App 被 Android 彈回手機時立即搬回；開 App 時順便綁滑鼠、確認媒體音訊不走 HDMI（`docs/PITFALLS-LOG.md` B1–B3） |
 | `termux-bin/f8-pulse-restart` | 重啟 Termux PulseAudio（AAudio sink＋給 PRoot 的 localhost TCP） |
 | `termux-bin/f8-x11gpu` | 實驗版 `com.waydefu.x11gpu` 並排啟動器 |
 | `usr-local-bin/f8-update`、`f8-update.test.py` | 更新中心：Claude、ChatGPT、Cursor、Antigravity、Hermes 的檢查與更新；Hermes 更新後補回本機補丁 |

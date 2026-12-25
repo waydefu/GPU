@@ -27,6 +27,13 @@
   - `f8-heavy` 的門檻只看開始那一刻；新的 filtergraph 第一次跑，用守門程式包著，看實測最低 `MemAvailable` 再決定門檻。
   - 每次輸出後看 `usage.tsv` 的用量；同一類輸出的用量一路變大，就是有東西在排隊，先查再跑下一版。
 
+## 2026-12-25　同時接兩支滑鼠，只有一支綁到外接螢幕
+
+- **症狀**：Logitech M350 與新加的 LXD 2.4G Mouse 同時接著；`dumpsys input` 裡前者的 `AssociatedDisplayUniqueIdByDescriptor` 是外接螢幕，後者是 `<none>`。小工具照樣顯示「外接滑鼠已套用」。
+- **原因**：`f8-mouse-external` 找到第一支外接指標裝置就停（awk 的 `exit`），成功與否只看有沒有任何一個游標在外接螢幕上，所以第二支沒綁也算成功。
+- **修法**：列出每一支 `Classes` 同時有 `CURSOR` 與 `EXTERNAL` 的裝置逐一綁定，再逐支讀回；沒綁到的會在提示裡寫出名稱。`f8desk-external`、`f8-app-launcher` 都呼叫它，不必另外改。備份：`$PREFIX/bin/f8-mouse-external.bak-20261225-allmice`。
+- **避免**：綁定跟著裝置識別碼（descriptor），只存在記憶體。接上沒綁過的滑鼠、或手機重開機後，要再按一次小工具。無線滑鼠接收器會同時列出好幾個同名裝置（鍵盤、媒體鍵），只有含 `CURSOR` 的那個是滑鼠。
+
 ## 2026-12-18　外接 App：被彈回手機、鍵盤滑鼠、音訊
 
 ### B1. 「外接 App」沒滿版，Linux 開著時外接螢幕還是 Linux 桌面

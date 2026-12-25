@@ -60,6 +60,7 @@ jobs:
           python3 -B core-src/git-hooks/test_f8_prepush_scan.py
           python3 -B core-src/f8-tools/test_f8_adb.py
           python3 -B core-src/f8-tools/test_f8_workstation_widget.py
+          python3 -B core-src/f8-tools/test_f8_mouse_external.py
           python3 -B core-src/git-hooks/test_f8_hooks.py
           python3 -B core-src/claude-hooks/test_f8_review_record.py
           python3 -B core-src/claude-hooks/test_f8_handoff_check.py
