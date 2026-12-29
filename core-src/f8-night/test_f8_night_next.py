@@ -17,7 +17,8 @@ TOOL = os.environ.get("F8_NIGHT_NEXT_UNDER_TEST") or os.path.join(HERE, "f8-nigh
 HOOKS = os.path.join(HERE, "..", "git-hooks")
 SHIP = os.environ.get("F8_SHIP_UNDER_TEST") or os.path.join(HOOKS, "f8-ship")
 ACCEPT = 'cd "$F8_JUDGE_WORKTREE" && test -f a.txt && test -f b.txt && ! grep -q broken a.txt b.txt\n'
-BODY = ("# feat: night\n\nWhat it does. 說明是中文。\n\n## Work order\nID: W-20261223-night\nGoal: two files\nScope: a.txt, b.txt\n"
+BODY = ("# feat: night\n\nWhat it does. 說明是中文。\n\n## Work order\nID: W-20261223-night\nGoal: two files\n"
+        "Confirmed: 2026-12-22 two files\nScope: a.txt, b.txt\n"
         "Acceptance:\n- `test -f a.txt`\nOut of scope: none\n")
 BAD_COMMIT = "0" * 40
 GH = r'''#!/usr/bin/env python3
@@ -534,6 +535,9 @@ class Steps(World):
         self.commit({"b.txt": "b\n"}, 2)
         self.write(self.job + "/pr.md", "# t\n\nno order\n")
         self.do("merge", "done", "2")
+        self.assertIn("Confirmed:", self.do("pr", "merge"))
+        self.write(self.job + "/pr.md", BODY.replace("Confirmed: 2026-12-22 two files\n", ""))
+        self.do("merge")
         self.do("pr", "merge")
         self.write(self.job + "/pr.md", BODY)
         self.do("merge")

@@ -2407,7 +2407,8 @@ print("F8-REVIEW: APPROVE " + re.search(r"the commit ([0-9a-f]{40})", text).grou
                                  "source": "SubagentStop", "model": "opus", "effort": "high", "tool_calls": 9}) + "\n")
 
     # ---- before a review: work order, repeated BLOCKs (2026-12-22) ----
-    ORDER = ("Intro\n\n## Work order\nID: W-20261222-a-b\nGoal: x returns 1\nScope: x.py\nAcceptance:\n- `touch {mark}`\n"
+    ORDER = ("Intro\n\n## Work order\nID: W-20261222-a-b\nGoal: x returns 1\nConfirmed: 2026-12-22 x returns 1\n"
+             "Scope: x.py\nAcceptance:\n- `touch {mark}`\n"
              "Out of scope: none\n\n## Notes\nnot part of it\n")
     ANALYSIS = "## Class analysis\nClass: off by one\nAll sites: `rg x`, 3 places\n**Systematic check:** test_x.py\n"
 
@@ -2488,6 +2489,36 @@ print("F8-REVIEW: APPROVE " + re.search(r"the commit ([0-9a-f]{40})", text).grou
         self.assertIsNone(M.work_order(good.split("- `touch")[0] + "- <a command in backticks>\n"))
         self.assertIsNone(M.work_order(M.WORK_ORDER.replace("W-<YYYYMMDD>-<one to five short words joined by ->", "W-20261222-a-b")))
         self.assertIn("[cut at 2000 characters]", M.order_text({"text": "x" * 2001}))
+
+    def test_gates_a_work_order_says_what_the_user_confirmed(self):
+        head = self.pr_setup({"x.py": "1\n"})
+        good, line = self.order(), "Confirmed: 2026-12-22 x returns 1"
+        self.write_view(head, body=good.replace(line + "\n", ""))
+        code, out, err = self.ship("review-request", "7")
+        self.assertEqual((code, err), (0, "f8-ship: gates (observe): would refuse: not-confirmed\n"))
+        self.assertIn("| ID: W-20261222-a-b\n", out)
+        rec = self.status_of(head)  # the id is kept: BLOCKs of this piece of work are counted by it
+        self.assertEqual((rec["work"], rec["gate"]), ("W-20261222-a-b", {"mode": "observe", "would_refuse": ["not-confirmed"]}))
+        template = next(ln for ln in M.WORK_ORDER.splitlines() if ln.startswith("Confirmed:"))
+        for bad in ("Confirmed:", "Confirmed: yes", "Confirmed: 2026-12-22", "Confirmed: 2026-12-22 <what the user agreed to>", template):
+            with self.subTest(line=bad):
+                self.assertIs(M.work_order(good.replace(line, bad))["confirmed"], False)
+        for fine in (line, "confirmed: 2026-12-22：x 會回 1", "Confirmed: 2026-12-22, x"):
+            with self.subTest(line=fine):
+                self.assertIs(M.work_order(good.replace(line, fine))["confirmed"], True)
+        self.assertIs(M.work_order(good.replace(line + "\n", "").replace("Out of scope:", line + "\nOut of scope:"))["confirmed"], True)
+
+    def test_gates_an_unconfirmed_work_order_when_enforced(self):
+        self.gates()
+        head = self.pr_setup({"x.py": "1\n"})
+        self.write_view(head, body=self.order().replace("Confirmed: 2026-12-22 x returns 1\n", ""))
+        for command in ("review-request", "merge"):
+            code, out, err = self.ship(command, "7")
+            self.assertEqual((code, out), (10, ""), err)
+            self.assertIn("review not requested (not-confirmed)", err)
+        self.assertEqual(self.ledger_lines(), [])
+        self.write_view(head, body=self.order())
+        self.assertEqual(self.ship("review-request", "7")[0], 0)
 
     def test_gates_mode_is_the_base_branchs(self):
         self.pr_setup({"x.py": "1\n", ".f8-ship.json": '{"gates": "enforce"}'})

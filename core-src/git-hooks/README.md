@@ -53,9 +53,10 @@ git `pre-push` 掃描器：推送前檢查「這次會新增到遠端的物件�
   - `requested` 只寫給帳本裡沒有紀錄的 head，或最新狀態是 `requested`／`pre_approve`／`pre_block` 的 head（帳本每個 sha 以最後一筆為準，寫下去會蓋掉原本的狀態）。最新是 `pending`／`block`（舊流程合併或排隊過的）→`review-request` 和 `merge` 都不寫，印那筆欠債，退出 7；最新是 `approve`、`reverted` 等已合併的紀錄→不寫，退出 3，要推新 commit 才能重新審。hook 也一樣：帳本上曾經是 `pending` 的 sha，結論只記 `approve`／`block`。
   - 自己的 `pre_approve` 只在紀錄的 `pr`、repo、`diff_base` 都和現在相同時才算；同一個 head 開在別的 PR 或別的基底，記 `voided: "<sha>: approved as <那個 PR 的網址> against another base"` 並重新請求。
   - 核准因基底重疊作廢時，派工指示另外寫出作廢原因，以及基底在那之後改了 PR 哪些檔：`git diff <記下的 base_sha>..<目前基底 tip> -- <重疊的路徑，最多 10 個>`（存在 `requested` 紀錄的 `lapse`，之後再印指示時照樣附上）。
-- 送審前的檢查（2026-12-22，`gate_check()`）：需審的 PR 在 `review-request` 與 `merge` 要請求審查時檢查三件事；已核准或已 BLOCK 的 commit 不查，已送審還沒審完的照查。
+- 送審前的檢查（2026-12-22，`gate_check()`）：需審的 PR 在 `review-request` 與 `merge` 要請求審查時檢查四件事；已核准或已 BLOCK 的 commit 不查，已送審還沒審完的照查。
   - **預設只記錄**：不過的時候只在 stderr 多印一行 `f8-ship: gates (observe): would refuse: <原因>`，其他輸出與退出碼照舊。基底分支的 `.f8-ship.json` 寫 `"gates": "enforce"` 才會真的拒絕（PR 自己帶的設定不算）；拒絕時不寫 `requested`，也不印派工指示。
   - `no-work-order`（10）：PR 說明要有 `## Work order` 一節（到下一個 `## ` 標題為止）：`ID: W-<YYYYMMDD>-<1 到 5 個小寫英數詞，用 - 連接>`；`Goal:`、`Scope:` 有字；`Acceptance:` 底下至少一個清單項；範本原文 `<…>` 不算有填；另寫 `Out of scope:`。拒絕訊息附空白範本。`f8-ship` 不執行裡面的任何文字，也不比對 `Scope:`，交給審查者判斷。
+  - `not-confirmed`（10，2026-12-30）：工作單要有一行 `Confirmed: <YYYY-MM-DD> <使用者在寫工作單之前確認了什麼>`。日期後面沒有字、或還是範本原文，都算沒填。PR 說明是公開的，只寫重點，不貼使用者的原話。只看得出有沒有填，看不出使用者是否真的確認過。缺這一行時工作編號照樣記進帳本，退回次數不會漏算。已知誤判來源：2026-12-30 之前寫的工作單沒有這一行，這些不計入下面的 10 次。
   - `class-analysis`（11）：這件工作在 3 個以上的 commit 上被 BLOCK 過，PR 要有一則在最近一次 BLOCK 之後、以 `## Class analysis` 開頭的留言，`Class:`、`All sites:`、`Systematic check:` 三行都有內容。
   - `needs-user`（12）：被 BLOCK 5 次以上，要使用者自己在終端機跑過 `f8-ship user-ok <工作編號>`（晚於最近一次 BLOCK）。不是從終端機執行就拒絕（2）。同意記在帳本同目錄的 `user-ok.jsonl`，不進 `ledger.jsonl`（那裡每一列都要有 `head_sha`）。這是防止代理順手跑，不是防偽：能開虛擬終端機的程式仍跑得動。
   - 「這件工作」＝同一個 repo 裡同一個 PR，加上工作編號相同的其他 PR；關掉重開 PR 沿用編號，次數就會累計。
@@ -63,7 +64,7 @@ git `pre-push` 掃描器：推送前檢查「這次會新增到遠端的物件�
   - 派審查者的指示多帶工作單全文（最多 2000 字，每行前面加 `| `，審查者照抄也不會被讀成判決或發現）；這件工作被 BLOCK 過 N 次時，加一句 `Dispatch it as "review+N:" with effort "xhigh".`。
   - `findings <n>`（唯讀）：印這件工作先前各輪的發現，每條一行 `round <n> <sha7> | <嚴重度> | <類別> | <位置> | <成因>`，沒有就印 `none`；有判決但沒記到發現的輪次在 stderr 說明。審查者最後一步才看。
   - 送審後才補上工作單的，再跑一次 `review-request` 或 `merge` 會為那個 head 補寫一列（只有新的 `work` 與 `gate`，沒有 `status`，所以不影響已記的判決）。已知限制：在 `review-request` 之前就回報、之後又沒送審的 BLOCK 只在 `review-early.jsonl`，不計入次數。
-  - 轉成強制的條件：這個倉庫連續 10 次送審沒有誤判（出現一筆就先修程式、從頭數），這 10 次都有工作單，而且每一種原因代號都至少正確觸發過一次；其他倉庫在那之後由使用者決定。撤回：拿掉 `gates` 鍵。
+  - 轉成強制的條件：這個倉庫連續 10 次送審沒有誤判（出現一筆就先修程式、從頭數），這 10 次都有工作單和 `Confirmed:`，而且每一種原因代號都至少正確觸發過一次；其他倉庫在那之後由使用者決定。撤回：拿掉 `gates` 鍵。
 - 報告的發現行（2026-12-22）：每條發現第一行是 `F8-FINDING:` 加九欄，分隔符是 `｜` 或 ` | `。解析只有一套：`f8-ship parse-report`（報告從 stdin 進，JSON 從 stdout 出），`f8-ship review` 與 `f8-review-record.py` 都用它。只取前三欄與後三欄（中間是自由文字，可能含分隔符）；不到九欄、嚴重度或狀態不認得、行首有別的字的，放進 `malformed`，不算發現；有收尾的程式碼區塊裡的行是引用，也放進 `malformed`。只有 `\n` 算換行。`counts` 的成因只計 CONFIRMED 的 blocker 與 major；`wrong_fact` 由行裡看不出來，一律 null。
   - 判決要和發現一致：BLOCK 但沒有 CONFIRMED 的 blocker／major 是 `no-findings`，APPROVE 但有的是 `approve-with-blocker`。那個 sha 的 `requested` 是 `enforce` 時不採用這個判決（`f8-ship review` 退出 8）；其他情況照記，加 `would_reject`。
 - 上線順序（Rollout）：先換 `f8-ship`，再裝 `core-src/claude-hooks/f8-review-record.py`：hook 用 `f8-ship parse-report` 讀發現，反過來裝時，中間那段的發現記成 `null`（判決照記）。例外：現役的 hook 還不認 `requested`（2026-12-15 以前的版本）時先裝 hook，否則結論記不進去，需審 PR 一直合併不了。安裝前 `f8-ship owed --all` 必須是空的，也不能還有舊流程用 `--auto` 排隊、尚未合併的 PR。
