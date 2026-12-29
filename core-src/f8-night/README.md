@@ -141,7 +141,7 @@ ps -eo pid,rss,etimes,args --sort=-rss | grep -i '[c]laude' | cut -c1-150 | head
 睡前（白天的會話做，使用者確認）：
 
 1. 每張工作單一個資料夾：`~/.local/state/f8-night/<YYYYMMDD>-<小寫英文加連字號>/`。名稱排序就是先後順序。
-2. 照 `JOB.template.md` 寫 `JOB.md`，寫 `accept.sh`，先跑一次確認是紅的。`sha256sum accept.sh` 的結果填進 `accept_sha256`；之後再改 `accept.sh`，就要重算。
+2. 先用白話跟使用者講做完會有什麼不同、怎樣算達成、這次不做什麼，等使用者確認，再照 `JOB.template.md` 寫 `JOB.md`（確認的內容填進「使用者確認」），寫 `accept.sh`，先跑一次確認是紅的。`sha256sum accept.sh` 的結果填進 `accept_sha256`；之後再改 `accept.sh`，就要重算。
 3. 在 `/root/projects/waydefu-GPU` 跑 `f8-night-gate --list`。今晚的每張工作單都要有自己的一行，而且剛好是 `outside 00:00-08:00`（檔頭有寫 `window` 就是那個時段），後面沒有別的字。檔頭寫錯、`base` 不是 GitHub 上有的分支、步驟沒有從 1 開始連號、程式碼區塊沒有結尾的 ```、`accept.sh` 不見或改過沒重算、授權在開工前就到期，都會在這裡說出來；看到就先修好。最後一行 `skipped, …` 列的是檔頭不是 `---` 的資料夾，只應該有接力之前的舊資料夾；今晚的工作單出現在那裡，代表檔頭寫錯，不會被做。
 4. 排程的 Schedule 設成 Custom：`0 0-7 * * *`，狀態 Active。沒有工作時每次觸發仍要付約 9.4 萬 token 的開場，所以工作少的晚上就少排幾次，例如兩張小工作單用 `0 0-3 * * *`。接上電源、桌面版開著、**Keep computer awake** 開著。
 

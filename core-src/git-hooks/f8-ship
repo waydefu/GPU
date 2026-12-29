@@ -32,13 +32,14 @@ the base has since changed a file the PR changes. A head that already has a merg
 A repository lists its interface files in .f8-ship.json on the base branch, as {"visual": {"pre": [globs], "post":
 [globs]}}: a PR that changes a "pre" file merges only with a recorded look at that version; a "post" file can only be
 seen once installed, so the look is owed after the merge, and the next PR that changes a "post" file waits for it.
-Before a review is requested the PR's description is checked for a work order, and a piece of work with three BLOCKs for
-a class analysis, with five for the user's go-ahead. That only prints a line on stderr unless .f8-ship.json on the base
-branch says "gates": "enforce"; then it exits 10, 11 or 12.
+Before a review is requested the PR's description is checked for a work order and, in it, for what the user confirmed
+before it was written (this program sees that the line is filled in, not whether it is true). A piece of work with three
+BLOCKs needs a class analysis, one with five the user's go-ahead. What is missing only prints a line on stderr unless
+.f8-ship.json on the base branch says "gates": "enforce"; then it exits 10, 11 or 12.
 Details: waydefu/GPU core-src/git-hooks/README.md
 
 Exit: 0 ok, 2 usage/env, 3 policy refusal, 4 repo check failed, 5 leak scan blocked, 6 PR not mergeable,
-7 review owed (or this PR's pre-merge review is missing or BLOCK), 8 the reviewer gave no verdict, 9 a look at the changed interface is missing, 10 no work order in the PR description, 11 no class analysis after three BLOCKs, 12 five BLOCKs without the user's go-ahead, 75 not enough memory to start the reviewer, else passthrough of the git/gh exit code.
+7 review owed (or this PR's pre-merge review is missing or BLOCK), 8 the reviewer gave no verdict, 9 a look at the changed interface is missing, 10 no work order in the PR description or no Confirmed line in it, 11 no class analysis after three BLOCKs, 12 five BLOCKs without the user's go-ahead, 75 not enough memory to start the reviewer, else passthrough of the git/gh exit code.
 """
 import datetime
 import fcntl
@@ -761,11 +762,12 @@ WORK_ID = re.compile(r"W-[0-9]{8}-[a-z0-9]+(?:-[a-z0-9]+){0,4}")  # fullmatch
 WORK_ORDER = """## Work order
 ID: W-<YYYYMMDD>-<one to five short words joined by ->
 Goal: <one sentence: what changes, for whom>
+Confirmed: <YYYY-MM-DD> <what the user agreed to before this was written; in short, nothing private>
 Scope: <paths this PR may change, comma-separated>
 Acceptance:
 - <a command in backticks that a reviewer can run, or a statement a reviewer can check by reading>
 Out of scope: <what this PR deliberately leaves alone, or "none">"""
-GATE_EXIT = {"no-work-order": 10, "class-analysis": 11, "needs-user": 12}
+GATE_EXIT = {"no-work-order": 10, "not-confirmed": 10, "class-analysis": 11, "needs-user": 12}
 ORDER_MAX = 2000  # characters of the work order a dispatch line carries
 ANALYSIS_LINES = ("Class", "All sites", "Systematic check")
 
@@ -776,8 +778,8 @@ def filled(value):
 
 
 def work_order(body):
-    """{"id", "text"} of the first complete `## Work order` section of a PR description (one before it may quote the empty
-    template), None when there is none in this form. The text is only ever printed for the reviewer: nothing in it is run."""
+    """{"id", "text", "confirmed"} of the first complete `## Work order` section of a PR description (one before it may
+    quote the empty template), None when there is none in this form. The text is only ever printed for the reviewer: nothing in it is run."""
     lines = (body or "").splitlines()
     starts = [i for i, ln in enumerate(lines) if re.fullmatch(r"##[ \t]+work order[ \t]*", ln, re.I)]
     return next(filter(None, (work_order_at(lines, i) for i in starts)), None)
@@ -787,7 +789,7 @@ def work_order_at(lines, start):
     end = next((i for i in range(start + 1, len(lines)) if lines[i].startswith("## ")), len(lines))
     part, fields, items, last = lines[start:end], {}, 0, None
     for ln in part[1:]:
-        m = re.match(r"(ID|Goal|Scope|Acceptance|Out of scope):[ \t]*(.*)$", ln, re.I)
+        m = re.match(r"(ID|Goal|Confirmed|Scope|Acceptance|Out of scope):[ \t]*(.*)$", ln, re.I)
         if m:
             last = m.group(1).lower()
             fields.setdefault(last, m.group(2).strip())
@@ -796,7 +798,9 @@ def work_order_at(lines, start):
             items += bool(m and filled(m.group(1)))
     if not (WORK_ID.fullmatch(fields.get("id", "")) and all(filled(fields.get(k, "")) for k in ("goal", "scope")) and items):
         return None
-    return {"id": fields["id"], "text": "\n".join(part).strip()}
+    # not part of being complete: an order without it still has its id, by which the BLOCKs of a piece of work are counted
+    said = re.match(r"[0-9]{4}-[0-9]{2}-[0-9]{2}[ \t:：,，]*(.*)", fields.get("confirmed", ""))
+    return {"id": fields["id"], "text": "\n".join(part).strip(), "confirmed": bool(said and filled(said.group(1)))}
 
 
 def when(ts):
@@ -875,6 +879,12 @@ def gate_check(gh, top, pr, base_sha, remote_url):
             why["no-work-order"] = (
                 "the PR description has no work order in this form:\n\n" + WORK_ORDER + "\n\nAdd it (gh pr edit fails on this "
                 f"machine): gh api -X PATCH repos/{{owner}}/{{repo}}/pulls/{number} -F body=@<file>")
+        elif not order["confirmed"]:
+            why["not-confirmed"] = (
+                "the work order does not say what the user confirmed. Tell the user in plain words what will change, how to see "
+                "that it is done and what is left alone, wait for the answer, then add this line under Goal: (never fill it in "
+                "without that answer):\nConfirmed: <YYYY-MM-DD> <what the user agreed to; in short, nothing private>\nChange the "
+                f"description with: gh api -X PATCH repos/{{owner}}/{{repo}}/pulls/{number} -F body=@<file>")
         if len(blocks) >= 3 and not analysed(gh, top, number, max(blocks)):
             why["class-analysis"] = (
                 f"this piece of work has {len(blocks)} review BLOCKs. Look for the class of defect before the next round: a PR "

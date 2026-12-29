@@ -17,7 +17,8 @@ TOOL = os.environ.get("F8_NIGHT_NEXT_UNDER_TEST") or os.path.join(HERE, "f8-nigh
 HOOKS = os.path.join(HERE, "..", "git-hooks")
 SHIP = os.environ.get("F8_SHIP_UNDER_TEST") or os.path.join(HOOKS, "f8-ship")
 ACCEPT = 'cd "$F8_JUDGE_WORKTREE" && test -f a.txt && test -f b.txt && ! grep -q broken a.txt b.txt\n'
-BODY = ("# feat: night\n\nWhat it does. 說明是中文。\n\n## Work order\nID: W-20261223-night\nGoal: two files\nScope: a.txt, b.txt\n"
+BODY = ("# feat: night\n\nWhat it does. 說明是中文。\n\n## Work order\nID: W-20261223-night\nGoal: two files\n"
+        "Confirmed: 2026-12-22 two files\nScope: a.txt, b.txt\n"
         "Acceptance:\n- `test -f a.txt`\nOut of scope: none\n")
 BAD_COMMIT = "0" * 40
 GH = r'''#!/usr/bin/env python3
@@ -534,10 +535,31 @@ class Steps(World):
         self.commit({"b.txt": "b\n"}, 2)
         self.write(self.job + "/pr.md", "# t\n\nno order\n")
         self.do("merge", "done", "2")
+        self.assertIn("Confirmed:", self.do("pr", "merge"))
+        self.write(self.job + "/pr.md", BODY.replace("Confirmed: 2026-12-22 two files\n", ""))
+        self.do("merge")
         self.do("pr", "merge")
         self.write(self.job + "/pr.md", BODY)
         self.do("merge")
         self.do("review", "merge")
+
+    def test_a_work_order_nobody_confirmed_when_f8_ship_insists(self):
+        """The user reads in the morning what is missing, not only that something is."""
+        self.base_commit({".f8-ship.json": '{"gates": "enforce"}\n'})
+        self.do("step")
+        self.commit({"a.txt": "a\n"}, 1)
+        self.do("step", "done", "1")
+        self.commit({"b.txt": "b\n"}, 2)
+        self.write(self.job + "/pr.md", BODY.replace("Confirmed: 2026-12-22 two files\n", "Confirmed:\n"))
+        self.do("merge", "done", "2")
+        action, out = self.next("merge")
+        self.assertEqual(action, "pr", out)
+        self.assertIn("沒有使用者確認過什麼（Confirmed:）", out)
+        for _ in range(4):
+            if action != "stop":
+                action, out = self.next()
+        self.assertEqual(action, "stop", out)
+        self.assertIn("沒有使用者確認過什麼（Confirmed:）", self.read(self.job + "/PENDING.md"))
 
     def test_a_closed_pr_waits_for_the_user(self):
         self.to_review()

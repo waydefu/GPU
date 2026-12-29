@@ -27,7 +27,7 @@
   - 跨會話的交接：使用者的原話與之後的修訂、待驗收的項目、證據位置、授權範圍與期限、沒決定的事（由誰決定、決定之前怎麼做）。
 - 不用代稱：不寫「那個檔」「上次的做法」「照之前說的」。寫完整路徑、commit、PR 編號、指令。
 - 送出前自查一題：把這份東西交給一個剛開的新會話，它要回頭問哪一句？有就補上再送。
-- 收到的東西有兩種以上合理的解讀、而且結果會不同：不猜。子代理先不動手，回報的第一行寫 `F8-BRIEF: UNCLEAR`，下面列出問題，最多 3 題；主會話問使用者，影響小的在回覆第一句寫出採用的解讀再動手。
+- 收到的東西有兩種以上合理的解讀、而且結果會不同：不猜。子代理先不動手，回報的第一行寫 `F8-BRIEF: UNCLEAR`，下面列出問題，最多 3 題；主會話問使用者；影響小、而且不寫工作單的，在回覆第一句寫出採用的解讀再動手。
 <!-- f8-shared:clear-handoff:end -->
 
 <!-- f8-shared:interaction:begin 自動同步段：不要直接改，改 /root/.serena/memories/global/shared-rules/interaction.md 後執行 f8-rules sync -->
@@ -59,7 +59,7 @@
 3. **花錢，或不可逆的刪除**。
 4. **對外新增公開內容**：新 repo、向別人的 repo 發 PR／issue、代發訊息。
 
-其餘直接做並在回報裡說明，包括合併 CI 通過的自家 PR、刪已合併分支、改全域規則檔與代理定義。各專案自己的紅線與關卡（例如診所的 Safety Floor）不因本節放寬。
+其餘直接做並在回報裡說明（要寫工作單的新工作，開工前先照「派工」一節「工作單先確認再寫」），包括合併 CI 通過的自家 PR、刪已合併分支、改全域規則檔與代理定義。各專案自己的紅線與關卡（例如診所的 Safety Floor）不因本節放寬。
 
 改全域規則檔之前，先讀 `/root/.serena/memories/global/rules-meta/WRITING-STANDARD.md`，照裡面「改規則的步驟」做。使用者的原話、日期與理由寫進同一個資料夾的 `DECISIONS.md`，不寫進規則。
 <!-- f8-shared:human-gates:end -->
@@ -75,12 +75,16 @@
   - 改檔的工作（`implement:`、`test:`）：`Goal:`（做完之後什麼會不一樣）、`Worktree:`、`Scope:`（要動與不要動的路徑）、`Interface:`、`Check:`（可以直接執行的指令，每條用反引號包起來；這一行裡只有指令用反引號）。
   - 判斷類的唯讀工作（`root-cause:`、`audit:`、`security:`、`ci:`、`design:`、`research-lead:`、`counter-check:`、`doc-compare:`）與視覺驗收（`blind-test:`）：`Goal:`（要回答什麼）、`Scope:`（要讀與不要讀的）、`Output:`（回報格式）。
   - 查找類的唯讀工作（`find:`、`inventory:`、`log:`、`checklist:`、`read:`、`git-trace:`、`explore:`）：`Goal:`、`Output:`。
-- 把使用者的短訊息展開成工作時，有兩種以上合理解讀、而且會做出不同結果的地方：屬於「人工關卡」四類、或猜錯就要整件重做的，先問使用者；其他的在回覆第一句寫出採用的解讀與完成標準，然後動手。
+- 把使用者的短訊息展開成工作時，會寫工作單的，照下面「工作單」先確認。不寫工作單的，有兩種以上合理解讀、而且會做出不同結果的地方：屬於「人工關卡」四類、或猜錯就要整件重做的，先問使用者；其他的在回覆第一句寫出採用的解讀與完成標準，然後動手。
 - 子代理回報第一行是 `F8-BRIEF: UNCLEAR` 時：回答它的問題、補進派工說明後重派，`description` 不加 `+N`（這不是它做失敗）。
 - `review:` 只用在 `f8-ship` 送審的合併前審查；其他判斷類的工作由分析師做，報告不寫判決行。
 - **加 `+N` 重派的依據**只能是客觀的驗收失敗（測試、判定腳本、審查的 BLOCKER／MAJOR），「感覺不夠」不算；回報寫明為什麼重派。
   - 逾時、異常退出或沒有有效成果的，可以重派，但不加 `+N`。
-- 工作單：會開成需審 PR 的工作，動手前先寫 ID（工作編號 `W-<YYYYMMDD>-<1 到 5 個小寫英數詞，用 - 連接>`）、Goal、Scope、Acceptance、Out of scope，開 PR 時放進說明的 `## Work order` 一節。主會話自己做也要寫。換 PR 重開沿用同一個編號。
+- 工作單先確認再寫：會開成需審 PR 的新工作，先查完自己查得到的事，再用白話告訴使用者四件事：做完會看到什麼不同、怎樣算達成（2–4 條，使用者自己看得出對錯）、這次不做什麼、拿不準的地方（附建議）。使用者確認後才寫工作單、動手改檔。理由：使用者的原話抽象，審查者只對照工作單，一開始理解錯了照樣會通過。
+  - 不用再確認：已確認目標之內的修正（測試失敗、審查退回、CI 紅燈）。目標、達成條件或不做的範圍要變時，重新確認。
+  - 過夜工作單在使用者睡前確認；過夜時目標要變，停下那一張，留到早上問。
+  - 結案時照確認過的條件逐條回報結果與證據。
+- 工作單：會開成需審 PR 的工作，動手前先寫 ID（工作編號 `W-<YYYYMMDD>-<1 到 5 個小寫英數詞，用 - 連接>`）、Goal、Confirmed（`<YYYY-MM-DD> <使用者確認了什麼>`；PR 說明是公開的，寫重點，不貼原話；使用者沒確認過就不填）、Scope、Acceptance、Out of scope，開 PR 時放進說明的 `## Work order` 一節。主會話自己做也要寫。換 PR 重開沿用同一個編號。
 - 審查被退時：每一條可以用程式檢查的發現，先加一個在被退的 commit 上會失敗的測試，再修。同一件工作（換 PR 重開也算）被退第 3 次：停止逐條修，先在 PR 留言寫 `## Class analysis`（哪一類缺陷、同類的所有位置、涵蓋整類的檢查），再送審。被退第 5 次：停下來向使用者報告；使用者決定繼續時，把 `f8-ship user-ok <工作編號>` 放在單獨的程式碼區塊請他在終端機執行，不自己繞過。
   - 次數從 `/root/.local/state/f8-ship/ledger.jsonl` 數：`status` 是 `requested` 的那筆有 PR 編號（`pr`）與 `head_sha`，同一個 `head_sha` 另有一筆 `pre_block` 就算被退一次。換 PR 重開時，在新 PR 的說明寫上舊 PR 編號。
 - 角色照種類決定，寫錯會被 f8-route 退回：`f8-scout`（`find`、`inventory`、`log`、`checklist`、`read`、`git-trace`、`explore`）；`f8-analyst`（`counter-check`、`doc-compare`、`root-cause`、`security`、`audit`、`ci`、`research-lead`、`design`）；`f8-implementer`（`implement`、`test`）；`f8-reviewer`（`review`）；`f8-visual-qa`（`blind-test`）。Workflow 腳本裡的每個代理也要寫角色（f8-route 不檢查 Workflow）。需要 MCP 或全部工具時才用 `general-purpose`，派工說明加一行 `Needs: full-tools <原因>`。
@@ -133,6 +137,7 @@
 - 新會話由代理自己開，不出卡片等使用者按。要開新會話前，先讀 `/root/.serena/memories/global/procedures/desktop-new-session.md` 照做。
   - 使用者說「做完就開新會話」時，在他傳訊息的那一輪就開，不等背景通知回來才開：桌面 App 只在那一輪准許直接開。
 - 舊會話的授權不帶過去：交接裡寫的授權只在寫明的範圍與期限內有效，其餘重新問。
+  - 例外：`f8-night-relay` 排程開的過夜會話可以接手沒做完的主題，授權範圍與期限以該工作單的 `JOB.md` 為準。
 - 子代理與派出去的會話每件工作從新的上下文開始。
 <!-- f8-shared:session:end -->
 
@@ -142,6 +147,7 @@
 - 推送、開 PR、審查、合併只用 `f8-ship push|pr|review-request|merge`。直接的 `git push`／`gh pr merge` 會被 redline 的 `ship` 規則擋下。
 - **開 PR 後直接開 Auto-fix，不用問**（所有專案）：`mcp__ccd_pr__get_status` 確認 PR 有綁到（沒有就 `bind_pr`），`auto_fix` 沒開就用 `set_monitor` 打開；這組工具只有桌面版有，沒有就略過。Auto-fix 叫醒後的修正照樣用 `f8-ship push`。
   - 自動合併不在此列。
+  - 過夜接力（`f8-night-relay` 排程開的會話）除外：Auto-fix 會叫醒已經結束的那一棒，和下一棒同時改同一個分支。
 - **需審的 PR 先審再合併**：開 PR 後跑 `f8-ship review-request <PR>`（直接 `f8-ship merge <PR>` 也行，沒有核准時退出 7 並印出指示）。照指示在背景派 `f8-reviewer`；報告結尾的 `F8-REVIEW: APPROVE|BLOCK <sha>` 由 SubagentStop hook 記成 `pre_approve`／`pre_block`。
   - 核准後再 `f8-ship merge <PR>`；BLOCK 就推修正，新 commit 重新審（同一件工作被退第 3 次與第 5 次時，照「派工」一節「審查被退時」）。
   - 需審的 PR 不能 `--auto`。

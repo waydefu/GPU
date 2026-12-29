@@ -499,7 +499,8 @@ def pr_text(s):
 def ask_pr(s, why):
     return "pr", f"{s.head()} {why}", (
         f"{why}\n把 PR 的標題與內文寫進 {s.path('pr.md')}：第一行是標題，空一行，之後是內文，照 JOB.md 的「PR」一節。"
-        "內文要有這一節，每一行都填好：\n## Work order\nID: W-<YYYYMMDD>-<1 到 5 個小寫英數詞，用 - 連接>\nGoal: <一句話>\n"
+        "內文要有這一節，除了註明可以留空的，每一行都填好：\n## Work order\nID: W-<YYYYMMDD>-<1 到 5 個小寫英數詞，用 - 連接>\nGoal: <一句話>\n"
+        "Confirmed: <照抄 JOB.md「使用者確認」一節的那一行；那裡沒有就不要自己編，留空>\n"
         "Scope: <這個 PR 可以改的路徑>\nAcceptance:\n- <審查者可以執行的指令，或讀得出對錯的一句話>\nOut of scope: <刻意不做的事，或 none>\n"
         "寫完執行 f8-night-next，PR 由它開或更新。")
 
@@ -603,7 +604,8 @@ def ship(s, pr, found):
     if kind == "user":
         raise Blocked(f"f8-ship 要先有缺陷分類或使用者同意：{last(text)}")
     if kind == "body":
-        return ask_pr(s, "PR 說明沒有合格的 Work order。")
+        return ask_pr(s, "PR 說明的 Work order 沒有使用者確認過什麼（Confirmed:）。JOB.md 的「使用者確認」也沒有那一行時，不要自己編："
+                         "用 f8-night-next block 停下，請使用者補上。" if "(not-confirmed)" in text else "PR 說明沒有合格的 Work order。")
     if kind == "review":
         return "review", head, (
             "派 f8-reviewer 審查，照下面 f8-ship 印的指示；只有一處不同：用 run_in_background: false。description 以 review: 開頭"
