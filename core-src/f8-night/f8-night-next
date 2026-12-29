@@ -604,7 +604,8 @@ def ship(s, pr, found):
     if kind == "user":
         raise Blocked(f"f8-ship 要先有缺陷分類或使用者同意：{last(text)}")
     if kind == "body":
-        return ask_pr(s, "PR 說明沒有合格的 Work order。")
+        return ask_pr(s, "PR 說明的 Work order 沒有使用者確認過什麼（Confirmed:）。JOB.md 的「使用者確認」也沒有那一行時，不要自己編："
+                         "用 f8-night-next block 停下，請使用者補上。" if "(not-confirmed)" in text else "PR 說明沒有合格的 Work order。")
     if kind == "review":
         return "review", head, (
             "派 f8-reviewer 審查，照下面 f8-ship 印的指示；只有一處不同：用 run_in_background: false。description 以 review: 開頭"

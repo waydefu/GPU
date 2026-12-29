@@ -543,6 +543,24 @@ class Steps(World):
         self.do("merge")
         self.do("review", "merge")
 
+    def test_a_work_order_nobody_confirmed_when_f8_ship_insists(self):
+        """The user reads in the morning what is missing, not only that something is."""
+        self.base_commit({".f8-ship.json": '{"gates": "enforce"}\n'})
+        self.do("step")
+        self.commit({"a.txt": "a\n"}, 1)
+        self.do("step", "done", "1")
+        self.commit({"b.txt": "b\n"}, 2)
+        self.write(self.job + "/pr.md", BODY.replace("Confirmed: 2026-12-22 two files\n", "Confirmed:\n"))
+        self.do("merge", "done", "2")
+        action, out = self.next("merge")
+        self.assertEqual(action, "pr", out)
+        self.assertIn("沒有使用者確認過什麼（Confirmed:）", out)
+        for _ in range(4):
+            if action != "stop":
+                action, out = self.next()
+        self.assertEqual(action, "stop", out)
+        self.assertIn("沒有使用者確認過什麼（Confirmed:）", self.read(self.job + "/PENDING.md"))
+
     def test_a_closed_pr_waits_for_the_user(self):
         self.to_review()
         self.write(self.t + "/pr.json", json.dumps({**self.pr(), "state": "CLOSED"}))
